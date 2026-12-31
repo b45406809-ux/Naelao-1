@@ -42,7 +42,7 @@ export function useAct() {
 export const Problem = ({ children }: { children: string | null }) => children ? <Note tone="bad">{children}</Note> : null;
 
 export function Back({ children, onBack }: { children: React.ReactNode; onBack: () => void }) {
-  return <div className="n-line" style={{ marginLeft: -8, flexWrap: "nowrap" }}><IconButton icon="back" label="Back" onClick={onBack} /><strong style={{ minWidth: 0 }}>{children}</strong></div>;
+  return <div className="n-line" style={{ marginInlineStart: -8, flexWrap: "nowrap" }}><IconButton icon="back" label="Back" onClick={onBack} /><strong style={{ minWidth: 0 }}>{children}</strong></div>;
 }
 
 /** Text to paste somewhere else, with its copy button. */
@@ -118,7 +118,7 @@ export function ListAndOne({ list, one, onBack, top }: { list: React.ReactNode; 
 /** One line of the list beside an open item. */
 export function Pick({ lead, title, sub, on, onOpen, children }: { lead: React.ReactNode; title: React.ReactNode; sub: React.ReactNode; on: boolean; onOpen: () => void; children?: React.ReactNode }) {
   return (
-    <button type="button" aria-pressed={on} onClick={onOpen} className="n-line" style={{ width: "100%", flexWrap: "nowrap", gap: 10, padding: 10, border: 0, borderRadius: 14, textAlign: "left", background: on ? "var(--soft)" : "none" }}>
+    <button type="button" aria-pressed={on} onClick={onOpen} className="n-line" style={{ width: "100%", flexWrap: "nowrap", gap: 10, padding: 10, border: 0, borderRadius: 14, textAlign: "start", background: on ? "var(--soft)" : "none" }}>
       {lead}<span className="n-row-text" style={{ flexBasis: 0 }}><span className="n-row-title">{title}</span><span className="n-row-sub">{sub}</span></span>{children}
     </button>
   );

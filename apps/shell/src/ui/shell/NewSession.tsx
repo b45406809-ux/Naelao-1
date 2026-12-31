@@ -44,7 +44,7 @@ export function NewSession() {
   const need = approvals.slice(0, 3);
   return (
     <div className="n-new">
-      <div className="n-new-top">{phone && <IconButton icon="back" label="Back" onClick={() => go("")} style={{ marginRight: "auto" }} />}
+      <div className="n-new-top">{phone && <IconButton icon="back" label="Back" onClick={() => go("")} style={{ marginInlineEnd: "auto" }} />}
         {clock && <span className="n-pill plain"><Icon name="clock" size={13} />{clock.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })} · {clock.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>}
         <span className="n-pill plain"><i style={{ background: working ? "#3DAE6A" : "var(--faint)" }} />{working === 0 ? "No bots working" : working === 1 ? "1 bot working" : `${working} bots working`}</span></div>
       <ConfirmEmail className="n-new-verify" />
@@ -62,7 +62,7 @@ export function NewSession() {
           <span ref={picker} style={{ position: "relative" }}>
             <button type="button" className="n-chip soft" aria-haspopup="listbox" aria-expanded={picking} onClick={() => setPicking((value) => !value)} style={chosen && !isSpace ? { background: `rgba(var(--c-${botAccent(chosen.id, chosen.avatar_key).name}), .1)` } : undefined}>
               {chosen ? isSpace ? <LogoTile size={18} /> : <LetterAvatar name={chosen.name} color={botAccent(chosen.id, chosen.avatar_key).hex} size={18} /> : null}{chosen ? isSpace ? "Space bot" : chosen.name : "Pick a bot"}<Icon name="chevronDown" size={12} /></button>
-            {picking && <div className="n-menu" role="listbox" aria-label="Who should do it" style={{ left: 0, top: "calc(100% + 6px)", maxHeight: 320, overflowY: "auto" }}>
+            {picking && <div className="n-menu" role="listbox" aria-label="Who should do it" style={{ insetInlineStart: 0, top: "calc(100% + 6px)", maxHeight: 320, overflowY: "auto" }}>
               {[...(spaceBot ? [spaceBot] : []), ...bots].map((bot) => <button key={bot.id} type="button" role="option" aria-selected={bot.id === chosen?.id} onClick={() => { setBotId(bot.id); setPicking(false); }}><BotTile id={bot.id} name={bot.name} avatarKey={bot.avatar_key} space={bot.role === "space"} size={22} /><span className="n-nav-text" style={{ flex: 1 }}><strong>{bot.role === "space" ? "Space bot" : bot.name}</strong><span>{bot.role === "space" ? "Picks the right bot for you" : bot.description || "Bot"}</span></span>{bot.id === chosen?.id && <Icon name="check" size={14} />}</button>)}
               <button type="button" onClick={() => go("agents/new")}><Icon name="plus" />Hire a bot</button></div>}
           </span>

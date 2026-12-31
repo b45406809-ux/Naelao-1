@@ -53,7 +53,7 @@ export default function Sessions({ spaceId, session, bot, small }: PanelProps) {
       <Row key={item.id} title={item.title} sub={small && own ? undefined : item.label} onOpen={() => go(item.path)}
         lead={small && own ? <Ring state={state === "you" || state === "empty" ? "waiting" : state} /> : item.projectId ? <ProjectTile id={item.projectId} size={30} /> : <BotTile id={first ?? "space"} name={(first && item.names[first]) || "Space bot"} avatarKey={botById(first)?.avatar_key} space={!first || first === spaceBot?.id} size={30} presence={state === "running" ? "working" : state === "you" ? "you" : undefined} />}>
         {waits(item) ? <Pill tone="orange">Needs you</Pill> : state === "failed" ? <Pill tone="red">Stopped</Pill> : state === "running" ? <Pill tone="green">Working</Pill> : null}
-        <span className="n-small n-grey" style={{ marginLeft: 8 }}>{shortTime(item.updated_at)}</span>
+        <span className="n-small n-grey" style={{ marginInlineStart: 8 }}>{shortTime(item.updated_at)}</span>
       </Row>
     );
   };

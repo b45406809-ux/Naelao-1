@@ -1,4 +1,5 @@
 import { botShouldAnswer, type ChatKind } from "@/lib/chat-kinds";
+import { t } from "@/lib/i18n/translator";
 
 // D22.W8: pure decisions behind Chat.tsx send(). The component keeps the state updates and the API calls;
 // these functions decide what to send and what to show. Behaviour matches the inline code they replaced.
@@ -63,15 +64,15 @@ export function shouldPostToGroupOnly(input: {
 
 /** Notice shown after a message is posted to a group without running the bot. */
 export function groupOnlyNotice(mentionNames: readonly string[]): string {
-  return `Sent to the group. Mention @${mentionNames[mentionNames.length - 1] ?? "bot"} to get a reply from the bot.`;
+  return t("group.sentMention", { name: mentionNames[mentionNames.length - 1] ?? "bot" });
 }
 
 /** Notice or error after a group @mention dispatch, from the replies the dispatched bots gave. */
 export function groupMentionOutcome(dispatched: ReadonlyArray<{ final_answer?: string | null }>): { notice: string | null; error: string | null } {
-  if (dispatched.length === 0) return { notice: "Message posted. No bot was available to answer it.", error: null };
+  if (dispatched.length === 0) return { notice: t("group.noBot"), error: null };
   if (dispatched.every((run) => !run.final_answer)) {
-    return { notice: null, error: "Message posted, but no bot returned a reply. Check approvals or try again." };
+    return { notice: null, error: t("group.noneReplied") };
   }
-  if (dispatched.some((run) => !run.final_answer)) return { notice: "Some bots could not reply to this message.", error: null };
+  if (dispatched.some((run) => !run.final_answer)) return { notice: t("group.someFailed"), error: null };
   return { notice: null, error: null };
 }

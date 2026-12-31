@@ -1,5 +1,6 @@
 // What a paused action asks for, in words and lines a person can check.
 
+import { t } from "@/lib/i18n/translator";
 import type { PendingApproval, PendingApprovalWithSpace, ScheduledJob } from "@/lib/api";
 import { toRunPendingQuestion } from "@/lib/approval-question";
 import { describeCron } from "@/lib/cron-label";
@@ -52,7 +53,7 @@ export function actionSource(tool: string): string {
 export function askTitle(item: PendingApproval): string {
   if (isQuestion(item)) return toRunPendingQuestion(item as PendingApprovalWithSpace).questions?.[0]?.question ?? item.question?.trim() ?? "It has a question";
   const text = item.action_description?.trim();
-  return text && text !== item.tool_name ? text : `Wants to ${humanAction(item.tool_name)}`;
+  return text && text !== item.tool_name ? text : t("appr.wantsShort", { action: humanAction(item.tool_name) });
 }
 /** Who or what it is about, so a yes from the list is an informed one. */
 export function askHint(item: PendingApproval): string {

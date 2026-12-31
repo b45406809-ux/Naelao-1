@@ -50,7 +50,7 @@ export function Part({ spaceId, session, partId }: Scope & { partId: string }) {
   };
   return (
     <>
-      <PanelHead title={<span className="n-line" style={{ marginLeft: -8, flexWrap: "nowrap" }}>{back}{part.name}</span>} />
+      <PanelHead title={<span className="n-line" style={{ marginInlineStart: -8, flexWrap: "nowrap" }}>{back}{part.name}</span>} />
       <div className="n-stack" style={{ marginTop: 10 }}>
         {bots.length ? <Rows label="Bots here">{bots.map((bot) => <Row key={bot.id} lead={<BotFace id={bot.id} name={bot.name} />} title={bot.name} sub={bot.description} onOpen={() => go(`bots/${bot.id}`)} />)}</Rows>
           : <Empty title="No bots here yet"><span>Open a bot&apos;s settings and add it to {part.name}.</span><Button tone="soft" onClick={() => go("bots")}>Your bots</Button></Empty>}

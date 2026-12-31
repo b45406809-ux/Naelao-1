@@ -129,7 +129,7 @@ function Versions({ app, spaceId, session, onChange }: Here) {
       </Later>
       {review && <Dialog title={review.back ? `Go back to version ${review.review.candidate.version}?` : `Update to version ${review.review.candidate.version}?`} onClose={() => setReview(null)}>
         <div className="n-stack">
-          {asks.length ? <ul style={{ margin: 0, paddingLeft: 20 }}>{asks.map((ask) => <li key={ask}>{ask}</li>)}</ul> : <p>It asks for nothing new.</p>}
+          {asks.length ? <ul style={{ margin: 0, paddingInlineStart: 20 }}>{asks.map((ask) => <li key={ask}>{ask}</li>)}</ul> : <p>It asks for nothing new.</p>}
           {review.review.review.publisher_changed && <Note tone="warn">Another maker is behind this version.</Note>}
           <p className="n-small n-grey">{app.status === "active" ? "It pauses for a moment while this happens, then comes back on." : "It stays paused until you turn it on."}</p>
           {error && <Note tone="bad">{error}</Note>}

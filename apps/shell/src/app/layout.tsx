@@ -19,8 +19,8 @@ export const viewport = { width: "device-width", initialScale: 1, viewportFit: "
 export const runtime = "edge";
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  // D22.W10: the person's stored locale drives lang and dir; no cookie means en/ltr.
-  const { locale, dir } = resolveUserLocale(cookies().get(LOCALE_COOKIE)?.value);
+  // D22.W10: the chosen language, else the browser's, drives lang and dir.
+  const { locale, dir } = resolveUserLocale(cookies().get(LOCALE_COOKIE)?.value, headers().get("accept-language"));
   return (
     <html lang={locale} dir={dir} suppressHydrationWarning>
       {/* L3: self-hosted fonts (public/fonts). A <link>, not a CSS @import: the built stylesheet dropped the @import. */}

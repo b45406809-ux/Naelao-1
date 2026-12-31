@@ -29,7 +29,7 @@ export default function ProjectBoard({ spaceId, session, project, small }: Panel
     if (text) void act("add", async () => { await addProjectTask(spaceId, session, id, text); setTitle(""); await reload(); });
   };
   const row = (task: ProjectTask) => (
-    <button key={task.task_id} type="button" role="checkbox" aria-checked={isDone(task)} className="n-soft" onClick={() => void mark(task, !isDone(task))} style={{ width: "100%", border: 0, textAlign: "left" }}>
+    <button key={task.task_id} type="button" role="checkbox" aria-checked={isDone(task)} className="n-soft" onClick={() => void mark(task, !isDone(task))} style={{ width: "100%", border: 0, textAlign: "start" }}>
       {isDone(task) ? <Ring state="done" size={18} /> : <span aria-hidden="true" style={{ flex: "none", width: 16, height: 16, margin: 1, borderRadius: "50%", border: "1.8px solid var(--ring)" }} />}
       <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", ...(isDone(task) ? { color: "var(--grey)", textDecoration: "line-through" } : {}) }}>{task.title}</span>
       {HALFWAY[task.status] ? <span className="n-small n-grey">{HALFWAY[task.status]}</span> : null}

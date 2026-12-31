@@ -37,7 +37,7 @@ export function UiTable({ props }: { props: TableProps }) {
           {column}{sort?.col === i ? (sort.dir === 1 ? " ▲" : " ▼") : ""}
         </button>
       </th>)}</tr></thead>
-      <tbody>{rows.map((row, r) => <tr key={r}>{row.map((cell, c) => <td key={c} style={typeof cell === "number" ? { textAlign: "right" } : undefined}>{cellText(cell)}</td>)}</tr>)}</tbody>
+      <tbody>{rows.map((row, r) => <tr key={r}>{row.map((cell, c) => <td key={c} style={typeof cell === "number" ? { textAlign: "end" } : undefined}>{cellText(cell)}</td>)}</tr>)}</tbody>
     </table>
     {!props.rows.length && <p style={{ opacity: 0.7 }}>No rows.</p>}
   </div>;
@@ -86,7 +86,7 @@ export function UiChart({ props }: { props: ChartProps }) {
     <Title text={props.title} />
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} style={{ width: "100%", maxWidth: W, height: "auto" }}>{body}</svg>
     <figcaption style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 12 }}>
-      {legend.map((name, i) => <span key={i}><span aria-hidden style={{ display: "inline-block", width: 10, height: 10, background: PALETTE[i % PALETTE.length], borderRadius: 2, marginRight: 4 }} />{name}</span>)}
+      {legend.map((name, i) => <span key={i}><span aria-hidden style={{ display: "inline-block", width: 10, height: 10, background: PALETTE[i % PALETTE.length], borderRadius: 2, marginInlineEnd: 4 }} />{name}</span>)}
     </figcaption>
     <details style={{ fontSize: 12 }}><summary>Data</summary>
       <UiTable props={{ columns: ["", ...props.series.map((s) => s.name)], rows: props.labels.map((l, i) => [l, ...props.series.map((s) => s.values[i] ?? null)]) }} />
@@ -140,7 +140,7 @@ export function UiProgress({ props }: { props: ProgressProps }) {
     <progress value={done} max={props.items.length} aria-label={`${done} of ${props.items.length} done`} style={{ width: "100%" }} />
     <ul style={{ listStyle: "none", padding: 0, margin: "8px 0 0" }}>
       {props.items.map((item, i) => <li key={i} style={{ opacity: item.status === "done" ? 0.75 : 1, textDecoration: item.status === "done" ? "line-through" : undefined }}>
-        <span aria-hidden style={{ marginRight: 6, color: item.status === "failed" ? "var(--ring-fail)" : undefined }}>{STATUS_ICON[item.status]}</span>
+        <span aria-hidden style={{ marginInlineEnd: 6, color: item.status === "failed" ? "var(--ring-fail)" : undefined }}>{STATUS_ICON[item.status]}</span>
         {item.label}<span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}> ({item.status})</span>
       </li>)}
     </ul>
@@ -202,7 +202,7 @@ export function UiMetrics({ props }: { props: MetricsProps }) {
       {props.items.map((item, i) => <div key={i}>
         <dt style={{ fontSize: 12, opacity: 0.75 }}>{item.label}</dt>
         <dd style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{cellText(item.value)}
-          {item.delta && <span style={{ fontSize: 12, marginLeft: 6, color: item.delta.startsWith("-") ? "var(--ring-fail)" : "var(--t-green)" }}>{item.delta}</span>}
+          {item.delta && <span style={{ fontSize: 12, marginInlineStart: 6, color: item.delta.startsWith("-") ? "var(--ring-fail)" : "var(--t-green)" }}>{item.delta}</span>}
         </dd>
       </div>)}
     </dl>

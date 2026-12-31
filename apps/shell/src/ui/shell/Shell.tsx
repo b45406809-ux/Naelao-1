@@ -2,6 +2,7 @@
 
 // The whole signed-in app: sidebar, one session, search.
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { ActiveSpaceProvider } from "@/lib/active-space-context";
 import { useProductAuth, useSessionCredentials } from "@/lib/auth-provider";
@@ -26,8 +27,8 @@ export function Shell() {
   return (
     <FeedbackProvider><ActiveSpaceProvider productSpaceId={product.space_id} session={session} authHydrated={isHydrated}><PresentationProfileProvider>
       <ShellDataProvider>{(gate) => gate.state === "ready" ? <App /> : gate.state === "error"
-        ? <div className="n-page"><div className="n-page-card"><LogoTile size={40} /><h1>Your Spaces didn&apos;t load</h1><p className="n-lead">{gate.detail}</p>{gate.reference && <small className="n-grey">Ref: {gate.reference}</small>}<Button tone="dark" size="big" onClick={gate.retry}>Try again</Button></div></div>
-        : <div className="n-page" role="status" aria-label="Loading"><span style={{ animation: "n-pulse 1.4s ease-in-out infinite" }}><LogoTile size={52} /></span></div>}</ShellDataProvider>
+        ? <div className="n-page"><div className="n-page-card"><LogoTile size={40} /><h1>{t("gate.spacesFailed")}</h1><p className="n-lead">{gate.detail}</p>{gate.reference && <small className="n-grey">{t("notice.ref", { ref: gate.reference })}</small>}<Button tone="dark" size="big" onClick={gate.retry}>{t("common.tryAgain")}</Button></div></div>
+        : <div className="n-page" role="status" aria-label={t("common.loading")}><span style={{ animation: "n-pulse 1.4s ease-in-out infinite" }}><LogoTile size={52} /></span></div>}</ShellDataProvider>
     </PresentationProfileProvider></ActiveSpaceProvider></FeedbackProvider>);
 }
 

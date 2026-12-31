@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { t } from "@/lib/i18n/translator";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { Button, More, PanelHead, Row, Rows, SearchField } from "../kit";
 import { useShell } from "../shell/ShellData";
@@ -25,6 +26,7 @@ export default function Help({ small }: PanelProps) {
         <Rows>
           {spaceId ? <Row title={wanted ? `Ask the Naelao helper about “${wanted}”` : "Ask the Naelao helper"} sub="Your Space bot answers, using these help pages"><Button size="small" tone="line" onClick={() => { if (wanted) ask(helperQuestion(wanted)); showChat(); }}>Ask</Button></Row> : null}
           <Row title="All help pages" sub="Readable without signing in"><a className="n-btn line small" href={href("docs")} target="_blank" rel="noreferrer">Open</a></Row>
+          <Row title={t("a11y.title")}><a className="n-btn line small" href={href("accessibility")} target="_blank" rel="noreferrer">Open</a></Row>
           {contact ? <Row title="Talk to a person" sub="Tell us what you tried and what happened"><a className="n-btn line small" href={/^(https?:|mailto:)/i.test(contact) ? contact : `mailto:${contact}`}>Write to us</a></Row> : null}
         </Rows>
       </div>

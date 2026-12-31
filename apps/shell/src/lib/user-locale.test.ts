@@ -13,7 +13,7 @@ describe("user locale for the root layout (D22.W10)", () => {
   });
 
   it("falls back to English for an unsupported locale", () => {
-    expect(resolveUserLocale("fr")).toEqual({ locale: "en", dir: "ltr" });
+    expect(resolveUserLocale("de")).toEqual({ locale: "en", dir: "ltr" });
   });
 
   it("names the cookie the layout reads", () => {

@@ -71,7 +71,7 @@ export function Sidebar({ collapsed, onCollapse, onSearch }: { collapsed: boolea
       <IconButton dark icon="plus" label="New session" onClick={() => go("new")} style={{ width: 32, height: 32, margin: "6px 0" }} />
       <button type="button" className="n-rail" aria-label="Search" title="Search" onClick={onSearch}><Icon name="search" /></button>
       <div className="n-side-scroll">
-        <a className={`n-rail ${onSpace ? "on" : ""}`} {...link("tickets")} aria-label={`Space bot, ${spaceLine}`} title="Space bot"><LogoTile size={24} />{waiting > 0 && <i className="n-presence you" style={{ right: 6, bottom: 6 }} />}</a>
+        <a className={`n-rail ${onSpace ? "on" : ""}`} {...link("tickets")} aria-label={`Space bot, ${spaceLine}`} title="Space bot"><LogoTile size={24} />{waiting > 0 && <i className="n-presence you" style={{ insetInlineEnd: 6, bottom: 6 }} />}</a>
         {entries.map((entry) => entry.kind === "bot"
           ? <a key={entry.id} className={`n-rail ${activeBot === entry.id ? "on" : ""}`} {...link(`bots/${entry.id}`)} aria-label={entry.bot.name} title={entry.bot.name}><BotTile id={entry.id} name={entry.bot.name} avatarKey={entry.bot.avatar_key} presence={presence(entry.bot) === "idle" ? undefined : presence(entry.bot)} /></a>
           : <a key={entry.id} className={`n-rail ${activeProject === entry.id ? "on" : ""}`} {...link(`shared-projects/${entry.id}`)} aria-label={entry.project.title} title={entry.project.title}><ProjectTile id={entry.id} /></a>)}
@@ -85,7 +85,7 @@ export function Sidebar({ collapsed, onCollapse, onSearch }: { collapsed: boolea
       <div className="n-side-scroll">
         {spaceBot && row({ id: "space", path: "tickets", on: onSpace, tile: <LogoTile size={24} />, title: "Space bot", sub: spaceLine, expanded: open.space !== false,
           children: <>{latest(spaceBot.id).map(sessionLink)}<a className="quiet" {...link("tickets/new")}><Icon name="plus" /><span>New session</span></a></> })}
-        <div className="n-side-label"><span className="n-caps">Bots &amp; projects</span><span className="n-grey n-small" style={{ marginLeft: 6, marginRight: "auto" }}>{entries.length || ""}</span><IconButton icon="plus" iconSize={14} label="Hire a bot" onClick={() => go("agents/new")} /><IconButton icon="newProject" iconSize={15} label="New project" onClick={() => go("shared-projects/new")} /></div>
+        <div className="n-side-label"><span className="n-caps">Bots &amp; projects</span><span className="n-grey n-small" style={{ marginInlineStart: 6, marginInlineEnd: "auto" }}>{entries.length || ""}</span><IconButton icon="plus" iconSize={14} label="Hire a bot" onClick={() => go("agents/new")} /><IconButton icon="newProject" iconSize={15} label="New project" onClick={() => go("shared-projects/new")} /></div>
         {entries.length === 0 && <button type="button" className="n-btn soft" style={{ justifyContent: "flex-start" }} onClick={() => go("agents/new")}>Hire your first bot</button>}
         {entries.map((entry, index) => {
           if (entry.kind === "project") return row({ id: entry.id, path: `shared-projects/${entry.id}`, on: activeProject === entry.id, tile: <ProjectTile id={entry.id} />, title: entry.project.title, tint: `rgba(var(--c-${botColor(entry.id).name}), .1)`,
@@ -113,7 +113,7 @@ function SpaceCard() {
   if (!space) return null;
   return (
     <div ref={ref} style={{ flex: "none", position: "relative" }}>
-      {open && <div className="n-menu" role="menu" style={{ left: 0, right: 0, bottom: "calc(100% + 6px)", minWidth: 0, maxHeight: "60dvh", overflowY: "auto" }}>
+      {open && <div className="n-menu" role="menu" style={{ insetInline: 0, bottom: "calc(100% + 6px)", minWidth: 0, maxHeight: "60dvh", overflowY: "auto" }}>
         {spaces.map((item) => <button key={item.id} type="button" role="menuitemradio" aria-checked={item.id === space.id} onClick={() => { setOpen(false); if (item.id !== space.id) switchSpace(item.id); }}><LetterAvatar name={item.name} size={22} color={item.id === space.id ? undefined : botColor(item.id).hex} /><span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</span>{item.id === space.id && <Icon name="check" size={14} />}</button>)}
         <hr style={{ border: 0, borderTop: "1px solid var(--line)", margin: 6 }} />
         <button type="button" role="menuitem" onClick={() => jump("spaces")}><Icon name="spaces" />All Spaces</button>

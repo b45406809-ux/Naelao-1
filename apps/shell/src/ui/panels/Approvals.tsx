@@ -54,7 +54,7 @@ export default function Approvals({ spaceId, session, small, rest }: PanelProps)
           <div style={{ flex: "1 1 200px", maxWidth: phone ? undefined : 260, margin: "0 -10px", minWidth: 0 }}>
             {waiting.map((item) => { const who = asker(item), on = item.id === selected?.id; return (
               <React.Fragment key={item.id}>
-                <button type="button" aria-pressed={on} onClick={() => setPicked(on && phone ? null : item.id)} style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: 10, border: 0, borderRadius: 16, textAlign: "left", background: on ? "var(--soft)" : "none" }}>
+                <button type="button" aria-pressed={on} onClick={() => setPicked(on && phone ? null : item.id)} style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: 10, border: 0, borderRadius: 16, textAlign: "start", background: on ? "var(--soft)" : "none" }}>
                   <Face bot={who.bot} name={who.name} />
                   <span style={{ minWidth: 0, flex: 1 }}><strong style={{ display: "block", overflowWrap: "anywhere" }}>{who.place || askTitle(item)}</strong><span className="n-row-sub">{who.here ? "" : `${item.space_name} · `}{askKind(item)}</span></span>
                 </button>

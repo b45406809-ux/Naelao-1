@@ -1,6 +1,9 @@
 "use client";
 
 import * as React from "react";
+import { LANGUAGE_NAMES, SUPPORTED_LOCALES } from "@/lib/i18n/catalog";
+import { t } from "@/lib/i18n/translator";
+import { LOCALE_COOKIE, localeCookie } from "@/lib/user-locale";
 import { getChatRetention, getProductUserBillingStatus, listMyProductInbox, markMyProductInboxNotificationRead, setChatRetention, updateMe, type ChatRetentionDays } from "@/lib/api";
 import { useProductAuth } from "@/lib/auth-provider";
 import { CHAT_RETENTION_OPTIONS, chatRetentionLabel } from "@/lib/member-roles";
@@ -54,6 +57,7 @@ function You({ session }: Scope) {
   const { me, space, manifest, rootId, spaceId, go, href } = useShell();
   const { signOut } = useProductAuth();
   const { busy, error, act } = useAct();
+  const uiLanguage = typeof document === "undefined" ? "" : new RegExp(`(?:^|; )${LOCALE_COOKIE}=([a-z]*)`).exec(document.cookie)?.[1] ?? "";
   const detail = usePresentationProfile(), ids = !detail.filters.includes("identifiers");
   const [name, setName] = React.useState<string | null>(null), [saved, setSaved] = React.useState<{ name?: string; language?: string }>({}), [other, setOther] = React.useState<string | null>(null);
   const shown = saved.name ?? me?.display_name ?? "", language = saved.language ?? me?.preferred_language ?? "";
@@ -67,6 +71,8 @@ function You({ session }: Scope) {
         <Row title="Language bots answer you in"><Select aria-label="Language bots answer you in" style={{ width: "auto", maxWidth: 190 }} value={other !== null ? "other" : language} disabled={busy === "language"} onChange={(event) => event.target.value === "other" ? setOther("") : void setLanguage(event.target.value)}>
           <option value="">Same as I write</option>{[...new Set([...LANGUAGES, ...(language ? [language] : [])])].map((tag) => <option key={tag} value={tag}>{languageName(tag)}</option>)}<option value="other">Another one</option></Select></Row>
         {other !== null ? <form className="n-line" style={{ padding: "10px 0" }} onSubmit={(event) => { event.preventDefault(); void setLanguage(other.trim()); }}><Input autoFocus aria-label="Language code" placeholder="sw-KE" value={other} onChange={(event) => setOther(event.target.value)} style={{ flex: "1 1 120px", width: "auto" }} /><Button type="submit" size="big" tone="dark" disabled={!/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(other.trim())}>Save</Button><Button size="big" onClick={() => setOther(null)}>Cancel</Button></form> : null}
+        <Row title={t("lang.label")} sub={t("lang.partial")}><Select aria-label={t("lang.label")} style={{ width: "auto", maxWidth: 190 }} value={uiLanguage} onChange={(event) => { document.cookie = localeCookie(event.target.value, window.location.protocol === "https:"); window.location.reload(); }}>
+          <option value="">{t("lang.browser")}</option>{SUPPORTED_LOCALES.map((locale) => <option key={locale} value={locale} lang={locale}>{LANGUAGE_NAMES[locale]}</option>)}</Select></Row>
         <Look />
       </Rows>
       <Problem>{error}</Problem>

@@ -42,7 +42,7 @@ export function Composer({ engine, spaceId, session, projectId, placeholder, men
   const chips = pendingUploads.length > 0 || engine.uploading || inspectedElement;
   return (
     <>
-      {offers.length > 0 && <div className="n-menu" role="listbox" aria-label="Mention a bot" style={{ bottom: "calc(100% + 6px)", left: 0 }}>
+      {offers.length > 0 && <div className="n-menu" role="listbox" aria-label="Mention a bot" style={{ bottom: "calc(100% + 6px)", insetInlineStart: 0 }}>
         {offers.map((item, index) => <button key={item.name} type="button" role="option" aria-selected={index === pick} style={index === pick ? { background: "var(--soft)" } : undefined} onPointerDown={(event) => event.preventDefault()} onClick={() => insert(item.name)}><LetterAvatar name={item.name} color={item.color.hex} size={22} />{item.name}</button>)}
       </div>}
       {chips && <div className="n-line">

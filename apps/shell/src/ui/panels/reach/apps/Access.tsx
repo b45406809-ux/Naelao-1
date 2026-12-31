@@ -48,7 +48,7 @@ export function AccessTable({ access, bots }: { access: Access; bots: AccessBot[
       <div style={{ overflowX: "auto" }}>
         <table className="n-table" style={{ width: "auto", minWidth: "100%" }}>
           <thead><tr><th scope="col">App</th>{bots.map((bot) => <th key={bot.id} scope="col" style={{ whiteSpace: "nowrap" }}>{bot.name}</th>)}</tr></thead>
-          <tbody>{access.apps.map((app) => <tr key={app.key}><th scope="row" style={{ position: "sticky", left: 0, background: "var(--card)", borderTop: "1px solid var(--line)", color: "var(--ink)", fontSize: 13 }}>{app.name}</th>{bots.map((bot) => <td key={bot.id}><LevelSelect access={access} app={app} bot={bot} short /></td>)}</tr>)}</tbody>
+          <tbody>{access.apps.map((app) => <tr key={app.key}><th scope="row" style={{ position: "sticky", insetInlineStart: 0, background: "var(--card)", borderTop: "1px solid var(--line)", color: "var(--ink)", fontSize: 13 }}>{app.name}</th>{bots.map((bot) => <td key={bot.id}><LevelSelect access={access} app={app} bot={bot} short /></td>)}</tr>)}</tbody>
         </table>
       </div>
       <p className="n-small n-grey">Yes: reads and changes. Reads: only looks. Asks: checks with you first.</p>

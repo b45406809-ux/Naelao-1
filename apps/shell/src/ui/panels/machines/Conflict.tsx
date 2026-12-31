@@ -65,7 +65,7 @@ function Editor({ spaceId, session, sessionId, agentId, projectId, workerId, con
     await onResolved();
   };
   return (
-    <div className="n-stack" style={{ borderLeft: "1.5px solid var(--line)", paddingLeft: 14 }}>
+    <div className="n-stack" style={{ borderInlineStart: "1.5px solid var(--line)", paddingInlineStart: 14 }}>
       <span><strong style={{ overflowWrap: "anywhere" }}>{conflict.path}{other ? ` and ${other}` : ""}</strong><br /><span className="n-grey">{whyConflict(conflict.reason)}.{other ? " Delete one of the two." : ""}</span></span>
       {data.blocked ? <Note tone="warn">{data.blocked}</Note> : <>
         {data.versions.map((item) => <FileChoice key={item.path} item={item} named={data.versions.length > 1} choice={choices[item.path]} disabled={fixed} onChange={(choice) => setChoices((now) => ({ ...now, [item.path]: choice }))} />)}

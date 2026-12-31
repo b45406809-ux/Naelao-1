@@ -161,7 +161,7 @@ function Sheet({ path, rows, onAsk }: { path: string; rows: string[][]; onAsk: (
                 const on = cell[0] === y && cell[1] === x, key = at(y, x);
                 return (
                   <td key={x} style={{ padding: 0, border: "1px solid var(--line)", background: key in edits ? "rgba(var(--c-green),.12)" : undefined, boxShadow: on ? "inset 0 0 0 2px var(--b-blue)" : undefined }}>
-                    <button type="button" aria-label={`${key}: ${edits[key] ?? row[x] ?? "empty"}`} onClick={() => setCell([y, x])} style={{ display: "block", width: "100%", minWidth: 72, minHeight: 32, maxWidth: 320, padding: "6px 10px", border: 0, background: "none", color: "inherit", textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: y === 0 ? 600 : 400 }}>{edits[key] ?? row[x] ?? ""}</button>
+                    <button type="button" aria-label={`${key}: ${edits[key] ?? row[x] ?? "empty"}`} onClick={() => setCell([y, x])} style={{ display: "block", width: "100%", minWidth: 72, minHeight: 32, maxWidth: 320, padding: "6px 10px", border: 0, background: "none", color: "inherit", textAlign: "start", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: y === 0 ? 600 : 400 }}>{edits[key] ?? row[x] ?? ""}</button>
                   </td>
                 );
               })}

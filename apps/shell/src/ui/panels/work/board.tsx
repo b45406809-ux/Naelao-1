@@ -61,11 +61,11 @@ export function CrewTable({ limit }: { limit?: number }) {
   if (!crew.length) return <Blank title="No bots yet" action={<Button tone="dark" onClick={() => go("agents/new")}>Hire your first bot</Button>}>Describe a job and Naelao sets the bot up.</Blank>;
   return (
     <><div className="n-rows">{crew.slice(0, limit).map((row) => (
-      <button key={row.bot.id} type="button" onClick={() => open(row)} style={{ width: "100%", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 12px", minHeight: 54, padding: "9px 0", border: 0, borderTop: "1px solid var(--line)", background: "none", textAlign: "left" }}>
+      <button key={row.bot.id} type="button" onClick={() => open(row)} style={{ width: "100%", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 12px", minHeight: 54, padding: "9px 0", border: 0, borderTop: "1px solid var(--line)", background: "none", textAlign: "start" }}>
         <Face bot={row.bot} /><strong style={{ flex: "0 0 70px", fontSize: 14, overflowWrap: "anywhere" }}>{row.bot.name}</strong>
         <span style={{ flex: "1 1 60px", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.doing}</span>
         {row.progress > 0 ? <span style={{ flex: "none", width: 90 }}><Bar value={row.progress} color={botAccent(row.bot.id, row.bot.avatar_key).hex} /></span> : null}
-        <strong style={{ flex: "none", width: 74, marginLeft: "auto", textAlign: "right", fontSize: 12, color: STATE_COLOR[row.state] }}>{STATE_LABEL[row.state]}</strong>
+        <strong style={{ flex: "none", width: 74, marginInlineStart: "auto", textAlign: "end", fontSize: 12, color: STATE_COLOR[row.state] }}>{STATE_LABEL[row.state]}</strong>
       </button>))}</div>
       {limit && crew.length > limit ? <Button size="small" className="n-grey" style={{ alignSelf: "flex-start" }} onClick={() => go("bots")}>All {crew.length} bots</Button> : null}</>);
 }
@@ -80,7 +80,7 @@ export function ComingUp({ spaceId, session, small }: Scope & { small: boolean }
   if (!next.length) return <>{head}{small ? <SoftLines><span className="n-grey">Nothing is planned.</span><Button size="small" tone="line" style={{ alignSelf: "flex-start" }} onClick={() => go("schedules")}>Plan something</Button></SoftLines>
     : <Blank title="Nothing is planned" action={<Button tone="dark" onClick={() => go("schedules")}>Plan something</Button>}>Work that bots do by themselves shows up here before it runs.</Blank>}</>;
   if (small) return <>{head}<SoftLines>{next.slice(0, 4).map((job) => { const bot = botById(job.project_id); return <SoftLine key={job.id} end={whenNext(job.next_run_at!)} onOpen={() => go(`schedules/${job.id}`)}>{job.name || job.goal || (bot ? `${nameOf(bot)} works` : "Planned work")}</SoftLine>; })}</SoftLines></>;
-  return <>{head}<div style={{ marginTop: 12 }}><Rows>{next.slice(0, 30).map((job) => { const bot = botById(job.project_id); return <Row key={job.id} lead={<Face bot={bot} name={job.name} />} title={job.name || "Planned work"} sub={bot ? nameOf(bot) : undefined} onOpen={() => go(`schedules/${job.id}`)}><span className="n-grey" style={{ marginRight: 4 }}>{whenNext(job.next_run_at!)}</span></Row>; })}</Rows></div></>;
+  return <>{head}<div style={{ marginTop: 12 }}><Rows>{next.slice(0, 30).map((job) => { const bot = botById(job.project_id); return <Row key={job.id} lead={<Face bot={bot} name={job.name} />} title={job.name || "Planned work"} sub={bot ? nameOf(bot) : undefined} onOpen={() => go(`schedules/${job.id}`)}><span className="n-grey" style={{ marginInlineEnd: 4 }}>{whenNext(job.next_run_at!)}</span></Row>; })}</Rows></div></>;
 }
 
 export function WorkedWhen({ small }: { small: boolean }) {

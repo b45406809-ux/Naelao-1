@@ -79,7 +79,7 @@ export default function Analytics({ spaceId, session, small, rest }: PanelProps)
         <div key={item.key} title={`${item.runs} runs, ${item.failed} failed`} style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 42 }}>
           <Face bot={botOf(item.bot_id)} name={item.label} size={24} /><span style={{ flex: "0 1 90px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.label}</span>
           <span style={{ flex: "1 1 60px" }}><Bar value={item.credits / most * 100} color={tint(colors.get(item.key) ?? "slate")} /></span>
-          <span style={{ whiteSpace: "nowrap" }}>{item.credits.toLocaleString()} <span className="n-grey">credits</span></span><span className="n-grey" style={{ flex: "0 0 40px", textAlign: "right" }}>{percent(item.success_rate)}</span>
+          <span style={{ whiteSpace: "nowrap" }}>{item.credits.toLocaleString()} <span className="n-grey">credits</span></span><span className="n-grey" style={{ flex: "0 0 40px", textAlign: "end" }}>{percent(item.success_rate)}</span>
         </div>))}</div></> : null}
       <Sub title="Your decisions" />
       {decisions ? <>{decisions.approved + decisions.declined + decisions.expired ? <Split label={`${decisions.approved} approved, ${decisions.declined} skipped, ${decisions.expired} expired`} whole={decisions.approved + decisions.declined + decisions.expired} parts={[{ id: "yes", color: "green", value: decisions.approved, title: "Approved" }, { id: "no", color: "orange", value: decisions.declined, title: "Skipped" }, { id: "late", color: "slate", value: decisions.expired, title: "Expired" }]} /> : null}

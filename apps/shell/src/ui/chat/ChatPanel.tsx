@@ -2,20 +2,20 @@
 
 // The chat side of every session. The engine does the work; this draws it.
 
+import { LiveStatus, ProblemNote, SendNotices } from "./SystemNotices";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { compactSession, deleteAssistantMemory, getAssistantMemory, getContextUsage, type Message, type SessionCredentials } from "@/lib/api";
 import type { MemoryFact } from "@/lib/api/spaces";
 import { botColor } from "@/lib/bot-color";
 import { useRowWindow } from "@/lib/row-window";
-import { splitErrorRef } from "@/lib/user-facing-errors";
 import { LetterAvatar } from "../avatar";
 import { Bar, Button, IconButton, Note, Ring, TextArea, plainError, useFeedback, useIsPhone, type MenuItem } from "../kit";
 import { AppCard, ConnectCard, FileCard, HandoffCard, LimitDialog, OpenReviews, RequestCard, ReviewCard, Sources, UnfinishedCard, requestOf, useCopy, type AppCardView } from "./cards";
 import { Composer } from "./Composer";
 import { ChatFilesContext, UiImage } from "./GenerativeUi";
 import { highlightMentions, splitMentionText, type MentionTarget } from "./mentions";
-import { authorLabel, liveStepStatus, splitSentPictures } from "./message-helpers";
+import { authorLabel, splitSentPictures } from "./message-helpers";
 import { RevealText } from "./RevealText";
 import { SavedSteps, Steps } from "./Steps";
 import { rememberOfflineChat } from "@/lib/offline-chats";
@@ -149,8 +149,6 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
       </MessageRow>);
   }
   const shown = rowsWindow.slice(rows);
-  const problem = engine.error ? splitErrorRef(engine.error) : null;
-  const guarded = engine.error === "destructive_mutation_denied" ? "Blocked for safety. This needs your OK for exactly this item first. Nothing was changed." : engine.error === "egress_dlp_blocked" ? "Blocked for safety. The message held protected details, so nothing was sent." : null;
 
   const headItems = <>{engine.temporary && <span>Not remembered</span>}{messages[0] && new Date(messages[0].created_at).toDateString() === today && !engine.temporary && <span>Today</span>}
     {head}{engine.chatSessionId && <IconButton small icon="phone" label={call.on ? "End the call" : `Call ${lead.name}`} aria-pressed={call.on} onClick={call.on ? call.end : call.start} />}</>;
@@ -177,18 +175,15 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
           {engine.isLoading && (engine.streamingContent
             ? <MessageRow face={lead.face} name={lead.name}><div className="n-bubble" dir="auto"><RevealText text={engine.streamingContent} animate markdown onAction={engine.handleWidgetAction} /></div>{engine.liveActivity.length > 0 && <Steps steps={engine.liveActivity} live />}</MessageRow>
             : engine.liveActivity.length > 0 ? <MessageRow face={lead.face} name={lead.name}><Steps steps={engine.liveActivity} live /></MessageRow> : null)}
-          {engine.isLoading && <span className="n-status" data-testid="chat-live-status"><Ring state={engine.retryStatus || engine.projectQueued ? "waiting" : "running"} />{engine.retryStatus ? `The connection dropped. Trying again (${engine.retryStatus.attempt} of ${engine.retryStatus.max})` : engine.projectQueued ? "Waiting for a turn. Other replies are still running." : `${lead.name} ${liveStepStatus(engine.planSteps.map((step) => step.label))}`}</span>}
-          {engine.selfHealStatus && <span className="n-status"><Ring state="waiting" />{engine.selfHealStatus.mode === "fixing" ? `${lead.name} hit a snag and is trying another way (${engine.selfHealStatus.attempt} of ${engine.selfHealStatus.max})` : `${lead.name} tries again as soon as there is room (${engine.selfHealStatus.attempt} of ${engine.selfHealStatus.max})`}</span>}
+          <LiveStatus engine={engine} bot={lead.name} />
           {engine.interrupted && engine.chatSessionId && !engine.isLoading && <UnfinishedCard spaceId={spaceId} session={session} sessionId={engine.chatSessionId} run={engine.interrupted} onContinued={engine.onInterruptedContinued} onDismissed={engine.onInterruptedDismissed} />}
-          {problem && <Note tone={guarded ? "warn" : "bad"}>{guarded ?? problem.text}{problem.ref && !guarded && <small data-testid="error-ref" className="n-grey" style={{ display: "block" }}>Ref: {problem.ref}</small>}{supportContact && /credit|subscri|quota|402/.test(engine.error!) && <> <a className="n-link" href={supportContact}>Contact support</a></>}</Note>}
+          <ProblemNote error={engine.error} supportContact={supportContact} />
           {engine.unattachedApprovals.map((item) => <RequestCard key={item.id} spaceId={spaceId} session={session} request={requestOf(item)} who={lead.name} onDone={(resume) => engine.approvalAnswered(item.id, resume)} />)}
         </div>
         <div className="n-compose-wrap">
           {engine.chatSessionId && <ContextStrip spaceId={spaceId} session={session} sessionId={engine.chatSessionId} model={engine.model.selected} turn={engine.messages.length} />}
           {!shared && !engine.temporary && <Remembered spaceId={spaceId} session={session} running={engine.isLoading} />}
-          {engine.queued.length > 0 && <span className="n-status">{engine.queued.length === 1 ? "1 message goes" : `${engine.queued.length} messages go`} out when {lead.name} is done.<button type="button" className="n-link" onClick={engine.clearQueued}>Clear</button></span>}
-          {engine.unsent.map((entry) => <span key={entry.id} className="n-status" role="status" data-testid="unsent-message"><span dir="auto" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{entry.runDispatched ? "Not confirmed" : "Not sent"}: {entry.text || "your files"}</span><button type="button" className="n-link" disabled={engine.isLoading} onClick={() => engine.retrySend(entry.id)}>Retry</button><button type="button" className="n-link" onClick={() => engine.discardSend(entry.id)}>Discard</button></span>)}
-          {engine.uploadNotice && <span className="n-status" role="status"><span>{engine.uploadNotice}</span><button type="button" className="n-link" onClick={() => engine.setUploadNotice(null)}>OK</button></span>}
+          <SendNotices engine={engine} bot={lead.name} />
           {engine.backgroundNotice && <span className="n-status">{engine.backgroundNotice}</span>}
           <Composer engine={engine} spaceId={spaceId} session={session} projectId={projectId} placeholder={placeholder} mentions={mentions}
             menu={[!shared && messages.length === 0 && { label: engine.temporary ? "Remember this chat" : "Don't remember this chat", icon: "memory", onSelect: () => engine.setTemporary(!engine.temporary) }, ...menu]} />

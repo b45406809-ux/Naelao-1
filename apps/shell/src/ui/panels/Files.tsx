@@ -149,7 +149,7 @@ const LINE: React.CSSProperties = { display: "block", height: 4, borderRadius: 2
 function Tile({ title, sub, kind, onOpen }: { title: string; sub: string; kind: ReturnType<typeof fileKind> | "folder"; onOpen: () => void }) {
   const page = { width: 58, height: 74, padding: 9, borderRadius: 6, background: "var(--card)", border: "1px solid var(--line)", display: "flex", flexDirection: "column", gap: 6 } as const;
   return (
-    <button type="button" onClick={onOpen} title={title} style={{ border: 0, padding: 0, background: "none", color: "inherit", textAlign: "left", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+    <button type="button" onClick={onOpen} title={title} style={{ border: 0, padding: 0, background: "none", color: "inherit", textAlign: "start", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
       <span aria-hidden="true" style={{ height: 100, marginBottom: 4, borderRadius: 14, background: "var(--soft)", display: "grid", placeItems: "center", overflow: "hidden" }}>
         {kind === "doc" || kind === "page" ? <span style={page}><i style={{ ...LINE, width: "70%", background: kind === "doc" ? "var(--b-blue)" : "var(--b-purple)" }} />{[100, 100, 85, 100, 60].map((width, index) => <i key={index} style={{ ...LINE, width: `${width}%` }} />)}</span>
           : kind === "sheet" ? <span style={{ ...page, width: 84, height: 62, padding: 0, gap: 0, overflow: "hidden", display: "grid", gridTemplate: "repeat(5, 1fr) / repeat(4, 1fr)" }}>{Array.from({ length: 20 }, (_, index) => <i key={index} style={{ background: index < 4 ? "var(--b-green)" : undefined, borderRight: "1px solid var(--line)", borderBottom: "1px solid var(--line)" }} />)}</span>

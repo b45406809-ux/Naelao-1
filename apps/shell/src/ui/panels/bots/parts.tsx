@@ -75,7 +75,7 @@ export function NumberRow({ title, sub, value, max = 1_000_000, unit, disabled, 
   };
   return (
     <Row title={title} sub={sub}>
-      <Input inputMode="numeric" value={draft} disabled={disabled} placeholder="No limit" aria-label={`${title}, ${unit}`} style={{ width: 104, textAlign: "right" }}
+      <Input inputMode="numeric" value={draft} disabled={disabled} placeholder="No limit" aria-label={`${title}, ${unit}`} style={{ width: 104, textAlign: "end" }}
         onChange={(event) => setDraft(event.target.value.replace(/\D/g, ""))} onBlur={save} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
     </Row>
   );

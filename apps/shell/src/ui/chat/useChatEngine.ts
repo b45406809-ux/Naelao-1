@@ -3,6 +3,7 @@
 // The chat engine: everything a conversation does (history, sending, queueing, streaming, retry and
 // self-heal, approvals and questions, uploads, model and effort) with no markup. ChatPanel draws it.
 
+import { currentLocale, t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { watchGroupChat } from "@/lib/realtime";
 import { mergeNewest } from "@/lib/group-refresh";
@@ -201,7 +202,7 @@ export function useChatEngine({
         const before = selectedModel;
         void setBotModel(spaceId, projectId, model, session).catch((err) => {
           setSelectedModel(before);
-          setError(userFacingErrorMessage(err, undefined, "The model was not changed."));
+          setError(userFacingErrorMessage(err, undefined, t("model.notChanged")));
         });
       } else {
         setModelIsExplicit(true);
@@ -358,7 +359,7 @@ export function useChatEngine({
         // refreshInterrupted. The standing offer is still open server-side either way, so this
         // isn't lost — just surfaced plainly instead of retried silently forever.
         setSelfHealStatus(null);
-        setError(userFacingErrorMessage(err, undefined, "Couldn't continue automatically."));
+        setError(userFacingErrorMessage(err, undefined, t("run.continueFailed")));
       }
     },
     [spaceId, session, sessionKey]
@@ -490,14 +491,14 @@ export function useChatEngine({
       quotaRetryAttemptsRef.current = MAX_QUOTA_RETRY_ATTEMPTS;
       setSelfHealStatus(null);
       setInterrupted((prev) =>
-        prev ? { ...prev, failure_kind: "user_cancelled", reason: "Retry stopped by you." } : prev
+        prev ? { ...prev, failure_kind: "user_cancelled", reason: t("run.stoppedByYou") } : prev
       );
       if (!interrupted) {
         // Nothing was in local state yet (e.g. the very first waiting cycle) — fetch the real
         // record so the card has real context instead of nothing to show.
         void getInterruptedRun(spaceId, sid, session)
           .then((got) => {
-            if (got) setInterrupted({ ...got, failure_kind: "user_cancelled", reason: "Retry stopped by you." });
+            if (got) setInterrupted({ ...got, failure_kind: "user_cancelled", reason: t("run.stoppedByYou") });
           })
           .catch(() => {});
       }
@@ -566,7 +567,7 @@ export function useChatEngine({
           }
         }
       } catch (err) {
-        if (!cancelled) setError(userFacingErrorMessage(err, undefined, "Failed to connect"));
+        if (!cancelled) setError(userFacingErrorMessage(err, undefined, t("connect.failed")));
       } finally {
         if (!cancelled) setInitializing(false);
       }
@@ -701,7 +702,7 @@ export function useChatEngine({
           // Leaving storeActiveRunId in place lets the reattach-on-mount effect pick it back up on
           // the next reload/interaction (item 119's durable-run machinery). A soft, gray notice
           // instead of a red error, since nothing has actually gone wrong.
-          setBackgroundNotice("Still working on this in the background — reopen this conversation to check on it.");
+          setBackgroundNotice(t("run.background"));
           return;
         }
         inFlight = true;
@@ -745,9 +746,9 @@ export function useChatEngine({
           } else if (run.status === "failed" || run.status === "cancelled") {
             if (!isUserStoppedError(run.error)) {
               if (run.error_code && BILLING_ERROR_CODES.has(run.error_code)) {
-                setBillingWall({ code: run.error_code, message: run.error ?? "Your usage limit has been reached. Check your Space plan or wait for the quota reset." });
+                setBillingWall({ code: run.error_code, message: (currentLocale() === "en" ? run.error : null) ?? t("run.limit") });
               } else {
-                setError(userFacingErrorMessage(run.error, run.error_code, "The agent run failed"));
+                setError(userFacingErrorMessage(run.error, run.error_code, t("run.failed")));
               }
             }
             // The run left a checkpoint; show the offer to continue it rather than only an error
@@ -763,7 +764,7 @@ export function useChatEngine({
                 ...prev,
                 {
                   id: `msg_${Date.now()}`, role: "assistant",
-                  content: "Something else went wrong finishing this — but it also asked to run something that needs your approval first:",
+                  content: t("run.approvalFirst"),
                   created_at: new Date().toISOString(),
                   deferredApprovals: deferred,
                 },
@@ -782,11 +783,11 @@ export function useChatEngine({
               // status after bounded retries. Keep its id so the mount-time reattach path can
               // recover it after the service returns; dropping it would strand a successful run
               // behind a generic error and make a user repeat work that may already have run.
-              setBackgroundNotice("Couldn't confirm the run status. It may still be working; reopen this conversation to check.");
+              setBackgroundNotice(t("run.unconfirmed"));
             } else {
               setStreamingContent("");
               clearActiveRunId(spaceId, sessionKey);
-              setError(userFacingErrorMessage(err, undefined, "Polling failed"));
+              setError(userFacingErrorMessage(err, undefined, t("run.pollFailed")));
             }
           }
         } finally {
@@ -873,7 +874,7 @@ export function useChatEngine({
                 ...prev,
                 {
                   id: `msg_${Date.now()}`, role: "assistant",
-                  content: "Something else went wrong finishing this — but it also asked to run something that needs your approval first:",
+                  content: t("run.approvalFirst"),
                   created_at: new Date().toISOString(),
                   deferredApprovals: deferred,
                 },
@@ -887,7 +888,7 @@ export function useChatEngine({
             setIsLoading(false);
             setLiveActivity([]);
             clearActiveRunId(spaceId, sessionKey);
-            setError(userFacingErrorMessage(data.message, data.error_code, "The agent run failed"));
+            setError(userFacingErrorMessage(data.message, data.error_code, t("run.failed")));
           }
         } catch {
           // malformed SSE chunk — ignore
@@ -974,7 +975,7 @@ export function useChatEngine({
           attachToRun(chatSessionId, resumed_run_id);
         } else watchForResume(call.call_id, messageId);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "The app's result could not be sent to the bot.");
+        setError(err instanceof Error ? err.message : t("run.appResult"));
       }
     })();
   }, [spaceId, chatSessionId, sessionKey, session, attachToRun, watchForResume]);
@@ -1175,8 +1176,8 @@ export function useChatEngine({
         setProjectQueued(false);
         setMessages(await getMessages(spaceId, sid, session));
       } catch (err) {
-        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? "Failed to get a bot reply" : "Failed to send message");
-        if (!asked.stopped) setError(posted ? `Message sent. ${detail}` : detail);
+        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? t("send.noReply") : t("send.failed"));
+        if (!asked.stopped) setError(posted ? t("send.sent", { detail }) : detail);
         if (!posted) { failed(err, detail); setMessages((prev) => prev.filter((m) => m.id !== optimistic.id)); }
       }
       projectAskRef.current = null;
@@ -1196,12 +1197,12 @@ export function useChatEngine({
         outbox.remove(entry.id);
         const result = await mentionRun(spaceId, sid, { text: trimmed, project_id: group.rootProjectId ?? projectId, thread_id: threadId }, session);
         const outcome = groupMentionOutcome(result.dispatched);
-        if (result.chain_limit_reached) setBackgroundNotice("The bots stopped replying to each other: the limit for one message was reached.");
+        if (result.chain_limit_reached) setBackgroundNotice(t("bots.limit"));
         else if (outcome.notice) setBackgroundNotice(outcome.notice);
         if (outcome.error) setError(outcome.error);
       } catch (err) {
-        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? "Failed to get a bot reply" : "Failed to send message");
-        setError(posted ? `Message sent. ${detail}` : detail);
+        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? t("send.noReply") : t("send.failed"));
+        setError(posted ? t("send.sent", { detail }) : detail);
         if (!posted) failed(err, detail);
       }
       try {
@@ -1223,7 +1224,7 @@ export function useChatEngine({
         setMessages(await getMessages(spaceId, sid, session));
         setBackgroundNotice(groupOnlyNotice(mentionNames ?? []));
       } catch (err) {
-        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message");
+        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, t("send.failed"));
         setError(detail);
         if (outbox.get(entry.id)) failed(err, detail);
       }
@@ -1280,9 +1281,9 @@ export function useChatEngine({
       if (err instanceof ApiError && err.errorCode && BILLING_ERROR_CODES.has(err.errorCode)) {
         setBillingWall({ code: err.errorCode, message: err.message });
       } else {
-        setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
+        setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, t("send.failed")));
       }
-      failed(err, userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
+      failed(err, userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, t("send.failed")));
     }
     } finally {
       release();
@@ -1411,9 +1412,9 @@ export function useChatEngine({
         const step = resumeStep(entry, { answered, running, manual });
         if (step === "drop") { outbox.remove(id); if (answered) setMessages(history!); return; }
         if (step === "wait") { later(); return; }
-        if (step === "ask") { outbox.patch(id, { error: "Your message was saved, but we couldn't confirm the bot started. Retry only if no reply comes." }); return; }
+        if (step === "ask") { outbox.patch(id, { error: t("send.savedUnconfirmed") }); return; }
       } catch (err) {
-        outbox.patch(id, { error: userFacingErrorMessage(err, undefined, "Failed to send message") });
+        outbox.patch(id, { error: userFacingErrorMessage(err, undefined, t("send.failed")) });
         return;
       }
     }
@@ -1520,7 +1521,7 @@ export function useChatEngine({
       setMessages((current) => current[0]?.id === first ? [...older, ...current] : current);
       if (older.length < MESSAGE_PAGE) setHistoryStart(sid);
     } catch (err) {
-      setError(userFacingErrorMessage(err, undefined, "Couldn't load earlier messages."));
+      setError(userFacingErrorMessage(err, undefined, t("history.failed")));
     } finally {
       setLoadingEarlier(false);
     }
@@ -1548,7 +1549,7 @@ export function useChatEngine({
   const [uploading, setUploading] = React.useState(false);
   const attachFiles = React.useCallback(async (files: File[]) => {
     if (files.length === 0) return;
-    if (pendingUploads.length + files.length > 6) { setUploadNotice("Attach at most 6 files to one message."); return; }
+    if (pendingUploads.length + files.length > 6) { setUploadNotice(t("upload.tooMany")); return; }
     setUploading(true);
     setUploadNotice(null);
     try {
@@ -1556,7 +1557,7 @@ export function useChatEngine({
       const uploaded = await uploadChatFiles(spaceId, sid, files, session, projectId ?? undefined);
       setPendingUploads((current) => [...current, ...uploaded]);
     } catch {
-      setUploadNotice("That file didn't upload. Try again.");
+      setUploadNotice(t("upload.failed"));
     } finally {
       setUploading(false);
     }
