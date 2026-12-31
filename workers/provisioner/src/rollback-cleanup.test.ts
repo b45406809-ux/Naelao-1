@@ -5,8 +5,11 @@ describe("provision rollback cleanup isolation", () => {
   it("continues through independent stores when an earlier cleanup fails", async () => {
     const scheduledCleanup = vi.fn(async () => { throw new Error("D1 temporarily unavailable"); });
     const statusUpdate = vi.fn(async () => ({ meta: { changes: 1 } }));
-    const prepare = vi.fn((sql: string) => ({ bind: () => ({
-      run: sql.startsWith("DELETE FROM scheduled_jobs") ? scheduledCleanup : statusUpdate,
+    const recorded: unknown[] = [];
+    const prepare = vi.fn((sql: string) => ({ bind: (...args: unknown[]) => ({
+      run: sql.startsWith("DELETE FROM scheduled_jobs") ? scheduledCleanup
+        : sql.startsWith("INSERT INTO provisioner_cleanup_outbox") ? async () => { recorded.push(args[2]); return { meta: { changes: 1 } }; }
+          : statusUpdate,
     }) }));
     const portalDelete = vi.fn(async () => { throw new Error("KV unavailable"); });
     const spaceCacheDelete = vi.fn(async () => undefined);
@@ -36,5 +39,6 @@ describe("provision rollback cleanup isolation", () => {
     ]);
     expect(statusUpdate).toHaveBeenCalledOnce();
     expect(spaceCacheDelete).toHaveBeenCalledOnce();
+    expect(recorded).toEqual(["r2_prefixes", "portal", "scheduled_jobs"]);
   });
 });

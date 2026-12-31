@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0370_environment_jobs",
+  "requiredSchemaVersion": "0371_provisioner_cleanup_outbox",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1483,6 +1483,10 @@
     {
       "filename": "0370_environment_jobs.sql",
       "sha256": "1c65d131fd0a08535e8a36aa8c086187eb6282f43f07481b66c91500eca6426f"
+    },
+    {
+      "filename": "0371_provisioner_cleanup_outbox.sql",
+      "sha256": "2620b78fefeeccbe7db1a7f4fec690a8b36d383df82c1b575cc24d8831fcb886"
     }
   ]
 }

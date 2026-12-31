@@ -4333,12 +4333,14 @@ const handleSpaceMembers = async (c: Context<{ Bindings: Env }>) => {
   // The provisioner seeds the creator's owner membership (step 5c) BEFORE it flips the Space to
   // 'active', so a POST must also be accepted while the Space is 'provisioning'. Everything else
   // (reads, role changes, removals) still requires an active Space and tenant.
-  const allowProvisioning = c.req.method === "POST";
+  // D21-06: provisioning rollback removes that owner row again while the Space is 'provisioning' or 'error'.
+  const allowProvisioning = c.req.method === "POST" || c.req.method === "DELETE";
+  const allowFailed = c.req.method === "DELETE";
   let activeSpace: { id: string } | null;
   try {
     activeSpace = await c.env.PLATFORM_DB.prepare(`SELECT s.id FROM spaces s JOIN orgs o ON o.id=s.tenant_id
-      WHERE s.id=? AND s.tenant_id=? AND (s.status='active' OR (?=1 AND s.status='provisioning')) AND o.status='active'`)
-      .bind(spaceId, tenantId, allowProvisioning ? 1 : 0).first<{ id: string }>();
+      WHERE s.id=? AND s.tenant_id=? AND (s.status='active' OR (?=1 AND s.status='provisioning') OR (?=1 AND s.status='error')) AND o.status='active'`)
+      .bind(spaceId, tenantId, allowProvisioning ? 1 : 0, allowFailed ? 1 : 0).first<{ id: string }>();
   } catch {
     return c.json({ error_code: "tenant_status_unavailable" }, 503);
   }
