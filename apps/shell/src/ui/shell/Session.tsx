@@ -5,6 +5,8 @@
 import { t } from "@/lib/i18n/translator";
 import { t as st } from "@/lib/i18n/screens/shell";
 import * as React from "react";
+import { useLiveTick } from "../live";
+import { notifyBotListChanged } from "@/lib/bot-list-events";
 import { createThread, listAgentDefinitions, listProjects, listThreads, setBotPaused, getThread, type Message, type Project, type ThreadSummary } from "@/lib/api";
 import { listSharedMembers, type SharedMember, type SharedProject } from "@/lib/api/shared-projects";
 import { botColor } from "@/lib/bot-color";
@@ -209,7 +211,18 @@ interface Strip { key: string; label: string; path: string; on: boolean }
 function SessionFrame({ engine, canvas, title, status, icon, strip, newPath, extra, chat, note, panelProps, startOn, href }: { engine: ReturnType<typeof useChatEngine>; canvas: ReturnType<typeof useCanvas>; title: string; status: string; icon: React.ReactNode; strip: Strip[]; newPath?: string; extra?: React.ReactNode; chat: (open: (id: PanelId) => void) => React.ReactNode; note?: React.ReactNode; panelProps: Pick<PanelProps, "bot" | "project" | "thread" | "rest">; startOn: "chat" | "canvas"; href: (path: string) => string }) {
   const { spaceId, session, go } = useShell();
   const phone = useIsPhone();
+  const { me, reloadThreads, reloadProjects, reloadApprovals } = useShell();
   const [view, setView] = React.useState(startOn);
+  // Whether the reply now running did anything besides talk.
+  const did = React.useRef(false);
+  if (engine.isLoading && engine.planSteps.length > 0) did.current = true;
+  const [worked, setWorked] = React.useState(0);
+  const live = useLiveTick({ replying: engine.isLoading, shown: !phone || view === "canvas", onReplyEnd: () => {
+    reloadThreads(); reloadProjects(); reloadApprovals();
+    if (me) notifyBotListChanged({ spaceId, viewerId: session.endUserId });
+    if (did.current) setWorked((n) => n + 1);
+    did.current = false;
+  } });
   const now = React.useRef({ engine, canvas });
   now.current = { engine, canvas };
   const tools = React.useMemo<SessionTools>(() => ({
@@ -235,7 +248,7 @@ function SessionFrame({ engine, canvas, title, status, icon, strip, newPath, ext
         {extra}<CanvasControls canvas={canvas} />
       </header>
       {note && <div style={{ padding: "0 8px" }}>{note}</div>}
-      <Canvas canvas={canvas} chat={chat(tools.openPanel)} panelProps={props} view={view} />
+      <Canvas canvas={canvas} chat={chat(tools.openPanel)} panelProps={props} view={view} live={live} worked={worked} />
       <PhoneBar canvas={canvas} view={view} setView={setView} waiting={engine.unattachedApprovals.length > 0} />
     </SessionProviders>
   );

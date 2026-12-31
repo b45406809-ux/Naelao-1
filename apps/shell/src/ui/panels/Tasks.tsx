@@ -31,7 +31,7 @@ export default function Tasks({ spaceId, session, bot, project, small }: PanelPr
     if (!scope) return { tasks: [], next: null };
     const page = await listDurableTasks(spaceId, session, scope);
     return { tasks: page.tasks, next: page.has_more ? page.next_cursor : null };
-  }, [spaceId, key]);
+  }, [spaceId, key], { merge: (shown, fresh) => ({ tasks: mergeTasks(shown.tasks, fresh.tasks), next: shown.next }) });
   const tasks = data?.tasks ?? [];
   const active = engine.isLoading || tasks.some((task) => isActive(task.status));
   React.useEffect(() => {

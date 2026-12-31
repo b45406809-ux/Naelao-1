@@ -14,10 +14,10 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
 | W6 | 54 | 33 | 20 | 0 | 0 | 1 | 61% |
-| W7 | 27 | 19 | 6 | 2 | 0 | 0 | 70% |
-| W8 | 19 | 16 | 2 | 1 | 0 | 0 | 84% |
+| W7 | 27 | 20 | 6 | 1 | 0 | 0 | 74% |
+| W8 | 19 | 17 | 2 | 0 | 0 | 0 | 89% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 176 | 73 | 8 | 0 | 61 | 55% |
+| **All** | 318 | 178 | 73 | 6 | 0 | 61 | 56% |
 
 ## W1
 
@@ -328,7 +328,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D23-03 | D23 | 6181 | Link checker plus banned-phrase lint in CI. |  | closed |  |
 | D23-04 | D23 | 6182 | Capability mapping attributes plus a register check. |  | closed | Capability status test. |
 | D23-05 | D23 | 6183 | Contact form → dogfood bot with Turnstile (depends on D12 widget) | D12 | blocked | owner Turnstile keys |
-| D23-06 | D23 | 6184 | Privacy and terms pages (Blocked |  | blocked | owner legal text |
+| D23-06 | D23 | 6184 | Privacy and terms pages (Blocked |  | done | `sites/naelao-com/privacy.html` and `terms.html` are linked from the site and pass the site lint and head tests; the owner approved the wording 2026-12-31. Not reviewed by a lawyer, and the pages say so. Not on production. |
 | D24-01 | D24 | 6285 | client-sdk request core (encoding, timeout, retries, errors) plus tests. |  | closed | client-sdk core 10/10 |
 | D24-02 | D24 | 6286 | SDK↔routes.json contract test. |  | closed | routes gate |
 | D24-03 | D24 | 6287 | Bot/chat naming with deprecated aliases. |  | closed | chats create/messages/send; sessions and messages deprecated; types checked. Ruling: spaces keeps its name. |
@@ -358,9 +358,9 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D21-05 | D21 | 6081 | Router `index.test.ts` |  | closed | 2026-12-31: claims matrix and 50k path fuzz; 89% lines with an 85% floor in CI. Fixed an encoded-path login rate-limit bypass |
 | D21-06 | D21 | 6082 | Provisioner |  | closed | 2026-12-31: rollback through an outbox, failure injected at every outbound call, receipt in audit_log. Tests use node:sqlite, not miniflare D1 |
 | D21-07 | D21 | 6083 | Migration lint |  | closed | 2026-12-31: lint and schema hash in CI; later migrations are applied on a staging schema snapshot and compared with a fresh build |
-| D21-08 | D21 | 6084 | Rulings for each undeployed worker (security-gateway, admin, sweeper, synthetics, threads, assistant, modal-ho |  | closed | 2026-12-31: rulings in the implementation queue. Deleting assistant and connector-whop waits for the owner. On staging the workflows worker drains the dead-letter queue; admin stays undeployed |
+| D21-08 | D21 | 6084 | Rulings for each undeployed worker (security-gateway, admin, sweeper, synthetics, threads, assistant, modal-ho |  | closed | 2026-12-31: rulings in the implementation queue. Owner approved; assistant and connector-whop code deleted 2026-12-31 (neither was deployed). On staging the workflows worker drains the dead-letter queue; admin stays undeployed |
 | D21-09 | D21 | 6085 | Cost receipts per resource and per bot; alert at owner budget. |  | partial | 2026-12-31: cost receipt script built. Prices dated 2026-12-31 in infra/release/cloudflare-prices.json. Open: owner budget, and a run on a real export |
-| D21-10 | D21 | 6086 | Router custom domain for staging when the owner confirms the zone (Blocked |  | blocked | owner confirms DNS zone |
+| D21-10 | D21 | 6086 | Router custom domain for staging when the owner confirms the zone (Blocked |  | closed | 2026-12-31: owner approved. api.staging.naelao.com deployed to staging (86283fb); /health and /health/dependencies answer 200. The workers.dev address stays |
 
 ## W9
 

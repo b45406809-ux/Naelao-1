@@ -41,7 +41,6 @@
   "workers/agents/src/workspace/erasure-backup.ts": 2,
   "workers/agents/src/workspace/private-state-backup.ts": 2,
   "workers/agents/src/workspace/runtime-snapshot-retention.ts": 1,
-  "workers/assistant/src/index.ts": 1,
   "workers/auth/src/builder-password-reset-outbox.ts": 5,
   "workers/auth/src/index.ts": 13,
   "workers/auth/src/staging-seed.ts": 3,

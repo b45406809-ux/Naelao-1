@@ -1,10 +1,21 @@
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
+**Canvas refresh, 2026-12-31** (owner: canvas tabs only updated after a page reload). Every `useLoad` under a canvas
+now reads again during a reply, when it ends, every 30 s and on return to the page (`apps/shell/src/ui/live.ts`).
+Passed: shell tests and `tsc`, a phone-sized browser run against a fake server. Next: owner check on staging.
+
 **Token use, 2026-12-31** (owner: the OpenRouter key drains too fast). Cause, measured on the real request builder:
 the `append_only` transcript repeated the whole operation list and every earlier result on every step, and planner
 runs sent their protocol twice. Both fixed. Six-step run: worker 250k to 140k characters, planner 403k to 209k.
-Passed: agents tests and `tsc`, D06 tool-choice unit tests. Next: live tool-choice and token check on staging. Not yet
+Passed: agents tests and `tsc`, D06 tool-choice unit tests. Staging (893b9ae, one try each): table task 176,641 to
+137,371 tokens and 1.97 to 1.68 credits; chat reply 11,590 to 10,546 tokens. Not run: live tool-choice bench. Not yet
 done, needs a live A/B first: trimming operation hints and `DECISION_INSTRUCTIONS`, lower reasoning effort.
+
+**Shorter prompts put back, 2026-12-31** (9d9b95c). A 40-task A/B picked the same tools (35 of 40 both ways, 26%
+cheaper), but on staging the D16 table task then failed 3 of 3: the write guard refused the first `Delegate` (its
+text says to click Delete) with `destructive_mutation_denied`; it had passed twice before. Cause not proven: the
+guard asks Jev about the delegate's wording. Next: rerun the table task on the old prompts; before shortening them
+again, compare the `Delegate` text and test this task, not only the first tool choice.
 
 **W6 checkpoint 2026-12-31 00:30 UTC (c4509fc):** mail tools through `EmailProvider` with a send ledger, SMS queue, one
 permission lookup per computer command, widget failure advice. Passed: typecheck, unit and workspace tests except two
@@ -4732,7 +4743,8 @@ Ruling: product personas are written directly to D1, including one `staging-pers
 - Ruling: deploy `naelao-synthetics` (D19.8.6).
 - Ruling: keep `modal-host` undeployed with its gates off — no cost receipt or acceptance work yet.
 - Ruling: keep the `connector-gumroad` shim; do not count the connector as working until its catalogue route (`mcp.naelao.com/connectors/gumroad`) is routed and checked.
-- Owner decision wanted: delete `naelao-assistant` (no route or caller found) and `connector-whop` (the catalogue no longer points at it; check saved MCP servers first). Nothing is deleted meanwhile.
+- Owner, 2026-12-31: deleted `workers/assistant` and `workers/connector-whop` (neither was deployed; payments call Whop from billing, not through the connector). D1 tables and the erasure steps for the assistant stay. Restore from git if wanted.
+- Owner, 2026-12-31: no production deploys until staging is done, so `deploy-prod.yml` runs only by hand with a typed confirmation; a version tag starts nothing.
 - Ruling R-D21-9: cost tooling bundles no price table and no budget; the owner supplies both — list prices are not verified in the repo — estimates are off by the price error.
 
 ### 2026-12-31 — W7 checkpoint
@@ -4759,3 +4771,5 @@ Ruling: screen strings load with their screens (one table per area, `screen()` i
 Ruling: the server words its HTML in the request's language through a render-time variable set by `Messages` — client pages are server-rendered without a `document` — cost if wrong: two requests streaming at once could mix languages in the first paint; the browser then corrects it.
 
 Not done: D22.W10 (help articles and shared-helper words stay English), D22.W2. From the staging run: J1.3 steps need updating to the new screens; J3.5 upload refusals are wrong (a `.exe` is accepted; a too-large file gets a generic message). Passwords: after repeated wrong tries the right one is refused with "Incorrect email or password" (deliberate generic text).
+
+Owner, 2026-12-31: approves the privacy and terms wording; D23-06 done (W7 20 of 27). No production until everything is done on staging.

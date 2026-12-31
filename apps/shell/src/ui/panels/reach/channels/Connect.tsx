@@ -66,7 +66,9 @@ export function ConnectChannel({ channel, again, onChange, ...where }: Where & {
 /** A bot can have a Telegram bot of its own. Only the owner's linked chat can use it. */
 export function BotTelegram({ spaceId, session, botId, botName }: Where & { botId: string; botName: string }) {
   const { confirm, say } = useFeedback();
-  const { data, error, loading, reload, setData } = useLoad(() => botTelegram(spaceId, botId, "status", session), [spaceId, botId, session]);
+  const { data, error, loading, reload, setData } = useLoad(() => botTelegram(spaceId, botId, "status", session), [spaceId, botId, session],
+    // The linking code is only in the answer that made it, so it stays until a chat links.
+    { merge: (shown, fresh) => shown.link_url && fresh.linked_chats === shown.linked_chats ? { ...fresh, link_url: shown.link_url } : fresh });
   const [token, setToken] = React.useState("");
   const { busy, error: problem, act } = useAct();
   const run = (action: "connect" | "link") => act(action, async () => {

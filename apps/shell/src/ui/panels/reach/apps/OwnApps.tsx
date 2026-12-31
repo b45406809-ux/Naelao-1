@@ -132,7 +132,7 @@ function Aliases({ spaceId, session, connectors, bots }: Where & { connectors: C
 function ShareTools({ alias, onClose, onChange, ...where }: Where & { alias: ConnectorAlias; onClose: () => void; onChange: () => Promise<void> }) {
   const call = useCall(where);
   const { say } = useFeedback();
-  const { data, error, reload } = useLoad(() => call<{ tools: Array<{ name: string }> }>("userport-agentport-discover", { alias_id: alias.id }, true), [alias.id]);
+  const { data, error, reload } = useLoad(() => call<{ tools: Array<{ name: string }> }>("userport-agentport-discover", { alias_id: alias.id }, true), [alias.id], { live: false });
   const [off, setOff] = React.useState<string[]>([]);
   const { busy, error: problem, act } = useAct();
   const names = data?.tools.map((tool) => tool.name) ?? [];

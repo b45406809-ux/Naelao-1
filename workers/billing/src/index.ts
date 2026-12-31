@@ -9,7 +9,7 @@ import { buildModelCatalogPreview } from "./model-cost-preview.js";
 // every other money path. stripe.ts is deleted; /webhooks/stripe removed.
 import { Hono } from "hono";
 import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, llmReservationAdmission, sttReservationAdmission, quotaScope, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE } from "./quota.js";
-import { handleLemonSqueezyWebhook, recordPlatformPlanSubscription, recordProductUserPlanSubscription, sha256Hex, webhookReceipt } from "./lemon-squeezy.js";
+import { handleLemonSqueezyWebhook, recordPlatformPlanSubscription, recordProductUserPlanSubscription, webhookReceipt } from "./lemon-squeezy.js";
 import { withReceipt } from "@naelao/idempotency";
 import { normalizePlanTier, PLANS, BILLING_CORE_RATE_CARD_VERSION, RATE_CARD_VERSION, chargeMicrosFromProviderCost, providerCostMicrosFromUsd } from "@naelao/billing-core";
 import { registerPartnerPortalRoutes } from "./partner-portal.js";
@@ -76,6 +76,8 @@ export interface BillingEnv {
    *  invite needed). Optional — /billing/checkout falls through to Lemon Squeezy, then the dev
    *  placeholder, when unset. */
   WHOP_API_KEY?: string;
+  /** Whop API base URL; unset means production. Staging points it at Whop's sandbox. */
+  WHOP_API_BASE?: string;
   /** Plan ids for Naelao's own Growth/Business platform plans, created once in Naelao's Whop
    *  company dashboard (like LEMON_SQUEEZY_*_VARIANT_ID). */
   WHOP_GROWTH_PLAN_ID?: string;
@@ -437,12 +439,11 @@ app.post("/billing/checkout", async (c) => {
     try {
       const { checkout_url } = await createWhopPlatformPlanCheckout(c.env.WHOP_API_KEY, {
         planId: whopPlanId,
-        ...(owner?.email ? { customerEmail: owner.email } : {}),
         redirectUrl: body.success_url,
         // metadata.kind="platform_plan" is what routes the resulting webhook to
         // recordPlatformPlanSubscription — same contract the LS path below uses.
         metadata: { kind: "platform_plan", org_id: orgId, plan: body.plan },
-      });
+      }, c.env.WHOP_API_BASE);
       await recordCheckoutStarted(c.env.PLATFORM_DB, { tenantId: orgId, actorId: userId || null, resourceType: "org", resourceId: orgId, plan: body.plan });
       return c.json({ checkout_url, plan: body.plan, provider: "whop" });
     } catch (err) {
@@ -506,7 +507,7 @@ app.post("/internal/product-user-checkout", async (c) => {
   if (c.env.WHOP_API_KEY && whopPlanId) {
     const { createWhopPlatformPlanCheckout } = await import("@naelao/billing-core");
     const result = await createWhopPlatformPlanCheckout(c.env.WHOP_API_KEY, { planId: whopPlanId,
-      ...(account.email ? { customerEmail: account.email } : {}), redirectUrl: body.success_url, metadata: custom });
+      redirectUrl: body.success_url, metadata: custom }, c.env.WHOP_API_BASE);
     await started();
     return c.json({ checkout_url: result.checkout_url, plan, provider: "whop" });
   }
@@ -2544,7 +2545,7 @@ app.post("/webhooks/lemon-squeezy", async (c) => {
 
 // ── POST /webhooks/whop-platform-plan ──────────────────────────────────────────
 // Naelao's Whop company webhook (organization and Product-user subscriptions). Unauthenticated
-// route; the Whop-Signature HMAC (verified against
+// route; the Standard Webhooks signature (verified against
 // WHOP_PLATFORM_PLAN_WEBHOOK_SECRET) is the auth, same posture as every other webhook here.
 app.post("/webhooks/whop-platform-plan", async (c) => {
   let rawBody: string;
@@ -2552,7 +2553,7 @@ app.post("/webhooks/whop-platform-plan", async (c) => {
   catch { return c.json({ error_code: "payload_too_large" }, 413); }
   const { verifyWhopPlatformPlanWebhook, parseWhopPlatformPlanEvent } = await import("@naelao/billing-core");
   if (!c.env.WHOP_PLATFORM_PLAN_WEBHOOK_SECRET || !(await verifyWhopPlatformPlanWebhook(rawBody, c.req.raw.headers, c.env.WHOP_PLATFORM_PLAN_WEBHOOK_SECRET))) {
-    return c.json({ error_code: "invalid_signature", message: "Whop-Signature verification failed" }, 401);
+    return c.json({ error_code: "invalid_signature", message: "Whop webhook signature verification failed" }, 401);
   }
   let event;
   try {
@@ -2566,7 +2567,8 @@ app.post("/webhooks/whop-platform-plan", async (c) => {
     PLATFORM_SECRET: c.env.PLATFORM_SECRET,
     QUOTA_CACHE: c.env.QUOTA_CACHE,
   };
-  const eventKey = `body:${await sha256Hex(rawBody)}`;
+  // Signed, and the same on every redelivery.
+  const eventKey = c.req.header("webhook-id")!;
   const run = await withReceipt(webhookReceipt("whop", eventKey, event.type, env.PLATFORM_DB), async () => {
     const value = event.metadata.kind === "product_user_plan"
       ? await recordProductUserPlanSubscription(event, env)
