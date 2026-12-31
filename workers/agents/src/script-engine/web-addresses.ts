@@ -1,5 +1,5 @@
 /**
- * Spec P29.02: once a run has read text someone else could write, a web address the Bot put together itself is not
+ * Spec P29.02: once a run holds private data and has read text someone else could write, a web address the Bot put together itself is not
  * opened freely, because the address can carry private data out. An address a person typed, or one that came back
  * unchanged from a search or a page, stays free unless it carries private data; so does a site's front page with
  * nothing else in it. Code decides this from where an address was seen; no model judges it.
@@ -19,12 +19,16 @@ export interface RunOrigin {
   stranger?: boolean;
   /** Nobody is there to answer: an address that would ask is refused instead. */
   unattended?: boolean;
+  /** A helper only: false when its parent held no private data, so its brief carries none. */
+  parentPrivate?: boolean;
   /** Addresses the parent run could itself have opened, handed to its helper. */
   vouched?: readonly string[];
 }
 
 export interface AddressState {
   outside: boolean;
+  /** Memory, earlier chat, files, connected apps or anything else private has reached this run. */
+  holdsPrivate: boolean;
   unattended: boolean;
   typed: Set<string>;
   found: Set<string>;
@@ -35,8 +39,9 @@ export interface AddressState {
 const WEB_OPERATIONS = new Set(["fetch_page", "extract_content", "download_file", "browser.navigate"]);
 /** Operations whose answer is written, wholly or partly, by someone else. */
 const OUTSIDE_OPERATIONS = /^(?:fetch_page|extract_content|search|download_file|mcp\.call|mail\.(?:read|inbox)|phone\.(?:read|inbox)|attachment\.read|knowledge\.search(?:_brief)?|thread\.(?:read|search)|browser\.(?:navigate|observe|click|type|select|press|scroll|extract|screenshot|see|reflex))$/;
-/** Operations whose answer is private: an address found elsewhere must not carry it. */
-const PRIVATE_OPERATIONS = /^(?:mcp\.call|mail\.(?:read|inbox)|phone\.(?:read|inbox)|attachment\.read|knowledge\.search(?:_brief)?|thread\.(?:read|search)|conversation\.(?:read|search)|memory\.recall|read_file|search_file|Read|Grep|shared_read_file)$/;
+/** The only operations whose answers bring nothing private into a run: the public web, and the Bot's own planning
+ *  and writing. Every other answer counts as private, so a new tool is private until it is listed here. */
+const PUBLIC_OPERATIONS = /^(?:search|fetch_page|extract_content|download_file|tools\.(?:search|describe)|Discover|plan\.[a-z_]+|ui\.render|Write|Edit|Bash|Naelao|browser\.[a-z_]+)$/;
 /** A helper's answer is outside text too, but its addresses are a bot's words, so they are not counted as found. */
 const HELPER_OPERATIONS = /^(?:Delegate|agent\.[a-z_]+|engine\.plan_and_delegate_goal)$/;
 const NETWORK_WORD = /(?:^|[\s;&|()`"'])(?:curl|fetch-md|wget)(?=[\s"'])|\b(?:fetch_page|extract_content|download_file|browser\.navigate)\b/;
@@ -68,9 +73,11 @@ export function addressesIn(text: string): string[] {
   return [...out];
 }
 
-export function createAddressState(origin: RunOrigin, given: { goal: string; personMessages: readonly string[]; memory?: string }): AddressState {
+export function createAddressState(origin: RunOrigin, given: { goal: string; personMessages: readonly string[]; memory?: string; earlierChat?: boolean }): AddressState {
   const state: AddressState = {
-    outside: Boolean(origin.helper || origin.stranger), unattended: Boolean(origin.unattended || origin.stranger),
+    outside: Boolean(origin.helper || origin.stranger),
+    holdsPrivate: Boolean(given.memory || given.earlierChat || (origin.helper && origin.parentPrivate !== false)),
+    unattended: Boolean(origin.unattended || origin.stranger),
     typed: new Set(), found: new Set(), approved: new Set(), private: [],
   };
   // A stranger's words and a helper's brief are not the person typing.
@@ -93,7 +100,9 @@ export function noteResult(state: AddressState, name: string, params: Record<str
   const shell = /^(?:Bash|Naelao)/.test(name) && NETWORK_WORD.test(asText(params["commands"] ?? params["command"] ?? params["cmd"] ?? ""));
   const outside = OUTSIDE_OPERATIONS.test(name);
   if (outside || shell || HELPER_OPERATIONS.test(name)) state.outside = true;
-  const isPrivate = PRIVATE_OPERATIONS.test(name);
+  // A page opened with a saved website login shows that account.
+  const isPrivate = !PUBLIC_OPERATIONS.test(name) || (name.startsWith("browser.") && Boolean(params["connection_id"]));
+  if (isPrivate) state.holdsPrivate = true;
   if (!outside && !isPrivate) return;
   const text = asText(output);
   if (isPrivate) {
@@ -116,7 +125,7 @@ function isFrontPage(url: URL): boolean {
 
 /** True when the address may be opened without a person. */
 export function mayOpen(state: AddressState, raw: string, allowedHosts: readonly string[] = []): boolean {
-  if (!state.outside) return true;
+  if (!state.outside || !state.holdsPrivate) return true;
   const address = normalizeAddress(raw);
   // Built while the command runs: nothing can check what will be in it.
   if (/\$[({A-Za-z_]|`/.test(raw)) return false;

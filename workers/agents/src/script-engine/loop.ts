@@ -1025,13 +1025,14 @@ export async function runScriptLoop(
   if (!env.webAddresses) {
     env.webAddresses = createAddressState(env.runOrigin ?? {}, { goal: opts.goal,
       personMessages: (opts.conversation?.recent ?? []).filter((message) => message.role === "user").map((message) => message.content),
-      ...(opts.memoryContext ? { memory: opts.memoryContext } : {}) });
+      ...(opts.memoryContext ? { memory: opts.memoryContext } : {}),
+      earlierChat: Boolean(opts.conversation?.summary) || (opts.conversation?.recent ?? []).some((message) => message.content !== opts.goal) });
     for (const step of opts.resumeSteps ?? []) if (step.ok) noteResult(env.webAddresses, step.name, step.params, step.output);
   }
   /** Addresses this action would open that the rule (spec P29.02) does not let it open by itself. */
   const madeUp = async (name: string, params: Record<string, unknown>): Promise<string[]> => {
     const state = env.webAddresses;
-    if (!state?.outside || !addressesOpened(name, params).length) return [];
+    if (!state?.outside || !state.holdsPrivate || !addressesOpened(name, params).length) return [];
     return madeUpAddresses(state, name, params, (await env.loadEgressPolicy?.())?.allowedHosts ?? []);
   };
   const sessionId = opts.sessionId ?? "unknown";

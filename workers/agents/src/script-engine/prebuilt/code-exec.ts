@@ -324,7 +324,7 @@ async function runTier(
 /** Spec P29.02 where a shell address is finally sent, so one built at run time is judged too. */
 async function assertMayOpen(ctx: PrebuiltOpContext, url: string): Promise<void> {
   const state = ctx.env.webAddresses;
-  if (!state?.outside) return;
+  if (!state?.outside || !state.holdsPrivate) return;
   if (!mayOpen(state, url, (await ctx.env.loadEgressPolicy?.())?.allowedHosts ?? [])) throw new Error(MADE_UP_REFUSAL);
 }
 
@@ -492,12 +492,15 @@ async function runBash(
       read: async (path: string) => {
         const scopedPath = assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path);
         const value = await readBytesWithHash(bucket, `${prefix}${scopedPath}`);
+        // A script that reads a file holds private data from this moment, for what it sends next.
+        if (value && ctx.env.webAddresses) ctx.env.webAddresses.holdsPrivate = true;
         observed.set(scopedPath, value?.hash ?? null);
         return value ? new TextDecoder().decode(value.bytes) : undefined;
       },
       readBytes: async (path: string) => {
         const scopedPath = assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path);
         const value = await readBytesWithHash(bucket, `${prefix}${scopedPath}`);
+        if (value && ctx.env.webAddresses) ctx.env.webAddresses.holdsPrivate = true;
         observed.set(scopedPath, value?.hash ?? null);
         return value?.bytes;
       },
@@ -599,6 +602,8 @@ async function runBash(
     if (!result && canRunVirtually(command, (name) => ctx.commands?.has(name) ?? false)) {
       result = await executeVirtualPosix(command, fileCallbacks, shellOptions);
     }
+    // The older shell and containers read files where they cannot be seen.
+    if (shell !== "just-bash" && ctx.env.webAddresses) ctx.env.webAddresses.holdsPrivate = true;
     if (result) {
       if (result.exit_code !== 0)
         throw new Error(withAdvice(result.stderr) ?? "virtual command failed");

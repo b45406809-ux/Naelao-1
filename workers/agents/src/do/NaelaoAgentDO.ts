@@ -5965,6 +5965,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                 parent_run_id: parentRunId,
                 // Spec P29.02/P29.03: a helper keeps a stranger's mark, and only addresses this run could open itself.
                 ...(runtimeEnv?.runOrigin?.stranger ? { stranger_origin: true } : {}),
+                ...(runtimeEnv?.webAddresses && !runtimeEnv.webAddresses.holdsPrivate ? { private_context: false } : {}),
                 ...(runtimeEnv?.webAddresses ? { vouched_addresses: vouchedAddresses(runtimeEnv.webAddresses, goal) } : {}),
                 ...((runtimeEnv?.approvalSessionId ?? parentThreadId) ? { approval_session_id: runtimeEnv?.approvalSessionId ?? parentThreadId } : {}),
                 sub_agent_id: subId,
@@ -8968,6 +8969,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const vouched = body.context?.["vouched_addresses"];
     engineEnv.runOrigin = {
       helper: isSubAgent, stranger,
+      ...(body.context?.["private_context"] === false ? { parentPrivate: false } : {}),
       unattended: stranger || !callerRole || ["scheduled_job", "connector_poll", "space_trigger", "blackboard_wake"].includes(trigger),
       ...(Array.isArray(vouched) ? { vouched: vouched.filter((item): item is string => typeof item === "string").slice(0, 100) } : {}),
     };

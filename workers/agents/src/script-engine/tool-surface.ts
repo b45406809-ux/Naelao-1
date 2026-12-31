@@ -1197,7 +1197,7 @@ export class ScriptToolSurface {
 
     // Spec P29.02, for web operations called from inside a script, which the loop's gate does not see one by one.
     const addresses = this.env.webAddresses;
-    if (addresses?.outside && !/^(?:Bash|Naelao)/.test(name) && typeof params["url"] === "string"
+    if (addresses?.outside && addresses.holdsPrivate && !/^(?:Bash|Naelao)/.test(name) && typeof params["url"] === "string"
       && madeUpAddresses(addresses, name, params, (await this.env.loadEgressPolicy?.())?.allowedHosts ?? []).length) {
       return { ok: false, error: MADE_UP_REFUSAL, tier: 1, duration_ms: 0, tokens_used: 0 };
     }
