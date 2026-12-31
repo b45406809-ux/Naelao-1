@@ -12,6 +12,8 @@ import { evictProductSessionToken, productSessionCacheKey, resolveProductSession
 import { stripNaelaoRequestHeaders } from "./naelao-header-strip.js";
 import { signWsTicket, WS_TICKET_TTL_SECONDS } from "./ws-ticket";
 import { publicApi } from "./routes/public-api";
+import { publicStatus } from "./public-status";
+import { operatorIncidents } from "./operator-incidents";
 export { RateLimitDO } from "./RateLimitDO";
 
 export interface Env {
@@ -381,6 +383,13 @@ app.get("/health/dependencies", async (c) => {
   const results = await checkDependencies(c.env);
   const ok = results.every((result) => result.ok);
   return c.json({ ok, checked: results.length, failed: results.filter(result => !result.ok).length }, ok ? 200 : 503);
+});
+// 11.G5: the status page and incident banner read this without signing in.
+app.get("/v1/status", async (c) => {
+  const status = await publicStatus(c.env.PLATFORM_DB);
+  if (!status) return c.json({ error_code: "status_unavailable" }, 503);
+  c.header("Cache-Control", "public, max-age=30");
+  return c.json(status);
 });
 for (const path of ["/v1/marketplace", "/v1/marketplace/:id", "/v1/marketplace/:id/reviews"]) app.get(path, async c => {
   if (!c.env.MARKETPLACE_WORKER) return c.json({ error_code: "marketplace_unavailable" }, 503);
@@ -2269,6 +2278,8 @@ api.get("/builder/operator/health", async (c) => {
   return c.json({ ok, checked: results.length, failed: results.filter((r) => !r.ok).length,
     request_id: c.get("requestId"), dependencies: results }, ok ? 200 : 503);
 });
+for (const path of ["/builder/operator/incidents", "/builder/operator/incidents/:id/updates"]) api.all(path, async (c) => operatorIncidents(c.req.raw, c.env.PLATFORM_DB,
+  async () => proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(new URL("/v1/builder/operator/whoami", c.req.url), { headers: c.req.raw.headers }), c.env.PLATFORM_SECRET)));
 // Platform plan classes (usage billing v3): dashboard JWT read/edit; the Spaces worker decides who may edit.
 api.all("/platform/plan-classes", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/platform/plan-classes/*", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));

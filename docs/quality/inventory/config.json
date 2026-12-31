@@ -5,8 +5,8 @@
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
-    {"worker":"admin","scope":"any","kind":"secret_candidate","name":"ADMIN_SECRET","optional":false,"source":"Env interface (heuristic): workers/admin/src/index.ts:5"},
-    {"worker":"admin","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":false,"source":"Env interface (heuristic): workers/admin/src/index.ts:5"},
+    {"worker":"admin","scope":"any","kind":"secret_candidate","name":"ADMIN_SECRET","optional":false,"source":"Env interface (heuristic): workers/admin/src/index.ts:6"},
+    {"worker":"admin","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":false,"source":"Env interface (heuristic): workers/admin/src/index.ts:6"},
     {"worker":"admin","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
     {"worker":"admin","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
     {"worker":"admin","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
@@ -369,9 +369,9 @@
     {"worker":"provisioner","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
     {"worker":"provisioner","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
     {"worker":"provisioner","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
-    {"worker":"router","scope":"any","kind":"secret_candidate","name":"JWT_SECRET","optional":false,"source":"Env interface (heuristic): workers/router/src/index.ts:17"},
-    {"worker":"router","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":false,"source":"Env interface (heuristic): workers/router/src/index.ts:17"},
-    {"worker":"router","scope":"any","kind":"secret_candidate","name":"PRODUCT_SUBDOMAIN_APEX","optional":true,"source":"Env interface (heuristic): workers/router/src/index.ts:17"},
+    {"worker":"router","scope":"any","kind":"secret_candidate","name":"JWT_SECRET","optional":false,"source":"Env interface (heuristic): workers/router/src/index.ts:19"},
+    {"worker":"router","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":false,"source":"Env interface (heuristic): workers/router/src/index.ts:19"},
+    {"worker":"router","scope":"any","kind":"secret_candidate","name":"PRODUCT_SUBDOMAIN_APEX","optional":true,"source":"Env interface (heuristic): workers/router/src/index.ts:19"},
     {"worker":"router","scope":"production","kind":"var","name":"CORS_ALLOWLIST","class":"url","value":"https://dash.naelao.com,https://portal.naelao.com,https://app.naelao.com,https://naelao-marketplace.pages.dev"},
     {"worker":"router","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
     {"worker":"router","scope":"production","kind":"var","name":"PLATFORM_APEX","class":"public","value":"naelao.com"},

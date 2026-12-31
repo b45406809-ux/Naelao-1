@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0377_notification_mention_alert",
+  "requiredSchemaVersion": "0378_status_page",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1507,6 +1507,10 @@
     {
       "filename": "0377_notification_mention_alert.sql",
       "sha256": "4cc429d177f6dd4cecb069237bd82ec107d9d083d1a6c50aaa18080154b6438c"
+    },
+    {
+      "filename": "0378_status_page.sql",
+      "sha256": "cd4e39cd62c171e6c6d5907aa04167ff794aa9faf65a59376052dd5b27583ab6"
     }
   ]
 }

@@ -12,6 +12,7 @@ import { LogoTile } from "../avatar";
 import { Button, FeedbackProvider } from "../kit";
 import { parseRoute } from "../sessions";
 import { useThemeMode } from "../theme";
+import { IncidentBanner } from "./IncidentBanner";
 import { NewSession } from "./NewSession";
 import { NoSpace } from "./NoSpace";
 import { Palette } from "./Palette";
@@ -51,6 +52,7 @@ function App() {
       <Sidebar collapsed={collapsed} onCollapse={(next) => { setCollapsed(next); try { window.localStorage.setItem(foldKey, String(next)); } catch { /* this page only */ } }} onSearch={() => setSearching(true)} />
       <main className="n-main" id="main"><Cookies /><Screen /></main>
       {searching && <Palette onClose={() => setSearching(false)} />}
+      <IncidentBanner />
     </div>);
 }
 

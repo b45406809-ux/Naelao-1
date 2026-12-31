@@ -30,7 +30,8 @@ function routeRequest(req: NextRequest, init: RouteInit) {
     return NextResponse.redirect(url, 308);
   }
   // /auth/* belongs to no product: it is the one redirect address registered with Google.
-  if (pathname.startsWith("/p/") || pathname.startsWith("/auth/")) return NextResponse.next(init);
+  // The public status page (app/status) belongs to no product either: it must load when sign-in does not.
+  if (pathname === "/status" || pathname.startsWith("/p/") || pathname.startsWith("/auth/")) return NextResponse.next(init);
 
   const url = req.nextUrl.clone();
   url.pathname = pathname === "/" ? prefix : `${prefix}${pathname}`;
