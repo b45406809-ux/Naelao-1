@@ -1,4 +1,7 @@
 import { isNaelaoAddress, receiveAssistantEmail } from "./communications/inbound.js";
+import { registerSessionMemoryRoutes } from "./session-memory.js";
+import { explicitRunModel, readBotModel } from "./bot-model.js";
+import { keyedRunId } from "./agent-run-key.js";
 import { normalizeOrigin, websiteWidgetRoutes } from "./channels/website-widget.js";
 import { recordWhatsAppStatuses, twilioStatuses, whatsAppStatuses } from "./communications/whatsapp-statuses.js";
 import { revokeTunnelRoute } from "./tunnels/revoke-route.js";
@@ -492,8 +495,6 @@ export interface AgentsEnv extends Cloudflare.Env {
   /** §A1.17 Phase M — local-machine-as-container. One DO per (spaceId, userId); optional, like
    *  every other execution-ladder binding — the local-machine prebuilt fails closed without it. */
   LOCAL_TUNNEL?: DurableObjectNamespace<LocalTunnelDO>;
-  /** Temporary B18 measurement route, staging only. */
-  TUNNEL_BENCH_ENABLED?: string;
   RISK_GUARD?: DurableObjectNamespace;
   KNOWLEDGE_WORKER: Fetcher;
   SPACES_WORKER: Fetcher;
@@ -621,7 +622,7 @@ export interface AgentsEnv extends Cloudflare.Env {
   SCRIPTS_R2?: R2Bucket;
   AGENT_CACHE: KVNamespace;
   ANALYTICS: AnalyticsEngineDataset;
-  AGENT_TASK_WORKFLOW: { create(opts: { id?: string; params?: unknown }): Promise<void> };
+  AGENT_TASK_WORKFLOW: { create(opts: { id?: string; params?: unknown }): Promise<void>; get?(id: string): Promise<unknown> };
   /** Hourly "agent tick" fan-out (heartbeats, connector polls, scheduled jobs) — see
    *  enqueueAgentTicks/handleAgentTicksQueue below. */
   AGENT_TICKS: Queue<AgentTickMessage>;
@@ -2439,6 +2440,15 @@ async function resolveGroupGuestExecutionAuthority(
   }
 }
 
+function queuedRunBody(spaceId: string, taskId: string) {
+  return { task_id: taskId, run_id: taskId, id: taskId, status: "queued", status_url: `/spaces/${spaceId}/tasks/${taskId}` };
+}
+
+/** True when a Workflow instance with this id exists. `get` throws for an unknown id. */
+async function workflowStarted(env: AgentsEnv, id: string): Promise<boolean> {
+  try { return Boolean(await env.AGENT_TASK_WORKFLOW.get?.(id)); } catch { return false; }
+}
+
 // A message refused by a plan limit still gets a reply in the chat.
 app.use("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c, next) => {
   await next();
@@ -2482,7 +2492,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     } },
   ), c.env.PLATFORM_SECRET)))()) : null;
   const spaceRoleP = early(callerRole === "product_end_user" ? resolveCallerSpaceRole(c, spaceId) : Promise.resolve(undefined));
-  const rawBodyP = early(c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; speed?: string; progressive_tool_disclosure?: boolean; upload_names?: string[]; app_tools?: unknown; app_tool_source?: unknown; memory?: unknown }>());
+  const rawBodyP = early(c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; speed?: string; progressive_tool_disclosure?: boolean; upload_names?: string[]; app_tools?: unknown; app_tool_source?: unknown; memory?: unknown; client_message_id?: unknown }>());
   const resolvedGoalP = early(rawBodyP.then((b) => resolveRunGoal(c.env, tenantId, spaceId, sessionId, b.goal, userId)));
   const spaceRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT * FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<SpaceRow>())());
   const planRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>())().catch(() => null));
@@ -2523,6 +2533,19 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   const rawBody = await rawBodyP;
   if (rawBody.upload_names !== undefined && (!Array.isArray(rawBody.upload_names) || rawBody.upload_names.length > 6 || rawBody.upload_names.some(name => typeof name !== "string" || name.length > 200))) {
     return c.json({ error_code: "chat_attachment_reference_invalid" }, 400);
+  }
+  const clientKey = rawBody.client_message_id;
+  if (clientKey !== undefined && (typeof clientKey !== "string" || !clientKey || clientKey.length > 256)) {
+    return c.json({ error_code: "client_message_id_invalid", message: "client_message_id must be 1 to 256 characters" }, 400);
+  }
+  // 11.G14: a resend of a run that exists gets the first answer before anything is checked or created. A task still
+  // queued with no workflow is an attempt that died half way: it goes on below and finishes starting.
+  const keyedId = clientKey === undefined ? undefined : await keyedRunId({ tenantId, spaceId, sessionId, userId, key: clientKey });
+  if (keyedId && c.env.AGENT_TASK_WORKFLOW && c.env.TASK_DO) {
+    const prior = await loadRoutedTask(c.env, tenantId, spaceId, sessionId, keyedId);
+    if ((prior && prior.status !== "queued") || await workflowStarted(c.env, keyedId)) {
+      return c.json(queuedRunBody(spaceId, keyedId), 202);
+    }
   }
   const resolvedGoal = await resolvedGoalP;
   if (!resolvedGoal) {
@@ -2647,7 +2670,10 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     airGappedOnly = airGappedOnlyFromConfig(spaceRow.config_json);
   } catch { /* malformed configuration is handled conservatively by the ordinary allowlist */ }
 
-  const configuredModel = (() => {
+  // 11.G9: a bot's own model beats the Space's; guests and one-run overrides are decided by explicitRunModel.
+  const botModel = await readBotModel(c.env.PLATFORM_DB, tenantId, spaceId, verifiedProjectId);
+  if (explicitRunModel({ requested: body.model, botModel, productUser: callerRole === "product_end_user", guest: Boolean(groupExecution) }) === undefined) delete body.model;
+  const configuredModel = botModel ?? (() => {
     try { return (JSON.parse(spaceRow.config_json || "{}") as { productConfig?: { modelConfig?: { model?: string } } }).productConfig?.modelConfig?.model; }
     catch { return undefined; }
   })();
@@ -2766,6 +2792,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   } catch {
     modelConfig = {};
   }
+  if (botModel) modelConfig = { ...modelConfig, model: botModel };
   try {
     spaceContext = resolveSpaceContext({
       spaceName: spaceRow.name,
@@ -2925,7 +2952,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     }), c.env.PLATFORM_SECRET));
     if (!prepareConfig.ok) return c.json({ error_code: "agent_configuration_unavailable", message: "The assistant configuration could not be prepared for a durable run" }, 503);
 
-    const taskId = crypto.randomUUID();
+    const taskId = keyedId ?? crypto.randomUUID();
     if (rawBody.upload_names?.length) {
       if (!c.env.SCRIPTS_R2) return c.json({ error_code: "workspace_storage_unavailable" }, 503);
       try {
@@ -2956,11 +2983,12 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         agent_do_key: doKey,
       }),
     }, c.env.PLATFORM_SECRET));
-    if (!createResp.ok) {
+    // 409 on a keyed id: a concurrent or half-finished send of this same message made the record.
+    if (!createResp.ok && !(keyedId && createResp.status === 409)) {
       throw new Error("Failed to create async task record");
     }
 
-    // Start workflow for background execution
+    // Start workflow for background execution. Its id is the task's, so only one can ever exist.
     await c.env.AGENT_TASK_WORKFLOW.create({
       id: taskId,
       params: {
@@ -3003,6 +3031,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         progressiveToolDisclosure: effectiveProgressiveToolDisclosure,
         ...appToolFields,
       },
+    }).catch(async (error: unknown) => {
+      if (!keyedId || !await workflowStarted(c.env, keyedId)) throw error;
     });
 
     // run_id is an alias of task_id — every existing poll/stream client (apps/shell,
@@ -3010,17 +3040,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     // .../agent/runs/:runId[/stream], which now transparently falls back to TaskDO when the id
     // isn't one of NaelaoAgentDO's own synchronous agent_runs rows (see the run/stream handlers
     // below) — so neither client needed to change which field they read OR which URL they poll.
-    return c.json(
-      {
-        task_id: taskId,
-        run_id: taskId,
-        id: taskId,
-        status: "queued",
-        ...(speedGate.downgrade ? { speed_downgrade: speedGate.downgrade } : {}),
-        status_url: `/spaces/${spaceId}/tasks/${taskId}`,
-      },
-      202,
-    );
+    return c.json({ ...queuedRunBody(spaceId, taskId), ...(speedGate.downgrade ? { speed_downgrade: speedGate.downgrade } : {}) }, 202);
   }
 
   // §A1.17 Phase T2: an explicit agent_definition_id addresses its OWN DO instance
@@ -3034,7 +3054,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // A-2 cutover: dispatch to the script-native engine (handleScriptRun) instead of the legacy
   // ReAct loop (handleRun) — see normalizeScriptRunResult's doc for why the response is
   // reshaped before returning.
-  const scriptRunId = crypto.randomUUID();
+  // With a key, the Agent DO answers a resend from the run it already has.
+  const scriptRunId = keyedId ?? crypto.randomUUID();
   if (rawBody.upload_names?.length) {
     if (!c.env.SCRIPTS_R2) return c.json({ error_code: "workspace_storage_unavailable" }, 503);
     try {
@@ -3458,7 +3479,7 @@ app.post("/agents/:agentId/script/run", async (c) => {
   // clamp (and handleScriptRun's per-caller billing branches) could never apply to runs
   // entering here.
   const actingRole = c.req.header("x-naelao-role") ?? "";
-  const wakePolicy = await resolveWakeContext(c.env, spaceId, tenantId);
+  const wakePolicy = await resolveWakeContext(c.env, spaceId, tenantId, undefined, body.projectId);
   const runModel = body.model ?? wakePolicy.model;
   let runModelEvidence = runModel === wakePolicy.model ? wakePolicy.openRouterCapabilityEvidence : undefined;
   if (runModel.startsWith("openrouter/") && !runModelEvidence) {
@@ -3739,6 +3760,7 @@ async function resolveWakeContext(
   spaceId: string,
   tenantId: string,
   channel?: string,
+  projectId?: string,
 ): Promise<{ model: string; spaceContext?: SpaceContext; airGappedOnly: boolean; openRouterCapabilityEvidence?: OpenRouterModelCandidate }> {
   try {
     const row = await env.PLATFORM_DB.prepare(
@@ -3759,7 +3781,7 @@ async function resolveWakeContext(
       // otherwise reintroduce exactly the 404 this function exists to prevent.
       if (m && (isAllowedModel(m) || m.startsWith("local/") || m.startsWith("openrouter/"))) configured = m;
       const airGappedOnly = airGappedOnlyFromConfig(row.config_json);
-      let selectedModel = configured ?? implicitSpaceDefaultModel(env);
+      let selectedModel = (await readBotModel(env.PLATFORM_DB, tenantId, spaceId, projectId)) ?? configured ?? implicitSpaceDefaultModel(env);
       if (channel) {
         const link = await env.PLATFORM_DB.prepare("SELECT model_override FROM channel_links WHERE space_id=? AND tenant_id=? AND channel=?").bind(spaceId, tenantId, channel).first<{ model_override: string | null }>();
         if (link?.model_override !== null && link?.model_override !== undefined) {
@@ -3932,7 +3954,7 @@ async function dispatchChannelSessionMessage(env: AgentsEnv, message: ChannelSes
   // Assistant; the AgentPort identity is retained in the event-scoped session metadata.
   const dispatchAgentId = providerEventRuntimeAgentId();
   const stub = await getAgentDOForSpace(env, tenantId, spaceId, dispatchAgentId);
-  const wake = await resolveWakeContext(env, spaceId, tenantId);
+  const wake = await resolveWakeContext(env, spaceId, tenantId, undefined, projectId);
   const response = await traced(stub).fetch(await upgradeInternalRequest(new Request("http://agent-do/script/run", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -3994,7 +4016,7 @@ async function wakeAgentGoal(
   // layer would have stayed broken even after the scheduling bug was fixed. And without the
   // business context the recurring run — the one most in need of knowing what business it is
   // reviewing — was the only run still flying blind after that was added everywhere else.
-  const wake = await resolveWakeContext(env, params.spaceId, params.tenantId);
+  const wake = await resolveWakeContext(env, params.spaceId, params.tenantId, undefined, params.projectId);
   // The child-worker ceiling is an account entitlement, not an implicit free-plan default.
   // Interactive runs carry this value from the authenticated route, but scheduled/blackboard
   // wakes enter directly through this host path. Without resolving it here, paid tenants' leaf
@@ -4519,12 +4541,14 @@ async function fetchRunOrTaskStatus(
   }
   if (!env.TASK_DO) return { status: doResponse.status, body: { id: runId, status: "failed", error: "run not found" } };
   if (routed) return { status: 200, body: taskToRunBody(routed) };
-  // Not the routed task (or the routed lookup failed): preserve the original plain lookup, which
-  // reports a 404 for an unknown id.
-  const taskStub = getTaskDO(env, spaceId);
-  const taskResponse = await traced(taskStub).fetch(`http://task-do/tasks/${runId}`);
-  if (!taskResponse.ok) return { status: 404, body: { id: runId, status: "failed", error: "run not found" } };
-  return { status: 200, body: taskToRunBody(await taskResponse.json<RoutedTask>()) };
+  // Not the routed task (or the routed lookup failed). The TaskDO holds the whole Space, so only a task of this
+  // conversation is ever answered; an unreachable TaskDO still surfaces as an error rather than "not found".
+  const taskResponse = await traced(getTaskDO(env, spaceId)).fetch(`http://task-do/tasks/${encodeURIComponent(runId)}`);
+  const task = taskResponse.ok ? await taskResponse.json<RoutedTask>() : null;
+  if (!task || task.session_id !== sessionId || (task.tenant_id !== undefined && task.tenant_id !== tenantId)) {
+    return { status: 404, body: { id: runId, status: "failed", error: "run not found" } };
+  }
+  return { status: 200, body: taskToRunBody(task) };
 }
 
 // ── Interrupted runs: the standing offer to CONTINUE a run that went wrong ────
@@ -4647,28 +4671,6 @@ app.post("/spaces/:spaceId/tunnels/:machineId/screen", async (c) => {
   } catch (error) {
     return c.json({ ok: false, error: error instanceof Error ? error.message : "screen_unavailable" }, 409, headers);
   }
-});
-
-// TEMPORARY, staging only (B18): time `echo hello` round trips to the caller's own computer through the real hub.
-// The computer's grant must allow that command. Remove once measured.
-app.post("/spaces/:spaceId/tunnels/:machineId/echo-bench", async (c) => {
-  if (c.env.TUNNEL_BENCH_ENABLED !== "true") throw notFound("Route");
-  const tenantId = await requireVerifiedTenant(c);
-  const spaceId = c.req.param("spaceId"), userId = c.req.header("x-naelao-user-id") ?? "";
-  if (!userId) throw unauthorized("Missing user identity");
-  const space = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<{ id: string }>();
-  if (!space) throw notFound("Space");
-  const gateway = createNamedTunnelGateway(c.env, { tenantId, spaceId, actorId: userId, runId: () => `bench-${userId}`, authorize: async () => true });
-  const machine = await gateway.lookup(c.req.param("machineId"));
-  if (machine.ownerId !== userId) return c.json({ error_code: "forbidden" }, 403);
-  const times: number[] = [];
-  let failed = 0;
-  for (let i = 0; i < 100; i += 1) {
-    const from = Date.now();
-    const reply = await gateway.exec({ machine: machine.machineId, op: "exec", params: { command: "echo hello" } });
-    if (reply.ok && reply.status === "succeeded") times.push(Date.now() - from); else failed += 1;
-  }
-  return c.json({ times, failed });
 });
 
 // ── GET /spaces/:spaceId/sessions/:sessionId/agent/active-run ─────────────────
@@ -4844,7 +4846,8 @@ app.get(
         if (body.trace?.length) return c.json(body, 200);
       }
     }
-    if (empty) {
+    // The assistant DO's traces belong to no one conversation, so only the Space's operators read them.
+    if (empty && await requireEndUserSpaceMembership(c, spaceId, "admin")) {
       try {
         // "naelao-agent" — the id every dispatcher in this file hardcodes for the Space Assistant.
         const assistantStub = await getAgentDOForSpace(c.env, tenantId, spaceId, "naelao-agent", c.get("requestId"));
@@ -5558,7 +5561,7 @@ app.get("/spaces/:spaceId/tasks", async (c) => {
   // filter is allowed only with an explicitly authorized Project scope; it must never expose
   // every task in a Space.
   if (role === "product_end_user" && !sessionId && !projectId) return c.json({ error_code: "task_session_or_project_scope_required" }, 400);
-  if (sessionId && !await requireSpaceMembershipOrSessionAccess(c, spaceId, sessionId)) return c.json({ error_code: "forbidden" }, 403);
+  if (sessionId && !await ownsSession(c, spaceId, sessionId)) return c.json({ error_code: "forbidden" }, 403);
   if (projectId) {
     try { await requireProjectAccessForManagedProfile(c, spaceId, projectId, false); }
     catch { return c.json({ error_code: "forbidden" }, 403); }
@@ -5606,7 +5609,7 @@ app.get("/spaces/:spaceId/tasks/:taskId", async (c) => {
     try { await requireProjectAccessForManagedProfile(c, spaceId, taskProjectId, false); projectAccess = true; }
     catch { projectAccess = false; }
   } else {
-    sessionAccess = typeof task.session_id === "string" && await requireSpaceMembershipOrSessionAccess(c, spaceId, task.session_id);
+    sessionAccess = typeof task.session_id === "string" && await ownsSession(c, spaceId, task.session_id);
   }
   if (!sessionAccess && !projectAccess) {
     // Do not reveal whether a task in another conversation exists.
@@ -5664,7 +5667,7 @@ app.post("/spaces/:spaceId/rehearsals", async (c) => {
   if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
   const { role: callerRole } = getCallerIdentity(c);
   const spaceRole = await resolveCallerSpaceRole(c, spaceId);
-  const wake = await resolveWakeContext(c.env, spaceId, tenantId);
+  const wake = await resolveWakeContext(c.env, spaceId, tenantId, undefined, projectId);
   const rehearsalId = crypto.randomUUID();
   // A fresh instance per rehearsal: its run bookkeeping never touches the bot's live DO state.
   const stub = await getAgentDO(c.env, tenantId, `rehearsal:${rehearsalId}`, c.get("requestId"));
@@ -6069,6 +6072,8 @@ async function requireApprovalAuthority(
   }
   return tenantId;
 }
+
+registerSessionMemoryRoutes(app);
 
 /** D19.8.8: who decided an approval. The HITL row keeps the outcome but not the person; no reason or answer text here. */
 async function recordApprovalAuditEvent(db: D1Database, input: { tenantId: string; spaceId: string; approvalId: string; actorId: string; action: string; actorRole?: string | undefined }): Promise<void> {
@@ -9432,7 +9437,7 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
     }
     if (customerTest.kind === "route") {
       if (!inbound.external_id) return c.json({ error_code: "whatsapp_customer_test_event_id_missing" }, 503);
-      const wakeContext = await resolveWakeContext(c.env, customerTest.test.space_id, customerTest.test.tenant_id, "whatsapp");
+      const wakeContext = await resolveWakeContext(c.env, customerTest.test.space_id, customerTest.test.tenant_id, "whatsapp", customerTest.test.project_id);
       if (wakeContext.airGappedOnly) return c.json({ ok: true, skipped: "air_gapped" });
       try {
         const stub = await getAgentDOForSpace(c.env, customerTest.test.tenant_id, customerTest.test.space_id,
@@ -9594,7 +9599,7 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
     }
     if (!selectedRoute) return c.json({ error_code: "whatsapp_member_route_unavailable" }, 503);
     if (!memberExternalId) return c.json({ error_code: "whatsapp_member_event_id_missing" }, 503);
-    const wakeContext = await resolveWakeContext(c.env, selectedRoute.space_id, selectedRoute.tenant_id, "whatsapp");
+    const wakeContext = await resolveWakeContext(c.env, selectedRoute.space_id, selectedRoute.tenant_id, "whatsapp", selectedRoute.project_id || undefined);
     if (wakeContext.airGappedOnly) return c.json({ ok: true, skipped: "air_gapped" });
     const routeUseEventKey = await opaqueExternalSubject(c.env.PLATFORM_SECRET,
       ["whatsapp-member-route-use-event", providerRouteKey, senderKey, memberExternalId]);
@@ -9652,7 +9657,7 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
     "SELECT s.status FROM spaces s JOIN orgs o ON o.id=s.tenant_id AND o.status='active' WHERE s.id = ?"
   ).bind(paired.spaceId).first<{ status: string }>();
   if (!space || space.status !== "active") return c.json({ ok: true, skipped: "space_inactive" });
-  const wakeContext = await resolveWakeContext(c.env, paired.spaceId, paired.tenantId);
+  const wakeContext = await resolveWakeContext(c.env, paired.spaceId, paired.tenantId, undefined, paired.projectId ?? undefined);
   if (wakeContext.airGappedOnly) {
     return c.json({ ok: true, skipped: "air_gapped" });
   }
@@ -10029,10 +10034,10 @@ const PLATFORM_CHANNEL_SECRET: Record<PairableChannel, string> = {
 app.route("/", websiteWidgetRoutes({
   async deliver(c, widget, inbound) {
     const env = c.env as AgentsEnv;
-    const wake = await resolveWakeContext(env, inbound.spaceId, inbound.tenantId, "website");
     const link = await env.PLATFORM_DB.prepare(`SELECT project_id, extension_instance_id, extension_script_sha256 FROM channel_links
       WHERE tenant_id = ? AND space_id = ? AND channel = 'website' AND enabled = 1`).bind(inbound.tenantId, inbound.spaceId)
       .first<{ project_id: string | null; extension_instance_id: string | null; extension_script_sha256: string | null }>();
+    const wake = await resolveWakeContext(env, inbound.spaceId, inbound.tenantId, "website", link?.project_id ?? undefined);
     if (wake.airGappedOnly || !link) return Response.json({ error_code: "widget_unavailable" }, { status: 503 });
     const stub = await getAgentDOForSpace(env, inbound.tenantId, inbound.spaceId, "naelao-agent");
     return traced(stub).fetch(await upgradeInternalRequest(new Request("http://agent-do/channels/website/inbound", {
@@ -10072,7 +10077,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
     "SELECT enabled,project_id,extension_instance_id,extension_script_sha256,member_routing_mode FROM channel_links WHERE tenant_id=? AND space_id = ? AND channel = ?"
   ).bind(space.tenant_id, spaceId, channel).first<{ enabled: number; project_id: string | null; extension_instance_id: string | null; extension_script_sha256: string | null; member_routing_mode?: string }>();
   linkLookup.catch(() => undefined);
-  const wakeLookup = resolveWakeContext(c.env, spaceId, space.tenant_id, channel);
+  const wakeLookup = linkLookup.then(link => resolveWakeContext(c.env, spaceId, space.tenant_id, channel, link?.project_id ?? undefined));
   const credToken = await generateCredentialToken(c.env.PLATFORM_SECRET, space.tenant_id, spaceId, "naelao-agent");
   const secretLookup = (async () => {
     if (!c.env.CREDENTIALS_WORKER) return undefined;
@@ -10394,7 +10399,7 @@ app.post("/channels/whatsapp/extensions", async c => {
       const adapter = getAdapter("whatsapp")!;
       const normalized = adapter.normalizeInbound(item.payload);
       if (!normalized) return false;
-      const wakeContext = await resolveWakeContext(c.env, connection.space_id, connection.tenant_id, "whatsapp");
+      const wakeContext = await resolveWakeContext(c.env, connection.space_id, connection.tenant_id, "whatsapp", connection.project_id);
       if (wakeContext.airGappedOnly) return false;
       const accessToken = await resolveConnectorCredential(c.env, connection.tenant_id, connection.space_id, connection.credential_name);
       if (!accessToken) return false;
@@ -10468,7 +10473,7 @@ app.post("/channels/telegram/extensions/:spaceId/:installationId/:connectionId",
   try { raw = JSON.parse(rawBody) as Record<string, unknown>; } catch { return c.json({ ok: true, skipped: "unparseable" }); }
   const normalized = adapter.normalizeInbound(raw);
   if (!normalized) return c.json({ ok: true, skipped: "not_a_message" });
-  const wakeContext = await resolveWakeContext(c.env, spaceId, space.tenant_id, "telegram");
+  const wakeContext = await resolveWakeContext(c.env, spaceId, space.tenant_id, "telegram", connection.project_id);
   if (wakeContext.airGappedOnly) return c.json({ ok: true, skipped: "air_gapped" });
   if (hasTelegramMedia(raw)) {
     const botToken = await resolveConnectorCredential(c.env, space.tenant_id, spaceId, connection.credential_name);
@@ -11541,6 +11546,25 @@ async function requireSpaceMembershipOrSessionAccess(
   } catch {
     return false;
   }
+}
+
+/** Whether the caller may read this one conversation: for a signed-in person, only their own. Space membership is
+ *  not enough (the same rule the /sessions/:sessionId/* middleware applies). */
+async function ownsSession(
+  c: { env: AgentsEnv; req: { header: (h: string) => string | undefined; raw: Request } },
+  spaceId: string,
+  sessionId: string
+): Promise<boolean> {
+  const { tenantId, userId, role } = getCallerIdentity(c);
+  if (role !== "product_end_user") return true;
+  if (!tenantId || !userId || !c.env.SPACES_WORKER) return false;
+  const response = await traced(c.env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
+    `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/compact-scope`,
+    { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-role": role,
+      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } },
+  ), c.env.PLATFORM_SECRET));
+  if (!response.ok) return false;
+  return (await response.json<{ owned_by_caller?: boolean }>().catch(() => null))?.owned_by_caller === true;
 }
 
 // GET /spaces/:spaceId/assistant/memory — the Space Assistant's own Layer 3 facts (+ episodic
@@ -14199,8 +14223,8 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
       void sweepUndeliveredNotifications(env, msg.spaceId, msg.tenantId);
       const stub = await getAgentDOForSpace(env, msg.tenantId, msg.spaceId, "naelao-agent", msg.request_id);
       const links = await env.PLATFORM_DB.prepare(
-        "SELECT channel, model_override FROM channel_links WHERE space_id=? AND tenant_id=? AND enabled=1 ORDER BY channel"
-      ).bind(msg.spaceId, msg.tenantId).all<{ channel: string; model_override: string | null }>();
+        "SELECT channel, model_override, project_id FROM channel_links WHERE space_id=? AND tenant_id=? AND enabled=1 ORDER BY channel"
+      ).bind(msg.spaceId, msg.tenantId).all<{ channel: string; model_override: string | null; project_id: string | null }>();
       const spaceContext = await loadSpaceContext(env.PLATFORM_DB, msg.spaceId, msg.tenantId);
       // Drain each connected channel independently so its model override cannot leak across
       // conversations. Messages without an override continue to use the Space model.
@@ -14209,13 +14233,15 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
           await recordWakeFailure(env, msg.spaceId, msg.tenantId, "heartbeat", `Invalid model override for ${link.channel}`, undefined, "model_unavailable");
           continue;
         }
-        const model = link.model_override ?? wakePolicy.model;
-        const beat = await traced(stub).fetch(await upgradeInternalRequest(new Request("http://agent-do/channels/heartbeat", {
+        // 11.G9: a channel that belongs to a bot wakes with that bot's model.
+        const linkPolicy = link.project_id ? await resolveWakeContext(env, msg.spaceId, msg.tenantId, link.channel, link.project_id) : wakePolicy;
+        const model = link.model_override ?? linkPolicy.model;
+                const beat = await traced(stub).fetch(await upgradeInternalRequest(new Request("http://agent-do/channels/heartbeat", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ spaceId: msg.spaceId, agentId: "naelao-agent", tenantId: msg.tenantId, 
             model, channel: link.channel,
-            ...(model === wakePolicy.model && wakePolicy.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: wakePolicy.openRouterCapabilityEvidence } : {}),
+            ...(model === linkPolicy.model && linkPolicy.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: linkPolicy.openRouterCapabilityEvidence } : {}),
             spaceContext }),
         }), env.PLATFORM_SECRET));
         if (!beat.ok) {

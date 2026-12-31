@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import {
   deleteArtifact, getArtifact, getAttachmentOcrSettings, getVideoFrameAnalysisSettings, listArtifactsPage, listAssistantFiles, listWorkspaceFiles, readAssistantFile, readWorkspaceFile,
@@ -87,7 +88,7 @@ export default function Files({ spaceId, session, bot, project, small }: PanelPr
   const loadMore = async () => {
     if (!data?.next) return;
     try { const page = await made(data.next); setData((now) => now && { ...now, files: [...now.files, ...page.files], next: page.next }); }
-    catch { say("The rest did not load. Try again."); }
+    catch { say(t("t.restNotLoaded")); }
   };
   return (
     <div className="n-stack">
@@ -138,7 +139,7 @@ function UploadButton() {
         if (!files.length) return;
         await engine.attachFiles(files);
         showChat();
-        say("Added to the chat. Say what to do with it.");
+        say(t("t.addedToChat"));
       }} />
       <Button tone="line" icon="upload" busy={engine.uploading} onClick={() => input.current?.click()}>Upload</Button>
     </>
@@ -149,7 +150,7 @@ const LINE: React.CSSProperties = { display: "block", height: 4, borderRadius: 2
 function Tile({ title, sub, kind, onOpen }: { title: string; sub: string; kind: ReturnType<typeof fileKind> | "folder"; onOpen: () => void }) {
   const page = { width: 58, height: 74, padding: 9, borderRadius: 6, background: "var(--card)", border: "1px solid var(--line)", display: "flex", flexDirection: "column", gap: 6 } as const;
   return (
-    <button type="button" onClick={onOpen} title={title} style={{ border: 0, padding: 0, background: "none", color: "inherit", textAlign: "left", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+    <button type="button" onClick={onOpen} title={title} style={{ border: 0, padding: 0, background: "none", color: "inherit", textAlign: "start", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
       <span aria-hidden="true" style={{ height: 100, marginBottom: 4, borderRadius: 14, background: "var(--soft)", display: "grid", placeItems: "center", overflow: "hidden" }}>
         {kind === "doc" || kind === "page" ? <span style={page}><i style={{ ...LINE, width: "70%", background: kind === "doc" ? "var(--b-blue)" : "var(--b-purple)" }} />{[100, 100, 85, 100, 60].map((width, index) => <i key={index} style={{ ...LINE, width: `${width}%` }} />)}</span>
           : kind === "sheet" ? <span style={{ ...page, width: 84, height: 62, padding: 0, gap: 0, overflow: "hidden", display: "grid", gridTemplate: "repeat(5, 1fr) / repeat(4, 1fr)" }}>{Array.from({ length: 20 }, (_, index) => <i key={index} style={{ background: index < 4 ? "var(--b-green)" : undefined, borderRight: "1px solid var(--line)", borderBottom: "1px solid var(--line)" }} />)}</span>
@@ -170,7 +171,7 @@ function ReadingSettings({ spaceId, session }: Pick<PanelProps, "spaceId" | "ses
     return { text: text.status === "fulfilled" && text.value.enabled, video: video.status === "fulfilled" && video.value.enabled };
   }, [spaceId]);
   if (!data?.text && !data?.video) return null;
-  const off = async (update: typeof updateAttachmentOcrSettings) => { try { await update(spaceId, session, false); say("Turned off"); void reload(); } catch { say("That did not change. Only an owner or admin can turn it off."); } };
+  const off = async (update: typeof updateAttachmentOcrSettings) => { try { await update(spaceId, session, false); say(t("t.turnedOff")); void reload(); } catch { say(t("t.turnOffDenied")); } };
   return (
     <More title="Reading uploads">
       {data.text && <Row title="Read text in pictures" sub="Pictures you upload go to an outside service."><Switch on label="Read text in pictures" onChange={() => void off(updateAttachmentOcrSettings)} /></Row>}

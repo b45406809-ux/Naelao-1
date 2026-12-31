@@ -90,12 +90,16 @@ export const ERASURE_TABLE_POLICY: Readonly<Record<string, ErasureTablePolicy>> 
   agentport_organizations: "explicit_delete",
   sandbox_computers: "explicit_delete",
   sandbox_filesystems: "explicit_delete",
+  account_deletions: "explicit_delete",
+  data_export_jobs: "explicit_delete",
   // Deleted by their owning worker during organization erasure.
   nemail_tenants: "owning_worker_erasure",
 };
 
 /** Tables deleted by `tenant_id = ?` during organization erasure (no space_id, or not Space-owned). */
 export const TENANT_ERASURE_TABLES = [
+  "public_api_chats",
+  "public_api_runs",
   "billing_dunning_outbox", "builder_password_reset_email_outbox", "dunning_notification_attempts",
   "notification_delivery_attempts", "product_account_security_outbox", "product_auth_email_outbox",
   "sandbox_allocation_reconciliation_receipts", "space_action_limits", "space_action_limit_revisions", "notification_kind_preferences", "public_api_key_usage", "public_api_keys",

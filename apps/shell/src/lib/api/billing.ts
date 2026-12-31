@@ -1,5 +1,6 @@
 // 11.G1 / 11.G9: typed clients for the billing read endpoints the router proxies to the billing worker.
 // Shapes follow workers/billing/src/index.ts, usage-alerts.ts and model-cost-preview.ts.
+import { ApiError } from "../request";
 import { apiFetch } from "./core";
 import type { SessionCredentials } from "./core";
 
@@ -15,6 +16,8 @@ export interface BillingPlan {
 }
 
 export interface BillingPlansResponse {
+  /** False until a payment provider is set up; no checkout can open before that. */
+  payments_enabled?: boolean;
   plans: BillingPlan[];
 }
 
@@ -66,3 +69,31 @@ export function getBillingUsageAlerts(
 export function getBillingModelCatalog(session?: SessionCredentials): Promise<ModelCatalogResponse> {
   return apiFetch<ModelCatalogResponse>("/v1/billing/model-catalog", session ? { session, cache: "no-store" } : { cache: "no-store" });
 }
+
+export type PaidTier = "growth" | "business";
+export interface Invoice { provider: string; plan_tier: string; amount_cents: number; currency: string; paid_at: string }
+export interface InvoiceList { data: Invoice[]; has_more: boolean }
+/** The part of a product user's billing status that lists what they paid. */
+export interface PurchaseHistory { purchase_history?: { purchases: Array<{ provider: string; plan_tier: string; amount_cents: number; currency: string; purchased_at: string }>; has_more: boolean } }
+
+const OFF = new Set(["checkout_provider_unavailable", "customer_billing_unavailable", "billing_unavailable"]);
+/** The page to send the person to, or null when payments are not switched on. */
+async function paymentPage(request: Promise<{ checkout_url?: string; portal_url?: string }>): Promise<string | null> {
+  let result: { checkout_url?: string; portal_url?: string };
+  try {
+    result = await request;
+  } catch (cause) {
+    if (cause instanceof ApiError && cause.errorCode && OFF.has(cause.errorCode)) return null;
+    throw cause;
+  }
+  const url = result.checkout_url ?? result.portal_url ?? "";
+  if (!url.startsWith("https://")) throw new Error("The payment page did not open. Try again.");
+  return url;
+}
+const post = (session: SessionCredentials, body?: unknown) => ({ method: "POST" as const, session, ...(body ? { body: JSON.stringify(body) } : {}) });
+
+export const startPlanCheckout = (session: SessionCredentials, plan: PaidTier, returnTo: string) => paymentPage(apiFetch("/v1/billing/checkout", post(session, { plan, success_url: returnTo })));
+export const openBillingPortal = (session: SessionCredentials) => paymentPage(apiFetch("/v1/billing/portal", post(session)));
+export const startCustomerCheckout = (spaceId: string, session: SessionCredentials, plan: PaidTier, returnTo: string) => paymentPage(apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/customer-checkout`, post(session, { plan, success_url: returnTo })));
+export const openCustomerPortal = (spaceId: string, session: SessionCredentials) => paymentPage(apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/customer-portal`, post(session)));
+export const getBillingInvoices = (session: SessionCredentials) => apiFetch<InvoiceList>("/v1/billing/invoices", { session, cache: "no-store" });

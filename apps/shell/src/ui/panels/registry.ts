@@ -33,6 +33,7 @@ const SPACE: readonly Home[] = ["space"];
 
 export const PANELS = {
   // Dashboard
+  apikeys: panel("API keys", "Let your programs use your bots", "plug", null, SPACE, () => import("./ApiKeys")),
   week: panel("This week", "Runs, hours and credits", "chart", "dashboard", SPACE, () => import("./Week")),
   crew: panel("Crew right now", "Who is working or waiting", "people", "dashboard", SPACE, () => import("./Crew")),
   today: panel("Coming up today", "Runs planned for today", "calendar", "dashboard", SPACE, () => import("./Today")),

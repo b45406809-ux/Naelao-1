@@ -1,5 +1,6 @@
 "use client";
 
+import { dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import {
   ApiError, applyWebsiteKnowledgeRefresh, decideLearning, deleteKbDocument, getRestoredKbDocumentContent, listKbDocuments, listLearnings, previewWebsiteKnowledgeSource, reindexRestoredKbDocument, searchKb, setWebsiteKnowledgeRefreshSchedule,
@@ -61,7 +62,7 @@ export default function Knowledge({ spaceId, session, bot, project, small }: Pan
     : <Rows>{data.slice(0, 4).map((doc) => <Row key={doc.id} lead={<Icon name={ICON[sourceKind(doc)]} />} title={doc.title} sub={sourceState(doc)?.text ?? sourceLine(doc)} onOpen={() => openPanel("knowledge")} />)}</Rows>}</>;
 
   const checkPage = (doc: KbDocument) => act(doc.id, async () => {
-    if (doc.source_next_attempt_at && Date.parse(doc.source_next_attempt_at) > Date.now()) throw new Error(`The last check failed. It can be checked again after ${new Date(doc.source_next_attempt_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}.`);
+    if (doc.source_next_attempt_at && Date.parse(doc.source_next_attempt_at) > Date.now()) throw new Error(`The last check failed. It can be checked again after ${new Date(doc.source_next_attempt_at).toLocaleString(dateLocale(), { dateStyle: "medium", timeStyle: "short" })}.`);
     const key = checks.current.get(doc.id) ?? crypto.randomUUID();
     checks.current.set(doc.id, key);
     try {

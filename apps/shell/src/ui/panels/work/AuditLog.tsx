@@ -49,7 +49,7 @@ export function AuditLog({ spaceId, session }: { spaceId: string; session: Sessi
             {(["Today", "Yesterday", "Earlier"] as const).map((day) => { const list = data.events.filter((event) => dayOf(event.at) === day); return list.length ? (
               <Rows key={day} label={day}>{list.map((event) => (
                 <Row key={`${event.category}:${event.id}`} lead={<IconFace icon={ICON[event.category]} />} title={auditSentence(event, person)} sub={sub(event)}>
-                  <span className="n-grey n-small" style={{ marginRight: 4 }} title={new Date(event.at).toLocaleString()}>{day === "Earlier" ? shortDate(event.at) : clock(event.at)}</span>
+                  <span className="n-grey n-small" style={{ marginInlineEnd: 4 }} title={new Date(event.at).toLocaleString()}>{day === "Earlier" ? shortDate(event.at) : clock(event.at)}</span>
                 </Row>))}</Rows>) : null; })}
             {data.events.length ? null : <Blank title="Nothing recorded yet">Changes to people, permissions, approvals, schedules and billing are listed here.</Blank>}
             {data.next_cursor ? <Button tone="line" busy={busy} onClick={() => void older(data.next_cursor!)}>Show older</Button> : null}

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { botTelegram, pairAssistantChannel, updateAssistantChannel, type ChannelLink, type ChannelPairing } from "@/lib/api";
 import { API_URL } from "@/lib/api/core";
@@ -79,7 +80,7 @@ export function BotTelegram({ spaceId, session, botId, botName }: Where & { botI
   if (data.connected) return (
     <div className="n-stack">
       <Rows>
-        <Row title={`@${data.username ?? "your bot"}`} sub={`Only your own chat can talk to ${botName} here`}><Button onClick={() => confirm({ title: `Disconnect @${data.username ?? "this bot"}?`, text: `${botName} stops answering there. The bot stays yours in Telegram.`, yes: "Disconnect", red: true, run: async () => { try { await botTelegram(spaceId, botId, "disconnect", session); } catch (cause) { throw new Error(telegramReason(cause)); } await reload(); say("Telegram is disconnected"); } })}>Disconnect</Button></Row>
+        <Row title={`@${data.username ?? "your bot"}`} sub={`Only your own chat can talk to ${botName} here`}><Button onClick={() => confirm({ title: `Disconnect @${data.username ?? "this bot"}?`, text: `${botName} stops answering there. The bot stays yours in Telegram.`, yes: "Disconnect", red: true, run: async () => { try { await botTelegram(spaceId, botId, "disconnect", session); } catch (cause) { throw new Error(telegramReason(cause)); } await reload(); say(t("t.telegramOff")); } })}>Disconnect</Button></Row>
         <Row title="Your chat" sub={data.linked_chats ? "Linked" : "Not linked yet"}>{!data.link_url && <Button tone="line" busy={busy === "link"} onClick={() => void run("link")}>{data.linked_chats ? "Link another" : "Link my chat"}</Button>}</Row>
       </Rows>
       {data.link_url && <><p>Scan this with your phone and press Start.</p><QrCode value={data.link_url} size={150} label="Scan to link your Telegram chat" /><div className="n-line"><a className="n-btn line" href={data.link_url} target="_blank" rel="noreferrer">Open Telegram</a><Button onClick={() => void reload()}>I did it</Button></div></>}

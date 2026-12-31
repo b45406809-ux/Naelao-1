@@ -1,4 +1,4 @@
-import { traced, traceHandlers } from "@naelao/tracing";
+import { currentTraceId, parseTraceparent, traced, traceHandlers } from "@naelao/tracing";
 import { Hono, type Context } from "hono";
 import { requestId, jwtAuth, errorResponse, unauthorized, mintInternalToken, readDeskSession, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { isInactiveBillingRouteAllowed } from "./inactive-billing-access.js";
@@ -11,6 +11,9 @@ import { isErasureLifecycleAccess, isTenantActive } from "./tenant-status";
 import { evictProductSessionToken, productSessionCacheKey, resolveProductSessionCached } from "./product-session-cache";
 import { stripNaelaoRequestHeaders } from "./naelao-header-strip.js";
 import { signWsTicket, WS_TICKET_TTL_SECONDS } from "./ws-ticket";
+import { publicApi } from "./routes/public-api";
+import { publicStatus } from "./public-status";
+import { operatorIncidents } from "./operator-incidents";
 export { RateLimitDO } from "./RateLimitDO";
 
 export interface Env {
@@ -284,6 +287,17 @@ app.use("*", async (c, next) => {
   return;
 });
 app.use("*", requestId);
+// D19.M1.1: one log line per request, carrying the trace id that every downstream call carries. It logs
+// the matched route pattern, never the URL: paths and queries can hold tokens.
+app.use("*", async (c, next) => {
+  const trace_id = currentTraceId();
+  const startedAt = Date.now();
+  await next();
+  console.log(JSON.stringify({
+    event: "router_request", trace_id, request_id: c.get("requestId"),
+    method: c.req.method, route: c.req.routePath, status: c.res.status, duration_ms: Date.now() - startedAt,
+  }));
+});
 // D21.M1.5 path hygiene: a path that carries a bidi override/isolate control (U+202A–U+202E,
 // U+2066–U+2069, U+200E/U+200F, U+061C) or a C0/C1 control character is rejected before auth and
 // routing, so it can never be displayed or matched as if it were a different route.
@@ -322,6 +336,8 @@ export function withRequestId<T extends object>(env: T, id: string): T {
             return (input: RequestInfo | URL, init?: RequestInit) => {
               const request = new Request(input as RequestInfo, init);
               request.headers.set("x-request-id", id);
+              // An unparseable client traceparent would give each downstream worker its own trace id.
+              if (!parseTraceparent(request.headers.get("traceparent"))) request.headers.delete("traceparent");
               return traced(inner).fetch(request);
             };
           }
@@ -380,6 +396,13 @@ app.get("/health/dependencies", async (c) => {
   const results = await checkDependencies(c.env);
   const ok = results.every((result) => result.ok);
   return c.json({ ok, checked: results.length, failed: results.filter(result => !result.ok).length }, ok ? 200 : 503);
+});
+// 11.G5: the status page and incident banner read this without signing in.
+app.get("/v1/status", async (c) => {
+  const status = await publicStatus(c.env.PLATFORM_DB);
+  if (!status) return c.json({ error_code: "status_unavailable" }, 503);
+  c.header("Cache-Control", "public, max-age=30");
+  return c.json(status);
 });
 for (const path of ["/v1/marketplace", "/v1/marketplace/:id", "/v1/marketplace/:id/reviews"]) app.get(path, async c => {
   if (!c.env.MARKETPLACE_WORKER) return c.json({ error_code: "marketplace_unavailable" }, 503);
@@ -849,6 +872,11 @@ app.get("/v1/spaces/:spaceId/shell/manifest", async (c) => {
 // Authenticated Product-user Space invitations and reviews are identity-routed here; owner/admin
 // authority, verified email and all durable invitation rules are enforced by the Spaces Worker.
 export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/model$/,
+  /^\/spaces\/([^/]+)\/customer-portal$/,
+  /^\/spaces\/([^/]+)\/default-language$/,
+  /^\/spaces\/([^/]+)\/api-keys(?:\/[^/]+(?:\/(?:rotate|usage))?)?$/,
+  /^\/spaces\/([^/]+)\/product-users\/me\/(?:deletion|data-exports(?:\/[^/]+\/download)?)$/,
   /^\/spaces\/([^/]+)\/audit-log$/,
   /^\/spaces\/([^/]+)\/imports\/(?:chats|memories)$/,
   /^\/spaces\/([^/]+)\/imports\/memories\/[^/]+\/(?:approve|reject)$/,
@@ -1170,7 +1198,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/model-config$/,
   // Plan classes: member-level read of the Space's plan, admin-level quote/change and plan-limited settings
   // (requireSpaceMembership on the spaces worker).
-  /^\/spaces\/([^/]+)\/plan(?:\/(?:quote|change))?$/,
+  /^\/spaces\/([^/]+)\/plan(?:\/(?:quote|change|alerts))?$/,
   /^\/spaces\/([^/]+)\/product-config$/,
   // Phase 3 item 27/28: a self-serve Crons editing UI needs write access too, not just the list
   // — the trailing `(\/[^/]+)?` also allows the single-job PATCH/DELETE path (`:jobId`), gated
@@ -2029,7 +2057,6 @@ for (const path of [
 api.get("/models/catalog", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.get("/spaces/:spaceId/models/catalog", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.post("/spaces/:spaceId/tunnels/:machineId/screen", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
-api.post("/spaces/:spaceId/tunnels/:machineId/echo-bench", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.post("/spaces/:spaceId/voice/transcribe", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.get("/spaces/:spaceId/voice/stt-models", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 // AgentPort registry, account grants and event delivery use the same authenticated Space and
@@ -2255,6 +2282,7 @@ api.all("/spaces/:spaceId/bots/:botId/chats/:chatId", async c => {
 // it would swallow every /spaces/:spaceId/kb, /credentials, /sessions, /bootstrap,
 // /projects/from-template, and /channels request before the specific routes ever got a look.
 api.all("/me/preferences", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
+for (const p of ["/spaces/:spaceId/api-keys", "/spaces/:spaceId/api-keys/*"]) api.all(p, async c => proxyTo(c.env.AUTH_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/spaces/*", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/spaces", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 
@@ -2273,6 +2301,8 @@ api.get("/builder/operator/health", async (c) => {
   return c.json({ ok, checked: results.length, failed: results.filter((r) => !r.ok).length,
     request_id: c.get("requestId"), dependencies: results }, ok ? 200 : 503);
 });
+for (const path of ["/builder/operator/incidents", "/builder/operator/incidents/:id/updates"]) api.all(path, async (c) => operatorIncidents(c.req.raw, c.env.PLATFORM_DB,
+  async () => proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(new URL("/v1/builder/operator/whoami", c.req.url), { headers: c.req.raw.headers }), c.env.PLATFORM_SECRET)));
 // Platform plan classes (usage billing v3): dashboard JWT read/edit; the Spaces worker decides who may edit.
 api.all("/platform/plan-classes", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/platform/plan-classes/*", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
@@ -2302,6 +2332,7 @@ api.all("/billing/notification-deliveries", proxyBilling);
 api.all("/billing/plans", proxyBilling);
 api.all("/billing/usage-alerts", proxyBilling);
 api.all("/billing/model-catalog", proxyBilling);
+api.all("/billing/invoices", proxyBilling);
 
 // Builder/platform notifications are keyed by the verified platform JWT identity in
 // PLATFORM_DB. Keep them distinct from SpaceDO notifications and ProductUserDO inbox records;
@@ -2381,6 +2412,7 @@ api.all("/templates/*", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"
 api.all("/channels/:channel/connect", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 
 
+app.route("/v1/public", publicApi);
 app.route("/v1", api);
 
 export { app };

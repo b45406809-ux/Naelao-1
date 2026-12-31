@@ -5,6 +5,8 @@ import { searchMessages } from "./message-search.js";
 import { addNote, findNotes, removeNote } from "./project-notes.js";
 import { convertGroup, previewGroupConversion } from "./group-conversion.js";
 import { CHAT_IMPORT_MIGRATION_SQL, eraseImportData, handleChatImport } from "../import-store.js";
+import { handleDataExport } from "../data-export-store.js";
+import { pushMentions } from "../mention-push.js";
 import { isBotAvatarKey, pickOrigamiDropKey } from "@naelao/types";
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
 import { buildBotTotals, buildDailyBotSeries, parseAnalyticsWindowDays, type BotTotalsRow, type DailyBotRow } from "./analytics-rollup.js";
@@ -8115,6 +8117,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         return Response.json({ data: searchMessages(this.ctx.storage.sql as never, url.searchParams.get("session_id") ?? "",
           url.searchParams.get("user_id") ?? "", (url.searchParams.get("q") ?? "").slice(0, 2_000), limit) });
       }
+      if (url.pathname.startsWith("/data-export/")) return handleDataExport(this.ctx.storage.sql as never, request, this.env.PLATFORM_SECRET);
       if (url.pathname.startsWith("/imports/")) return handleChatImport(this.ctx.storage as never, request,
         (projectId, fact, rank, owner, visibility) => this.upsertProjectFact(projectId, fact, rank, owner, visibility));
       const learningsMatch = url.pathname.match(/^\/projects\/([^/]+)\/learnings$/);
@@ -9944,7 +9947,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     // D04.W10: tell the other people in a group chat that there is something new. Only ids travel; each
     // reads the message through the usual checks.
     try {
-      await this.announceGroupMessage(sessionId, request.headers.get("x-naelao-tenant-id") ?? "");
+      await this.announceGroupMessage(sessionId, request.headers.get("x-naelao-tenant-id") ?? "",
+        isQaSeedWrite || body.role === "tool" ? undefined : { messageId: id, content: body.content, authorId: authorId ?? null });
     } catch {
       /* live delivery is best effort; the chat also re-reads on its own */
     }
@@ -16225,7 +16229,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   /** Product users may read/post on a shared group session when they own an accepted, active bot.
    * This does not grant access to session settings, approvals, private files, or arbitrary runs. */
-  private async announceGroupMessage(sessionId: string, tenantId: string): Promise<void> {
+  private async announceGroupMessage(sessionId: string, tenantId: string, said?: { messageId: string; content: string; authorId: string | null }): Promise<void> {
     if (!this.env.WS_GATEWAY || !tenantId) return;
     const thread = queryOne<{ id: string; space_id: string; project_id: string | null }>(this.ctx.storage.sql as never,
       "SELECT id, space_id, project_id FROM threads WHERE session_id = ? AND status = 'active'", sessionId);
@@ -16241,6 +16245,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const userIds = [...new Set([...groupOwners, ...members])];
     if (userIds.length === 0) return;
     await broadcastSpaceEvent(this.env, tenantId, thread.space_id, "chat.message", { thread_id: thread.id, session_id: sessionId }, { kind: "chat_participants", userIds });
+    if (said) this.ctx.waitUntil(pushMentions(this.env as never, { tenantId, spaceId: thread.space_id, threadId: thread.id, participantIds: userIds, ...said }));
   }
 
   private hasActiveAcceptedGroupSessionAccess(threadId: string, userId: string): boolean {

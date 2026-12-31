@@ -1,4 +1,6 @@
 import { connect } from "cloudflare:sockets";
+import { handleSessionMemory } from "../session-memory.js";
+import { pushApproval } from "../approval-push.js";
 import { projectAppRequest } from "../communications/project-app-request.js";
 import { ChannelTurns, readReplyMarks } from "../communications/channel-turns.js";
 import { channelProgressReporter, signChannelUpdates, verifiedChannelUpdates } from "../communications/channel-progress.js";
@@ -1824,6 +1826,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return Response.json({ error_code: "bad_request" }, { status: 400 });
       }
     }
+    if (request.method === "POST" && new URL(request.url).pathname === "/internal/session-memory")
+      return handleSessionMemory(this.ctx.storage.sql as never, this.env as never, request);
     this.ensureInit();
 
     const url = new URL(request.url);
@@ -12757,6 +12761,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (recipientUserId) {
       // Guest actions outside the accepted preset belong to the bot owner. Keep this strictly
       // in-app and recipient-scoped; the caller and Space executives must not see or decide it.
+      this.ctx.waitUntil(pushApproval(this.env, { tenantId, spaceId, approvalId, title, body: description, recipientUserId }));
       void this.logAgentActivity(spaceId, tenantId, agentId, "approval_requested", { summary: "Guest bot requested an owner decision" });
       void this.createSpaceNotification(spaceId, tenantId, {
         kind: "approval_requested",
@@ -12784,6 +12789,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       sourceAgentId: agentId,
       relatedId: approvalId,
     });
+
+    this.ctx.waitUntil(pushApproval(this.env, { tenantId, spaceId, approvalId, title, body: description }));
 
     if (!this.env.NOTIFICATIONS_WORKER || !this.env.SPACES_WORKER || !tenantId) return;
     try {

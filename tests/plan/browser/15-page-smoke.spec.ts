@@ -27,6 +27,20 @@ test.describe("shell", () => {
   }
 });
 
+test.describe("shell public pages", () => {
+  test("D22.M3.1 shell /status shows the checked components", async ({ page }) => {
+    await page.route("**/api/naelao/v1/status", (route) => route.fulfill({ json: { generated_at: "2026-12-31T10:00:00.000Z", overall: "operational", incidents: [], components: [{ id: "chat", name: "Chat", status: "operational", uptime_pct: 100, days: [] }] } }));
+    await heading(page, `${SHELL}/status`, "Naelao status");
+    await expect(page.getByText("Everything is working")).toBeVisible();
+  });
+  test("D22.M3.1 shell /p/[slug]/accessibility is in the chosen language", async ({ page, context }) => {
+    await heading(page, `${SHELL}/p/${SLUG}/accessibility`, /accessibility/i);
+    await context.addCookies([{ name: "naelao_locale", value: "ar", url: SHELL }]);
+    await heading(page, `${SHELL}/p/${SLUG}/accessibility`, /[\u0600-\u06FF]/);
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  });
+});
+
 test.describe("dashboard", () => {
   test("D22.M3.1 dashboard / sends a signed-out visitor to sign in", async ({ page }) => {
     await page.goto(`${DASHBOARD}/`, { waitUntil: "domcontentloaded" });

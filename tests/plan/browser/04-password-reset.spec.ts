@@ -122,8 +122,11 @@ test("J1.4: Product and Builder password reset links work once and reject expire
   expect(registered.status()).toBe(202);
   await page.goto("http://127.0.0.1:3000/login", { waitUntil: "domcontentloaded" });
   await page.waitForLoadState("networkidle");
-  await page.getByRole("link", { name: "Forgot password?" }).click();
-  await page.waitForURL("http://127.0.0.1:3000/reset-password", { waitUntil: "domcontentloaded", timeout: 15_000 });
+  // The dev server can reload the page while it first compiles the next one, which drops the click.
+  await expect(async () => {
+    if (!page.url().endsWith("/reset-password")) await page.getByRole("link", { name: "Forgot password?" }).click({ timeout: 5_000 });
+    await page.waitForURL("http://127.0.0.1:3000/reset-password", { waitUntil: "domcontentloaded", timeout: 10_000 });
+  }).toPass({ timeout: 45_000 });
   // Wait for the dashboard's client handlers to hydrate before filling this controlled React
   // form. Interacting at DOMContentLoaded alone can leave the DOM value out of React state, so
   // the submit sends an empty email and the non-enumerating API quite correctly returns 200.

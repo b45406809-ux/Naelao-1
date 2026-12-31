@@ -30,7 +30,7 @@ export function TemplateSetup({ space, blueprintId, spaces, session, onBack, onR
   const [done, setDone] = React.useState<{ projects: string[]; computers: NonNullable<SpaceTemplateActivationResult["runtimeProfiles"]>["applied"]; ruleKept: boolean } | null>(null);
   const preview = view.data?.preview, draft = view.data?.draft, groups = preview?.setup_fields ?? [];
   React.useEffect(() => { if (preview) setValues((now) => startValues(preview.setup_fields, now ?? (draft?.binding_matches ? draft.values : undefined))); }, [preview, draft]);
-  const head = <PanelHead title={<span className="n-line" style={{ marginLeft: -8, flexWrap: "nowrap" }}><IconButton icon="back" label="Back to Spaces" onClick={onBack} />{done ? `${space.name} is ready` : `Set up ${space.name}`}</span>} />;
+  const head = <PanelHead title={<span className="n-line" style={{ marginInlineStart: -8, flexWrap: "nowrap" }}><IconButton icon="back" label="Back to Spaces" onClick={onBack} />{done ? `${space.name} is ready` : `Set up ${space.name}`}</span>} />;
   if (view.error && !preview) return <>{head}<Failed onRetry={() => void view.reload()}>The template did not load. {view.error}</Failed></>;
   if (!preview || !values) return <>{head}<Loading /></>;
 

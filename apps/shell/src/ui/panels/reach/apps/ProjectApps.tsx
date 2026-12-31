@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { getConnectorDirectory, type DirectoryApp, type SessionCredentials } from "@/lib/api";
 import { connectProjectApp, listProjectApps, removeProjectApp } from "@/lib/api/shared-projects";
@@ -31,7 +32,7 @@ export function ProjectApps({ spaceId, session, projectId, small }: { spaceId: s
       {apps.length === 0 ? <Empty title="No apps in this project yet">{data.manage ? "Connect one and the bots here can use it when someone asks." : "The project's owner can connect some."}</Empty>
         : <Rows>{apps.map((item) => (
           <Row key={item.app} lead={<Letter name={words(item.app)} />} title={words(item.app)} sub="Only for this project">
-            {data.manage && !small && <Button size="small" busy={busy === item.app} onClick={() => confirm({ title: `Disconnect ${words(item.app)}?`, text: "Everyone in this project loses it. You can connect it again later.", yes: "Disconnect", red: true, run: async () => { await removeProjectApp(spaceId, session, projectId, item.app); await reload(); say(`${words(item.app)} is disconnected`); } })}>Disconnect</Button>}
+            {data.manage && !small && <Button size="small" busy={busy === item.app} onClick={() => confirm({ title: `Disconnect ${words(item.app)}?`, text: "Everyone in this project loses it. You can connect it again later.", yes: "Disconnect", red: true, run: async () => { await removeProjectApp(spaceId, session, projectId, item.app); await reload(); say(t("t.isDisconnected", { name: words(item.app) })); } })}>Disconnect</Button>}
           </Row>
         ))}</Rows>}
       {data.manage && !small && (

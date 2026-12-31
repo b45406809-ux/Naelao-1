@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { getConnectorDirectory, type ConnectorInfo, type DirectoryApp, type SessionCredentials } from "@/lib/api";
 import { consumeConnectorReturnMarker, startConnectorConnect, startDirectoryConnect, submitManualConnectorKey } from "@/lib/connectorActions";
@@ -17,7 +18,7 @@ export function useConnect(spaceId: string, session: SessionCredentials, connect
     const back = (connectors ?? []).flatMap((item) => { const mark = consumeConnectorReturnMarker(item.id); return mark ? [{ item, mark }] : []; });
     const last = back[back.length - 1];
     if (!last) return;
-    say(last.mark.error ? `${last.item.name} wasn't connected. Try again, or use another account.` : `${last.item.name} is connected`);
+    say(last.mark.error ? t("t.notConnected", { name: last.item.name }) : t("t.isConnected", { name: last.item.name }));
     void reload();
   }, [connectors, reload, say]);
   const connect = async (app: AppItem) => {
@@ -26,9 +27,9 @@ export function useConnect(spaceId: string, session: SessionCredentials, connect
       if (!app.curated) { await startDirectoryConnect(spaceId, session, app.id, window.location.href); return; }
       const { needsManualKey } = await startConnectorConnect(spaceId, session, app.curated, window.location.href);
       if (needsManualKey) { setKeyFor(app); setBusy(null); }
-    } catch (cause) { say(errorText(cause, `Couldn't start connecting ${app.name}. Try again.`)); setBusy(null); }
+    } catch (cause) { say(errorText(cause, t("t.connectStart", { name: app.name }))); setBusy(null); }
   };
-  const dialog = keyFor && <KeyDialog app={keyFor} onClose={() => setKeyFor(null)} save={async (key) => { await submitManualConnectorKey(spaceId, session, keyFor.id, key); say(`${keyFor.name} is connected`); setKeyFor(null); await reload(); }} />;
+  const dialog = keyFor && <KeyDialog app={keyFor} onClose={() => setKeyFor(null)} save={async (key) => { await submitManualConnectorKey(spaceId, session, keyFor.id, key); say(t("t.isConnected", { name: keyFor.name })); setKeyFor(null); await reload(); }} />;
   return { busy, connect, dialog };
 }
 export type Connect = ReturnType<typeof useConnect>;

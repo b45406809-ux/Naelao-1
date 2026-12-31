@@ -1,5 +1,6 @@
 "use client";
 
+import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { API_URL, type SessionCredentials } from "@/lib/api";
 import { createTunnelEnrollment, listNamedTunnels, updateNamedTunnel, type NamedTunnel, type TunnelEnrollment } from "@/lib/api/businesses";
@@ -31,7 +32,7 @@ export function YourComputers({ spaceId, session, botId, short }: { spaceId: str
   const change = async (machine: NamedTunnel, action: "revoke" | "remove") => {
     try { await updateNamedTunnel(spaceId, machine.machineId, action, session); } catch (cause) { throw new Error(plainError(cause, refused)); }
     await reload();
-    say(action === "revoke" ? `${machine.name} is disconnected` : `${machine.name} is removed`);
+    say(action === "revoke" ? t("t.isDisconnected", { name: machine.name }) : t("t.isRemoved", { name: machine.name }));
   };
   return (
     <div className="n-stack">
@@ -46,7 +47,7 @@ export function YourComputers({ spaceId, session, botId, short }: { spaceId: str
           return (
             <React.Fragment key={machine.machineId}>
               <Row lead={<LetterAvatar name={machine.name} size={30} color={state === "online" ? undefined : "var(--slate)"} />} title={machine.name}
-                sub={<>{paths ? `Bots see ${paths} only` : "No folder is shared"}{!short && users ? `. For ${users}` : ""}{!short && state !== "online" && machine.heartbeatAt ? `. Last seen ${when(machine.heartbeatAt)}` : ""}{!short && Number.isFinite(ends) && state !== "disconnected" ? `. Access ends ${new Date(ends).toLocaleDateString()}` : ""}</>}>
+                sub={<>{paths ? `Bots see ${paths} only` : "No folder is shared"}{!short && users ? `. For ${users}` : ""}{!short && state !== "online" && machine.heartbeatAt ? `. Last seen ${when(machine.heartbeatAt)}` : ""}{!short && Number.isFinite(ends) && state !== "disconnected" ? `. Access ends ${new Date(ends).toLocaleDateString(dateLocale())}` : ""}</>}>
                 <Pill tone={state === "online" ? "green" : undefined}>{state === "online" ? "Online" : state === "offline" ? "Offline" : "Disconnected"}</Pill>
                 {!short && sees && screenBot && state === "online" && viewing !== machine.machineId && <Button size="small" aria-label={`See screen of ${machine.name}`} onClick={() => setViewing(machine.machineId)}>See screen</Button>}
                 {!short && canManage && (state === "disconnected"
@@ -110,7 +111,7 @@ function AddComputer({ spaceId, session, botId, first, onAdded }: { spaceId: str
           <span><Button tone="line" icon="download" onClick={download}>Download the file</Button></span>
           <span>2. In the same place, set a passphrase in <code>NAELAO_BRIDGE_KEY_PASSPHRASE</code> and run this.</span>
           <CopyBox label="Connect command" text={connectCommand(API_URL, made.ticket, made.folder, made.screen)} />
-          <span className="n-small n-grey">Works once, until {new Date(made.ticket.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Bots only see the folder you picked.</span>
+          <span className="n-small n-grey">Works once, until {new Date(made.ticket.expiresAt).toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" })}. Bots only see the folder you picked.</span>
           <More title="First time on that computer"><span className="n-grey">It needs Node 22. Then install the Naelao program once.</span><CopyBox label="Install command" text="npm install -g @naelao/bridge" /></More></>}
         <span><Button size="small" tone="soft" onClick={() => setMade(null)}>{over ? "Make a new one" : "Done"}</Button></span>
       </div>

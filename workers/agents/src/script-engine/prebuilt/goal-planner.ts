@@ -4,7 +4,7 @@ import { getPlanLimits } from "@naelao/entitlements";
 import type { PrebuiltScript } from "./index.js";
 import { DEFAULT_SUB_AGENT_BUDGET_TOKENS, MAX_SUB_AGENT_BUDGET_TOKENS } from "../sub-agent-output.js";
 import { childFanout } from "../delegation-contract.js";
-import { WORKER_ROSTER, findRosterWorker, workerBrief } from "../worker-roster.js";
+import { WORKER_ROSTER, findRosterWorker, helperForTask, workerBrief } from "../worker-roster.js";
 
 /** Advisory patterns: the planner still supplies task specifications and authorized capabilities. */
 export const COORDINATION_PATTERNS = [
@@ -189,7 +189,7 @@ export function parseTasks(value: unknown, planBudget: number, nestedBudgetPool:
       .find((v) => typeof v === "string" && v.trim()) as string | undefined;
     const budgetTokens = normalizeTaskBudget(task.budget_tokens === undefined ? defaultNestedBudget : task.budget_tokens, taskId, planBudget);
     const rawSpec = String(specText ?? "");
-    const roleName = String(task.assigned_role ?? task.worker ?? task.role ?? "worker");
+    const roleName = helperForTask(String(task.assigned_role ?? task.worker ?? task.role ?? "worker"), rawSpec);
     // A roster role gets the same brief (tools, shell, tips) as `goal delegate`, not just its tool grant.
     const rosterWorker = findRosterWorker(roleName);
     const subtaskSpec = rosterWorker && rawSpec && !rawSpec.startsWith("You are the ") ? workerBrief(rosterWorker, rawSpec) : rawSpec;
@@ -239,8 +239,8 @@ export const goalPlanner: PrebuiltScript = {
       return worker;
     },
     async "workers.delegate"(args, ctx) {
-      const worker = findRosterWorker(String(args.worker ?? args.id ?? ""));
       const task = String(args.task ?? "").trim();
+      const worker = findRosterWorker(helperForTask(String(args.worker ?? args.id ?? ""), task));
       if (!worker) throw new Error(`unknown worker; known: ${WORKER_ROSTER.map((w) => w.id).join(", ")}`);
       if (!task) throw new Error("usage: naelao workers delegate --worker <id> --task <text>");
       return ctx.run("engine.plan_and_delegate_goal", { objective: task, tasks: [{ id: "t1", title: `${worker.title}: ${task.slice(0, 80)}`,

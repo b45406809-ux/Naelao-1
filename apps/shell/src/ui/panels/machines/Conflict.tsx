@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { readWorkerWorkspaceConflictPreview, resolveWorkerWorkspaceConflict, type SessionCredentials, type SubAgentSummary, type WorkerWorkspaceConflictResolutionChange } from "@/lib/api";
 import { formatWorkerOutput, type WorkerMergeConflictView, type WorkerMergeResultView } from "@/lib/worker-merge-result";
@@ -59,13 +60,13 @@ function Editor({ spaceId, session, sessionId, agentId, projectId, workerId, con
     setSent(request); setBusy(true); setProblem("");
     try {
       await resolveWorkerWorkspaceConflict(spaceId, workerId, session, { ...scope, path: conflict.path, expectedTargetHash: first.expectedTargetHash, expectedSourceHash: first.expectedSourceHash, content: first.content, ...(first.copyFrom ? { copyFrom: first.copyFrom } : {}), ...(request.changes.length > 1 ? { changes: request.changes } : {}), idempotencyKey: request.key, validationCommand: request.test });
-      say("The test passed and the file is in");
+      say(t("t.testPassed"));
     } catch (cause) { setProblem(plainError(cause, "The file could not be put in. Try again.")); setBusy(false); return; }
     setBusy(false);
     await onResolved();
   };
   return (
-    <div className="n-stack" style={{ borderLeft: "1.5px solid var(--line)", paddingLeft: 14 }}>
+    <div className="n-stack" style={{ borderInlineStart: "1.5px solid var(--line)", paddingInlineStart: 14 }}>
       <span><strong style={{ overflowWrap: "anywhere" }}>{conflict.path}{other ? ` and ${other}` : ""}</strong><br /><span className="n-grey">{whyConflict(conflict.reason)}.{other ? " Delete one of the two." : ""}</span></span>
       {data.blocked ? <Note tone="warn">{data.blocked}</Note> : <>
         {data.versions.map((item) => <FileChoice key={item.path} item={item} named={data.versions.length > 1} choice={choices[item.path]} disabled={fixed} onChange={(choice) => setChoices((now) => ({ ...now, [item.path]: choice }))} />)}

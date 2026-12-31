@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url';
+
 if (process.env.NODE_ENV === 'development') {
   const { setupDevPlatform } = await import('@cloudflare/next-on-pages/next-dev');
   await setupDevPlatform();
@@ -6,6 +8,11 @@ if (process.env.NODE_ENV === 'development') {
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // D22.W13: the browser gets the message table in English only (src/lib/i18n/Messages.tsx brings the rest).
+  webpack(config, { isServer }) {
+    if (!isServer) config.module.rules.push({ test: /[\\/]src[\\/]lib[\\/]i18n[\\/]system\.ts$/, enforce: 'pre', use: fileURLToPath(new URL('./scripts/english-only-loader.cjs', import.meta.url)) });
+    return config;
+  },
   // D22.W11: page routes get their headers (with a per-request CSP nonce) from src/middleware.ts, which skips files
   // with an extension. These cover those, so no CSP is added here for page routes.
   async headers() {

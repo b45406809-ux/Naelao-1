@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { addProjectTask, listProjectTasks, setProjectTaskDone, type ProjectTask } from "@/lib/api/shared-projects";
 import { Button, Empty, Failed, Input, Loading, More, PanelHead, Ring, useFeedback, useLoad } from "../kit";
@@ -21,7 +22,7 @@ export default function ProjectBoard({ spaceId, session, project, small }: Panel
   const mark = async (task: ProjectTask, done: boolean) => {
     const show = (status: string) => setData((now) => now?.map((item) => item.task_id === task.task_id ? { ...item, status } : item) ?? null);
     show(done ? "accepted" : "open");
-    try { await setProjectTaskDone(spaceId, session, id, task.task_id, done); if (done) say("Done", () => void mark(task, false)); } catch (cause) { show(task.status); say(errorText(cause)); }
+    try { await setProjectTaskDone(spaceId, session, id, task.task_id, done); if (done) say(t("t.done"), () => void mark(task, false)); } catch (cause) { show(task.status); say(errorText(cause)); }
   };
   const add = (event: React.FormEvent) => {
     event.preventDefault();
@@ -29,7 +30,7 @@ export default function ProjectBoard({ spaceId, session, project, small }: Panel
     if (text) void act("add", async () => { await addProjectTask(spaceId, session, id, text); setTitle(""); await reload(); });
   };
   const row = (task: ProjectTask) => (
-    <button key={task.task_id} type="button" role="checkbox" aria-checked={isDone(task)} className="n-soft" onClick={() => void mark(task, !isDone(task))} style={{ width: "100%", border: 0, textAlign: "left" }}>
+    <button key={task.task_id} type="button" role="checkbox" aria-checked={isDone(task)} className="n-soft" onClick={() => void mark(task, !isDone(task))} style={{ width: "100%", border: 0, textAlign: "start" }}>
       {isDone(task) ? <Ring state="done" size={18} /> : <span aria-hidden="true" style={{ flex: "none", width: 16, height: 16, margin: 1, borderRadius: "50%", border: "1.8px solid var(--ring)" }} />}
       <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", ...(isDone(task) ? { color: "var(--grey)", textDecoration: "line-through" } : {}) }}>{task.title}</span>
       {HALFWAY[task.status] ? <span className="n-small n-grey">{HALFWAY[task.status]}</span> : null}

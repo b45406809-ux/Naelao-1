@@ -3,6 +3,7 @@
 // Shown while there is no Space to work in: the first one is still to be made, or setting it up is not done.
 // The Space bot lives in a Space, so nothing of the usual frame can work here.
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { useProductAuth } from "@/lib/auth-provider";
 import { LogoTile } from "../avatar";
@@ -37,5 +38,5 @@ export function NoSpace() {
 export function ConfirmEmail({ className }: { className?: string }) {
   const { me, go } = useShell();
   if (!me || me.email_verified) return null;
-  return <div className={className}><Note tone="warn"><span className="n-line">Confirm your email so you never lose this account.<Button size="small" tone="line" className="n-push" onClick={() => go("verify-email")}>Confirm</Button></span></Note></div>;
+  return <div className={className}><Note tone="warn"><span className="n-line">{t("email.confirmNudge")}<Button size="small" tone="line" className="n-push" onClick={() => go("verify-email")}>{t("email.confirm")}</Button></span></Note></div>;
 }

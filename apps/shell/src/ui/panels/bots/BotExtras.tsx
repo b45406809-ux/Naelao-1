@@ -2,6 +2,7 @@
 
 // The rarely used parts of a bot's settings: departments, decisions waiting for an OK, and facts it may share with the Space.
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import {
   associateProjectDepartment, createDepartment, detachProjectDepartment, listDepartments, listProjectCoordinationProposals, listProjectDepartments, listProjectJournalDecisions,
@@ -87,7 +88,7 @@ function Decision({ spaceId, session, botId, item, rivals, mayDecide, reload }: 
     setBusy(outcome); setError("");
     try {
       await reviewProjectJournalDecision(spaceId, botId, item.id, session, { expectedRevision: item.revision, outcome, ...(note.trim() ? { reviewNote: note.trim() } : {}), ...(outcome === "approve" && replaces ? { supersedes: replaces } : {}) });
-      say(outcome === "approve" ? "Decided" : "Turned down");
+      say(outcome === "approve" ? t("t.decided") : t("t.turnedDown"));
       await reload();
     } catch (cause) { setError(decisionError(cause)); } finally { setBusy(""); }
   };

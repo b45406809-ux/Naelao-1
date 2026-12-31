@@ -2,6 +2,7 @@
 
 // Named sets of a bot's documents that a channel add-on may look things up in. Nothing leaves the bot until someone picks it here.
 
+import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import {
   getExternalKnowledgePublicationSources, listExternalKnowledgePublicationEvents, listExternalKnowledgePublications, listSpaceSharedChannelKnowledge, listSpaceTemplateInstallations, publishExternalKnowledge,
@@ -44,7 +45,7 @@ export function Collections({ spaceId, session, projectId, documents }: Scope & 
   const save = (next: Draft) => confirm({
     title: next.documents.length ? `Share ${next.name}?` : `Stop sharing everything in ${next.name}?`, yes: next.documents.length ? "Share" : "Stop sharing",
     text: next.documents.length ? "Channel add-ons you allow can quote these documents to the people who write to them." : "Add-ons that use it find nothing any more.",
-    run: async () => { try { await publishExternalKnowledge(spaceId, projectId, next.id, session, { name: next.name.trim(), document_ids: next.documents, expected_revision: next.revision }); } finally { await reload(); } setDraft(null); say("Saved"); },
+    run: async () => { try { await publishExternalKnowledge(spaceId, projectId, next.id, session, { name: next.name.trim(), document_ids: next.documents, expected_revision: next.revision }); } finally { await reload(); } setDraft(null); say(t("t.saved")); },
   });
   const make = (id = "") => setDraft({ id, name: id ? id.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase()) : "", documents: [], revision: 0, fixed: Boolean(id) });
   return (
@@ -74,7 +75,7 @@ export function Collections({ spaceId, session, projectId, documents }: Scope & 
         </form>
       </Dialog>}
       {history && <Dialog title={`History of ${history.name}`} onClose={() => setHistory(null)}>
-        {history.events.length ? <Rows>{history.events.map((event) => <Row key={event.event_id} title={EVENT[event.action]} sub={new Date(event.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} />)}</Rows> : <p className="n-lead">Nothing recorded yet.</p>}
+        {history.events.length ? <Rows>{history.events.map((event) => <Row key={event.event_id} title={EVENT[event.action]} sub={new Date(event.created_at).toLocaleString(dateLocale(), { dateStyle: "medium", timeStyle: "short" })} />)}</Rows> : <p className="n-lead">Nothing recorded yet.</p>}
         <div className="n-dialog-end"><Button tone="dark" onClick={() => setHistory(null)}>Close</Button></div>
       </Dialog>}
       {trying && <TryIt spaceId={spaceId} session={session} projectId={projectId} item={trying} onClose={() => setTrying(null)} />}

@@ -397,6 +397,26 @@
         "anonymous"
       ],
       "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "shell:/p/[slug]/accessibility",
+      "app": "shell",
+      "route": "/p/[slug]/accessibility",
+      "ownerDomain": "D01",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "shell:/status",
+      "app": "shell",
+      "route": "/status",
+      "ownerDomain": "D01",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
     }
   ]
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import type { SessionCredentials } from "@/lib/api";
 import { ACCOUNTS_PER_PROFILE } from "@naelao/billing-core";
@@ -34,7 +35,7 @@ export function SpaceComputer({ spaceId, session }: { spaceId: string; session: 
     setBusy(true); setProblems([]); setData(next);
     try {
       const result = await saveSpaceComputer(spaceId, session, next);
-      if (result.status === "saved") say("Saved", undo ? () => void save(undo) : undefined);
+      if (result.status === "saved") say(t("t.saved"), undo ? () => void save(undo) : undefined);
       else { setData(data); setProblems(violationLines({ violations: result.violations, upgradeTo: result.upgradeTo })); }
     } catch (cause) { setData(data); setProblems([plainError(cause)]); } finally { setBusy(false); }
   };

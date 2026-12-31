@@ -1,6 +1,7 @@
 // G-BE02: Platform Admin Worker — tenant management, feature flags, stats
 import { Hono } from "hono";
 import { errorResponse, parseBoundedInteger, requestId } from "@naelao/http";
+import { incidents } from "./incidents";
 import { recordAudit } from "../../../packages/security/src/audit.js";
 import { traceHandlers, entryTrace, runWithTrace } from "../../../packages/tracing/src/index.js";
 
@@ -93,6 +94,8 @@ app.use("*", async (c, next) => {
   }
   return next();
 });
+
+app.route("/", incidents);
 
 // GET /admin/tenants — list all tenants
 app.get("/admin/tenants", async (c) => {

@@ -2,6 +2,7 @@
 
 // One part of a Space (a front office, a field crew): its bots, and the messages it trades with other parts.
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import {
   createSubspaceBlackboardRoute, decideSubspaceRouteProposal, listDepartmentProjects, listDepartments, listSubspaceBlackboardMessages, listSubspaceBlackboardRoutes, listSubspaceRouteProposals,
@@ -50,7 +51,7 @@ export function Part({ spaceId, session, partId }: Scope & { partId: string }) {
   };
   return (
     <>
-      <PanelHead title={<span className="n-line" style={{ marginLeft: -8, flexWrap: "nowrap" }}>{back}{part.name}</span>} />
+      <PanelHead title={<span className="n-line" style={{ marginInlineStart: -8, flexWrap: "nowrap" }}>{back}{part.name}</span>} />
       <div className="n-stack" style={{ marginTop: 10 }}>
         {bots.length ? <Rows label="Bots here">{bots.map((bot) => <Row key={bot.id} lead={<BotFace id={bot.id} name={bot.name} />} title={bot.name} sub={bot.description} onOpen={() => go(`bots/${bot.id}`)} />)}</Rows>
           : <Empty title="No bots here yet"><span>Open a bot&apos;s settings and add it to {part.name}.</span><Button tone="soft" onClick={() => go("bots")}>Your bots</Button></Empty>}
@@ -66,7 +67,7 @@ export function Part({ spaceId, session, partId }: Scope & { partId: string }) {
           <div><Button type="submit" tone="dark" busy={busy === "send"} disabled={!text.trim() || (outgoing.length > 1 && !to.length)}>Send</Button></div>
         </form> : null}
         {routes.map((route) => <Thread key={route.route_id} spaceId={spaceId} session={session} partId={partId} route={route} nameOf={nameOf} onSent={links.reload}
-          onUnlink={() => confirm({ title: `Unlink ${nameOf(route.source_subspace_id)} and ${nameOf(route.target_subspace_id)}?`, text: "They can't send each other messages any more, and the ones they sent disappear from view.", yes: "Unlink", red: true, run: async () => { try { await revokeSubspaceBlackboardRoute(spaceId, route.route_id, session); } catch (cause) { throw new Error(errorText(cause)); } await links.reload(); say("Unlinked"); } })} />)}
+          onUnlink={() => confirm({ title: `Unlink ${nameOf(route.source_subspace_id)} and ${nameOf(route.target_subspace_id)}?`, text: "They can't send each other messages any more, and the ones they sent disappear from view.", yes: "Unlink", red: true, run: async () => { try { await revokeSubspaceBlackboardRoute(spaceId, route.route_id, session); } catch (cause) { throw new Error(errorText(cause)); } await links.reload(); say(t("t.unlinked")); } })} />)}
         {free.length ? <More title="Link to another part" open={!routes.length}>
           <p className="n-grey">Linked parts can send each other questions, updates and answers. You need to manage both.</p>
           <form className="n-line" onSubmit={(event) => { event.preventDefault(); if (peer) void act("link", async () => { await createSubspaceBlackboardRoute(spaceId, { id: crypto.randomUUID(), sourceSubspaceId: partId, targetSubspaceId: peer, allowedKinds: ["question", "blocker", "finding", "completion", "verification"], allowReply: true }, session); setPeer(""); await links.reload(); }, `Linked to ${nameOf(peer)}`); }}>

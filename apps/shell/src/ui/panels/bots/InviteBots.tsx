@@ -2,6 +2,7 @@
 
 // Brings more bots into a session of several bots that already runs.
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { inviteBotToGroup, listBotGroupCandidates, type BotGroupAccessPreset, type SessionCredentials, type ThreadSummary } from "@/lib/api";
 import { Button, Dialog, Failed, Field, Loading, Note, Select, plainError, useFeedback, useLoad } from "../../kit";
@@ -27,7 +28,7 @@ export function InviteBots({ spaceId, session, thread, onClose }: { spaceId: str
     const sent: string[] = [];
     try {
       for (const id of picked) { await inviteBotToGroup(spaceId, thread.id, session, { memberBotId: id, requestedPreset: access }); sent.push(id); }
-      say(`${names(free.filter((one) => sent.includes(one.id)).map((one) => one.name))} invited. A bot joins once its owner says yes.`);
+      say(t("t.invited", { names: names(free.filter((one) => sent.includes(one.id)).map((one) => one.name)) }));
       onClose();
     } catch (cause) { setFailed(plainError(cause, "The invite was not sent. Try again.")); }
     finally { if (sent.length) { setHere((now) => [...now, ...sent]); setPicked((now) => now.filter((id) => !sent.includes(id))); reloadThreads(); } setBusy(false); }

@@ -1,4 +1,5 @@
 // Plain words and checks for what an add-on of one bot may use and spend. No React here.
+import { dateLocale } from "@/lib/i18n/translator";
 import type { ProjectExtensionCapStatus, ProjectExtensionResourceGrantSnapshot, ProjectExtensionResourceUsageSnapshot, RuntimeCatalogueEntry } from "@/lib/api";
 import { projectExtensionCapStatusLabel, projectExtensionSetupStatusLabel, type ProjectExtensionResourceRequirement } from "@/lib/api";
 import { extensionResourceCostDisclosure, previewExtensionResourceRequirements } from "@/lib/extension-resource-preview";
@@ -42,7 +43,7 @@ const CAP: Record<string, { text: string; tone?: "warn" | "bad" }> = {
 export const capWords = (status: ProjectExtensionCapStatus): { text: string; tone?: "warn" | "bad" } => CAP[projectExtensionCapStatusLabel(status)] ?? { text: "No limit is set yet" };
 export function spent(usage: Pick<ProjectExtensionResourceUsageSnapshot, "credit_usage">): { line: string; percent: number | null } {
   const { settled_credits: used, held_credits: held, monthly_cap: cap } = usage.credit_usage;
-  return { line: `${used.toLocaleString("en-US")}${cap === null ? "" : ` of ${cap.toLocaleString("en-US")}`} credits used this month${held ? `, ${held.toLocaleString("en-US")} set aside for runs under way` : ""}`, percent: cap ? (used + held) / cap * 100 : null };
+  return { line: `${used.toLocaleString(dateLocale())}${cap === null ? "" : ` of ${cap.toLocaleString(dateLocale())}`} credits used this month${held ? `, ${held.toLocaleString(dateLocale())} set aside for runs under way` : ""}`, percent: cap ? (used + held) / cap * 100 : null };
 }
 
 export interface RuntimeChoice { id: string; name: string; about: string; size: string; state: "ready" | "added" | "plan" | "unknown" }

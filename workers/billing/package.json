@@ -16,6 +16,7 @@
     "@naelao/http": "workspace:*",
     "@naelao/idempotency": "workspace:*",
     "@naelao/security": "workspace:*",
+    "@naelao/tracing": "workspace:*",
     "@naelao/types": "workspace:*",
     "hono": "^4.6.0"
   },

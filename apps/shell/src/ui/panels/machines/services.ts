@@ -1,5 +1,6 @@
 // What outside services cost and how an alert about it reached the person.
 
+import { dateLocale } from "@/lib/i18n/translator";
 import type { ManagedServiceDashboard } from "@/lib/api";
 
 type Source = "operator_imported" | "provider_api_observed";
@@ -28,7 +29,7 @@ export function amountIn(typed: string): number | null {
   return micros > 0 && micros <= 1_000_000_000_000 ? micros : null;
 }
 export function money(micros: number, currency: string): string {
-  try { return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(micros / 1_000_000); } catch { return `${amountText(micros)} ${currency}`; }
+  try { return new Intl.NumberFormat(dateLocale(), { style: "currency", currency }).format(micros / 1_000_000); } catch { return `${amountText(micros)} ${currency}`; }
 }
 type Alert = ManagedServiceDashboard["providerCostAlerts"][number];
 const PUSH: Record<string, string> = { delivered: "Shown in your browser", no_subscription: "Browser alerts are not on", suppressed: "Browser alert held back", ambiguous: "Browser alert not confirmed" };

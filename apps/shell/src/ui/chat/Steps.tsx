@@ -2,6 +2,7 @@
 
 // How a run got to its answer: tool calls and thoughts, folded under what the bot said it was doing.
 
+import { dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { getAgentRunTrace, type LiveRunStep, type SessionCredentials } from "@/lib/api";
 import { ansiSegments, foldTerminalOutput, terminalText } from "@/lib/terminal-output";
@@ -18,7 +19,7 @@ export function TerminalBlock({ command, output, failed, active }: { command?: s
     <div className="n-pre" role="log" aria-label="Command output" aria-live={active ? "polite" : "off"}>
       {command && <div><span className="n-grey">$ </span>{command}</div>}
       {output && <div style={failed ? { color: "var(--ring-fail)" } : undefined}>{ansiSegments(fold && !open ? folded.preview : cleaned).map((part, index) => <span key={index} style={{ color: part.color, fontWeight: part.bold ? 700 : undefined }}>{part.text}</span>)}</div>}
-      {fold && <button type="button" className="n-link" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{open ? "Show less" : `Show ${folded.hiddenLines.toLocaleString()} more lines`}</button>}
+      {fold && <button type="button" className="n-link" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{open ? "Show less" : `Show ${folded.hiddenLines.toLocaleString(dateLocale())} more lines`}</button>}
     </div>
   );
 }
@@ -52,7 +53,7 @@ export function Steps({ steps, live }: { steps: LiveRunStep[]; live?: boolean })
         : group.kind === "message" ? <div key={index} className="n-bubble"><Markdown text={group.text} /></div>
           : <details key={index} className="n-details" style={{ fontSize: 12 }} open={live && group.anyActive}>
             <summary style={{ minHeight: 30, fontWeight: 500 }}>{group.anyActive && <Ring state="running" size={14} />}{group.narration ?? segmentHeader(group)}</summary>
-            <div style={{ paddingLeft: 10, borderLeft: "1.5px solid var(--line)" }}>
+            <div style={{ paddingInlineStart: 10, borderInlineStart: "1.5px solid var(--line)" }}>
               {group.thoughts.map((row) => <details key={`t${row.idx}`} className="n-details"><summary style={{ minHeight: 30, fontWeight: 400 }}>Thought</summary><p className="n-grey" style={{ whiteSpace: "pre-wrap", paddingBottom: 8 }}>{row.step.thinking}</p></details>)}
               {group.tools.map((row) => <ToolLine key={row.idx} row={row} />)}
             </div>

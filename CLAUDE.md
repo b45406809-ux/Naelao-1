@@ -2,38 +2,22 @@
 
 ## Current task
 
-**Finish W6** (owner, 2026-12-30: `/goal start and finish up w6`). Handoff written 2026-12-30 18:15 UTC because the
-account's usage limit was near; a new session continues from here. The master spec is the source of truth; history and
-rulings are in [the implementation queue](docs/operations/implementation-queue.md), row states in
-[the leaf ledger](docs/operations/leaf-ledger.md). 44 of 54 W6 leaves are done or closed; do not mark partial leaves done.
+**Finish W6** (owner, 2026-12-30: `/goal start and finish up w6`). The master spec is the source of truth; history is
+in [the implementation queue](docs/operations/implementation-queue.md), row states in
+[the leaf ledger](docs/operations/leaf-ledger.md). 47 of 54 W6 leaves are done or closed; do not mark partial leaves done.
 
-Owner, 2026-12-30: "Do what's left that you can do without me ... I give you approvap for every thing that needs my
-approval" (taken as: test emails and test spending, staging only, within the OpenRouter balance, buying nothing;
-production stays gated) and "If anything needs me skip for now and complete the others". Keep replies short and plain.
+Owner, 2026-12-30: test emails and test spending are approved (staging only, within the OpenRouter balance, buying
+nothing; production stays gated); "If anything needs me skip for now and complete the others". 2026-12-31: deploys to
+staging need not wait for their Gmail run. Keep replies short and plain.
 
-2026-12-30 20:35: screen check passes on staging (`b5093f8d1`, "button clicked: yes"). Website chat: waiting on the
-owner's real Chrome test (Turnstile docs call 300* a generic "bot behaviour detected" failure; the widget frame has no
-sandbox; the Cloudflare token cannot read the widget's mode).
-
-Do next, in order:
-1. **Computer-use benchmark (D16.8.9, B19).** Screen control works. Write and run B19 (master spec: 10 tasks x 5,
-   about $1) with `scripts/staging-screen-check.mjs` as the base (`apt-get install -y xdotool`, build the bridge); record
-   it in `docs/quality/d16-bench.md`. B18 speed also open: p50 425 ms, p95 558 ms against 150/400.
-2. **Website chat (D12.8.11, 8.10).** Owner's phone still gets Turnstile error 300010 ("security check did not finish")
-   inside a chat app's in-app browser, also after the 30 s retry change; "Verifying" then "Verification failed". Ask them
-   to try real Chrome; if it fails there too, read Turnstile's docs for 300010 and check the widget mode and the sandboxed
-   challenge frame (`channels/website-widget.ts`). Test page https://naelao-widget-test.crzzphillip.workers.dev now uses
-   widget `wid_6e69b97684134fbcaab45acdb3430e9e` with the example customer handler, so one message that passes the check
-   covers both leaves (space 2435c51e-3a3a-486c-9155-44bda2e11fa7; `scripts/staging-widget-check-setup.mjs`).
-3. **100-call connector run (D11.8.12).** Owner sends their bot: "Using a script, search my Gmail for the newest email
-   100 times, then tell me how many searches worked". The first try made 162 calls, then a deploy of ours killed the run
-   (now such a run leaves a reply). Count `platform_connector_key` in `usage_events`. Do not deploy while it runs.
-4. **Needs the owner:** up to 10 seed email addresses (D12b.8.7, B13); accept or rebuild D12b.8.5 (bot mail tools do not
-   use the `EmailProvider` interface; suggested: accept until a second provider exists); B8 is 58.4% against 60% and
-   needs their 10% spot check of 50 rows (D12.8.14).
-5. **Parked, no phone number:** D12.8.2 (SMS intake), D12.8.9 (live STOP/HELP), D13.8.8 (recorded disclosure call).
-6. The owner can close W6 with these as recorded exceptions; they have not asked to. D12.M9.6 (channel store and tools)
-   and M9.7 (restricted sessions for outsiders) are in the spec, not built, not part of W6.
+Left, 7 leaves:
+1. D12.8.11 website chat: the check also failed outside our chat frame and on another site, so it looks like their
+   phone or network. Do not ask for the retest until they say their network is stable.
+2. D11.8.12: the owner's 100-search Gmail run.
+3. D12.8.14: B8 is 61.2%; the owner's 50-row check (`docs/quality/d12-b8-spot-check.md`).
+4. D12b.8.7: B13 needs Outlook and Yahoo inboxes (Gmail passed 8 of 8).
+5. D16.8.9: B18 p50 233 ms against 150.
+6. D12.8.9, D13.8.8: parked, no phone number.
 
 ## Remind the owner when the waves are done
 

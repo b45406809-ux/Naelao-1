@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { ApiError, listSpaceSharedDynamicPages, publishReviewedSpaceSharedDynamicPage, reviewSpaceSharedDynamicPage, unpublishSpaceSharedDynamicPage, type PublicDynamicPageReview } from "@/lib/api";
 import { Button, Failed, Field, Input, Loading, Note, Row, Rows, TextArea, useFeedback, useLoad } from "../../kit";
@@ -29,7 +30,7 @@ export default function PublicPages({ spaceId, session, appId, name }: Scope & {
       if (!review) return;
       if (review.expires_at <= Date.now()) { setReview(null); throw new Error("That took a while. Check the page again, then publish it."); }
       await publishReviewedSpaceSharedDynamicPage(spaceId, appId, session, review.review_id, review.draft);
-      setReview(null); await reload(); say("Published");
+      setReview(null); await reload(); say(t("t.published"));
     },
   });
   if (data?.off) return <span className="n-grey">This Space can&apos;t put pages on the web yet.</span>;
@@ -37,7 +38,7 @@ export default function PublicPages({ spaceId, session, appId, name }: Scope & {
     <>
       {failed ? <Failed onRetry={() => void reload()}>{failed}</Failed> : !data ? <Loading rows={1} /> : data.pages.length === 0 ? <span className="n-grey">No pages yet. A page can show an offer or a form to anyone.</span> : <Rows>{data.pages.map((page) => (
         <Row key={`${page.slug}${page.artifact_sha256}`} title={page.slug} sub={`${page.status === "removed" ? "Taken down" : page.status === "published" ? "Published" : "Damaged. Take it down and publish it again."}, ${ago(page.published_at)}`}>
-          {page.status !== "removed" && <Button size="small" onClick={() => confirm({ title: `Take down ${page.slug}?`, text: "People who open its address no longer see it.", yes: "Take down", red: true, run: async () => { await unpublishSpaceSharedDynamicPage(spaceId, appId, session, page.slug); await reload(); say("Taken down"); } })}>Take down</Button>}
+          {page.status !== "removed" && <Button size="small" onClick={() => confirm({ title: `Take down ${page.slug}?`, text: "People who open its address no longer see it.", yes: "Take down", red: true, run: async () => { await unpublishSpaceSharedDynamicPage(spaceId, appId, session, page.slug); await reload(); say(t("t.takenDown")); } })}>Take down</Button>}
         </Row>))}</Rows>}
       {data?.truncated && <span className="n-small n-grey">These are the newest 100.</span>}
       <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void act("check", async () => setReview(await reviewSpaceSharedDynamicPage(spaceId, appId, session, pageDraft(slug, html, form, fields)))); }}>

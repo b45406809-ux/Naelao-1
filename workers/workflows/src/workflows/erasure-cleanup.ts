@@ -7,6 +7,11 @@ const MAX_DOCUMENT_CHUNKS = 12_000;
 const R2_DELETE_BATCH_SIZE = 100;
 const KV_DELETE_BATCH_SIZE = 100;
 export const SPACE_ERASURE_TABLES = [
+  "bot_models",
+  "space_credit_alerts",
+  "space_default_languages",
+  "public_api_chats",
+  "public_api_keys",
   "active_sessions", "run_timeline_steps", "space_ownership_transfers", "thread_sessions", "threads", "kb_document_mutation_leases",
   // Knowledge operational state; refresh schedules reference documents and are removed first.
   "kb_source_refresh_schedules", "kb_source_refresh_operations", "kb_document_idempotency_requests",
@@ -293,6 +298,10 @@ export async function eraseSpaceD1Records(db: D1Database, spaceId: string, bucke
     db.prepare("DELETE FROM assistant_agentmail_sends WHERE connection_id IN (SELECT id FROM assistant_agentmail_accounts WHERE space_id = ?)").bind(spaceId),
     db.prepare("DELETE FROM assistant_agentport_event_receipts WHERE account_id IN (SELECT agentport_account_id FROM assistant_agentmail_accounts WHERE space_id = ?)").bind(spaceId),
   ]);
+  // 11.G2: export zips live in a bucket only the Spaces worker has, so its sweep deletes them: expire them now.
+  await db.prepare("UPDATE data_export_jobs SET status = 'ready', expires_at = '1970-01-01T00:00:00.000Z' WHERE space_id = ? AND r2_key IS NOT NULL")
+    .bind(spaceId).run();
+  await db.prepare("DELETE FROM data_export_jobs WHERE space_id = ? AND r2_key IS NULL").bind(spaceId).run();
   await db.batch(SPACE_ERASURE_TABLES.map((table) =>
     db.prepare(`DELETE FROM ${table} WHERE space_id = ?`).bind(spaceId)
   ));
@@ -313,6 +322,7 @@ export async function eraseOrgOperationalRecords(db: D1Database, orgId: string, 
   await db.batch([
     db.prepare("DELETE FROM org_members WHERE org_id = ?").bind(orgId),
     db.prepare("DELETE FROM api_keys WHERE org_id = ?").bind(orgId),
+    db.prepare("DELETE FROM account_deletions WHERE tenant_id = ?").bind(orgId),
     // Remove tenant-keyed request material and records that are not reliably space-cascaded.
     db.prepare("DELETE FROM idempotency_keys WHERE tenant_id = ?").bind(orgId),
     db.prepare("DELETE FROM eval_results WHERE tenant_id = ?").bind(orgId),

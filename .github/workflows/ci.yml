@@ -120,6 +120,7 @@ jobs:
 
       # D19.8.7: recorded traces replayed through the release gate.
       - name: Eval release gate (recorded traces)
+        if: always()
         run: node scripts/qa/eval-gate.mjs
 
       # NQA05: cross-layer contract tests (both sides of each boundary imported/scanned, so a path or

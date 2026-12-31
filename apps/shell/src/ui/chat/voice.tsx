@@ -2,6 +2,7 @@
 
 // Talking instead of typing: dictation into the composer, and a live call with the bot.
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { VoiceClient, type VoiceStatus } from "agents/voice/client";
 import { ApiError, getAgentVoiceHost, requestOwnerVoiceTicket, transcribeVoice, type SessionCredentials } from "@/lib/api";
@@ -18,7 +19,7 @@ export function useDictation({ spaceId, session, projectId, sessionId, onText, o
   }, []);
   const toggle = async () => {
     if (state === "recording") { recorderRef.current?.stop(); return; }
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { onNotice("This browser can't record your voice."); return; }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { onNotice(t("voice.noRecord")); return; }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: DICTATION_AUDIO_CONSTRAINTS });
       streamRef.current = stream;
@@ -30,7 +31,7 @@ export function useDictation({ spaceId, session, projectId, sessionId, onText, o
       const startedAt = Date.now();
       const limit = window.setTimeout(() => { if (recorder.state === "recording") recorder.stop(); }, MAX_DICTATION_MS);
       recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
-      recorder.onerror = () => onNotice("The recording failed. Try again.");
+      recorder.onerror = () => onNotice(t("voice.failed"));
       recorder.onstop = async () => {
         window.clearTimeout(limit);
         stream.getTracks().forEach((track) => track.stop());
@@ -41,12 +42,12 @@ export function useDictation({ spaceId, session, projectId, sessionId, onText, o
         setState("writing");
         try {
           const result = await transcribeVoice(spaceId, blob, session, { ...(projectId ? { projectId } : {}), ...(sessionId ? { chatId: sessionId } : {}), durationMs });
-          if (result.text) onText(result.text); else onNotice("I didn't hear anything. Try again, closer to the microphone.");
-        } catch (error) { onNotice(userFacingErrorMessage(error, undefined, "I couldn't write that down. Try again.")); } finally { setState("idle"); }
+          if (result.text) onText(result.text); else onNotice(t("voice.nothing"));
+        } catch (error) { onNotice(userFacingErrorMessage(error, undefined, t("voice.writeFailed"))); } finally { setState("idle"); }
       };
       recorder.start(250);
       setState("recording");
-    } catch { onNotice("The microphone is blocked. Allow it in your browser and try again."); }
+    } catch { onNotice(t("voice.micBlocked")); }
   };
   return { state, toggle: () => void toggle() };
 }
@@ -74,7 +75,7 @@ export function useVoiceCall({ spaceId, session, projectId, sessionId }: { space
       await client.startCall();
     } catch (cause) {
       drop(); setStatus("idle");
-      setError(cause instanceof ApiError && cause.status === 403 ? "Only an owner or admin of this Space can start a call." : userFacingErrorMessage(cause, undefined, "The call didn't start. Try again."));
+      setError(cause instanceof ApiError && cause.status === 403 ? t("voice.ownerOnly") : userFacingErrorMessage(cause, undefined, t("voice.callFailed")));
     }
   };
   return { on, status, lines, error, start: () => void start(), end: () => { drop(); setStatus("idle"); setOn(false); setError(""); } };

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { createSpaceMemberInvitation, listSpaceBusinessRoleOptions, listSpaceBusinessRoleReviews, listSpaceMemberInvitations, listSpaceMembers, removeSpaceMember, revokeSpaceMemberInvitation, suspendSpaceMember, updateSpaceMemberRole, type SpaceMember } from "@/lib/api";
 import { memberActionsFor } from "@/lib/member-actions";
@@ -46,7 +47,7 @@ export default function Members({ spaceId, session, small }: PanelProps) {
   const setMemberRole = async (member: SpaceMember, next: SpaceMember["role"], undo = true) => {
     const before = member.role;
     patch(member.end_user_id, { role: next });
-    try { await updateSpaceMemberRole(spaceId, member.end_user_id, next, session); say(`${nameOf(member)} is now ${MEMBER_ROLE_LABEL[next].toLowerCase()}`, undo ? () => void setMemberRole({ ...member, role: next }, before, false) : undefined); }
+    try { await updateSpaceMemberRole(spaceId, member.end_user_id, next, session); say(t("t.roleNow", { name: nameOf(member), role: MEMBER_ROLE_LABEL[next].toLowerCase() }), undo ? () => void setMemberRole({ ...member, role: next }, before, false) : undefined); }
     catch (cause) { patch(member.end_user_id, { role: before }); say(roleText(cause)); }
   };
   const changeRole = (member: SpaceMember, next: SpaceMember["role"]) => next === "owner" || member.role === "owner" || isMe(member)
@@ -58,7 +59,7 @@ export default function Members({ spaceId, session, small }: PanelProps) {
     run: async () => {
       try { await (forGood ? removeSpaceMember : suspendSpaceMember)(spaceId, member.end_user_id, session); } catch (cause) { throw new Error(roleText(cause)); }
       if (forGood) list.setData((now) => now?.filter((item) => item.end_user_id !== member.end_user_id) ?? null); else patch(member.end_user_id, { status: "suspended" });
-      say(`${nameOf(member)} was ${forGood ? "removed" : "suspended"}`);
+      say(t(forGood ? "t.memberRemoved" : "t.memberSuspended", { name: nameOf(member) }));
     },
   });
   const row = (member: SpaceMember) => {
@@ -86,7 +87,7 @@ export default function Members({ spaceId, session, small }: PanelProps) {
       setEmail(""); setJob("");
       await invites.reload();
       if (made.delivery === "failed") throw new Error("The invite was made, but its email could not be sent. Cancel it, check the address and try again.");
-      say(made.delivery === "queued" ? "The invite is on its way" : "Invite sent");
+      say(made.delivery === "queued" ? t("t.inviteQueued") : t("t.inviteSent"));
     });
   };
   return (
@@ -105,7 +106,7 @@ export default function Members({ spaceId, session, small }: PanelProps) {
           : invites.error ? <Failed onRetry={() => void invites.reload()}>The open invites did not load.</Failed>
             : invites.data?.blocked ? <Note tone="warn"><strong>Confirm your email to invite people.</strong> We sent you a link when you signed up. <a className="n-link" href={href("verify-email")}>Send it again</a></Note>
               : invites.data ? <form onSubmit={send} className="n-stack" style={{ marginTop: 6 }}>
-                <div className="n-line"><h3 style={{ marginRight: "auto" }}>Invite someone</h3><Segment label="Role" value={role} onChange={setRole} options={[{ value: "member" as const, label: "Member" }, { value: "viewer" as const, label: "Viewer" }, ...(myRole === "owner" ? [{ value: "admin" as const, label: "Admin" }] : [])]} /></div>
+                <div className="n-line"><h3 style={{ marginInlineEnd: "auto" }}>Invite someone</h3><Segment label="Role" value={role} onChange={setRole} options={[{ value: "member" as const, label: "Member" }, { value: "viewer" as const, label: "Viewer" }, ...(myRole === "owner" ? [{ value: "admin" as const, label: "Admin" }] : [])]} /></div>
                 <Field label="Email" hint={`${MEANS[role]} The link works for 7 days, for this address only.`}><Input type="email" autoComplete="off" required maxLength={320} placeholder="name@company.com" value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
                 {jobs.data?.options.length ? <Field label="Job, if you like" hint="They see the first steps for it. It gives no extra access."><JobSelect jobs={jobs.data.options} value={job} onChange={setJob} empty="No job" /></Field> : null}
                 <Problem>{error}</Problem>

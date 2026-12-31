@@ -2,6 +2,7 @@
 
 // One piece of planned work: its form, its page, its runs. Schedules and Workflows both show it.
 
+import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { detectRuntimeAnomaly, isJobOverdue } from "@naelao/events";
 import { isWithinScheduledQuietHours } from "@naelao/types";
@@ -33,8 +34,8 @@ export function JobSwitch({ job, jobs, spaceId, session }: Scope & { job: Schedu
   const [busy, setBusy] = React.useState(false);
   const turn = async (on: boolean) => {
     setBusy(true);
-    try { await toggleScheduledJob(spaceId, job.id, session, on); await jobs.reload(); say(on ? `${job.name} is on` : `${job.name} is paused`, () => void turn(!on)); }
-    catch (cause) { say(cause instanceof Error && cause.message ? cause.message : "That did not change. Try again."); }
+    try { await toggleScheduledJob(spaceId, job.id, session, on); await jobs.reload(); say(on ? t("t.isOn", { name: job.name }) : t("t.isPaused", { name: job.name }), () => void turn(!on)); }
+    catch (cause) { say(cause instanceof Error && cause.message ? cause.message : t("t.unchanged")); }
     finally { setBusy(false); }
   };
   if (!edit) return <span className="n-grey n-small">{job.enabled ? "On" : "Paused"}</span>;
@@ -120,7 +121,7 @@ function useRunNow({ spaceId, session, job, runs, onLanded }: Scope & { job: Sch
       const list = await listScheduledJobRuns(spaceId, job.id, session, 20).catch(() => null);
       if (stopped) return;
       if (list) live.current.runs.setData(list);
-      if (list?.some((run) => run.fired_at >= since)) { setState("idle"); say("It has run"); live.current.onLanded(); }
+      if (list?.some((run) => run.fired_at >= since)) { setState("idle"); say(t("t.hasRun")); live.current.onLanded(); }
       else if (++tries >= 12) setState("slow");
       else timer = window.setTimeout(() => void look(), 5_000);
     };
@@ -149,7 +150,7 @@ export function JobPage({ spaceId, session, job, jobs, part = "all", linkTo, onE
   const bot = useJobBot()(job), { edit } = useRights(bot);
   const runs = useLoad(() => listScheduledJobRuns(spaceId, job.id, session, 20), [spaceId, job.id]);
   const run = useRunNow({ spaceId, session, job, runs, onLanded: () => void jobs.reload() });
-  const copy = () => { const url = window.location.origin + href(linkTo); navigator.clipboard.writeText(url).then(() => say("Link copied. People in this Space can open it."), () => say(url)); };
+  const copy = () => { const url = window.location.origin + href(linkTo); navigator.clipboard.writeText(url).then(() => say(t("t.linkCopied")), () => say(url)); };
   return (
     <div className="n-stack">
       {job.pending_change && <Pending spaceId={spaceId} session={session} job={job} onDone={() => void jobs.reload()} />}
@@ -201,7 +202,7 @@ function Runs({ spaceId, session, job, runs, canCheck, onChecked }: Scope & { jo
       {slow && <Note tone="warn">The last run took {Math.round(slow.ratio)} times longer than usual.</Note>}
       <Rows label="Runs">{runs.map((run) => { const word = runWord(run); return (
         <React.Fragment key={run.id}>
-          <Row title={<span title={new Date(run.fired_at).toLocaleString()}>{new Date(run.fired_at).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>} sub={runLine(run)}><strong className="n-small" style={{ color: word.color }}>{word.text}</strong></Row>
+          <Row title={<span title={new Date(run.fired_at).toLocaleString(dateLocale())}>{new Date(run.fired_at).toLocaleString(dateLocale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>} sub={runLine(run)}><strong className="n-small" style={{ color: word.color }}>{word.text}</strong></Row>
           {run.outcome_status === "outcome_unknown" && run.run_id && canCheck && <CheckRun spaceId={spaceId} session={session} jobId={job.id} runId={run.run_id} onDone={onChecked} />}
         </React.Fragment>); })}</Rows>
     </div>

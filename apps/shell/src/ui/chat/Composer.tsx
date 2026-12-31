@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { deleteChatUpload, getConnectorMode, getConnectorStatus, listChatUploads, setConnectorMode, type ChatUpload, type SessionCredentials } from "@/lib/api";
 import { relativeTime } from "@/lib/relativeTime";
@@ -42,7 +43,7 @@ export function Composer({ engine, spaceId, session, projectId, placeholder, men
   const chips = pendingUploads.length > 0 || engine.uploading || inspectedElement;
   return (
     <>
-      {offers.length > 0 && <div className="n-menu" role="listbox" aria-label="Mention a bot" style={{ bottom: "calc(100% + 6px)", left: 0 }}>
+      {offers.length > 0 && <div className="n-menu" role="listbox" aria-label="Mention a bot" style={{ bottom: "calc(100% + 6px)", insetInlineStart: 0 }}>
         {offers.map((item, index) => <button key={item.name} type="button" role="option" aria-selected={index === pick} style={index === pick ? { background: "var(--soft)" } : undefined} onPointerDown={(event) => event.preventDefault()} onClick={() => insert(item.name)}><LetterAvatar name={item.name} color={item.color.hex} size={22} />{item.name}</button>)}
       </div>}
       {chips && <div className="n-line">
@@ -94,7 +95,7 @@ function EarlierFiles({ engine, spaceId, session, sessionId, projectId, onClose 
       await deleteChatUpload(spaceId, sessionId, file.name, session, projectId);
       engine.setPendingUploads((now) => now.filter((item) => item.key !== file.key));
       setData((now) => now?.filter((item) => item.key !== file.key) ?? null);
-      say(`${file.name} is deleted`);
+      say(t("t.fileDeleted", { name: file.name }));
     } catch (cause) { setProblem(plainError(cause, "It was not deleted. Try again.")); } finally { setBusy(false); setAsking(""); }
   };
   return (

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { getArtifact, listAssistantFiles, listSharedFiles, listWorkspaceFiles, readAssistantFile, readSharedFile, readWorkspaceFile, type WorkspaceFileContent } from "@/lib/api";
 import { FileView, RequestCard, requestOf, useCopy } from "../chat/cards";
@@ -74,7 +75,7 @@ function Reader({ piece, small, more, onFiles }: { piece: Piece; small: boolean;
       <div className="n-line" style={{ justifyContent: "space-between" }}>
         <span className="n-line n-small n-grey" style={{ flex: "1 1 140px", minWidth: 0, flexWrap: "nowrap" }}><Icon name="file" size={16} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[name, piece.at && shortTime(piece.at)].filter(Boolean).join(", ")}</span></span>
         {!small && <span className="n-line">
-          {canShare && file ? <Button size="small" tone="soft" onClick={() => void navigator.share({ files: [file] }).catch((cause: unknown) => { if (!(cause instanceof DOMException && cause.name === "AbortError")) say("Sharing did not work. Download it instead."); })}>Share</Button> : text !== null && <Button size="small" tone="soft" onClick={() => copy(text)}>Copy</Button>}
+          {canShare && file ? <Button size="small" tone="soft" onClick={() => void navigator.share({ files: [file] }).catch((cause: unknown) => { if (!(cause instanceof DOMException && cause.name === "AbortError")) say(t("t.shareFailed")); })}>Share</Button> : text !== null && <Button size="small" tone="soft" onClick={() => copy(text)}>Copy</Button>}
           {url && <a className="n-btn soft small" href={url} download={name}>Download</a>}
           <Button size="small" tone="soft" onClick={onFiles}>Open in Files</Button>{more}
         </span>}

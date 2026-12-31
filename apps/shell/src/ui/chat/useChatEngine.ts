@@ -3,6 +3,7 @@
 // The chat engine: everything a conversation does (history, sending, queueing, streaming, retry and
 // self-heal, approvals and questions, uploads, model and effort) with no markup. ChatPanel draws it.
 
+import { currentLocale, t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { watchGroupChat } from "@/lib/realtime";
 import { mergeNewest } from "@/lib/group-refresh";
@@ -24,6 +25,7 @@ import { getPreferredModel, storePreferredModel, getPreferredEffort, storePrefer
 import { DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, nativeReasoningForEffort, isValidEffortLevel, isSpeedLevel, type EffortLevel, type SpeedLevel } from "@naelao/billing-core";
 import { compactSteps, publishLiveRun } from "@/lib/live-run-bus";
 import { useModelCatalog } from "@/lib/model-catalog";
+import { getBotModel, onBotModelChange, setBotModel } from "@/lib/bot-model";
 import { userFacingErrorMessage } from "@/lib/user-facing-errors";
 import { isTrustedDomInspectionMessage } from "@/lib/dom-inspector-message";
 import { buildRunGoal, buildRunOptions, groupMentionOutcome, groupOnlyNotice, isSendBlocked, shouldPostToGroupOnly } from "@/lib/chat-send-plan";
@@ -136,7 +138,7 @@ export function useChatEngine({
   // preference (modelPreference.ts), NOT the business's own stored default (that's
   // updateModelConfig/the Dashboard tab). Lazily read from localStorage so it survives reloads;
   // falls back to the platform default the very first time this space is ever opened.
-  const [selectedModel, setSelectedModel] = React.useState<string>(() => getPreferredModel(spaceId) ?? DEFAULT_WORKING_MODEL);
+  const [selectedModel, setSelectedModel] = React.useState<string>(() => (projectId ? null : getPreferredModel(spaceId)) ?? DEFAULT_WORKING_MODEL);
   const [recentUsage, setRecentUsage] = React.useState<UsageSummary | null>(null);
   React.useEffect(() => {
     let cancelled = false;
@@ -156,28 +158,36 @@ export function useChatEngine({
   // DEFAULT_WORKING_MODEL and the model a builder had configured was never used. (On a deployment
   // whose default model is out of quota, that alone makes chat fail while a request that simply
   // omits the field succeeds.) Only a real choice is sent.
-  const [modelIsExplicit, setModelIsExplicit] = React.useState<boolean>(() => getPreferredModel(spaceId) !== null);
-  // The business's own configured model, for DISPLAY only — so the picker and the context-window
-  // meter show what a run will really use instead of the placeholder. Never sent as an override.
+  const [modelIsExplicit, setModelIsExplicit] = React.useState<boolean>(() => !projectId && getPreferredModel(spaceId) !== null);
+  // What a run will really use, for DISPLAY only and never sent as an override: the bot's own model
+  // (set by its owner, kept on the server), else the Space's configured one.
   React.useEffect(() => {
-    if (getPreferredModel(spaceId) !== null) return; // an explicit choice wins over the default
+    if (!projectId && getPreferredModel(spaceId) !== null) return; // an explicit choice wins over the default
     let cancelled = false;
-    getShellManifest(spaceId, session)
-      .then((m) => {
-        // A Space with no configured model runs the free-plan default (GLM 5.3 Flash on Naelao's
-        // connection), so show that rather than the legacy placeholder.
-        if (!cancelled && !getPreferredModel(spaceId)) setSelectedModel(m.model ?? GLM_5_3_FLASH_MODEL);
-      })
-      .catch(() => { /* keep the placeholder — display only, never blocks sending */ });
-    return () => { cancelled = true; };
-  }, [spaceId, session]);
+    const show = (model: string) => {
+      setSelectedModel(model);
+      const stored = getPreferredEffort(spaceId, model);
+      setSelectedEffort(stored && isValidEffortLevel(model, stored) ? (stored as EffortLevel) : "low");
+    };
+    const load = async () => {
+      const own = projectId ? await getBotModel(spaceId, projectId, session).catch(() => null) : null;
+      // A Space with no configured model runs the free-plan default (GLM 5.3 Flash on Naelao's
+      // connection), so show that rather than the legacy placeholder.
+      const model = own ?? (await getShellManifest(spaceId, session)).model ?? GLM_5_3_FLASH_MODEL;
+      if (!cancelled && (projectId || !getPreferredModel(spaceId))) show(model);
+    };
+    const reload = () => void load().catch(() => { /* keep the placeholder — display only, never blocks sending */ });
+    reload();
+    const stop = onBotModelChange((botId) => { if (botId === projectId) reload(); });
+    return () => { cancelled = true; stop(); };
+  }, [spaceId, session, projectId]);
   // Effort supersedes a directly-chosen reasoning level as the thing a person actually sets — the
   // model's own native reasoning param (selectedReasoningLevel below) is DERIVED from it, never
   // picked independently, so the two can never disagree. Defaults to "low": every model offers it,
   // and it's the safest default for someone who hasn't thought about escalation cost yet — see
   // effort.ts's own EFFORT_DESCRIPTIONS for what each level actually does.
   const [selectedEffort, setSelectedEffort] = React.useState<EffortLevel>(() => {
-    const model = getPreferredModel(spaceId) ?? DEFAULT_WORKING_MODEL;
+    const model = (projectId ? null : getPreferredModel(spaceId)) ?? DEFAULT_WORKING_MODEL;
     const stored = getPreferredEffort(spaceId, model);
     return stored && isValidEffortLevel(model, stored) ? (stored as EffortLevel) : "low";
   });
@@ -188,15 +198,23 @@ export function useChatEngine({
   const handleModelChange = React.useCallback(
     (model: string) => {
       setSelectedModel(model);
-      setModelIsExplicit(true);
-      storePreferredModel(spaceId, model);
+      if (projectId) {
+        const before = selectedModel;
+        void setBotModel(spaceId, projectId, model, session).catch((err) => {
+          setSelectedModel(before);
+          setError(userFacingErrorMessage(err, undefined, t("model.notChanged")));
+        });
+      } else {
+        setModelIsExplicit(true);
+        storePreferredModel(spaceId, model);
+      }
       // A level stored for the PREVIOUS model may not exist on the new one's own ladder (a model
       // switch can shrink the ladder, e.g. from gpt-oss's 4 levels down to llama-3.3's 2) —
       // re-validate rather than carry over blindly.
       const stored = getPreferredEffort(spaceId, model);
       setSelectedEffort(stored && isValidEffortLevel(model, stored) ? (stored as EffortLevel) : "low");
     },
-    [spaceId]
+    [spaceId, session, projectId, selectedModel]
   );
   const handleEffortChange = React.useCallback(
     (effort: EffortLevel) => {
@@ -341,7 +359,7 @@ export function useChatEngine({
         // refreshInterrupted. The standing offer is still open server-side either way, so this
         // isn't lost — just surfaced plainly instead of retried silently forever.
         setSelfHealStatus(null);
-        setError(userFacingErrorMessage(err, undefined, "Couldn't continue automatically."));
+        setError(userFacingErrorMessage(err, undefined, t("run.continueFailed")));
       }
     },
     [spaceId, session, sessionKey]
@@ -473,14 +491,14 @@ export function useChatEngine({
       quotaRetryAttemptsRef.current = MAX_QUOTA_RETRY_ATTEMPTS;
       setSelfHealStatus(null);
       setInterrupted((prev) =>
-        prev ? { ...prev, failure_kind: "user_cancelled", reason: "Retry stopped by you." } : prev
+        prev ? { ...prev, failure_kind: "user_cancelled", reason: t("run.stoppedByYou") } : prev
       );
       if (!interrupted) {
         // Nothing was in local state yet (e.g. the very first waiting cycle) — fetch the real
         // record so the card has real context instead of nothing to show.
         void getInterruptedRun(spaceId, sid, session)
           .then((got) => {
-            if (got) setInterrupted({ ...got, failure_kind: "user_cancelled", reason: "Retry stopped by you." });
+            if (got) setInterrupted({ ...got, failure_kind: "user_cancelled", reason: t("run.stoppedByYou") });
           })
           .catch(() => {});
       }
@@ -549,7 +567,7 @@ export function useChatEngine({
           }
         }
       } catch (err) {
-        if (!cancelled) setError(userFacingErrorMessage(err, undefined, "Failed to connect"));
+        if (!cancelled) setError(userFacingErrorMessage(err, undefined, t("connect.failed")));
       } finally {
         if (!cancelled) setInitializing(false);
       }
@@ -684,7 +702,7 @@ export function useChatEngine({
           // Leaving storeActiveRunId in place lets the reattach-on-mount effect pick it back up on
           // the next reload/interaction (item 119's durable-run machinery). A soft, gray notice
           // instead of a red error, since nothing has actually gone wrong.
-          setBackgroundNotice("Still working on this in the background — reopen this conversation to check on it.");
+          setBackgroundNotice(t("run.background"));
           return;
         }
         inFlight = true;
@@ -728,9 +746,9 @@ export function useChatEngine({
           } else if (run.status === "failed" || run.status === "cancelled") {
             if (!isUserStoppedError(run.error)) {
               if (run.error_code && BILLING_ERROR_CODES.has(run.error_code)) {
-                setBillingWall({ code: run.error_code, message: run.error ?? "Your usage limit has been reached. Check your Space plan or wait for the quota reset." });
+                setBillingWall({ code: run.error_code, message: (currentLocale() === "en" ? run.error : null) ?? t("run.limit") });
               } else {
-                setError(userFacingErrorMessage(run.error, run.error_code, "The agent run failed"));
+                setError(userFacingErrorMessage(run.error, run.error_code, t("run.failed")));
               }
             }
             // The run left a checkpoint; show the offer to continue it rather than only an error
@@ -746,7 +764,7 @@ export function useChatEngine({
                 ...prev,
                 {
                   id: `msg_${Date.now()}`, role: "assistant",
-                  content: "Something else went wrong finishing this — but it also asked to run something that needs your approval first:",
+                  content: t("run.approvalFirst"),
                   created_at: new Date().toISOString(),
                   deferredApprovals: deferred,
                 },
@@ -765,11 +783,11 @@ export function useChatEngine({
               // status after bounded retries. Keep its id so the mount-time reattach path can
               // recover it after the service returns; dropping it would strand a successful run
               // behind a generic error and make a user repeat work that may already have run.
-              setBackgroundNotice("Couldn't confirm the run status. It may still be working; reopen this conversation to check.");
+              setBackgroundNotice(t("run.unconfirmed"));
             } else {
               setStreamingContent("");
               clearActiveRunId(spaceId, sessionKey);
-              setError(userFacingErrorMessage(err, undefined, "Polling failed"));
+              setError(userFacingErrorMessage(err, undefined, t("run.pollFailed")));
             }
           }
         } finally {
@@ -856,7 +874,7 @@ export function useChatEngine({
                 ...prev,
                 {
                   id: `msg_${Date.now()}`, role: "assistant",
-                  content: "Something else went wrong finishing this — but it also asked to run something that needs your approval first:",
+                  content: t("run.approvalFirst"),
                   created_at: new Date().toISOString(),
                   deferredApprovals: deferred,
                 },
@@ -870,7 +888,7 @@ export function useChatEngine({
             setIsLoading(false);
             setLiveActivity([]);
             clearActiveRunId(spaceId, sessionKey);
-            setError(userFacingErrorMessage(data.message, data.error_code, "The agent run failed"));
+            setError(userFacingErrorMessage(data.message, data.error_code, t("run.failed")));
           }
         } catch {
           // malformed SSE chunk — ignore
@@ -957,7 +975,7 @@ export function useChatEngine({
           attachToRun(chatSessionId, resumed_run_id);
         } else watchForResume(call.call_id, messageId);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "The app's result could not be sent to the bot.");
+        setError(err instanceof Error ? err.message : t("run.appResult"));
       }
     })();
   }, [spaceId, chatSessionId, sessionKey, session, attachToRun, watchForResume]);
@@ -1158,8 +1176,8 @@ export function useChatEngine({
         setProjectQueued(false);
         setMessages(await getMessages(spaceId, sid, session));
       } catch (err) {
-        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? "Failed to get a bot reply" : "Failed to send message");
-        if (!asked.stopped) setError(posted ? `Message sent. ${detail}` : detail);
+        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? t("send.noReply") : t("send.failed"));
+        if (!asked.stopped) setError(posted ? t("send.sent", { detail }) : detail);
         if (!posted) { failed(err, detail); setMessages((prev) => prev.filter((m) => m.id !== optimistic.id)); }
       }
       projectAskRef.current = null;
@@ -1179,12 +1197,12 @@ export function useChatEngine({
         outbox.remove(entry.id);
         const result = await mentionRun(spaceId, sid, { text: trimmed, project_id: group.rootProjectId ?? projectId, thread_id: threadId }, session);
         const outcome = groupMentionOutcome(result.dispatched);
-        if (result.chain_limit_reached) setBackgroundNotice("The bots stopped replying to each other: the limit for one message was reached.");
+        if (result.chain_limit_reached) setBackgroundNotice(t("bots.limit"));
         else if (outcome.notice) setBackgroundNotice(outcome.notice);
         if (outcome.error) setError(outcome.error);
       } catch (err) {
-        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? "Failed to get a bot reply" : "Failed to send message");
-        setError(posted ? `Message sent. ${detail}` : detail);
+        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? t("send.noReply") : t("send.failed"));
+        setError(posted ? t("send.sent", { detail }) : detail);
         if (!posted) failed(err, detail);
       }
       try {
@@ -1206,7 +1224,7 @@ export function useChatEngine({
         setMessages(await getMessages(spaceId, sid, session));
         setBackgroundNotice(groupOnlyNotice(mentionNames ?? []));
       } catch (err) {
-        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message");
+        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, t("send.failed"));
         setError(detail);
         if (outbox.get(entry.id)) failed(err, detail);
       }
@@ -1263,9 +1281,9 @@ export function useChatEngine({
       if (err instanceof ApiError && err.errorCode && BILLING_ERROR_CODES.has(err.errorCode)) {
         setBillingWall({ code: err.errorCode, message: err.message });
       } else {
-        setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
+        setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, t("send.failed")));
       }
-      failed(err, userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
+      failed(err, userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, t("send.failed")));
     }
     } finally {
       release();
@@ -1356,7 +1374,7 @@ export function useChatEngine({
 
   // 11.G14: what did not go out is sent again when the chat opens and when the connection returns, one at
   // a time. A message whose run start went unanswered is looked for on the server first.
-  const [resume, setResume] = React.useState<Array<{ id: string; manual: boolean }>>([]);
+  const [resume, setResume] = React.useState<string[]>([]);
   const sendRef = React.useRef(send);
   sendRef.current = send;
   const busyRef = React.useRef(isLoading);
@@ -1366,7 +1384,7 @@ export function useChatEngine({
   queuedIds.current = new Set(queued.map((entry) => entry.id));
   React.useEffect(() => {
     if (initializing) return;
-    const collect = () => setResume(outbox.all().filter((entry) => autoResends(entry) && !isHeld(entry.id) && !queuedIds.current.has(entry.id)).map((entry) => ({ id: entry.id, manual: false })));
+    const collect = () => setResume(outbox.all().filter((entry) => autoResends(entry) && !isHeld(entry.id) && !queuedIds.current.has(entry.id)).map((entry) => entry.id));
     collect();
     window.addEventListener("online", collect);
     return () => window.removeEventListener("online", collect);
@@ -1382,21 +1400,20 @@ export function useChatEngine({
     return true;
   }, [spaceId, session, sessionKey, attachToRun]);
 
-  const deliver = React.useCallback(async (id: string, manual: boolean) => {
+  const deliver = React.useCallback(async (id: string) => {
     const entry = outbox.get(id);
     if (!entry || isHeld(id)) return;
-    const later = () => setResume((items) => [{ id, manual }, ...items]);
+    const later = () => setResume((items) => [id, ...items]);
     if (entry.sessionId) {
       try {
         const history = entry.runDispatched ? await getMessages(spaceId, entry.sessionId, session) : null;
         const answered = history ? wasAnswered(history, entry.messageId) : false;
         const running = !answered && await followActiveRun(entry.sessionId);
-        const step = resumeStep(entry, { answered, running, manual });
+        const step = resumeStep(entry, { answered, running });
         if (step === "drop") { outbox.remove(id); if (answered) setMessages(history!); return; }
         if (step === "wait") { later(); return; }
-        if (step === "ask") { outbox.patch(id, { error: "Your message was saved, but we couldn't confirm the bot started. Retry only if no reply comes." }); return; }
       } catch (err) {
-        outbox.patch(id, { error: userFacingErrorMessage(err, undefined, "Failed to send message") });
+        outbox.patch(id, { error: userFacingErrorMessage(err, undefined, t("send.failed")) });
         return;
       }
     }
@@ -1410,12 +1427,12 @@ export function useChatEngine({
     const [next, ...rest] = resume;
     resumingRef.current = true;
     setResume(rest);
-    void deliver(next!.id, next!.manual).finally(() => { resumingRef.current = false; setResume((items) => [...items]); });
+    void deliver(next!).finally(() => { resumingRef.current = false; setResume((items) => [...items]); });
   }, [initializing, isLoading, queued, resume, deliver]);
 
   const retrySend = React.useCallback((id: string) => {
     setError(null);
-    setResume((items) => [{ id, manual: true }, ...items.filter((item) => item.id !== id)]);
+    setResume((items) => [id, ...items.filter((item) => item !== id)]);
   }, []);
 
   // Home hands its opening line over here rather than duplicating the chat surface on the landing
@@ -1503,7 +1520,7 @@ export function useChatEngine({
       setMessages((current) => current[0]?.id === first ? [...older, ...current] : current);
       if (older.length < MESSAGE_PAGE) setHistoryStart(sid);
     } catch (err) {
-      setError(userFacingErrorMessage(err, undefined, "Couldn't load earlier messages."));
+      setError(userFacingErrorMessage(err, undefined, t("history.failed")));
     } finally {
       setLoadingEarlier(false);
     }
@@ -1531,7 +1548,7 @@ export function useChatEngine({
   const [uploading, setUploading] = React.useState(false);
   const attachFiles = React.useCallback(async (files: File[]) => {
     if (files.length === 0) return;
-    if (pendingUploads.length + files.length > 6) { setUploadNotice("Attach at most 6 files to one message."); return; }
+    if (pendingUploads.length + files.length > 6) { setUploadNotice(t("upload.tooMany")); return; }
     setUploading(true);
     setUploadNotice(null);
     try {
@@ -1539,7 +1556,7 @@ export function useChatEngine({
       const uploaded = await uploadChatFiles(spaceId, sid, files, session, projectId ?? undefined);
       setPendingUploads((current) => [...current, ...uploaded]);
     } catch {
-      setUploadNotice("That file didn't upload. Try again.");
+      setUploadNotice(t("upload.failed"));
     } finally {
       setUploading(false);
     }

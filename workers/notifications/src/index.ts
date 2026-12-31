@@ -1,5 +1,6 @@
 // G-N01: Notifications worker — email + in-app notification consumer
 import { telegramText } from "./telegram-text.js";
+import { localizeServerText, recipientLanguage } from "./server-text.js";
 import { isNotificationKind, type NotificationKind } from "./catalogue.js";
 import { parseChannels } from "./preferences.js";
 import { checkDispatchGate } from "./dispatch-gate.js";
@@ -12,6 +13,7 @@ import { buildCloudflareEmail, selectEmailProvider, sendViaCloudflareEmail, type
 import { deliverWebhook, isEventType, openSubscriptionSecret, publishEvent, webhookSubscriptionLoader, type WebhookQueue, type WebhookQueueMessage } from "@naelao/webhooks";
 import { signUnsubscribeToken, unsubscribeHeaders } from "./unsubscribe.js";
 import { checkPushPreferences } from "./push-preferences.js";
+import { pushTargetPath } from "./push-target.js";
 import { decryptSubscription, deliverWebPush, encryptSubscription, hashEndpoint, validatePushSubscription, type BrowserPushSubscription } from "./web-push.js";
 import { traced, traceHandlers, tracedQueue, entryTrace, runWithTrace } from "../../../packages/tracing/src/index.js";
 
@@ -274,11 +276,14 @@ async function sendChatMessageOnce(
     if (typeof last?.received_at === "number" && Date.now() / 1000 - last.received_at > 24 * 3600) {
       // The owner is told, once a day per person, so a follow-up never just disappears.
       const phone = to.replace(/\D/g, "");
+      const owner = await env.PLATFORM_DB.prepare("SELECT u.preferred_language FROM spaces s JOIN orgs o ON o.id = s.tenant_id JOIN users u ON u.id = COALESCE(s.created_by, o.owner_id) WHERE s.id = ?")
+        .bind(opts.spaceId).first<{ preferred_language: string | null }>().catch(() => null);
       await env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO notifications (id, tenant_id, user_id, type, title, body, created_at)
-        SELECT ?, s.tenant_id, COALESCE(s.created_by, o.owner_id), 'space', 'A WhatsApp message was not sent', ?, datetime('now')
+        SELECT ?, s.tenant_id, COALESCE(s.created_by, o.owner_id), 'space', ?, ?, datetime('now')
         FROM spaces s JOIN orgs o ON o.id = s.tenant_id WHERE s.id = ? AND s.tenant_id = ?`)
         .bind(`wa-window:${opts.spaceId}:${phone}:${new Date().toISOString().slice(0, 10)}`,
-          `The person with the number ending ${phone.slice(-4)} last wrote more than 24 hours ago, so WhatsApp allows only an approved template until they write again.`,
+          localizeServerText("A WhatsApp message was not sent", owner?.preferred_language),
+          localizeServerText(`The person with the number ending ${phone.slice(-4)} last wrote more than 24 hours ago, so WhatsApp allows only an approved template until they write again.`, owner?.preferred_language),
           opts.spaceId, opts.tenantId).run()
         .catch((error: unknown) => console.warn("[notifications] window notice not saved:", error instanceof Error ? error.message : String(error)));
       return { delivered: false, reason: "whatsapp_window_closed: this person last wrote more than 24 hours ago, so WhatsApp only allows an approved template until they write again" };
@@ -639,10 +644,11 @@ async function sendBrowserPush(env: NotificationsEnv, msg: NotificationMessage):
     "SELECT endpoint_hash, encrypted_subscription FROM web_push_subscriptions WHERE tenant_id = ? AND user_id = ?"
   ).bind(msg.tenantId, msg.userId).all<{ endpoint_hash: string; encrypted_subscription: string }>();
   if (!rows.results.length) return 0;
+  const language = await recipientLanguage(env.PLATFORM_DB, { userId: msg.userId });
   const payload = {
-    title: (msg.title ?? "Naelao notification").slice(0, 120),
-    body: (msg.body ?? "You have an update.").slice(0, 500),
-    url: "/notifications",
+    title: localizeServerText(msg.title ?? "Naelao notification", language).slice(0, 120),
+    body: localizeServerText(msg.body ?? "You have an update.", language).slice(0, 500),
+    url: pushTargetPath(msg.alertKind, msg.notificationId),
   };
   const stale: string[] = [];
   for (const row of rows.results) {
@@ -651,7 +657,7 @@ async function sendBrowserPush(env: NotificationsEnv, msg: NotificationMessage):
       const status = await deliverWebPush(subscription, payload, {
         publicKey: env.WEB_PUSH_VAPID_PUBLIC_KEY,
         privateKey: env.WEB_PUSH_VAPID_PRIVATE_KEY,
-        subject: env.WEB_PUSH_VAPID_SUBJECT ?? "mailto: support@naelao.com",
+        subject: env.WEB_PUSH_VAPID_SUBJECT ?? "mailto:support@naelao.com",
       });
       if (status === 404 || status === 410) stale.push(row.endpoint_hash);
       else if (status >= 400) throw new Error(`Web Push service returned HTTP ${status}`);
@@ -930,7 +936,9 @@ async function sendEmailNow(
   }
 
   if (!msg.email) return { ok: false };
-  html = plainTextToHtml(html);
+  const language = await recipientLanguage(env.PLATFORM_DB, { userId: msg.userId ?? msg.endUserId, email: msg.email });
+  subject = localizeServerText(subject, language);
+  html = plainTextToHtml(localizeServerText(html, language));
   const provider = selectEmailProvider(env);
   let from: string;
   let status: number;
@@ -1257,6 +1265,7 @@ export async function queue(
             message.ack();
             break;
           }
+          const language = await recipientLanguage(env.PLATFORM_DB, { userId: msg.userId });
           await env.PLATFORM_DB.prepare(
             `INSERT OR IGNORE INTO notifications (id, tenant_id, user_id, type, title, body, created_at)
              VALUES (?, ?, ?, 'in_app', ?, ?, datetime('now'))`
@@ -1265,8 +1274,8 @@ export async function queue(
               notificationId ?? `in-app:${message.id}`,
               msg.tenantId,
               msg.userId,
-              msg.subject ?? "(no subject)",
-              msg.data ? JSON.stringify(msg.data) : ""
+              localizeServerText(msg.subject ?? msg.title ?? "(no subject)", language),
+              msg.data ? JSON.stringify(msg.data) : localizeServerText(msg.body ?? "", language)
             )
             .run();
 
@@ -1366,11 +1375,12 @@ export async function queue(
           }
 
           try {
+            const language = await recipientLanguage(env.PLATFORM_DB, { userId: msg.userId });
             await sendApnsPush(
               env,
               deviceToken,
-              msg.title ?? "Notification",
-              msg.body ?? ""
+              localizeServerText(msg.title ?? "Notification", language),
+              localizeServerText(msg.body ?? "", language)
             );
             await recordNotificationDeliveryAttempt(env, msg, notificationId, "apns", "provider_accepted", message.attempts);
             message.ack();
@@ -1396,7 +1406,7 @@ export async function queue(
             break;
           }
           try {
-            const delivered = await sendBrowserPush(env, msg);
+            const delivered = await sendBrowserPush(env, { ...msg, notificationId });
             await recordNotificationDeliveryAttempt(env, msg, notificationId, "web_push", delivered > 0 ? "provider_accepted" : "not_sent", message.attempts, {
               ...(delivered > 0 ? {} : { failureCode: "no_active_subscriptions" }),
             });
@@ -1695,12 +1705,13 @@ app.post("/internal/notify", async (c) => {
       const token = await signUnsubscribeToken(c.env.PLATFORM_SECRET, { tenantId, userId: body.user_id ? `member:${body.space_id}:${body.user_id}` : `space:${body.space_id}`, kind: "daily_digest" });
       unsubscribeUrl = `${c.env.PUBLIC_API_URL}/v1/unsubscribe?token=${token}`;
     }
+    const stopLine = unsubscribeUrl ? localizeServerText(`Stop these emails: ${unsubscribeUrl}`, await recipientLanguage(c.env.PLATFORM_DB, { userId: body.user_id, email: body.to })) : "";
     try {
       result = await sendEmailNow(c.env, {
         tenantId,
         email: body.to,
         subject: body.subject ?? "(no subject)",
-        html: `${body.html ?? body.body ?? ""}${unsubscribeUrl ? `\n\nStop these emails: ${unsubscribeUrl}` : ""}`,
+        html: `${body.html ?? body.body ?? ""}${stopLine ? `\n\n${stopLine}` : ""}`,
         ...(unsubscribeUrl ? { headers: unsubscribeHeaders(unsubscribeUrl) } : {}),
         ...(body.reply_to ? { replyTo: body.reply_to } : {}),
       }, notificationId);
@@ -1743,7 +1754,8 @@ app.post("/internal/notify", async (c) => {
     let delivered: number;
     try {
       delivered = await sendBrowserPush(c.env, {
-        type: "web_push", tenantId, userId: body.user_id,
+        type: "web_push", tenantId, userId: body.user_id, notificationId,
+        ...(body.alert_kind ? { alertKind: body.alert_kind } : {}),
         ...(body.space_id ? { spaceId: body.space_id } : {}),
         ...(body.subject ? { title: body.subject } : {}),
         ...((body.message ?? body.body) ? { body: body.message ?? body.body } : {}),

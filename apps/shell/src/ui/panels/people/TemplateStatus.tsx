@@ -2,6 +2,7 @@
 
 // Templates already used in a Space: updates to their questions, letting go of them, and removing the bots they made.
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import {
   applySpaceTemplateInstallationLifecycle, applySpaceTemplateSetupUpdate, archiveAndCleanupProjectWorkspace, getProjectWorkspaceCleanupStatus, listSpaceTemplateInstallations, previewSpaceTemplateInstallationLifecycle, previewSpaceTemplateSetupUpdate,
@@ -35,13 +36,13 @@ export function TemplateStatus({ spaceId, session }: Scope) {
     const preview = await previewSpaceTemplateInstallationLifecycle(spaceId, record.blueprint_id, session, operation);
     confirm({ title: operation === "detach" ? `Let go of ${plainName(record.blueprint_id)}?` : `Follow ${plainName(record.blueprint_id)} again?`, yes: operation === "detach" ? "Let go" : "Follow again",
       text: operation === "detach" ? `The template stops managing its answers here${preview.effects.pending_setup_draft === "deleted" ? ", and unfinished answers are deleted" : ""}. Its bots and add-ons stay. Anything you pay elsewhere goes on until you cancel it there.` : "You can change its answers here again. Nothing is added a second time.",
-      run: async () => { try { await applySpaceTemplateInstallationLifecycle(spaceId, session, preview); } catch (cause) { throw new Error(errorText(cause)); } finally { await list.reload(); } say(operation === "detach" ? "Let go" : "Following again"); } });
+      run: async () => { try { await applySpaceTemplateInstallationLifecycle(spaceId, session, preview); } catch (cause) { throw new Error(errorText(cause)); } finally { await list.reload(); } say(operation === "detach" ? t("t.letGo") : t("t.followingAgain")); } });
   });
   const removeBot = (id: string, name: string) => confirm({ title: `Remove ${name} and its files?`, text: "The bot is put away and its files are erased. This can't be undone. Add-ons, connected accounts and anything you pay elsewhere stay as they are.", yes: "Remove", red: true, run: async () => {
     let cursor: string | undefined, left = 0;
     try { for (let page = 0; page < 50; page++) { const next = await archiveAndCleanupProjectWorkspace(spaceId, id, session, cursor); left = (next.providerDeletion?.pending ?? 0) + (next.providerDeletion?.unresolved ?? 0); if (!next.hasMore) break; cursor = next.nextCursor; } }
     catch (cause) { throw new Error(errorText(cause, "It was not finished. Try again, it goes on where it stopped.")); } finally { await list.reload(); }
-    say(left ? `${name} is removed. ${count(left, "thing")} at other companies still has to be cleaned up.` : `${name} is removed`);
+    say(left ? t("t.removedCleanup", { name, count: left }) : t("t.isRemoved", { name }));
   } });
   return (
     <div className="n-stack">
@@ -61,7 +62,7 @@ export function TemplateStatus({ spaceId, session }: Scope) {
             })}</Rows></More> : null}
           </div>);
       })}
-      {update ? <UpdateDialog preview={update.preview} onClose={() => setUpdate(null)} onApply={async (values, cleared, lose) => { await applySpaceTemplateSetupUpdate(spaceId, update.record.blueprint_id, session, { ...source(update.record), setup_values: values, clear_fields: cleared, confirm_data_loss: lose }); setUpdate(null); await list.reload(); say("Answers updated"); }} /> : null}
+      {update ? <UpdateDialog preview={update.preview} onClose={() => setUpdate(null)} onApply={async (values, cleared, lose) => { await applySpaceTemplateSetupUpdate(spaceId, update.record.blueprint_id, session, { ...source(update.record), setup_values: values, clear_fields: cleared, confirm_data_loss: lose }); setUpdate(null); await list.reload(); say(t("t.answersUpdated")); }} /> : null}
     </div>
   );
 }

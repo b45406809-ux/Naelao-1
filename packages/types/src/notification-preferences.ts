@@ -5,7 +5,7 @@
 //
 // Preferences only gate push delivery. The in-app activity item is always recorded.
 
-export const NOTIFICATION_ALERT_KINDS = ["decision", "failure", "sign_in", "credits", "routine"] as const;
+export const NOTIFICATION_ALERT_KINDS = ["decision", "mention", "failure", "sign_in", "credits", "routine"] as const;
 export type NotificationAlertKind = (typeof NOTIFICATION_ALERT_KINDS)[number];
 
 /** Kinds still pushed during quiet hours: payment (credits) and failures. */
@@ -24,7 +24,7 @@ export interface NotificationPreferences {
 }
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = Object.freeze({
-  alerts: Object.freeze({ decision: true, failure: true, sign_in: true, credits: true, routine: true }),
+  alerts: Object.freeze({ decision: true, mention: true, failure: true, sign_in: true, credits: true, routine: true }),
   quiet_hours: Object.freeze({ enabled: false, start: "22:00", end: "07:00" }),
   digest: Object.freeze({ enabled: false, time: "08:00", channel: "in_app" as const }),
   timezone: "UTC",
@@ -112,6 +112,8 @@ export function validateNotificationPreferences(input: unknown, base: Notificati
 /** D1 row shape of `notification_preferences`. */
 export interface NotificationPreferencesRow {
   alert_decision: number;
+  /** Migration 0372; absent on a row read before it, which means on. */
+  alert_mention?: number;
   alert_failure: number;
   alert_sign_in: number;
   alert_credits: number;
@@ -132,6 +134,7 @@ export function notificationPreferencesFromRow(row: NotificationPreferencesRow |
   return {
     alerts: {
       decision: row.alert_decision !== 0,
+      mention: row.alert_mention !== 0,
       failure: row.alert_failure !== 0,
       sign_in: row.alert_sign_in !== 0,
       credits: row.alert_credits !== 0,
@@ -182,6 +185,7 @@ export function decidePushDelivery(prefs: NotificationPreferences, kind: Notific
 /** Map an activity (in-app notification) kind and severity to the alert switch that covers it. */
 export function alertKindForActivity(kind: string, severity?: string | null): NotificationAlertKind | null {
   const k = (kind || "").toLowerCase();
+  if (k.includes("mention")) return "mention";
   if (k === "approval_requested" || /decision|ask_user|needs_input/.test(k)) return "decision";
   if (/sign_?in|oauth|token_expir|credential|reauth|expired|revoked/.test(k)) return "sign_in";
   if (/credit|budget|quota|billing|payment|spend|cost/.test(k)) return "credits";
@@ -196,6 +200,7 @@ export function alertKindForPush(explicit: unknown, notificationId?: string | nu
   const id = notificationId ?? "";
   if (id.startsWith("managed-cost-alert:")) return "credits";
   if (id.startsWith("approval:")) return "decision";
+  if (id.startsWith("mention:")) return "mention";
   return null;
 }
 

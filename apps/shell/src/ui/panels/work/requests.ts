@@ -1,5 +1,6 @@
 // What a paused action asks for, in words and lines a person can check.
 
+import { t } from "@/lib/i18n/translator";
 import type { PendingApproval, PendingApprovalWithSpace, ScheduledJob } from "@/lib/api";
 import { toRunPendingQuestion } from "@/lib/approval-question";
 import { describeCron } from "@/lib/cron-label";
@@ -50,9 +51,9 @@ export function actionSource(tool: string): string {
 
 /** One line for a list. */
 export function askTitle(item: PendingApproval): string {
-  if (isQuestion(item)) return toRunPendingQuestion(item as PendingApprovalWithSpace).questions?.[0]?.question ?? item.question?.trim() ?? "It has a question";
+  if (isQuestion(item)) return toRunPendingQuestion(item as PendingApprovalWithSpace).questions?.[0]?.question ?? item.question?.trim() ?? t("appr.hasQuestion");
   const text = item.action_description?.trim();
-  return text && text !== item.tool_name ? text : `Wants to ${humanAction(item.tool_name)}`;
+  return text && text !== item.tool_name ? text : t("appr.wantsShort", { action: humanAction(item.tool_name) });
 }
 /** Who or what it is about, so a yes from the list is an informed one. */
 export function askHint(item: PendingApproval): string {
@@ -62,7 +63,7 @@ export function askHint(item: PendingApproval): string {
   const hints = [money && !text.includes(money.replace(/[^\d.,]/g, "")) ? money : "", about && !text.toLowerCase().includes(about.toLowerCase()) ? about.length > 60 ? `${about.slice(0, 59)}…` : about : ""];
   return hints.filter(Boolean).join(", ");
 }
-export const askKind = (item: PendingApproval) => isQuestion(item) ? "Question" : isPayment(item.tool_name) ? "Payment" : actionTitle(item.tool_name);
+export function askKind(item: PendingApproval) { return isQuestion(item) ? t("appr.question") : isPayment(item.tool_name) ? t("appr.payment") : actionTitle(item.tool_name); }
 
 /** A question with one or two short answers can be answered from the list, without opening it. */
 export function quickAnswers(item: PendingApproval): string[] {
@@ -78,10 +79,10 @@ export const newestFirst = (a: Ask, b: Ask) => (timeOf(b.resolved_at ?? b.create
 
 export function outcomeOf(item: Ask): { label: string; tone: "green" | "red" | undefined } {
   const status: string = item.status;
-  if (status === "approved") return { label: "Approved", tone: "green" };
-  if (status === "answered") return { label: "Answered", tone: "green" };
-  if (status === "rejected") return { label: "Skipped", tone: "red" };
-  return { label: "Expired", tone: undefined };
+  if (status === "approved") return { label: t("appr.approved"), tone: "green" };
+  if (status === "answered") return { label: t("appr.answered"), tone: "green" };
+  if (status === "rejected") return { label: t("appr.skippedLabel"), tone: "red" };
+  return { label: t("appr.expiredLabel"), tone: undefined };
 }
 
 export function changeText(job: ScheduledJob): string {

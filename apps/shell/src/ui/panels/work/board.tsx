@@ -2,6 +2,7 @@
 
 // The pieces of the dashboard. Each is also a small panel of its own.
 
+import { dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { getSpaceAnalytics, listScheduledJobs, type Project, type SessionCredentials } from "@/lib/api";
 import { normalizeSpaceAnalytics } from "@/lib/analytics-normalize";
@@ -17,7 +18,7 @@ type Scope = { spaceId: string; session: SessionCredentials };
 export type Period = "7d" | "14d" | "30d" | "90d";
 export const useAnalytics = ({ spaceId, session }: Scope, period: Period) => useLoad(async () => normalizeSpaceAnalytics(await getSpaceAnalytics(spaceId, session, period)), [spaceId, period]);
 
-const change = (percent: number | null, than: string) => percent === null ? null : percent === 0 ? `Same as ${than}` : `${Math.abs(percent).toLocaleString()}% ${percent > 0 ? "more" : "less"} than ${than}`;
+const change = (percent: number | null, than: string) => percent === null ? null : percent === 0 ? `Same as ${than}` : `${Math.abs(percent).toLocaleString(dateLocale())}% ${percent > 0 ? "more" : "less"} than ${than}`;
 
 export function WeekNumbers({ period = "7d", short, ...scope }: Scope & { period?: Period; short?: boolean }) {
   const { approvals, spaceId, plan, go } = useShell();
@@ -35,9 +36,9 @@ export function WeekNumbers({ period = "7d", short, ...scope }: Scope & { period
     </SoftLines>);
   return (
     <Bigs>
-      <Big value={runs.completed.toLocaleString()} label="Runs finished" onOpen={() => go("analytics")} note={runs.failed ? `${runs.failed} of ${runs.total} failed` : runs.total ? change(runs.vs_prior_period, before) ?? "None failed" : "No runs yet"} />
+      <Big value={runs.completed.toLocaleString(dateLocale())} label="Runs finished" onOpen={() => go("analytics")} note={runs.failed ? `${runs.failed} of ${runs.total} failed` : runs.total ? change(runs.vs_prior_period, before) ?? "None failed" : "No runs yet"} />
       <Big value={waiting.length} label="Waiting on you" tone={waiting.length ? "warn" : undefined} onOpen={() => go("approvals")} note={waiting[0] ? `Oldest: ${ago(waiting[0].created_at)}` : "Nothing to decide"} />
-      <Big value={credits.used.toLocaleString()} label="Credits used" onOpen={() => go("usage")} note={change(credits.vs_prior_period, before) ?? (included ? `Your plan has ${included.toLocaleString()} a month` : null)} />
+      <Big value={credits.used.toLocaleString(dateLocale())} label="Credits used" onOpen={() => go("usage")} note={change(credits.vs_prior_period, before) ?? (included ? `Your plan has ${included.toLocaleString(dateLocale())} a month` : null)} />
       <Big value={runs.success_rate === null ? "–" : `${Math.round(runs.success_rate * 100)}%`} label="Went well" onOpen={() => go("analytics/problems")} note={runs.success_rate === null ? "Not enough runs yet" : "Finished without failing"} />
     </Bigs>);
 }
@@ -61,11 +62,11 @@ export function CrewTable({ limit }: { limit?: number }) {
   if (!crew.length) return <Blank title="No bots yet" action={<Button tone="dark" onClick={() => go("agents/new")}>Hire your first bot</Button>}>Describe a job and Naelao sets the bot up.</Blank>;
   return (
     <><div className="n-rows">{crew.slice(0, limit).map((row) => (
-      <button key={row.bot.id} type="button" onClick={() => open(row)} style={{ width: "100%", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 12px", minHeight: 54, padding: "9px 0", border: 0, borderTop: "1px solid var(--line)", background: "none", textAlign: "left" }}>
+      <button key={row.bot.id} type="button" onClick={() => open(row)} style={{ width: "100%", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 12px", minHeight: 54, padding: "9px 0", border: 0, borderTop: "1px solid var(--line)", background: "none", textAlign: "start" }}>
         <Face bot={row.bot} /><strong style={{ flex: "0 0 70px", fontSize: 14, overflowWrap: "anywhere" }}>{row.bot.name}</strong>
         <span style={{ flex: "1 1 60px", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.doing}</span>
         {row.progress > 0 ? <span style={{ flex: "none", width: 90 }}><Bar value={row.progress} color={botAccent(row.bot.id, row.bot.avatar_key).hex} /></span> : null}
-        <strong style={{ flex: "none", width: 74, marginLeft: "auto", textAlign: "right", fontSize: 12, color: STATE_COLOR[row.state] }}>{STATE_LABEL[row.state]}</strong>
+        <strong style={{ flex: "none", width: 74, marginInlineStart: "auto", textAlign: "end", fontSize: 12, color: STATE_COLOR[row.state] }}>{STATE_LABEL[row.state]}</strong>
       </button>))}</div>
       {limit && crew.length > limit ? <Button size="small" className="n-grey" style={{ alignSelf: "flex-start" }} onClick={() => go("bots")}>All {crew.length} bots</Button> : null}</>);
 }
@@ -80,7 +81,7 @@ export function ComingUp({ spaceId, session, small }: Scope & { small: boolean }
   if (!next.length) return <>{head}{small ? <SoftLines><span className="n-grey">Nothing is planned.</span><Button size="small" tone="line" style={{ alignSelf: "flex-start" }} onClick={() => go("schedules")}>Plan something</Button></SoftLines>
     : <Blank title="Nothing is planned" action={<Button tone="dark" onClick={() => go("schedules")}>Plan something</Button>}>Work that bots do by themselves shows up here before it runs.</Blank>}</>;
   if (small) return <>{head}<SoftLines>{next.slice(0, 4).map((job) => { const bot = botById(job.project_id); return <SoftLine key={job.id} end={whenNext(job.next_run_at!)} onOpen={() => go(`schedules/${job.id}`)}>{job.name || job.goal || (bot ? `${nameOf(bot)} works` : "Planned work")}</SoftLine>; })}</SoftLines></>;
-  return <>{head}<div style={{ marginTop: 12 }}><Rows>{next.slice(0, 30).map((job) => { const bot = botById(job.project_id); return <Row key={job.id} lead={<Face bot={bot} name={job.name} />} title={job.name || "Planned work"} sub={bot ? nameOf(bot) : undefined} onOpen={() => go(`schedules/${job.id}`)}><span className="n-grey" style={{ marginRight: 4 }}>{whenNext(job.next_run_at!)}</span></Row>; })}</Rows></div></>;
+  return <>{head}<div style={{ marginTop: 12 }}><Rows>{next.slice(0, 30).map((job) => { const bot = botById(job.project_id); return <Row key={job.id} lead={<Face bot={bot} name={job.name} />} title={job.name || "Planned work"} sub={bot ? nameOf(bot) : undefined} onOpen={() => go(`schedules/${job.id}`)}><span className="n-grey" style={{ marginInlineEnd: 4 }}>{whenNext(job.next_run_at!)}</span></Row>; })}</Rows></div></>;
 }
 
 export function WorkedWhen({ small }: { small: boolean }) {

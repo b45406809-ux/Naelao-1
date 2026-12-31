@@ -2,14 +2,15 @@
   "_meta": {
     "source": "infra/migrations/*.sql CREATE TABLE / ALTER TABLE ADD COLUMN",
     "counts": {
-      "tables_with_state_columns": 203,
+      "tables_with_state_columns": 207,
       "outbox_tables": 10,
-      "with_check_values": 164
+      "with_check_values": 168
     },
     "limitations": ["allowed_values is null when no inline CHECK(col IN (...)) exists (enforced in code only)","later table rebuilds may change CHECK lists; the first definition seen in migration order is overwritten by later ones","transitions, triggers and reconcilers are not derived (NQA09)"]
   },
   "known_machines_from_spec_4_4_unverified": ["Space (provisioning -> active | error -> recovering -> active)","Project","thread/session","run/task (goal DAG)","approval","provisioning outbox","erasure outbox","product-auth-email outbox","builder password-reset outbox","notification delivery attempts","billing reservations (reserved -> settled | released | unknown)","STT/LLM usage holds","template installation lifecycle","workspace cleanup"],
   "tables": [
+    {"table":"account_deletions","outbox":false,"state_columns":[{"column":"status","allowed_values":["scheduled","running","cancelled","completed"],"default":null,"defined_in":"0375_data_export_account_deletion.sql"}],"migrations":["0375_data_export_account_deletion.sql"]},
     {"table":"active_sessions","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":"active","defined_in":"0018_active_sessions.sql"}],"migrations":["0018_active_sessions.sql"]},
     {"table":"agent_email_addresses","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","revoked"],"default":"active","defined_in":"0094_agent_email_addresses.sql"}],"migrations":["0094_agent_email_addresses.sql"]},
     {"table":"agentport_account_grants","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","revoked","expired"],"default":"active","defined_in":"0158_agentport_registry.sql"}],"migrations":["0158_agentport_registry.sql"]},
@@ -87,6 +88,7 @@
     {"table":"customer_voice_call_admissions","outbox":false,"state_columns":[{"column":"status","allowed_values":["issued","connected","completed","blocked","failed"],"default":null,"defined_in":"0097_customer_voice_telephony.sql"}],"migrations":["0097_customer_voice_telephony.sql"]},
     {"table":"customer_voice_number_bindings","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","disabled","released"],"default":"active","defined_in":"0097_customer_voice_telephony.sql"}],"migrations":["0097_customer_voice_telephony.sql"]},
     {"table":"customer_voice_purchase_quotes","outbox":false,"state_columns":[{"column":"status","allowed_values":["quoted","processing","completed","failed"],"default":"quoted","defined_in":"0101_customer_voice_purchase_quotes.sql"}],"migrations":["0101_customer_voice_purchase_quotes.sql"]},
+    {"table":"data_export_jobs","outbox":false,"state_columns":[{"column":"status","allowed_values":["queued","running","ready","failed","expired"],"default":"queued","defined_in":"0375_data_export_account_deletion.sql"}],"migrations":["0375_data_export_account_deletion.sql"]},
     {"table":"decision_call_reservations","outbox":false,"state_columns":[{"column":"status","allowed_values":["held","uncertain","settled","released"],"default":null,"defined_in":"0152_decision_call_reservations.sql"}],"migrations":["0152_decision_call_reservations.sql"]},
     {"table":"developer_partner_profiles","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","suspended"],"default":"active","defined_in":"0079_fde_graduation.sql"}],"migrations":["0079_fde_graduation.sql"]},
     {"table":"developer_payouts","outbox":false,"state_columns":[{"column":"status","allowed_values":["queued","processing","paid","failed"],"default":null,"defined_in":"0079_fde_graduation.sql"}],"migrations":["0079_fde_graduation.sql"]},
@@ -197,6 +199,8 @@
     {"table":"space_provisioning_outbox","outbox":true,"state_columns":[{"column":"status","allowed_values":["pending","sent","cancelled"],"default":"pending","defined_in":"0126_space_provisioning_outbox.sql"}],"migrations":["0126_space_provisioning_outbox.sql"]},
     {"table":"spaces","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":"active","defined_in":"0003_spaces.sql"}],"migrations":["0003_spaces.sql"]},
     {"table":"spacetypes","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":"draft","defined_in":"0003_spaces.sql"}],"migrations":["0003_spaces.sql"]},
+    {"table":"status_incident_updates","outbox":false,"state_columns":[{"column":"state","allowed_values":["investigating","identified","monitoring","resolved"],"default":null,"defined_in":"0378_status_page.sql"}],"migrations":["0378_status_page.sql"]},
+    {"table":"status_incidents","outbox":false,"state_columns":[{"column":"state","allowed_values":["investigating","identified","monitoring","resolved"],"default":null,"defined_in":"0378_status_page.sql"}],"migrations":["0378_status_page.sql"]},
     {"table":"subscriptions","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":"active","defined_in":"0004_billing.sql"}],"migrations":["0004_billing.sql"]},
     {"table":"synthetic_results","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":null,"defined_in":"0120_synthetics_storage.sql"}],"migrations":["0120_synthetics_storage.sql"]},
     {"table":"template_subscriptions","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","cancelled","paused"],"default":"active","defined_in":"0078_template_subscriptions.sql"}],"migrations":["0078_template_subscriptions.sql"]},

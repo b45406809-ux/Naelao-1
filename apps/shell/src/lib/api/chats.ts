@@ -446,7 +446,7 @@ export interface SendControl {
   /** The outbox entry's key, so a resend of the same message is not saved twice. */
   clientMessageId?: string;
   onPosted?: (message: Message) => void;
-  /** Called just before the run start, which the server cannot deduplicate. */
+  /** Called just before the run start. */
   beforeRun?: () => void;
 }
 
@@ -492,6 +492,8 @@ export async function sendMessage(
       body: JSON.stringify({
         session_id: sessionId,
         goal: content,
+        // The server starts one run per key, so sending this message again cannot start a second one.
+        client_message_id: clientMessageId,
         ...(modelOptions?.model ? { model: modelOptions.model } : {}),
         ...(modelOptions?.reasoningEffort ? { reasoning_effort: modelOptions.reasoningEffort } : {}),
         ...(modelOptions?.effort ? { effort: modelOptions.effort } : {}),
@@ -505,8 +507,8 @@ export async function sendMessage(
       }),
       session,
       // Starting a run can take well over the 10 s default while the planner admits the model and
-      // plans; aborting at 10 s cancelled real runs ("server didn't confirm"). No automatic retry:
-      // a timed-out start may still be running, and a retry would start a duplicate run.
+      // plans; aborting at 10 s cancelled real runs ("server didn't confirm"). No retry here: the outbox
+      // sends it again under the same key.
       timeoutMs: 120_000,
       retries: 0,
     }

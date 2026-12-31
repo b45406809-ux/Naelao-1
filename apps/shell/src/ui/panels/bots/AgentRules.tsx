@@ -46,7 +46,7 @@ export function AgentRules({ spaceId, session, agentId, name, edit, shared = 0 }
       <div role="radiogroup" aria-label={`How much ${name} does alone`} className="n-rows" onKeyDown={(event) => radioKeys(event, false)}>
         {CHOICES.map((choice) => (
           <button key={choice.key} type="button" role="radio" aria-checked={current === choice.key} disabled={!edit || Boolean(busy)} className="n-row" onClick={() => choose(choice.key)}
-            style={{ width: "100%", border: 0, borderTop: "1px solid var(--line)", textAlign: "left", background: "none", color: "inherit", font: "inherit", cursor: edit ? "pointer" : "default" }}>
+            style={{ width: "100%", border: 0, borderTop: "1px solid var(--line)", textAlign: "start", background: "none", color: "inherit", font: "inherit", cursor: edit ? "pointer" : "default" }}>
             <span className="n-row-text"><span className="n-row-title">{choice.title}</span><span className="n-row-sub">{choice.sub}</span></span>
             <span className="n-row-end" style={{ width: 18 }}>{current === choice.key && <Icon name="check" size={17} />}</span>
           </button>

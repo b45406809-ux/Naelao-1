@@ -2,6 +2,7 @@
 
 // For builders: exact steps, one action each, kept with the bot. Saving neither runs nor allows anything.
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { compileWorkflowPlan, createWorkflowExtensionRelease, type WorkflowPlanStep } from "@naelao/sdk/workflow";
 import { runMockWorkflowPlan } from "@naelao/sdk/testing";
@@ -41,7 +42,7 @@ export default function StepBuilder({ spaceId, session, projectId }: Scope & { p
     try {
       if (!slug(name)) throw new Error("Give it a name with letters or numbers.");
       const result = await saveWorkflowPlanDraft(spaceId, projectId, session, { path: `workflows/${slug(name)}.ts`, plan: ready.plan });
-      setSaved(result.path); say("Saved");
+      setSaved(result.path); say(t("t.saved"));
     } catch (cause) { setError(describeWorkflowError(cause, "It was not saved. Only the bot's owner or an admin can save steps.")); }
     finally { setBusy(false); }
   };
@@ -120,7 +121,7 @@ function Pack({ spaceId, session, projectId, plan }: Scope & { projectId: string
     const result = await installProjectCanvasExtension(spaceId, projectId, session, release.manifest, release.artifacts, update, instance, { key_id: keyId, signature: signature.trim() }, false, false, token);
     if (!result.installed) throw new Error(describeWorkflowError(result.message ?? result.error_code, "It was not installed."));
     const receipt = request && result.installationId ? await getProjectExtensionUpdateReceipt(spaceId, projectId, result.installationId, request, session) : null;
-    say(receipt ? `Updated to ${version}: ${receipt.status}` : `Installed ${id} ${version}`);
+    say(receipt ? t("t.updatedTo", { version, status: receipt.status }) : t("t.installed", { id, version }));
   };
   return (
     <div className="n-stack">

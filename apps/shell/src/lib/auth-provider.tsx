@@ -6,6 +6,7 @@
 // and can redirect to /login before the real session is ever read. Never repeat that here: no
 // consumer of this context may redirect on isAuthenticated until isHydrated is true.
 
+import { clearOfflineChats } from "@/lib/offline-chats";
 import * as React from "react";
 import { clearProductSession, getProductSession, isSignedIn, logOut, upgradeStoredSession, type ProductEndUser } from "./productAccount";
 
@@ -60,6 +61,7 @@ export function ProductAuthProvider({
   const signOutFn = React.useCallback(async () => {
     const api = "/api/naelao";
     // In order: the two can share one cookie, and the product logout needs it to revoke the session.
+    clearOfflineChats();
     await logOut(spaceId);
     const response = await fetch(`${api}/v1/desk-drop/logout`, { method: "POST", credentials: "include" });
     if (!response.ok) throw new Error(`Could not revoke this browser session (${response.status}). Try signing out again.`);

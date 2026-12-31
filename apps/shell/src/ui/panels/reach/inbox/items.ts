@@ -1,3 +1,4 @@
+import { dateLocale } from "@/lib/i18n/translator";
 import type { AssistantMailMessage, ChannelExtensionInboxEvent } from "@/lib/api";
 import { channelName } from "../channels/catalogue";
 
@@ -41,7 +42,7 @@ export const merge = (now: Item[], more: Item[]): Item[] => { const known = new 
 export function answerBy(due: number | null | undefined, now: number): { late: boolean; text: string } | null {
   if (due == null) return null;
   const at = new Date(due), same = at.toDateString() === new Date(now).toDateString();
-  const text = at.toLocaleString([], same ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const text = at.toLocaleString(dateLocale(), same ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return due < now ? { late: true, text: `Late. Answer was due ${text}` } : { late: false, text: `Answer by ${text}` };
 }
 export const REPLY_TIMES = [5, 15, 30, 60, 240, 1440, 10080];

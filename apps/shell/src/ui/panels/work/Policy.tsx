@@ -2,6 +2,7 @@
 
 // The Space's own rules: what runs without asking, what always asks, and how much is left to the bots.
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { getAssistantCapabilities, getAssistantPolicy, updateAssistantPolicy, type AssistantPolicy, type SessionCredentials } from "@/lib/api";
 import { canManageSpaceSettings } from "@/lib/roles";
@@ -26,9 +27,9 @@ export function usePolicy({ spaceId, session }: Scope) {
     setBusy(true);
     try {
       setData(await updateAssistantPolicy(spaceId, session, patch));
-      say(done, back ? () => { void updateAssistantPolicy(spaceId, session, back).then((next) => { setData(next); say("Changed back."); }, (cause: unknown) => say(plainError(cause))); } : undefined);
+      say(done, back ? () => { void updateAssistantPolicy(spaceId, session, back).then((next) => { setData(next); say(t("t.changedBack")); }, (cause: unknown) => say(plainError(cause))); } : undefined);
       return true;
-    } catch (cause) { say(refused(cause) ? "Only an owner or admin can change the rules." : plainError(cause)); return false; } finally { setBusy(false); }
+    } catch (cause) { say(refused(cause) ? t("t.rulesDenied") : plainError(cause)); return false; } finally { setBusy(false); }
   }, [spaceId, session, say, setData]);
   return { policy, save, busy, canEdit: canManageSpaceSettings(true, space?.role) };
 }

@@ -1037,6 +1037,9 @@ importers:
       '@naelao/security':
         specifier: workspace:*
         version: link:../../packages/security
+      '@naelao/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@naelao/types':
         specifier: workspace:*
         version: link:../../packages/types
@@ -1447,6 +1450,9 @@ importers:
       '@naelao/http':
         specifier: workspace:*
         version: link:../../packages/http
+      '@naelao/logger':
+        specifier: workspace:*
+        version: link:../../packages/logger
       '@naelao/tracing':
         specifier: workspace:*
         version: link:../../packages/tracing

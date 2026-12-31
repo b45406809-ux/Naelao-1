@@ -5,11 +5,11 @@ import { createTranslator, resolveLocale } from "./translator";
 
 const sourceKeys = Object.keys(MESSAGES[SOURCE_LOCALE]) as MessageKey[];
 // Argument names: {name} or {name, plural, ...}. Plural branch labels such as {No ...} are not arguments.
-const placeholderNames = (s: string) => [...s.matchAll(/\{(\w+)\s*(?=[},])/g)].map((m) => m[1] as string).sort();
+const placeholderNames = (s: string) => [...new Set([...s.matchAll(/\{(\w+)\s*(?=[},])/g)].map((m) => m[1] as string))].sort();
 
 describe("D22.W10 i18n catalog", () => {
-  it("has English and one RTL locale", () => {
-    expect(SUPPORTED_LOCALES).toEqual(["en", "ar"]);
+  it("has English and right-to-left locales", () => {
+    expect(SUPPORTED_LOCALES).toContain("ar");
     expect(directionFor("ar")).toBe("rtl");
     expect(directionFor("en")).toBe("ltr");
     expect(directionFor("ar-EG")).toBe("rtl");
@@ -71,9 +71,10 @@ describe("ICU subset", () => {
 });
 
 describe("translator hook-up", () => {
-  it("resolves ar and ar-* to the RTL locale and anything else to English", () => {
+  it("resolves a tag to its offered language and anything else to English", () => {
     expect(resolveLocale("ar-EG")).toBe("ar");
-    expect(resolveLocale("fr")).toBe("en");
+    expect(resolveLocale("fr-CA")).toBe("fr");
+    expect(resolveLocale("de")).toBe("en");
     expect(resolveLocale(null)).toBe("en");
   });
 

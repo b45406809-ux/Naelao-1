@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { postUserMessage, sendMessage } from "./chats";
+import { postUserMessage, sendMessage } from "./api/chats";
 
 // The micro-app tool list needs a built workspace package and plays no part here.
 vi.mock("../app-tools", () => ({ activeAppTools: () => null }));
@@ -27,6 +27,11 @@ describe("11.G14 idempotent send", () => {
     await postUserMessage("s", "c", "hi", session, "key-1");
     expect(calls.filter((c) => c.url.endsWith("/messages")).map((c) => c.body.client_message_id)).toEqual(["key-1", "key-1"]);
   });
+  it("sends the key with the run start, so a resend does not start a second run", async () => {
+    const calls = server();
+    await sendMessage("s", "c", "hi", session, undefined, undefined, { clientMessageId: "key-1" });
+    expect(calls.find((c) => c.url.endsWith("/agent/run"))?.body.client_message_id).toBe("key-1");
+  });
   it("reports the saved message and then the run dispatch, in that order", async () => {
     const calls = server(true), seen: string[] = [];
     await expect(sendMessage("s", "c", "hi", session, undefined, undefined, {
@@ -34,7 +39,7 @@ describe("11.G14 idempotent send", () => {
       beforeRun: () => seen.push(`run:${calls.length}`),
     })).rejects.toThrow();
     expect(seen).toEqual(["posted:msg_server:1", "run:1"]);
-    // The run start is never replayed: the server has no idempotency key for it.
+    // The run start is not replayed here; the outbox sends it again under the same key.
     expect(calls.filter((c) => c.url.endsWith("/agent/run"))).toHaveLength(1);
   });
 });

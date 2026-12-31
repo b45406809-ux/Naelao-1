@@ -1,5 +1,6 @@
 "use client";
 
+import { dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { getAgentRunTrace } from "@/lib/api";
 import { TerminalBlock } from "../chat/Steps";
@@ -58,11 +59,11 @@ function Numbers() {
   const number = (value: React.ReactNode) => <span>{value}</span>;
   return (
     <Rows>
-      <Row title="Messages">{number(engine.messages.length.toLocaleString())}</Row>
+      <Row title="Messages">{number(engine.messages.length.toLocaleString(dateLocale()))}</Row>
       <Row title="Last answer">{number(engine.isLoading ? "Working on it" : engine.lastRun?.status ? words(engine.lastRun.status) : engine.latestPersistedRunId ? "Done" : "None yet")}</Row>
-      {writing > 0 && <Row title="Being written now" sub="An estimate">{number(`${writing.toLocaleString()} tokens`)}</Row>}
-      <Row title="Read by the model" sub="As the model's provider counted it">{number(used ? `${used.input.toLocaleString()} tokens` : "Not reported")}</Row>
-      <Row title="Written by the model">{number(used ? `${used.output.toLocaleString()} tokens` : "Not reported")}</Row>
+      {writing > 0 && <Row title="Being written now" sub="An estimate">{number(`${writing.toLocaleString(dateLocale())} tokens`)}</Row>}
+      <Row title="Read by the model" sub="As the model's provider counted it">{number(used ? `${used.input.toLocaleString(dateLocale())} tokens` : "Not reported")}</Row>
+      <Row title="Written by the model">{number(used ? `${used.output.toLocaleString(dateLocale())} tokens` : "Not reported")}</Row>
       {engine.chatSessionId && <Row title="Session number" sub="Support may ask for it"><code className="n-small">{engine.chatSessionId.slice(0, 8)}</code></Row>}
     </Rows>
   );

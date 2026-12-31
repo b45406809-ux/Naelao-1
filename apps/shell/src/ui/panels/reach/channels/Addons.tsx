@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { clearChannelExtensionSessionState, connectExtensionTelegram, connectExtensionWhatsApp, disconnectExtensionProvider, getChannelExtensionSessionSummary, getExtensionProviderConnection, installProjectChannelExtension, listChannelExtensionInstallations, listExtensionProviderRevocations, listExtensionSlackRoutes, listProjectExtensionReleases, removeChannelExtension, retryExtensionProviderRevocation, reviewProjectExtensionUpdate, rollbackProjectExtension, saveExtensionSlackRoutes, setProjectExtensionEnabled, startExtensionSlackOAuth, type ChannelExtensionInstallation, type ProjectExtensionUpdateReview } from "@/lib/api";
 import { projectExtensionRollbackReview } from "@/lib/extension-rollback-review";
@@ -26,7 +27,7 @@ export function Addons({ spaceId, session, projectId, onChange }: BotWhere & { o
         <React.Fragment key={item.instance_id}>
           <Row title={item.name} sub={[item.status === "active" ? "On" : "Paused", item.scope === "PROJECT_SHARED" && "for the people here too", item.version && `version ${item.version}`].filter(Boolean).join(", ")} onOpen={() => setOpen(open === item.instance_id ? null : item.instance_id)}>
             <Switch on={item.status === "active"} disabled={busy !== null} label={`${item.name} is on`} onChange={(on) => void act("switch", async () => { await setProjectExtensionEnabled(spaceId, projectId, item.instance_id, session, on); await refresh(); }, on ? `${item.name} is on` : `${item.name} is paused`)} />
-            <Menu label={`More for ${item.name}`} items={[{ label: "Remove", icon: "trash", bad: true, onSelect: () => confirm({ title: `Remove ${item.name}?`, text: "It stops answering clients, and its accounts are disconnected.", yes: "Remove", red: true, run: async () => { await removeChannelExtension(spaceId, projectId, item.instance_id, session); await refresh(); say(`${item.name} is removed`); } }) }]} />
+            <Menu label={`More for ${item.name}`} items={[{ label: "Remove", icon: "trash", bad: true, onSelect: () => confirm({ title: `Remove ${item.name}?`, text: "It stops answering clients, and its accounts are disconnected.", yes: "Remove", red: true, run: async () => { await removeChannelExtension(spaceId, projectId, item.instance_id, session); await refresh(); say(t("t.isRemoved", { name: item.name })); } }) }]} />
           </Row>
           {open === item.instance_id && item.status === "active" && <Addon where={{ spaceId, session, projectId }} item={item} onChange={refresh} />}
         </React.Fragment>
@@ -34,7 +35,7 @@ export function Addons({ spaceId, session, projectId, onChange }: BotWhere & { o
       {left.length > 0 && <Rows label="Still to clean up">{left.map((item) => <Row key={item.operation_id} title={channelName(item.provider)} sub={item.status === "pending" ? "Removed here. The other company hasn't confirmed yet." : "Removed here. Also remove the access in your account there."}>{item.status === "pending" && <Button size="small" tone="line" busy={busy === item.operation_id} onClick={() => void act(item.operation_id, async () => { await retryExtensionProviderRevocation(spaceId, projectId, item.operation_id, session); await reload(); }, "Tried again")}>Try again</Button>}</Row>)}</Rows>}
       <Problem>{problem}</Problem>
       <Button tone="line" icon="plus" style={{ alignSelf: "flex-start" }} onClick={() => setAdding(true)}>Add one</Button>
-      {adding && <Install where={{ spaceId, session, projectId }} items={data.items} onClose={() => setAdding(false)} onDone={async () => { setAdding(false); await refresh(); say("Add-on installed"); }} />}
+      {adding && <Install where={{ spaceId, session, projectId }} items={data.items} onClose={() => setAdding(false)} onDone={async () => { setAdding(false); await refresh(); say(t("t.addonInstalled")); }} />}
     </>
   );
 }
@@ -49,7 +50,7 @@ function Addon({ where, item, onChange }: { where: BotWhere; item: ChannelExtens
       {item.channels.some((channel) => channel.attachment_access?.mode === "read_text") && <p className="n-small n-grey">It may read the text in files clients send.</p>}
       {item.channels.some((channel) => channel.attachment_access?.mode === "read_image") && <p className="n-small n-grey">It may look at pictures clients send.</p>}
       {(item.connections ?? []).map((connection) => <Account key={connection.id} where={where} item={item} connection={connection} onChange={onChange} />)}
-      {kept && <Row title="What it remembers" sub={kept.activeConversations ? `${kept.activeConversations} conversations${kept.nextExpiryAt ? `, the first is forgotten ${moment(kept.nextExpiryAt)}` : ""}` : "Nothing yet"}>{kept.activeConversations > 0 && <Button size="small" onClick={() => confirm({ title: "Forget everything?", text: "It starts fresh with every client. The messages themselves stay.", yes: "Forget", red: true, run: async () => { await clearChannelExtensionSessionState(spaceId, projectId, item.instance_id, session); await reload(); say("Forgotten"); } })}>Forget</Button>}</Row>}
+      {kept && <Row title="What it remembers" sub={kept.activeConversations ? `${kept.activeConversations} conversations${kept.nextExpiryAt ? `, the first is forgotten ${moment(kept.nextExpiryAt)}` : ""}` : "Nothing yet"}>{kept.activeConversations > 0 && <Button size="small" onClick={() => confirm({ title: "Forget everything?", text: "It starts fresh with every client. The messages themselves stay.", yes: "Forget", red: true, run: async () => { await clearChannelExtensionSessionState(spaceId, projectId, item.instance_id, session); await reload(); say(t("t.forgotten")); } })}>Forget</Button>}</Row>}
       <Versions where={where} item={item} onChange={onChange} />
     </div>
   );
@@ -86,7 +87,7 @@ function Account({ where, item, connection, onChange }: { where: BotWhere; item:
   return (
     <div className="n-stack" style={{ gap: 8 }}>
       <Row title={name} sub={error ?? (loading ? "Checking" : live ? `Connected to ${data.account_label ?? data.account_id}` : data?.status === "error" || data?.status === "expired" ? "The sign-in stopped working" : connection.purpose)}>
-        {live ? known && <Button size="small" onClick={() => confirm({ title: `Disconnect ${name} from ${item.name}?`, text: "It stops answering there.", yes: "Disconnect", red: true, run: async () => { const result = await disconnectExtensionProvider(spaceId, projectId, item.instance_id, connection.id, session); await Promise.all([reload(), onChange()]); say(GONE[result.providerRevocation?.action_code ?? ""] ?? `${name} is disconnected`); } })}>Disconnect</Button>
+        {live ? known && <Button size="small" onClick={() => confirm({ title: `Disconnect ${name} from ${item.name}?`, text: "It stops answering there.", yes: "Disconnect", red: true, run: async () => { const result = await disconnectExtensionProvider(spaceId, projectId, item.instance_id, connection.id, session); await Promise.all([reload(), onChange()]); say(GONE[result.providerRevocation?.action_code ?? ""] ?? t("t.isDisconnected", { name })); } })}>Disconnect</Button>
           : connection.provider === "slack" && <Button size="small" tone="line" busy={busy === "connect"} onClick={() => void connect()}>Connect</Button>}
       </Row>
       {!live && !loading && (connection.provider === "telegram" || connection.provider === "whatsapp") && (
@@ -129,7 +130,7 @@ export function Versions({ where, item, onChange }: { where: BotWhere; item: Ver
       {review && <Note>{changes(review)}{review.apply_block_reason ? ` ${review.apply_block_reason}` : ""}<More title="All details"><pre className="n-pre" style={{ maxHeight: 220 }}>{JSON.stringify({ maker: review.candidate.publisher_id, permissions: review.permissions, capabilities: review.capabilities, resources: review.resource_requirements, dependencies: review.dependencies }, null, 2)}</pre></More></Note>}
       <div className="n-line">
         <Button size="small" tone="line" busy={busy === "review"} disabled={!version || !item.generation || !item.manifest_sha256 || !item.release_version} onClick={() => void act("review", async () => setReview(await reviewProjectExtensionUpdate(spaceId, projectId, item.instance_id, { candidateVersion: version, expectedGeneration: item.generation!, expectedCurrentVersion: item.release_version!, expectedManifestSha256: item.manifest_sha256! }, session)))}>See what changes</Button>
-        <Button size="small" tone="line" disabled={!target || target.publisherRevoked} onClick={() => confirm({ title: `Use version ${version}?`, text: added.length ? `It gets to do more than now: ${added.map(words).join(", ")}.` : "Clients talk to this version from now on.", yes: "Use it", run: async () => { await rollbackProjectExtension(spaceId, projectId, item.extension_id, item.instance_id, item.release_version ?? null, version, added.length > 0, session); setVersion(""); await onChange(); say(`Version ${version} is on`); } })}>Use it</Button>
+        <Button size="small" tone="line" disabled={!target || target.publisherRevoked} onClick={() => confirm({ title: `Use version ${version}?`, text: added.length ? `It gets to do more than now: ${added.map(words).join(", ")}.` : "Clients talk to this version from now on.", yes: "Use it", run: async () => { await rollbackProjectExtension(spaceId, projectId, item.extension_id, item.instance_id, item.release_version ?? null, version, added.length > 0, session); setVersion(""); await onChange(); say(t("t.versionOn", { version })); } })}>Use it</Button>
       </div>
       <Problem>{error}</Problem>
     </More>

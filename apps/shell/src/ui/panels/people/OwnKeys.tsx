@@ -1,5 +1,6 @@
 "use client";
 
+import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { activateOpenRouterModel, deleteByokKey, getByokStatus, getOpenRouterModels, getShellManifest, selectByokKey, setByokKey, setUseOwnOpenRouterKey } from "@/lib/api";
 import { offered } from "../bots/logic";
@@ -24,7 +25,7 @@ export function OwnKeys({ spaceId, session, edit }: Scope & { edit: boolean }) {
     const run = () => act("own", async () => { await setUseOwnOpenRouterKey(spaceId, session, own); await reload(); }, own ? "Your key is used now" : "Your plan's credits are used now");
     if (own) confirm({ title: "Pay OpenRouter yourself?", text: "Answers in this Space then use your key, and OpenRouter bills you for them. They no longer use your plan's credits.", yes: "Use my key", run: async () => { await run(); } }); else void run();
   };
-  const remove = (item: typeof keys[number]) => confirm({ title: "Remove this key?", text: "Naelao forgets it. To use it again you paste it again.", yes: "Remove", red: true, run: async () => { try { await deleteByokKey(spaceId, session, item.provider, item.id); } catch (cause) { throw new Error(errorText(cause)); } await reload(); say("Key removed"); } });
+  const remove = (item: typeof keys[number]) => confirm({ title: "Remove this key?", text: "Naelao forgets it. To use it again you paste it again.", yes: "Remove", red: true, run: async () => { try { await deleteByokKey(spaceId, session, item.provider, item.id); } catch (cause) { throw new Error(errorText(cause)); } await reload(); say(t("t.keyRemoved")); } });
   return (
     <div className="n-stack">
       <Rows>
@@ -58,7 +59,7 @@ function KeyModels({ spaceId, session, edit }: Scope & { edit: boolean }) {
     <More title="Models for your key"><div className="n-stack">
       {(data.recommendations ?? []).map((item) => { const good = item.candidates.filter((one) => offered(one.model)); return good.length ? <p key={item.category} className="n-grey n-small"><strong>{item.label}:</strong> {names(good.map((one) => one.name))}</p> : null; })}
       <SearchField placeholder="Find a model" value={find} onChange={setFind} />
-      <Rows>{found.map((item) => <Row key={item.id} title={item.name} sub={item.contextLength ? `Reads about ${Math.round(item.contextLength * 0.75 / 1000).toLocaleString()} thousand words at once` : null}>{data.active_model === item.model ? <Pill tone="green">In use</Pill> : edit && fits(item) ? <Button size="small" tone="line" onClick={() => confirm({ title: `Use ${item.name}?`, text: "Naelao first sends one tiny test with your key. OpenRouter may charge you a fraction of a cent for it. Then every bot without its own model uses this one.", yes: "Test and use", run: async () => { try { await activateOpenRouterModel(spaceId, session, item.model); } catch (cause) { throw new Error(errorText(cause, "Your key can't use this model. Pick another one.")); } await reload(); say(`${item.name} is in use`); } })}>Use</Button> : null}</Row>)}</Rows>
+      <Rows>{found.map((item) => <Row key={item.id} title={item.name} sub={item.contextLength ? `Reads about ${Math.round(item.contextLength * 0.75 / 1000).toLocaleString(dateLocale())} thousand words at once` : null}>{data.active_model === item.model ? <Pill tone="green">In use</Pill> : edit && fits(item) ? <Button size="small" tone="line" onClick={() => confirm({ title: `Use ${item.name}?`, text: "Naelao first sends one tiny test with your key. OpenRouter may charge you a fraction of a cent for it. Then every bot without its own model uses this one.", yes: "Test and use", run: async () => { try { await activateOpenRouterModel(spaceId, session, item.model); } catch (cause) { throw new Error(errorText(cause, "Your key can't use this model. Pick another one.")); } await reload(); say(t("t.inUse", { name: item.name })); } })}>Use</Button> : null}</Row>)}</Rows>
       {found.length ? null : <p className="n-grey">No model with that name.</p>}</div></More>
   );
 }

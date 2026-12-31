@@ -2,6 +2,7 @@
 
 // The whole signed-in app: sidebar, one session, search.
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { ActiveSpaceProvider } from "@/lib/active-space-context";
 import { useProductAuth, useSessionCredentials } from "@/lib/auth-provider";
@@ -11,6 +12,7 @@ import { LogoTile } from "../avatar";
 import { Button, FeedbackProvider, Loading } from "../kit";
 import { parseRoute } from "../sessions";
 import { useThemeMode } from "../theme";
+import { IncidentBanner } from "./IncidentBanner";
 import { NoSpace } from "./NoSpace";
 import { SessionSkeleton, Shut, threadPath } from "./session-common";
 import { ShellDataProvider, useShell } from "./ShellData";
@@ -36,8 +38,8 @@ export function Shell() {
   return (
     <FeedbackProvider><ActiveSpaceProvider productSpaceId={product.space_id} session={session} authHydrated={isHydrated}><PresentationProfileProvider>
       <ShellDataProvider>{(gate) => gate.state === "ready" ? <App /> : gate.state === "error"
-        ? <div className="n-page"><div className="n-page-card"><LogoTile size={40} /><h1>Your Spaces didn&apos;t load</h1><p className="n-lead">{gate.detail}</p>{gate.reference && <small className="n-grey">Ref: {gate.reference}</small>}<Button tone="dark" size="big" onClick={gate.retry}>Try again</Button></div></div>
-        : <div className="n-page" role="status" aria-label="Loading"><span style={{ animation: "n-pulse 1.4s ease-in-out infinite" }}><LogoTile size={52} /></span></div>}</ShellDataProvider>
+        ? <div className="n-page"><div className="n-page-card"><LogoTile size={40} /><h1>{t("gate.spacesFailed")}</h1><p className="n-lead">{gate.detail}</p>{gate.reference && <small className="n-grey">{t("notice.ref", { ref: gate.reference })}</small>}<Button tone="dark" size="big" onClick={gate.retry}>{t("common.tryAgain")}</Button></div></div>
+        : <div className="n-page" role="status" aria-label={t("common.loading")}><span style={{ animation: "n-pulse 1.4s ease-in-out infinite" }}><LogoTile size={52} /></span></div>}</ShellDataProvider>
     </PresentationProfileProvider></ActiveSpaceProvider></FeedbackProvider>);
 }
 
@@ -81,6 +83,7 @@ function App() {
       <Sidebar collapsed={collapsed} onCollapse={(next) => { setCollapsed(next); try { window.localStorage.setItem(foldKey, String(next)); } catch { /* this page only */ } }} onSearch={() => setSearching(true)} />
       <main className="n-main" id="main"><Cookies /><React.Suspense fallback={view.kind === "home" || view.kind === "new" ? <div className="n-page"><Loading rows={4} /></div> : <SessionSkeleton />}><Screen /></React.Suspense></main>
       {searching && <React.Suspense fallback={null}><Palette onClose={() => setSearching(false)} /></React.Suspense>}
+      <IncidentBanner />
     </div>);
 }
 

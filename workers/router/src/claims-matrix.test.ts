@@ -132,11 +132,12 @@ const REACHABLE = [
   "/spaces/{s}/threads/*", "/spaces/{s}/my-spaces", "/spaces/{s}/usage", "/spaces/{s}/memberships/*",
   "/spaces/{s}/kb/documents", "/spaces/{s}/kb/search", "/spaces/{s}/bots/*", "/spaces/{s}/scheduled-jobs/*",
   "/spaces/{s}/connectors/status", "/spaces/{s}/model-config", "/spaces/{s}/ws-ticket", "/spaces/{s}/notifications",
-  "/spaces/{s}/product-users/me", "/spaces/{s}/assistant/files/*/*", "/spaces/{s}/projects/*/workspace/files/*",
+  "/spaces/{s}/product-users/me", "/spaces/{s}/api-keys", "/spaces/{s}/audit-log", "/spaces/{s}/default-language",
+  "/spaces/{s}/assistant/files/*/*", "/spaces/{s}/projects/*/workspace/files/*",
 ];
 const UNREACHABLE = [
   "/spaces/{s}", "/spaces", "/spaces/{s}/credentials", "/spaces/{s}/credentials/*", "/spaces/{s}/domains",
-  "/spaces/{s}/kb/upload", "/spaces/{s}/connectors", "/spaces/{s}/end-users", "/spaces/{s}/api-keys",
+  "/spaces/{s}/kb/upload", "/spaces/{s}/connectors", "/spaces/{s}/end-users",
   "/spaces/{s}/product-users", "/spaces/{s}/product-users/*", "/spaces/{s}/projects/*/spend", "/builder/products",
   "/builder/api-keys", "/billing/checkout", "/credentials", "/evals",
 ];

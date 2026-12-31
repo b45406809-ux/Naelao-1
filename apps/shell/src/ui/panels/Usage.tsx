@@ -1,11 +1,12 @@
 "use client";
 
+import { dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { listSessions, listSpaceMembers } from "@/lib/api";
 import { getSpacePlan } from "@/lib/plan-api";
 import { modelLabel } from "@/lib/model-label";
 import { getSpaceUsage } from "@/lib/usage-api";
-import { categoryBars, formatTokens, isUsageEmpty, usageRowName, usageSummaryCsv, type UsagePeriod, type UsageWindowKey } from "@/lib/usage-format";
+import { categoryBars, formatTokens, isUsageEmpty, usageRowName, usageSummaryCsv, type UsagePeriod, type UsageSummary, type UsageWindowKey } from "@/lib/usage-format";
 import { botAccent } from "../avatar";
 import { saveText } from "../chat/cards";
 import { Bar, Button, Failed, Loading, More, Note, PanelHead, Row, Rows, Segment, useLoad } from "../kit";
@@ -17,10 +18,10 @@ import { Blank, Columns, Fact, IconFace, Legend, SoftLine, SoftLines, Split, Sub
 import { cycleUsage, lastDays, runsOut } from "./work/trend";
 
 const PAYERS: Record<string, [string, string]> = {
-  platform: ["Naelao", "Covered by Naelao"], legacy: ["Older use", "From before we kept track of who paid"], user: ["The person who asked", "In a project, whoever asks pays"], guest: ["Guests", "They pay from their own plan"],
+  platform: ["Naelao", "Covered by Naelao"], legacy: ["Older use", "From before we kept track of who paid"], user: ["The person who asked", "In a project, whoever asks pays"], byok: ["Your own key", "Not charged. OpenRouter bills you."], guest: ["Guests", "They pay from their own plan"],
 };
 const WINDOWS: Record<UsageWindowKey, string> = { "5h": "Last 5 hours", day: "Today", week: "This week", cycle: "This plan month" };
-const credits = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: value < 10 ? 2 : 0 });
+const credits = (value: number) => value.toLocaleString(dateLocale(), { maximumFractionDigits: value < 10 ? 2 : 0 });
 const byCost = <T extends { cost_credits: number }>(rows: Record<string, T>) => Object.entries(rows).sort((a, b) => b[1].cost_credits - a[1].cost_credits);
 
 export default function Usage({ spaceId, session, small }: PanelProps) {
@@ -56,6 +57,7 @@ export default function Usage({ spaceId, session, small }: PanelProps) {
   if (small) return <>{head}<SoftLines><SoftLine>{credits(used)} {included ? `of ${credits(included)} ` : ""}credits this month</SoftLine>{parts.slice(0, 3).map((part) => <SoftLine key={part.id} end={credits(part.value)}>{part.label}</SoftLine>)}</SoftLines></>;
 
   const days = recent.data ? lastDays(recent.data.by_day, 14) : [], busiest = days.reduce((best, day) => day.credits > best.credits ? day : best, { day: "", credits: 0 });
+  const ownKey = (data as { byok?: { tokens: number; events: number } }).byok;
   const windows = data.window_usage.windows.filter((row) => row.status !== "unavailable" && row.used_micros !== null);
   return (
     <>
@@ -67,6 +69,7 @@ export default function Usage({ spaceId, session, small }: PanelProps) {
           <span className="n-line n-push"><Button tone="line" onClick={() => saveText(`naelao-usage-${new Date().toISOString().slice(0, 10)}.csv`, usageSummaryCsv(data), "text/csv;charset=utf-8")}>Export</Button><Button tone="line" onClick={() => go("plan")}>Change plan</Button></span></div>
         <div style={{ margin: "12px 0 10px" }}><Split label={parts.map((part) => `${part.label}: ${credits(part.value)}`).join(", ")} whole={Math.max(used, period === "month" ? included : 0)} parts={parts.map((part) => ({ ...part, title: `${part.label}: ${credits(part.value)} credits` }))} /></div>
         <Legend items={parts.map((part) => ({ ...part, value: credits(part.value) }))} />
+        {ownKey?.events ? <p className="n-grey" style={{ marginTop: 10 }}>{formatTokens(ownKey.tokens)} tokens used your own key, not charged.</p> : null}
         {outLine ? <p className="n-grey" style={{ marginTop: 10 }}>{outLine}</p> : null}
         {days.length ? <><Sub title="Last 14 days">{busiest.credits ? `Busiest on ${shortDate(busiest.day, true)}` : null}</Sub>
           <Columns height={150} label={`Credits per day: ${days.map((day) => `${shortDate(day.day, true)}: ${credits(day.credits)}`).join(", ")}`} ends={[shortDate(days[0]!.day, true), "Today"]} items={days.map((day) => ({ key: day.day, label: "", title: `${shortDate(day.day, true)}: ${credits(day.credits)} credits`, value: Math.round(day.credits * 100) / 100 }))} /></> : null}
@@ -74,14 +77,14 @@ export default function Usage({ spaceId, session, small }: PanelProps) {
           <div key={row.window} style={{ padding: "8px 0" }}><div className="n-line"><span>{WINDOWS[row.window]}</span><span className="n-push">{credits(spent)}{limit ? <span className="n-grey"> of {credits(limit)}</span> : null}</span></div>
             {limit ? <div style={{ margin: "6px 0 4px" }}><Bar label={WINDOWS[row.window]} value={spent / limit * 100} color={spent / limit > 0.8 ? tone : undefined} /></div> : null}
             <span className="n-grey n-small">{[Number.isNaN(resets) ? "" : `More room from ${dayOf(resets) === "Today" && resets - Date.now() < 86_400_000 ? clock(resets) : `${shortDate(resets)}, ${clock(resets)}`}`, row.held_micros ? `${credits(row.held_micros / 10_000)} kept aside for running work` : ""].filter(Boolean).join(". ")}</span></div>); })}</> : null}
-        {Object.keys(data.by_payer_kind).length ? <Rows label="Who paid">{byCost(data.by_payer_kind).map(([kind, row]) => <Row key={kind} lead={<IconFace icon={kind === "user" ? "people" : "wallet"} />} title={PAYERS[kind]?.[0] ?? kind.replace(/_/g, " ")} sub={PAYERS[kind]?.[1]}><strong style={{ marginRight: 4 }}>{credits(row.cost_credits)}</strong></Row>)}</Rows> : null}
+        {Object.keys(data.by_payer_kind).length ? <Rows label="Who paid">{byCost(data.by_payer_kind).map(([kind, row]) => <Row key={kind} lead={<IconFace icon={kind === "user" ? "people" : "wallet"} />} title={PAYERS[kind]?.[0] ?? kind.replace(/_/g, " ")} sub={PAYERS[kind]?.[1]}><strong style={{ marginInlineEnd: 4 }}>{credits(row.cost_credits)}</strong></Row>)}</Rows> : null}
         <div style={{ marginTop: 16 }}><More title="Details">
           {kinds.length ? <Table head={["What for", "Credits"]} rows={kinds.map((row) => [row.label, credits(row.cost_credits)])} /> : null}
-          {perBot.length ? <Table head={["Bot", "Times", "Credits"]} rows={perBot.slice(0, 50).map(([id, row]) => [usageRowName("Bot", id, names), row.events.toLocaleString(), credits(row.cost_credits)])} /> : null}
-          {data.by_model.length ? <Table head={["Model", "Tokens", "Credits"]} rows={data.by_model.slice(0, 10).map((row) => [modelLabel(row.model_id), formatTokens(row.tokens), credits(row.cost_credits)])} /> : null}
-          {Object.keys(data.by_chat).length ? <Table head={["Session", "Times", "Credits"]} rows={byCost(data.by_chat).slice(0, 50).map(([id, row]) => [usageRowName("Chat", id, names).replace(/^Chat /, "Session "), row.events.toLocaleString(), credits(row.cost_credits)])} /> : null}
-          {Object.keys(data.by_payer_id).length ? <Table head={["Paid by", "Times", "Credits"]} rows={byCost(data.by_payer_id).slice(0, 50).map(([id, row]) => [usageRowName("Account", id, names), row.events.toLocaleString(), credits(row.cost_credits)])} /> : null}
-          <div><Fact label="Times something was used" value={data.totals.events.toLocaleString()} />{data.totals.unpriced_events ? <Fact label="Of those, not charged" value={data.totals.unpriced_events.toLocaleString()} /> : null}</div>
+          {perBot.length ? <Table head={["Bot", "Times", "Credits"]} rows={perBot.slice(0, 50).map(([id, row]) => [usageRowName("Bot", id, names), row.events.toLocaleString(dateLocale()), credits(row.cost_credits)])} /> : null}
+          {data.by_model.length ? <Table head={["Model", "Tokens", "Credits"]} rows={data.by_model.slice(0, 10).map((row: UsageSummary["by_model"][number] & { byok?: true }) => [modelLabel(row.model_id), formatTokens(row.tokens), row.byok ? "Your own key, not charged" : credits(row.cost_credits)])} /> : null}
+          {Object.keys(data.by_chat).length ? <Table head={["Session", "Times", "Credits"]} rows={byCost(data.by_chat).slice(0, 50).map(([id, row]) => [usageRowName("Chat", id, names).replace(/^Chat /, "Session "), row.events.toLocaleString(dateLocale()), credits(row.cost_credits)])} /> : null}
+          {Object.keys(data.by_payer_id).length ? <Table head={["Paid by", "Times", "Credits"]} rows={byCost(data.by_payer_id).slice(0, 50).map(([id, row]) => [usageRowName("Account", id, names), row.events.toLocaleString(dateLocale()), credits(row.cost_credits)])} /> : null}
+          <div><Fact label="Times something was used" value={data.totals.events.toLocaleString(dateLocale())} />{data.totals.unpriced_events ? <Fact label="Of those, not charged" value={data.totals.unpriced_events.toLocaleString(dateLocale())} /> : null}</div>
           <p className="n-grey n-small">1 credit is $0.01. Each bot can have its own daily limit in its settings.{data.truncated ? " There is more than fits here. Pick a shorter period to see all of it." : ""}</p>
         </More></div>
       </>}

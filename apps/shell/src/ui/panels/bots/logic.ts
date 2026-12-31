@@ -1,5 +1,6 @@
 // What the bot panels decide without drawing anything.
 
+import { dateLocale } from "@/lib/i18n/translator";
 import type { AgentPolicy, BotGroupAccessPreset, DurableAgentTask, MemoryFact, Message, ProjectStewardReview, RunPendingApproval, ThreadSummary, WorkspaceFile } from "@/lib/api";
 
 // Bots
@@ -55,7 +56,7 @@ export function byDay<T extends { updated_at: string }>(items: T[], now = new Da
 export function shortTime(iso: string, now = new Date()): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "";
-  return at.toDateString() === now.toDateString() ? at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : at.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  return at.toDateString() === now.toDateString() ? at.toLocaleTimeString(dateLocale(), { hour: "numeric", minute: "2-digit" }) : at.toLocaleDateString(dateLocale(), { day: "numeric", month: "short" });
 }
 
 // Memory

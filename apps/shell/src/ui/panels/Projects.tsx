@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { actOnSharedMembership, convertGroupToProject, createSharedProject, deleteSharedProject, listConvertibleGroups, setSharedProjectArchived, type SharedInvitation, type SharedProject } from "@/lib/api/shared-projects";
 import { ProjectTile } from "../avatar";
@@ -48,7 +49,7 @@ export default function Projects({ spaceId, session, small, rest }: PanelProps) 
     if (action === "accept" && invitation.principal_type === "human") go(`shared-projects/${invitation.project_id}`);
   }, action === "accept" ? invitation.principal_type === "bot" ? `${invitation.bot_name ?? "Your bot"} is in ${invitation.title}` : `You joined ${invitation.title}` : "Declined");
   const archive = (project: SharedProject, on: boolean) => act(project.id, async () => { try { await setSharedProjectArchived(spaceId, session, project.id, on); } finally { reloadProjects(); } }, on ? `${project.title} is put away` : `${project.title} is back`, on ? () => void archive(project, false) : undefined);
-  const erase = (project: SharedProject) => confirm({ title: `Delete ${project.title}?`, text: "Its chat and files are erased for everyone after 30 days. Until then you can restore it.", yes: "Delete", red: true, run: async () => { try { await deleteSharedProject(spaceId, session, project.id); } catch (cause) { throw new Error(errorText(cause)); } finally { reloadProjects(); } say(`${project.title} will be deleted in 30 days`); } });
+  const erase = (project: SharedProject) => confirm({ title: `Delete ${project.title}?`, text: "Its chat and files are erased for everyone after 30 days. Until then you can restore it.", yes: "Delete", red: true, run: async () => { try { await deleteSharedProject(spaceId, session, project.id); } catch (cause) { throw new Error(errorText(cause)); } finally { reloadProjects(); } say(t("t.deletedIn30", { name: project.title })); } });
 
   const invites = invitations.map((invitation) => {
     const isBot = invitation.principal_type === "bot", bot = invitation.bot_name ?? "your bot";

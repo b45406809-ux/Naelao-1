@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { beginAssistantChannelMemberContactVerification, beginAssistantWhatsAppCustomerTest, endAssistantWhatsAppCustomerTest, getAssistantWhatsAppCustomerTestStatus, listAssistantChannelMemberAccess, listSpaceMembers, revokeAssistantChannelMemberContact, setAssistantChannelMemberAccess, setAssistantChannelMemberRoutingMode, simulateAssistantChannelExtension, type AssistantChannelMemberAccess, type AssistantChannelMemberContactChallenge, type ChannelLink, type CustomerChannelSimulationResult } from "@/lib/api";
 import { Button, Failed, Field, Loading, Menu, More, Note, Row, Rows, Switch, TextArea, useFeedback, useLoad } from "../../../kit";
@@ -39,7 +40,7 @@ export function WhatsAppPeople({ spaceId, session, projectId, link, handler, can
         {canManage && <Row title="Your team may write" sub="Off means only clients can. This is for the whole Space."><Switch on={team} disabled={busy === "mode"} label="Your team may write" onChange={(on) => void setTeam(on)} /></Row>}
         <Row title="Your own WhatsApp" sub={!invited ? "An owner or admin has to let you in first" : verified ? "Linked. Write to the connected number to talk to your bots." : "Link it to talk to your bots from there"}>
           {live && invited && <Button tone={verified ? "quiet" : "line"} busy={busy === "code"} onClick={() => void act("code", async () => setCode(await beginAssistantChannelMemberContactVerification(spaceId, session)))}>{verified ? "Change" : "Link"}</Button>}
-          {verified && <Button onClick={() => confirm({ title: "Unlink your WhatsApp?", text: "Your bots no longer know it's you when you write from there. You can link it again.", yes: "Unlink", red: true, run: async () => { await revokeAssistantChannelMemberContact(spaceId, session); setCode(null); await reload(); say("Your WhatsApp is unlinked"); } })}>Unlink</Button>}
+          {verified && <Button onClick={() => confirm({ title: "Unlink your WhatsApp?", text: "Your bots no longer know it's you when you write from there. You can link it again.", yes: "Unlink", red: true, run: async () => { await revokeAssistantChannelMemberContact(spaceId, session); setCode(null); await reload(); say(t("t.whatsappOff")); } })}>Unlink</Button>}
         </Row>
       </Rows>
       {code && <Code challenge={code} />}

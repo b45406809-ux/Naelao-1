@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batchChats, batchMemories } from "./import";
+import { batchChats, batchMemories } from "./api/import";
 
 const chat = (id: string, count: number, size = 5) => ({ source: "chatgpt" as const, external_id: id, title: id, created_at: "2025-01-01T00:00:00.000Z", updated_at: "2025-01-01T00:00:00.000Z",
   messages: Array.from({ length: count }, (_, n) => ({ id: `${id}-${n}`, role: "user" as const, content: "x".repeat(size), created_at: "2025-01-01T00:00:00.000Z" })) });

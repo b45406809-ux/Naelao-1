@@ -1,5 +1,6 @@
 // What a knowledge source is and how its state reads. No React here.
 
+import { dateLocale } from "@/lib/i18n/translator";
 import type { KbDocument, WebsiteKnowledgePreview, KnowledgeFilePreview } from "@/lib/api";
 import { knowledgeContentLimitBytes } from "@/lib/knowledge-upload-limits";
 import { extension } from "./files";
@@ -20,7 +21,7 @@ export function sourceState(doc: Pick<KbDocument, "status" | "source_last_error_
   }
 }
 
-const day = (value: string) => new Date(value).toLocaleDateString([], { day: "numeric", month: "short" });
+const day = (value: string) => new Date(value).toLocaleDateString(dateLocale(), { day: "numeric", month: "short" });
 export function sourceLine(doc: KbDocument): string {
   const kind = sourceKind(doc);
   if (kind !== "sites") return `${kind === "facts" ? "Text" : { pdf: "PDF", docx: "Word", xlsx: "Sheet", pptx: "Slides", image: "Picture" }[doc.content_type as string] ?? "File"}, added ${day(doc.created_at)}`;

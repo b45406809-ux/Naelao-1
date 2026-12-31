@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { actOnSharedMembership, inviteToSharedProject, listSharedMembers, setSharedProjectFunding, type SharedMember, type SharedPreset } from "@/lib/api/shared-projects";
 import { apiFetch } from "@/lib/api/core";
@@ -36,9 +37,9 @@ export default function ProjectPeople({ spaceId, session, project, small }: Pane
   // The list is read again even after a refusal: most refusals mean it was out of date.
   const run = async (member: SharedMember, action: Action, done: string, next?: SharedPreset) => { await act(member.id, async () => { try { await change(member, action, next); } finally { await refresh(); } }, done); };
   const remove = (member: SharedMember) => confirm(isMe(member)
-    ? { title: `Leave ${project.title}?`, text: "You lose its chat, files and tasks until someone invites you again.", yes: "Leave", red: true, run: async () => { try { await change(member, "remove"); } catch (cause) { throw new Error(errorText(cause)); } reloadProjects(); say("You left the project"); go("shared-projects"); } }
-    : { title: `Remove ${nameOf(member)}?`, text: member.principal_type === "bot" ? "It stops answering here. The files it made stay." : "They lose the project's chat, files and tasks.", yes: "Remove", red: true, run: async () => { try { await change(member, "remove"); } catch (cause) { throw new Error(errorText(cause)); } finally { await refresh(); } say(`${nameOf(member)} was removed`); } });
-  const offer = (member: SharedMember) => confirm({ title: `Offer this project to ${nameOf(member)}?`, text: "If they accept, they own it and you become an admin. Nothing changes until then.", yes: "Offer", run: async () => { try { await change(member, "offer-ownership"); } catch (cause) { throw new Error(errorText(cause)); } finally { await refresh(); } say("Offer sent"); } });
+    ? { title: `Leave ${project.title}?`, text: "You lose its chat, files and tasks until someone invites you again.", yes: "Leave", red: true, run: async () => { try { await change(member, "remove"); } catch (cause) { throw new Error(errorText(cause)); } reloadProjects(); say(t("t.leftProject")); go("shared-projects"); } }
+    : { title: `Remove ${nameOf(member)}?`, text: member.principal_type === "bot" ? "It stops answering here. The files it made stay." : "They lose the project's chat, files and tasks.", yes: "Remove", red: true, run: async () => { try { await change(member, "remove"); } catch (cause) { throw new Error(errorText(cause)); } finally { await refresh(); } say(t("t.memberRemoved", { name: nameOf(member) })); } });
+  const offer = (member: SharedMember) => confirm({ title: `Offer this project to ${nameOf(member)}?`, text: "If they accept, they own it and you become an admin. Nothing changes until then.", yes: "Offer", run: async () => { try { await change(member, "offer-ownership"); } catch (cause) { throw new Error(errorText(cause)); } finally { await refresh(); } say(t("t.offerSent")); } });
   const invite = (event: React.FormEvent) => {
     event.preventDefault();
     if (!who) return;
@@ -86,7 +87,7 @@ export default function ProjectPeople({ spaceId, session, project, small }: Pane
         <Problem>{error}</Problem>
         <Rows>{members.map(row)}</Rows>
         {manages && project.status !== "archived" ? <form onSubmit={invite} className="n-stack" style={{ marginTop: 6 }}>
-          <div className="n-line"><h3 style={{ marginRight: "auto" }}>Invite</h3><Segment label="Who to invite" value={kind} onChange={(next) => { setKind(next); setWho(""); setError(""); }} options={[{ value: "bot", label: "A bot" }, { value: "human", label: "A person" }]} /></div>
+          <div className="n-line"><h3 style={{ marginInlineEnd: "auto" }}>Invite</h3><Segment label="Who to invite" value={kind} onChange={(next) => { setKind(next); setWho(""); setError(""); }} options={[{ value: "bot", label: "A bot" }, { value: "human", label: "A person" }]} /></div>
           {!names.ready ? <Loading rows={1} /> : free.length === 0 ? <p className="n-grey">{kind === "bot" ? <>Every bot is already here. <button type="button" className="n-link" onClick={() => go("agents/new")}>Hire another</button></> : <>Everyone in this Space is already here. <button type="button" className="n-link" onClick={() => go("members")}>Invite someone to the Space first</button></>}</p> : <>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
               <Select aria-label={kind === "bot" ? "Bot" : "Person"} value={who} onChange={(event) => setWho(event.target.value)}><option value="">{kind === "bot" ? "Choose a bot" : "Choose a person"}</option>{free.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select>

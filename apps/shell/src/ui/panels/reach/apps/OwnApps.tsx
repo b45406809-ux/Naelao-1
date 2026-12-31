@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { createConnectorAlias, deleteConnectorAlias, getConnectorAliases, getTenantCustomOAuthRedirectUri, startTenantCustomOAuth, type ConnectorAlias, type ConnectorInfo } from "@/lib/api";
 import { submitManualConnectorKey } from "@/lib/connectorActions";
@@ -102,7 +103,7 @@ function Aliases({ spaceId, session, connectors, bots }: Where & { connectors: C
       {data.length > 0 && <Rows>{data.map((alias) => (
         <Row key={alias.id} title={alias.alias} sub={`${alias.scope === "space" ? "Space bot and the bots allowed to use it" : alias.scope === "project" ? bots.find((bot) => bot.id === alias.project_id)?.name ?? "One bot" : "Only you"}${alias.agentport_status === "active" ? ", shared with AgentPort" : ""}`}>
           <Button size="small" onClick={() => setSharing(alias)}>AgentPort</Button>
-          <Button size="small" onClick={() => confirm({ title: `Remove the name ${alias.alias}?`, text: "Workflows that use this name stop working. The app stays connected.", yes: "Remove", red: true, run: async () => { try { await deleteConnectorAlias(spaceId, alias.id, session); } catch (cause) { throw new Error(pending(cause)); } await reload(); say("Name removed"); } })}>Remove</Button>
+          <Button size="small" onClick={() => confirm({ title: `Remove the name ${alias.alias}?`, text: "Workflows that use this name stop working. The app stays connected.", yes: "Remove", red: true, run: async () => { try { await deleteConnectorAlias(spaceId, alias.id, session); } catch (cause) { throw new Error(pending(cause)); } await reload(); say(t("t.nameRemoved")); } })}>Remove</Button>
         </Row>
       ))}</Rows>}
       {connected.length === 0 ? <p className="n-small n-grey">Connect an app first. Then you can name it here.</p> : (
@@ -120,7 +121,7 @@ function Aliases({ spaceId, session, connectors, bots }: Where & { connectors: C
       {owner && <Button tone="line" style={{ alignSelf: "flex-start" }} onClick={() => confirm({ title: "Disconnect AgentPort everywhere?", text: "This stops every app you share with AgentPort, in all your Spaces.", yes: "Disconnect", red: true, run: async () => {
         let left = 0;
         try { left = (await call<{ cleanupPending?: number }>("userport-agentport-owner-unlink", { owner_link_id: owner }, true)).cleanupPending ?? 0; } catch (cause) { throw new Error(pending(cause)); }
-        await reload(); say(left ? "Disconnected. The last clean-up is still running." : "AgentPort is disconnected");
+        await reload(); say(left ? t("t.disconnectCleanup") : t("t.isDisconnected", { name: "AgentPort" }));
       } })}>Disconnect AgentPort everywhere</Button>}
       {sharing && <ShareTools spaceId={spaceId} session={session} projectId={sharing.scope === "project" ? sharing.project_id ?? undefined : undefined} alias={sharing} onClose={() => setSharing(null)} onChange={reload} />}
     </>

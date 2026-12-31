@@ -1,6 +1,7 @@
 // Naelao's help pages. The Help panel, the public /docs page and the Naelao helper all read this one list,
 // so every claim here must match what the app does today.
 
+import { API_URL } from "@/lib/api/core";
 import { normalizeSearchText } from "@/lib/help-index";
 import type { PanelId } from "../registry";
 
@@ -43,6 +44,8 @@ export const TOPICS: readonly Topic[] = [
   { id: "settings", title: "Account and settings", text: "Settings has your name, the language bots answer in, light or dark look, alerts, safety and data. Under AI, owners and admins can add their own OpenRouter key; OpenRouter then bills them for answers.", words: "settings account profile name language theme dark light appearance sign out own api key openrouter", panels: ["settings"], to: "settings", open: "Open settings" },
   { id: "data", title: "Take your data with you, or delete it", text: "In Settings, under Data, you can download your data in one file and delete your account. Deleting is for good. Owners and admins choose there how long chats in the Space are kept.", words: "export download data delete account privacy retention keep chats", to: "settings/data", open: "Open data settings" },
   { id: "keyboard", title: "Keyboard shortcuts", text: "Enter sends and Shift with Enter starts a new line. Press Ctrl K, or Command K on a Mac, to search and jump anywhere. Escape closes the search.", words: "keyboard shortcut accessibility a11y keys" },
+  { id: "api-keys", title: "API keys", text: "The owner can create a key so their own program can message a bot and read the reply. Choose the bot, what it may do and its limits. The secret is shown once. You can replace or revoke it.", words: "api key developer program integrate token", panels: ["apikeys"], to: "api-keys", open: "Open API keys" },
+  { id: "api-docs", title: "Using the API", text: `Send "Authorization: Bearer KEY" to ${API_URL}/v1/public. GET /bots lists bots. POST /bots/BOT/messages with {"message": "..."} returns chat_id and run_id; add chat_id to go on. Under /bots/BOT/chats/CHAT, GET /runs/RUN gives the reply and /messages the chat. GET /usage gives requests and credits per day. A key sees only its own chats. 429 means a limit was reached.`, words: "api docs documentation developer endpoint rest curl request reference integrate key usage", panels: ["apikeys"], to: "api-keys", open: "Open API keys" },
   { id: "help", title: "Get help", text: "Search these help pages, or ask the Naelao helper: your Space bot answers using them. If something is wrong, write to support where a link is shown.", words: "help support contact person problem docs guide", panels: ["help"], to: "help", open: "Open Help" },
 ];
 

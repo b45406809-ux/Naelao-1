@@ -61,5 +61,6 @@ export async function listImportedMemories(spaceId: string, session: SessionCred
 }
 
 export function decideImportedMemory(spaceId: string, id: string, decision: "approve" | "reject", session: SessionCredentials): Promise<{ id: string; status: string }> {
-  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/imports/memories/${encodeURIComponent(id)}/${decision}`, { method: "POST", session });
+  const memory = `/v1/spaces/${encodeURIComponent(spaceId)}/imports/memories/${encodeURIComponent(id)}`;
+  return decision === "approve" ? apiFetch(`${memory}/approve`, { method: "POST", session }) : apiFetch(`${memory}/reject`, { method: "POST", session });
 }
