@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import * as React from "react";
 import { cookies, headers } from "next/headers";
 import { MESSAGES } from "@/lib/i18n/catalog";
+import "@/lib/i18n/screens/all";
 import { Messages } from "@/lib/i18n/Messages";
 import { LOCALE_COOKIE, resolveUserLocale } from "@/lib/user-locale";
 import { ServiceWorker } from "@/ui/ServiceWorker";

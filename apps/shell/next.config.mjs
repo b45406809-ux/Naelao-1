@@ -10,7 +10,7 @@ const nextConfig = {
   reactStrictMode: true,
   // D22.W13: the browser gets the message table in English only (src/lib/i18n/Messages.tsx brings the rest).
   webpack(config, { isServer }) {
-    if (!isServer) config.module.rules.push({ test: /[\\/]src[\\/]lib[\\/]i18n[\\/]system\.ts$/, enforce: 'pre', use: fileURLToPath(new URL('./scripts/english-only-loader.cjs', import.meta.url)) });
+    if (!isServer) config.module.rules.push({ test: /[\\/]src[\\/]lib[\\/]i18n[\\/](system|screens[\\/][a-z-]+\.strings)\.ts$/, enforce: 'pre', use: fileURLToPath(new URL('./scripts/english-only-loader.cjs', import.meta.url)) });
     return config;
   },
   // D22.W11: page routes get their headers (with a per-request CSP nonce) from src/middleware.ts, which skips files
