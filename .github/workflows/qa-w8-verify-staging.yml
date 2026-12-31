@@ -25,9 +25,6 @@ jobs:
           set -euo pipefail
           npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --config workers/agents/wrangler.toml --env staging --remote --json \
             --command "SELECT type,name,tbl_name,sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE '\_cf%' ESCAPE '\' AND name NOT LIKE 'sqlite_%' ORDER BY type,name" > schema.json
-          gzip -9 -c schema.json > schema.json.gz
-      - uses: actions/upload-artifact@v4
-        with:
-          name: staging-schema
-          path: schema.json.gz
-          retention-days: 1
+          echo SCHEMA_BEGIN
+          gzip -9 -c schema.json | base64 -w 200
+          echo SCHEMA_END
