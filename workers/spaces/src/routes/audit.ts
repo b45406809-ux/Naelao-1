@@ -8,11 +8,13 @@ import type { Context, Hono } from "hono";
 import {
   AUDIT_VIEW_CATEGORIES, auditCategoryFor, buildUnifiedAuditQuery, type AuditViewCategory,
 } from "../../../auth/src/audit-view.js";
+import { checkAuditChain } from "../audit-chain.js";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
 
 export interface SpaceAuditEnv {
   PLATFORM_DB: D1Database;
   PLATFORM_SECRET: string;
+  AUDIT_CHAIN_R2?: R2Bucket;
 }
 
 export const SPACE_AUDIT_PATH = "/spaces/:spaceId/audit-log";
@@ -184,6 +186,11 @@ export function registerSpaceAuditRoutes<T extends SpaceAuditEnv>(app: Hono<{ Bi
     if (!await mayRead(db, spaceId, tenantId, c.req.header("x-naelao-user-id") ?? "", c.req.header("x-naelao-role") ?? ""))
       return c.json({ error_code: "forbidden", message: "Only owners and admins can see the activity log" }, 403);
 
+    // P30.06: has anything recorded for this Space been changed since it was written?
+    if (c.req.query("verify")) {
+      c.header("cache-control", "private, no-store");
+      return c.json(await checkAuditChain(c.env, tenantId, spaceId));
+    }
     const rawCategory = c.req.query("category");
     const categories = rawCategory ? rawCategory.split(",") as AuditViewCategory[] : [...AUDIT_VIEW_CATEGORIES];
     if (!categories.every((value) => AUDIT_VIEW_CATEGORIES.includes(value))) return c.json({ error_code: "invalid_category" }, 400);
