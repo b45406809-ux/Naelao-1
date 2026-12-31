@@ -49,7 +49,7 @@ describe("status component probes", () => {
     expect(signIn.method).toBe("POST");
     expect(signIn.headers.get("content-type")).toBe("application/json");
     expect(await signIn.json()).toEqual({ email: "synthetic-probe@example.invalid", password: "not-a-real-password" });
-    expect(agents.map((request) => [request.method, request.url])).toEqual([["GET", "http://agents/health"]]);
+    expect(agents.map((request) => [request.method, request.url])).toEqual([["GET", `${api}/health`]]);
   });
 
   it.each([200, 429, 503])("counts a sign-in answered with %s as failed", async (status) => {
