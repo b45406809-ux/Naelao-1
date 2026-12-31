@@ -172,3 +172,18 @@ describe("11.G12 approvers", () => {
     });
   });
 });
+
+describe("P30.07 bot actions in the Space log", () => {
+  it("does not show an admin what a bot did in someone's private chat or closed bot", async () => {
+    const { call, db } = fixture();
+    const add = (id: string, data: object) => db.db.prepare(`INSERT INTO audit_log (id,tenant_id,actor_id,actor_type,event_type,resource_type,resource_id,action,event_data,created_at)
+      VALUES (?, 'tenant-a', 'bot-1', 'bot', 'bot_action', 'bot_action', ?, 'mail.send', ?, '2026-12-16 12:00:00')`).run(id, id, JSON.stringify({ space_id: "space-a", outcome: "done", action: "mail.send", ...data }));
+    add("shared", { for_user: "member-1" });
+    add("private", { for_user: "member-1", private_to: "member-1", project_id: "member-bot", chat_id: "c1" });
+    for (const admin of ["owner-1", "admin-1"]) {
+      const body = await (await call(admin, "?category=actions")).json() as Page;
+      expect(body.events.map((event) => event.id)).toEqual(["shared"]);
+      expect(JSON.stringify(body)).not.toContain("member-bot");
+    }
+  });
+});
