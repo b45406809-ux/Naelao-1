@@ -144,6 +144,12 @@ button for template credentials. Included volume, vendor, legal review and Gmail
 decisions. Product direction and proposals only: no implementation, purchase, vendor contract,
 outward message, flag, spend or change to Part 12 wave order is authorized by this addendum.
 
+#### Agent infrastructure dashboard (owner idea, 2026-12-30)
+
+Part 26 records an idea for `agentinfra.naelao.com`: a self-serve dashboard that sells Naelao Mail
+first and possibly agent phone numbers later, at low prices. It is not approved for implementation,
+adds no leaf to the wave counts and does not change the Part 12 wave order.
+
 #### Browser approval and delegated-worker resume (owner direction 2026-12-20)
 
 A delegated browser worker that needs a person's approval must put that approval where the person
@@ -11358,3 +11364,87 @@ approval); social platform rate limits or bans (respect provider limits; no auto
 After Part 24 (W3) and D07 planning (W4): (1) F9–F10 Project workers; (2) F11 executors; (3) F1–F4 factory definition and
 runtime on the D09 workflow host; (4) F5 the two templates on staging; (5) F13 worker computers behind a staging flag, then
 plan limits from D10. F6–F8 and F12 are delivered by Part 24 and only verified here. Recorded in the queue; not started.
+
+## Part 26 — Agent infrastructure dashboard at agentinfra.naelao.com (idea)
+
+**Status: idea (owner, 2026-12-30).** It is not approved for implementation, is in no wave and adds
+no leaf to the programme counts. It authorizes no build, DNS record, deploy, flag, purchase, price
+or outward message.
+
+### 26.1 What the owner asked for
+
+- Naelao has its own email (Naelao Mail), in the same way AgentMail is an email product. It should
+  have its own address, `agentinfra.naelao.com`.
+- That page is a dashboard like those of AgentMail and AgentPhone.
+- Naelao Mail is offered there first. Agent phones may follow ("maybe soon").
+- Everything is cheap.
+
+Everything below this list is a **proposal or guess by the spec writer**, not an owner decision.
+
+### 26.2 What exists today (code read 2026-12-30)
+
+`workers/email` (D12b) already has tenants, scoped API keys (the first is made with the tenant; no
+route adds or revokes more), up to 10 inboxes per tenant, messages, threads, drafts, sending, signed webhooks, a usage route, suppression, and default
+daily send limits (100 for a new tenant, 1,000 after).
+
+Missing before an outside developer could use it: a public route (the worker has none), self-serve
+sign-up and tenant creation (internal only today), a dashboard, API docs, plans and billing for
+direct customers, abuse review, and production (`NAELAO_EMAIL_ENABLED` is off there; staging uses
+`mail-staging.naelao.com`).
+
+### 26.3 Proposed first version (mail only)
+
+| Area | Contents |
+|---|---|
+| Sign-in | The existing Naelao account. No second identity system. |
+| Inboxes | Create, list, pause and delete; read threads and drafts. |
+| API keys | Create with scopes, show once, revoke, last used. |
+| Webhooks | Add, delete, recent deliveries and failures. |
+| Domains | A shared Naelao domain first; customer domains later (D12b.7 item 2). |
+| Usage and billing | Sent and received counts, limits, current plan, spend cap. |
+| Docs | Quickstart, API reference, one copyable first-send example. |
+
+- **UI (guess):** built in `apps/shell` with the same kit and styles, served on the new hostname. A
+  developer who only wants mail never needs to create a Bot. This stays one product, Naelao, with a
+  second front door.
+- **API address (guess):** the existing `/v1` mail routes, published under the same hostname.
+- **Sending domain (guess):** a separate domain or subdomain for outside customers, so their abuse
+  cannot damage the delivery of Naelao's own and its bots' mail.
+
+### 26.4 Later: agent phones
+
+A possible second section for numbers, calls, texts and transcripts. It waits for the owner's
+decision on how Naelao gets numbers and carries calls (D13, Part 20). No phone work starts from
+this Part.
+
+### 26.5 Price reference points (checked 2026-12-30)
+
+No Naelao price is decided.
+
+| Source | Published price |
+|---|---|
+| AgentMail, as reported by a competitor (verify on AgentMail's own page) | Free: 3 inboxes, 3,000 emails a month, 100 a day. $20 a month: 10 inboxes, 10,000 emails. $200 a month: 150 inboxes, 150,000 emails. [Source](https://www.usecarly.com/blog/agentmail-pricing/) |
+| AgentPhone homepage | Numbers from $3 a month, calls from 13¢ a minute, texts from 2¢ a segment. [Source](https://agentphone.ai/) |
+| Cloudflare Email Service, the sending cost on Workers Paid | 3,000 outbound a month included, then $0.35 per 1,000; inbound routing has no per-email charge. [Source](https://developers.cloudflare.com/email-service/platform/pricing/) |
+
+A guess from these: a free tier about the size of AgentMail's and a paid tier well under $20 a month
+could cover sending cost. Storage, processing, support and abuse handling are not yet measured, so
+measure them before setting a price.
+
+### 26.6 Open questions for the owner
+
+1. Which domain do outside customers send from?
+2. Free tier or paid only, and what price?
+3. Is it sold to outside developers only, or also shown to Naelao app users?
+4. When should it be built: after W9, or earlier?
+
+### 26.7 Gates before any outside customer
+
+- Cloudflare gives each account a sending quota that starts low and requires anti-spam compliance
+  and unsubscribe handling ([limits](https://developers.cloudflare.com/email-service/platform/limits/)).
+  Confirm that reselling sending to third parties is allowed; that page does not say.
+- One abusive customer must not be able to hurt others: per-tenant limits, pause, bounce and
+  complaint thresholds, and review of new accounts.
+- Tenant isolation, erasure and billing admission tests pass on staging.
+- Terms of service, privacy and abuse contact published. Production launch is a separate owner
+  approval.
