@@ -4642,6 +4642,35 @@ Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 
   with credits on it continues and stops at the spending limit; buying credits changes no limit in the table; a
   schedule still runs when chats are stopped at 80%; a 31-day billing period of included use never exceeds 300 / 1,500 /
   6,000 credits for one account, whatever day it starts.
+- **D10.M11.9 Limits for everything that runs at once or costs money** (owner, 2026-12-31: limit these per plan;
+  every number is *draft*). **Wait** = queued, starts by itself. **Upgrade** = refused with the limit and the plan that
+  lifts it. **Usage** = counted in the 5-hour and weekly windows, so it waits for the refill or uses credits.
+
+  | What | Free / Growth / Business (*draft*) | At the limit | Limited today | Our cost | Cloudflare account-wide cap |
+  |---|---|---|---|---|---|
+  | Computers in the cloud (containers) at once | 1 / 3 / 10 | Wait | 1 / 3 / 10, but **5 for all customers together** (`DYNAMIC_CONTAINER_MAX_INSTANCES`, max 100) | Size 1 / 2 / 3: about $0.085 / $0.15 / $0.25 an hour, upper bound | 15,000 vCPU, 60 TiB memory, 300 TB disk |
+  | Container and browser time | Usage | Usage | Container time: a separate infra budget of 5,000 / 100,000 / 1,000,000 credits ($50 / $1,000 / $10,000) a month. Browser time: not counted | As above; browser $0.09 an hour | none on hours |
+  | Cloud browsers at once | 1 / 2 / 5 | Wait | 5 per Space, any plan; no limit across Spaces or customers | $2 a month per browser of average daily peak above 10 | 200 browsers, 3 new a second |
+  | Runs at once (M11.8) | 1 / 3 / 10 | Wait | 3 sub-agent trees per Space | Usage | none found |
+  | Chats working at once in one Project | 1 / 3 / 10 | Wait | none found | Usage | none found |
+  | Worker bots in one run | 1 / 3 / 8 | Wait | code disagrees: 1 / 1 / 8 (`maxParallelWorkers`) and 3 trees | Usage | none found |
+  | Workflows running at once | 2 / 10 / 50 | Wait | none; steps draw on the infra budget | $0.80 per 100,000 steps | 50,000 (sleeping ones do not count) |
+  | Voice calls at once | 0 / 1 / 3 | Upgrade, then "line busy" | 5 per phone extension; a per-call cost cap | Model and speech: usage. Carrier minutes: recorded, not charged | none found |
+  | Phone numbers | 0 / 1 / 3 | Upgrade | a daily purchase guard; no plan limit found | about $1.74 a month each | none |
+  | Naelao Mail sent a day | 50 / 500 / 2,000 | Resumes next day | 100 a day for 14 days, then 1,000; AgentPort 50 per mailbox | recorded, not charged | a daily account cap Cloudflare does not publish |
+  | Mail inboxes | 1 / 3 / 10 | Upgrade | 10 | storage only | none found |
+  | Web searches | Usage | Usage | **none found** | about $0.008 each (Tavily) | none (our provider plan) |
+  | File and knowledge storage | 1 / 10 / 100 GB | Upgrade | knowledge 10 / 100 / 1,000 documents; 64 MB a workspace; `kb_storage_mb` not enforced; **no total** | R2 $0.0185 a GB a month | platform database 10 GB, shared by all customers |
+  | Published sites | 1 / 5 / 20 | Upgrade | no plan limit found | requests and storage | 100 custom domains per zone |
+  | Connected computers | 1 / 3 / 10 | Upgrade | no plan limit found | small (connection time) | none found |
+  | Public API calls a day | 1,000 / 10,000 / 100,000 | Resumes next day | per key 60 a minute and 10,000 a day, raisable to 1,000,000; keys not capped by plan | $0.30 per million requests | none found |
+  | Webhooks | 0 / 5 / 25 | Upgrade | enforced | small | none |
+
+  *Rules when built.* Container and browser time draw on included usage and credits, replacing the infra budgets.
+  Each account-wide cap gets one platform-wide queue set below it, with a fair turn per customer, and an alert at 80%:
+  raise the container setting and add the browser queue before selling plans, since 40 busy Spaces can already use all
+  200 browsers. Figures from Cloudflare's and Tavily's documentation on 2026-12-31; "none found" means not found in the
+  code or those pages, not proven absent.
 - **D10.M11.4 Template sales** — bought separately from the subscription: free, a one-time license ($49 to $499,
   built) or a monthly add-on (not built). Naelao keeps 10%; the seller's payment fees come out of the seller's
   share. Seller payouts are not built.
