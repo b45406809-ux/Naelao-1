@@ -1,0 +1,20 @@
+name: QA W8 staging API hostname check (one-off)
+
+on:
+  push:
+    branches: [claude/project-thread-dk9mt9]
+    paths: [.github/workflows/qa-w8-verify-staging.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call the new hostname
+        run: |
+          for p in /health /health/dependencies; do
+            echo "$p"; curl -sS --retry 6 --retry-delay 20 --retry-all-errors -m 30 -w '\nHTTP %{http_code}\n' "https://api.staging.naelao.com$p" | head -c 1500; echo
+          done
