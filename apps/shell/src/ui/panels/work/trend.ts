@@ -1,5 +1,6 @@
 // Days and weeks for the charts, and the words around them.
 
+import { t } from "@/lib/i18n/screens/people";
 import type { SpaceAnalytics } from "@/lib/api";
 import type { UsageSummary } from "@/lib/usage-format";
 import type { SpacePlanDto } from "@/lib/plan-api";
@@ -48,11 +49,11 @@ export const cycleUsage = (summary: UsageSummary, plan: Pick<SpacePlanDto, "cycl
 export function analyticsCsv(data: SpaceAnalytics, nameOf: (id: string | null, name: string) => string): string {
   const { runs, autonomy, credits, decisions, safety, reliability } = data;
   return csv([
-    ["Last days", data.window_days], [],
-    ["Summary", "Value"], ["Runs", runs.total], ["Finished", runs.completed], ["Failed", runs.failed], ["Finished without asking", autonomy.completed_without_approval], ["Times asked", autonomy.approval_requests], ["Credits used", credits.used],
-    ...(decisions ? [["Approved", decisions.approved], ["Skipped", decisions.declined], ["Expired", decisions.expired], ["Usual time to answer", duration(decisions.median_answer_ms)]] : []),
-    ["Recovered runs", safety.runs_recovered], ["Failed for good", safety.runs_failed_for_good], ["Paused by you", safety.paused_by_you], ["Stopped by a rule", safety.actions_blocked], ["Average time to finish", duration(reliability.avg_completion_duration_ms)], ["Tokens", data.tokens_used], [],
-    ["Day", "Runs", "Credits"], ...[...data.daily].sort((a, b) => a.day.localeCompare(b.day)).map((row) => [row.day, row.runs, row.credits]), [],
-    ["Bot", "Runs", "Finished", "Failed", "Credits", "Went well"], ...data.bots.map((bot) => [nameOf(bot.bot_id, bot.name), bot.runs, bot.completed, bot.failed, bot.credits, percent(bot.success_rate)]),
+    [t("people.csv.lastDays"), data.window_days], [],
+    [t("people.csv.summary"), t("people.csv.value")], [t("people.csv.runs"), runs.total], [t("people.csv.finished"), runs.completed], [t("people.csv.failed"), runs.failed], [t("people.csv.withoutAsking"), autonomy.completed_without_approval], [t("people.csv.timesAsked"), autonomy.approval_requests], [t("people.csv.credits"), credits.used],
+    ...(decisions ? [[t("people.csv.approved"), decisions.approved], [t("people.csv.skipped"), decisions.declined], [t("people.csv.expired"), decisions.expired], [t("people.csv.answerTime"), duration(decisions.median_answer_ms)]] : []),
+    [t("people.csv.recovered"), safety.runs_recovered], [t("people.csv.failedGood"), safety.runs_failed_for_good], [t("people.csv.paused"), safety.paused_by_you], [t("people.csv.stopped"), safety.actions_blocked], [t("people.csv.average"), duration(reliability.avg_completion_duration_ms)], [t("people.csv.tokens"), data.tokens_used], [],
+    [t("people.csv.day"), t("people.csv.runs"), t("people.csv.colCredits")], ...[...data.daily].sort((a, b) => a.day.localeCompare(b.day)).map((row) => [row.day, row.runs, row.credits]), [],
+    [t("people.csv.bot"), t("people.csv.runs"), t("people.csv.finished"), t("people.csv.failed"), t("people.csv.colCredits"), t("people.csv.wentWell")], ...data.bots.map((bot) => [nameOf(bot.bot_id, bot.name), bot.runs, bot.completed, bot.failed, bot.credits, percent(bot.success_rate)]),
   ]);
 }

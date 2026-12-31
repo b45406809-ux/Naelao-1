@@ -1,5 +1,6 @@
 // Who is busy, what is next and what is finished, from the lists the frame already has.
 
+import { t } from "@/lib/i18n/screens/people";
 import type { PendingApproval, Project, ProjectStewardReview, ScheduledJob, ThreadSummary } from "@/lib/api";
 import type { LiveRunState } from "@/lib/live-run-bus";
 import { timeOf } from "./format";
@@ -27,7 +28,7 @@ export function crewRows(bots: Project[], threads: ThreadSummary[], approvals: A
   return bots.filter((bot) => bot.status !== "archived").map((bot): CrewRow => {
     const run = live[bot.id], thread = latest.get(bot.id), open = waiting.get(bot.id) ?? 0, steps = run?.steps ?? [];
     const state: CrewState = bot.bot_paused ? "paused" : open ? "you" : run?.running || busy.has(bot.id) || now - timeOf(bot.last_activity_at) < RECENT_MS ? "working" : thread && DONE.has(thread.status) ? "done" : "idle";
-    const doing = state === "you" ? `${open} to decide` : run?.running && steps.length ? steps[steps.length - 1]! : thread?.title ?? (thread ? "Untitled session" : "No sessions yet");
+    const doing = state === "you" ? t("people.crew.toDecide", { n: open }) : run?.running && steps.length ? steps[steps.length - 1]! : thread?.title ?? (thread ? t("people.crew.untitled") : t("people.crew.noSessions"));
     return { bot, state, doing, thread, waiting: open, progress: run?.running && steps.length ? steps.length / (steps.length + 1) * 100 : state === "done" ? 100 : 0 };
   }).sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || last(b.bot).localeCompare(last(a.bot)));
 }
@@ -45,7 +46,7 @@ export function workLanes(threads: ThreadSummary[], known: (id: string) => boole
   for (const thread of today) for (const botId of botsOf(thread).filter(known)) {
     const left = place(timeOf(thread.created_at)), width = Math.max(2, place(timeOf(thread.updated_at)) - left);
     const lane = lanes.get(botId) ?? { botId, spans: [] };
-    lane.spans.push({ id: thread.id, left: Math.min(left, 98), width, title: thread.title ?? "Untitled session" });
+    lane.spans.push({ id: thread.id, left: Math.min(left, 98), width, title: thread.title ?? t("people.crew.untitled") });
     lanes.set(botId, lane);
   }
   return { from, lanes: [...lanes.values()].sort((a, b) => b.spans.length - a.spans.length) };
@@ -63,11 +64,11 @@ export interface Idea { id: string; botId?: string; title: string; why: string; 
 export function reviewIdea(review: ProjectStewardReview): Idea {
   const name = review.project_name, seen = (kind: string) => review.evidence.find((item) => item.kind === kind);
   const id = `review:${review.review_key}`, botId = review.project_id;
-  if (review.recommendation === "inspect_routine") return { id, botId, title: `Fix ${name}'s scheduled work`, why: `It failed ${seen("routine_failures")?.count ?? "several"} times in a row.`, ask: `${name}'s scheduled work keeps failing. Find out why, fix what you can, and tell me what you need from me.` };
-  if (review.recommendation === "review_blocked_work") return { id, botId, title: `Get ${name} moving again`, why: `${seen("blocked_tasks")?.count ?? "Some"} of its tasks are stuck.`, ask: `${name} has tasks that are stuck. Tell me what blocks each one and what I should decide.` };
-  if (review.recommendation === "inspect_extension_health") return { id, botId, title: `Repair ${name}'s connections`, why: "Something it uses stopped answering.", ask: `Something ${name} is connected to stopped working. Check it and tell me how to repair it.` };
+  if (review.recommendation === "inspect_routine") return { id, botId, title: t("people.idea.fix", { name }), why: seen("routine_failures")?.count === undefined ? t("people.idea.failedSeveral") : t("people.idea.failedTimes", { n: seen("routine_failures")!.count! }), ask: `${name}'s scheduled work keeps failing. Find out why, fix what you can, and tell me what you need from me.` };
+  if (review.recommendation === "review_blocked_work") return { id, botId, title: t("people.idea.moving", { name }), why: seen("blocked_tasks")?.count === undefined ? t("people.idea.stuckSome") : t("people.idea.stuck", { n: seen("blocked_tasks")!.count! }), ask: `${name} has tasks that are stuck. Tell me what blocks each one and what I should decide.` };
+  if (review.recommendation === "inspect_extension_health") return { id, botId, title: t("people.idea.repair", { name }), why: t("people.idea.stopped"), ask: `Something ${name} is connected to stopped working. Check it and tell me how to repair it.` };
   const days = seen("inactivity")?.days;
-  return { id, botId, title: `Check in on ${name}`, why: days ? `It has not worked for ${days} days.` : "It has been quiet for a while.", ask: `${name} has been quiet. Suggest what it could do for us this week, or whether to pause it.` };
+  return { id, botId, title: t("people.idea.checkIn", { name }), why: days ? t("people.idea.quietDays", { days }) : t("people.idea.quiet"), ask: `${name} has been quiet. Suggest what it could do for us this week, or whether to pause it.` };
 }
 
 /** Bots share five colours. In one chart each still needs its own, so a taken colour moves on to a free one. */

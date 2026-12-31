@@ -3,6 +3,7 @@
 // The whole signed-in app: sidebar, one session, search.
 
 import { t } from "@/lib/i18n/translator";
+import { t as st } from "@/lib/i18n/screens/shell";
 import * as React from "react";
 import { ActiveSpaceProvider } from "@/lib/active-space-context";
 import { useProductAuth, useSessionCredentials } from "@/lib/auth-provider";
@@ -97,17 +98,17 @@ function Screen() {
   const [settled, setSettled] = React.useState(false);
   React.useEffect(() => { setSettled(false); const timer = window.setTimeout(() => setSettled(true), 6000); return () => window.clearTimeout(timer); }, [space?.id, route]);
   if (view.kind === "home" || view.kind === "new") return <NewSession />;
-  if (view.kind === "missing") return <Shut title="There is nothing here">The address may be old, or mistyped.</Shut>;
-  if (view.kind === "space") return spaceBot ? <BotSession bot={spaceBot} threadId={view.threadId} today={!view.threadId && !view.fresh} /> : settled ? <Shut title="Space bot didn't load">Reload the page to try again.</Shut> : <SessionSkeleton />;
-  if (view.kind === "hash") return spaceBot ? <BotSession bot={spaceBot} hash={view.name} rest={view.rest} /> : settled ? <Shut title="Space bot didn't load">Reload the page to try again.</Shut> : <SessionSkeleton />;
+  if (view.kind === "missing") return <Shut title={st("shell.shut.missing")}>{st("shell.shut.missingBody")}</Shut>;
+  if (view.kind === "space") return spaceBot ? <BotSession bot={spaceBot} threadId={view.threadId} today={!view.threadId && !view.fresh} /> : settled ? <Shut title={st("shell.shut.spaceBot")}>{st("shell.shut.reload")}</Shut> : <SessionSkeleton />;
+  if (view.kind === "hash") return spaceBot ? <BotSession bot={spaceBot} hash={view.name} rest={view.rest} /> : settled ? <Shut title={st("shell.shut.spaceBot")}>{st("shell.shut.reload")}</Shut> : <SessionSkeleton />;
   if (view.kind === "thread") return <ThreadByAddress key={view.threadId} threadId={view.threadId} />;
   if (view.kind === "session") return <ThreadByAddress key={view.sessionId} sessionId={view.sessionId} />;
   if (view.kind === "project") {
     const project = projects.find((item) => item.id === view.projectId);
-    return project ? <ProjectSession key={project.id} project={project} /> : settled ? <Shut title="This project isn't open to you">It may have been deleted, or you were removed from it.</Shut> : <SessionSkeleton />;
+    return project ? <ProjectSession key={project.id} project={project} /> : settled ? <Shut title={st("shell.shut.project")}>{st("shell.shut.projectBody")}</Shut> : <SessionSkeleton />;
   }
   const bot = botById(view.botId);
-  if (!bot) return settled || (bots.length > 0 && threadsReady) ? <Shut title="This bot isn't here">It may have been deleted, or it belongs to someone else.</Shut> : <SessionSkeleton />;
+  if (!bot) return settled || (bots.length > 0 && threadsReady) ? <Shut title={st("shell.shut.bot")}>{st("shell.shut.botBody")}</Shut> : <SessionSkeleton />;
   return latest ? <SessionSkeleton /> : <BotSession bot={bot} threadId={view.threadId} />;
 }
 
@@ -119,6 +120,6 @@ function Cookies() {
   React.useEffect(() => { if (manifest?.legal?.cookie_policy === "third_party") { try { setAsk(!window.localStorage.getItem(consentKey)); } catch { setAsk(true); } } }, [manifest?.legal?.cookie_policy, consentKey]);
   return (
     <>
-      {ask && <div className="n-toast" style={{ borderRadius: 20, alignItems: "center" }} role="region" aria-label="Cookies"><span>This site uses cookies. By going on you agree to our {manifest?.legal?.privacy_policy_url ? <a href={manifest.legal.privacy_policy_url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>privacy policy</a> : "privacy policy"}{manifest?.legal?.tos_url && <> and <a href={manifest.legal.tos_url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>terms</a></>}.</span><button type="button" onClick={() => { try { window.localStorage.setItem(consentKey, "accepted"); } catch { /* asked again next time */ } setAsk(false); }}>Accept</button></div>}
+      {ask && <div className="n-toast" style={{ borderRadius: 20, alignItems: "center" }} role="region" aria-label={st("shell.cookies.label")}><span>{st(manifest?.legal?.tos_url ? "shell.cookies.both" : "shell.cookies.one").split(/(\{privacy\}|\{terms\})/).map((part, index) => part === "{privacy}" ? manifest?.legal?.privacy_policy_url ? <a key={index} href={manifest.legal.privacy_policy_url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>{st("shell.cookies.privacy")}</a> : st("shell.cookies.privacy") : part === "{terms}" ? <a key={index} href={manifest?.legal?.tos_url ?? ""} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>{st("shell.cookies.terms")}</a> : part)}</span><button type="button" onClick={() => { try { window.localStorage.setItem(consentKey, "accepted"); } catch { /* asked again next time */ } setAsk(false); }}>{st("shell.cookies.accept")}</button></div>}
     </>);
 }

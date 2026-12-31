@@ -4,6 +4,7 @@ import { dateLocale } from "@/lib/i18n/translator";
 import type { KbDocument, WebsiteKnowledgePreview, KnowledgeFilePreview } from "@/lib/api";
 import { knowledgeContentLimitBytes } from "@/lib/knowledge-upload-limits";
 import { extension } from "./files";
+import { t } from "@/lib/i18n/screens/content";
 
 export type SourceKind = "facts" | "files" | "sites";
 export const sourceKind = (doc: Pick<KbDocument, "source_adapter" | "content_type">): SourceKind =>
@@ -12,21 +13,26 @@ export const sourceKind = (doc: Pick<KbDocument, "source_adapter" | "content_typ
 /** Only the states a person should notice; a source that is ready says nothing. */
 export function sourceState(doc: Pick<KbDocument, "status" | "source_last_error_code" | "source_state">): { text: string; tone?: "orange" | "red" } | null {
   switch (doc.status) {
-    case "pending": case "processing": return { text: "Being read" };
-    case "deleting": return { text: "Being deleted" };
-    case "reindex_required": return { text: "Needs a refresh", tone: "orange" };
-    case "flagged": return { text: "Held for a check", tone: "orange" };
-    case "failed": return { text: "Could not be read", tone: "red" };
-    default: return doc.source_state === "revoked" ? { text: "Website disconnected", tone: "orange" } : doc.source_last_error_code ? { text: "Last check failed", tone: "orange" } : null;
+    case "pending": case "processing": return { text: t("content.source.reading") };
+    case "deleting": return { text: t("content.source.deleting") };
+    case "reindex_required": return { text: t("content.source.refresh"), tone: "orange" };
+    case "flagged": return { text: t("content.source.held"), tone: "orange" };
+    case "failed": return { text: t("content.crawl.failed"), tone: "red" };
+    default: return doc.source_state === "revoked" ? { text: t("content.source.disconnected"), tone: "orange" } : doc.source_last_error_code ? { text: t("content.source.checkFailed"), tone: "orange" } : null;
   }
 }
 
 const day = (value: string) => new Date(value).toLocaleDateString(dateLocale(), { day: "numeric", month: "short" });
+function fileWord(type: string): string {
+  if (type === "pdf") return "PDF";
+  if (type === "docx") return "Word";
+  return t(type === "xlsx" ? "content.source.sheet" : type === "pptx" ? "content.source.slides" : type === "image" ? "content.source.picture" : "content.way.file");
+}
 export function sourceLine(doc: KbDocument): string {
   const kind = sourceKind(doc);
-  if (kind !== "sites") return `${kind === "facts" ? "Text" : { pdf: "PDF", docx: "Word", xlsx: "Sheet", pptx: "Slides", image: "Picture" }[doc.content_type as string] ?? "File"}, added ${day(doc.created_at)}`;
-  const read = doc.source_last_success_at ? `read ${day(doc.source_last_success_at)}` : `added ${day(doc.created_at)}`;
-  return ["Web page", read, doc.source_refresh_schedule_enabled === 1 && (doc.source_refresh_schedule_available === false ? "checking is paused" : `checked every ${doc.source_refresh_interval_hours === 168 ? "week" : "day"}`)].filter(Boolean).join(", ");
+  if (kind !== "sites") return t("content.source.added", { kind: kind === "facts" ? t("content.source.text") : fileWord(doc.content_type), date: day(doc.created_at) });
+  const read = doc.source_last_success_at ? t("content.source.read", { date: day(doc.source_last_success_at) }) : t("content.source.addedOn", { date: day(doc.created_at) });
+  return [t("content.way.page"), read, doc.source_refresh_schedule_enabled === 1 && t(doc.source_refresh_schedule_available === false ? "content.source.checkPaused" : doc.source_refresh_interval_hours === 168 ? "content.source.weekly" : "content.source.daily")].filter(Boolean).join(", ");
 }
 
 /** These are read by the server first; the person checks the text before it is kept. */

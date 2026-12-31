@@ -1,6 +1,7 @@
 "use client";
 
 import { t } from "@/lib/i18n/translator";
+import { t as st } from "@/lib/i18n/screens/machines";
 import * as React from "react";
 import type { ManagedServiceDashboard, SessionCredentials } from "@/lib/api";
 import { Button, Field, Input, Menu, Note, Pill, Row, Rows, TextArea, useFeedback, useLoad } from "../../kit";
@@ -27,19 +28,19 @@ export function Video({ spaceId, session, board, onChange }: { spaceId: string; 
   const [order, setOrder] = React.useState("");
   const id = account?.id;
   const { data: made, reload } = useLoad(async () => id && open ? (await call<{ requests: Made[] }>("higgsfield-requests", { account_id: id }, true)).requests : [], [call, id, open]);
-  if (!open) return <span className="n-grey">Making videos with Higgsfield is not open yet.</span>;
+  if (!open) return <span className="n-grey">{st("machines.videoNotOpen")}</span>;
   if (!account) return (
-    <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void act("connect", async () => { await call("higgsfield-connect", { api_key: key }, true); setKey(""); await onChange(); }, "Connected"); }}>
-      <Field label="Higgsfield key and secret" hint="From your own Higgsfield account. Higgsfield bills you directly."><Input type="password" autoComplete="off" placeholder="KEY_ID:KEY_SECRET" value={key} onChange={(event) => setKey(event.target.value)} /></Field>
+    <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void act("connect", async () => { await call("higgsfield-connect", { api_key: key }, true); setKey(""); await onChange(); }, st("machines.connected")); }}>
+      <Field label={st("machines.higgKey")} hint={st("machines.higgKeyHint")}><Input type="password" autoComplete="off" placeholder="KEY_ID:KEY_SECRET" value={key} onChange={(event) => setKey(event.target.value)} /></Field>
       <Problem>{error}</Problem>
-      <span><Button type="submit" tone="dark" busy={busy === "connect"} disabled={key.length < 16}>Connect</Button></span>
+      <span><Button type="submit" tone="dark" busy={busy === "connect"} disabled={key.length < 16}>{st("machines.connect")}</Button></span>
     </form>);
   const at = { account_id: account.id }, link = account.agentPortLinkStatus, shared = link === "active";
   const submit = async (of: Estimate) => {
     const idem = order || newKey();
     setOrder(idem);
     const result = await call<{ requiresConfirmation?: boolean; estimate?: Estimate; submitted?: boolean; request?: Made }>("higgsfield-submit", { ...at, estimate_id: of.id, confirmed_usd: of.amountUsd, idempotency_key: idem, request: { prompt } }, true);
-    if (result.requiresConfirmation && result.estimate) { setEstimate(result.estimate); throw new Error(`The price changed to $${result.estimate.amountUsd}. Look at it, then try again.`); }
+    if (result.requiresConfirmation && result.estimate) { setEstimate(result.estimate); throw new Error(st("machines.priceChanged", { amount: result.estimate.amountUsd })); }
     setEstimate(null);
     if (result.submitted) { setPrompt(""); setOrder(""); say(t("t.videoMaking")); } else if (result.request?.status === "unknown") say(t("t.videoUnconfirmed"));
     await reload();
@@ -47,25 +48,25 @@ export function Video({ spaceId, session, board, onChange }: { spaceId: string; 
   const change = (request: Made, what: "status" | "cancel" | "delete", done?: string) => act(request.id, async () => { await call(`higgsfield-${what}`, { ...at, request_id: request.id }, true); await reload(); }, done);
   return (
     <>
-      <Row title="Your Higgsfield account" sub={shared ? "The Space bot may see prices and make videos" : link === "pending" || link === "revoking" ? "Being changed" : "Only you can make videos"}>
-        <Pill tone="green">Connected</Pill>
-        <Menu label="Higgsfield options" items={[
-          shared ? { label: "Stop sharing with the Space bot", icon: "close", onSelect: () => confirm({ title: "Stop sharing Higgsfield?", text: "The Space bot can no longer make videos.", yes: "Stop sharing", red: true, run: async () => { await call("higgsfield-agentport-revoke", at, true); await onChange(); say(t("t.unshared")); } }) }
-            : { label: link === "unknown" ? "Try sharing again" : "Share with the Space bot", icon: "link", disabled: link === "pending" || link === "revoking", onSelect: () => confirm({ title: "Let the Space bot make videos?", text: "It can see prices and order videos. Higgsfield charges your account. The bot never sees your key.", yes: "Let it", run: async () => { await call("higgsfield-agentport-share", at, true); await onChange(); say(t("t.shared")); } }) },
-          { label: "Disconnect", icon: "trash", bad: true, onSelect: () => confirm({ title: "Disconnect Higgsfield?", text: "Your key is deleted here. Videos you have not saved can no longer be opened from Naelao.", yes: "Disconnect", red: true, run: async () => { await call("higgsfield-disconnect", at, true); await onChange(); say(t("t.disconnected")); } }) },
+      <Row title={st("machines.yourHiggAccount")} sub={shared ? st("machines.spaceBotMay") : link === "pending" || link === "revoking" ? st("machines.beingChanged") : st("machines.onlyYouVideos")}>
+        <Pill tone="green">{st("machines.connected")}</Pill>
+        <Menu label={st("machines.higgOptions")} items={[
+          shared ? { label: st("machines.stopSharingSpace"), icon: "close", onSelect: () => confirm({ title: st("machines.stopHiggTitle"), text: st("machines.stopHiggText"), yes: st("machines.stopSharing"), red: true, run: async () => { await call("higgsfield-agentport-revoke", at, true); await onChange(); say(t("t.unshared")); } }) }
+            : { label: link === "unknown" ? st("machines.trySharingAgain") : st("machines.shareSpaceBot"), icon: "link", disabled: link === "pending" || link === "revoking", onSelect: () => confirm({ title: st("machines.letSpaceTitle"), text: st("machines.letSpaceText"), yes: st("machines.letIt"), run: async () => { await call("higgsfield-agentport-share", at, true); await onChange(); say(t("t.shared")); } }) },
+          { label: st("machines.disconnect"), icon: "trash", bad: true, onSelect: () => confirm({ title: st("machines.disconnectHiggTitle"), text: st("machines.disconnectHiggText"), yes: st("machines.disconnect"), red: true, run: async () => { await call("higgsfield-disconnect", at, true); await onChange(); say(t("t.disconnected")); } }) },
         ]} />
       </Row>
-      <Field label="What should the video show?"><TextArea rows={4} maxLength={10_000} value={prompt} onChange={(event) => { setPrompt(event.target.value); setEstimate(null); setOrder(""); }} /></Field>
-      <span className="n-line">{estimate ? <><strong>${estimate.amountUsd}</strong><span className="n-grey">until {moment(estimate.expiresAt)}</span><Button tone="dark" onClick={() => confirm({ title: `Make it for $${estimate.amountUsd}?`, text: "Higgsfield charges your account.", yes: "Make it", run: () => submit(estimate) })}>Make the video</Button></>
-        : <Button tone="line" busy={busy === "price"} disabled={!prompt.trim()} onClick={() => void act("price", async () => setEstimate((await call<{ estimate: Estimate }>("higgsfield-estimate", { ...at, request: { prompt } }, true)).estimate))}>See the price</Button>}</span>
+      <Field label={st("machines.videoPrompt")}><TextArea rows={4} maxLength={10_000} value={prompt} onChange={(event) => { setPrompt(event.target.value); setEstimate(null); setOrder(""); }} /></Field>
+      <span className="n-line">{estimate ? <><strong>${estimate.amountUsd}</strong><span className="n-grey">{st("machines.untilTime", { time: moment(estimate.expiresAt) })}</span><Button tone="dark" onClick={() => confirm({ title: st("machines.makeForTitle", { amount: estimate.amountUsd }), text: st("machines.higgCharges"), yes: st("machines.makeIt"), run: () => submit(estimate) })}>{st("machines.makeVideo")}</Button></>
+        : <Button tone="line" busy={busy === "price"} disabled={!prompt.trim()} onClick={() => void act("price", async () => setEstimate((await call<{ estimate: Estimate }>("higgsfield-estimate", { ...at, request: { prompt } }, true)).estimate))}>{st("machines.seePrice")}</Button>}</span>
       <Problem>{error}</Problem>
-      {made && made.length > 0 && <Rows label="Your videos">{made.map((item) => (
-        <Row key={item.id} title={item.videoUrl ? <a href={item.videoUrl} target="_blank" rel="noreferrer">Open the video</a> : `Video ${item.id.slice(0, 8)}`} sub={`$${item.estimatedUsd}${item.expiresAt ? `. Save it before ${moment(item.expiresAt)}` : ""}`}>
-          <span>{item.status === "nsfw" ? "Refused" : words(item.status)}</span>
-          {OVER.includes(item.status) ? <Button size="small" busy={busy === item.id} onClick={() => confirm({ title: "Delete this video?", text: "It cannot be opened from here again.", yes: "Delete", red: true, run: async () => { await call("higgsfield-delete", { ...at, request_id: item.id }, true); await reload(); say(t("t.deleted")); } })}>Delete</Button>
-            : <><Button size="small" busy={busy === item.id} onClick={() => void change(item, "status")}>Check</Button>{item.status === "queued" && <Button size="small" tone="line" disabled={busy !== null} onClick={() => void change(item, "cancel", "Cancelled")}>Cancel</Button>}</>}
+      {made && made.length > 0 && <Rows label={st("machines.yourVideos")}>{made.map((item) => (
+        <Row key={item.id} title={item.videoUrl ? <a href={item.videoUrl} target="_blank" rel="noreferrer">{st("machines.openVideo")}</a> : st("machines.videoId", { id: item.id.slice(0, 8) })} sub={item.expiresAt ? st("machines.saveBefore", { amount: item.estimatedUsd, time: moment(item.expiresAt) }) : `$${item.estimatedUsd}`}>
+          <span>{item.status === "nsfw" ? st("machines.videoRefused") : words(item.status)}</span>
+          {OVER.includes(item.status) ? <Button size="small" busy={busy === item.id} onClick={() => confirm({ title: st("machines.deleteVideoTitle"), text: st("machines.deleteVideoText"), yes: st("machines.delete"), red: true, run: async () => { await call("higgsfield-delete", { ...at, request_id: item.id }, true); await reload(); say(t("t.deleted")); } })}>{st("machines.delete")}</Button>
+            : <><Button size="small" busy={busy === item.id} onClick={() => void change(item, "status")}>{st("machines.check")}</Button>{item.status === "queued" && <Button size="small" tone="line" disabled={busy !== null} onClick={() => void change(item, "cancel", st("machines.cancelled"))}>{st("machines.cancel")}</Button>}</>}
         </Row>))}</Rows>}
-      {made && made.some((item) => item.status === "unknown") && <Note>One order is not confirmed yet. Do not order it again before you have checked it.</Note>}
+      {made && made.some((item) => item.status === "unknown") && <Note>{st("machines.orderUnconfirmed")}</Note>}
     </>
   );
 }

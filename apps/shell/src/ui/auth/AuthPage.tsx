@@ -4,6 +4,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { t } from "@/lib/i18n/screens/shell";
 import { LogoTile } from "../avatar";
 import { Button, Field, Input } from "../kit";
 import { useThemeMode } from "../theme";
@@ -32,7 +33,7 @@ export const AuthButtonLink = ({ href, children, newTab }: { href: string; child
 
 export function Or() {
   const line = <span aria-hidden="true" style={{ flex: 1, height: 1, background: "var(--line)" }} />;
-  return <div className="n-line n-grey n-small">{line}or{line}</div>;
+  return <div className="n-line n-grey n-small">{line}{t("shell.auth.or")}{line}</div>;
 }
 
 export function PasswordField({ label, ...rest }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
@@ -40,7 +41,7 @@ export function PasswordField({ label, ...rest }: { label: string } & React.Inpu
   return (
     <div style={{ position: "relative" }}>
       <Field label={label}><Input {...rest} type={shown ? "text" : "password"} /></Field>
-      <Button size="small" aria-pressed={shown} aria-label={shown ? "Hide the letters" : "Show the letters"} onClick={() => setShown((now) => !now)} style={{ position: "absolute", right: -10, top: -5, color: "var(--grey)" }}>{shown ? "Hide" : "Show"}</Button>
+      <Button size="small" aria-pressed={shown} aria-label={t(shown ? "shell.auth.hideLetters" : "shell.auth.showLetters")} onClick={() => setShown((now) => !now)} style={{ position: "absolute", right: -10, top: -5, color: "var(--grey)" }}>{t(shown ? "shell.hide" : "shell.auth.show")}</Button>
     </div>);
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { t as st } from "@/lib/i18n/screens/bots";
 import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { assistantMailApi, type SessionCredentials } from "@/lib/api";
@@ -9,7 +10,7 @@ import { Button, IconButton, Note, useFeedback } from "../../kit";
 export interface Where { spaceId: string; session: SessionCredentials; projectId?: string | undefined }
 export type Call = <T>(action: string, args?: Record<string, unknown>, write?: boolean) => Promise<T>;
 
-export const errorText = (cause: unknown, fallback = "That didn't work. Try again."): string => {
+export const errorText = (cause: unknown, fallback = st("bots.didnt")): string => {
   const text = userFacingErrorMessage(cause, undefined, fallback);
   return /^\w+_\w+$/.test(text.trim()) ? fallback : text;
 };
@@ -43,7 +44,7 @@ export function useAct() {
 export const Problem = ({ children }: { children: string | null }) => children ? <Note tone="bad">{children}</Note> : null;
 
 export function Back({ children, onBack }: { children: React.ReactNode; onBack: () => void }) {
-  return <div className="n-line" style={{ marginInlineStart: -8, flexWrap: "nowrap" }}><IconButton icon="back" label="Back" onClick={onBack} /><strong style={{ minWidth: 0 }}>{children}</strong></div>;
+  return <div className="n-line" style={{ marginInlineStart: -8, flexWrap: "nowrap" }}><IconButton icon="back" label={st("bots.back")} onClick={onBack} /><strong style={{ minWidth: 0 }}>{children}</strong></div>;
 }
 
 /** Text to paste somewhere else, with its copy button. */
@@ -53,7 +54,7 @@ export function CopyText({ text, label, block }: { text: string; label: string; 
   return (
     <div className="n-line" style={{ flexWrap: "nowrap", alignItems: block ? "flex-start" : "center" }}>
       <code className="n-pre" style={{ flex: 1, minWidth: 0 }}>{text}</code>
-      <Button tone="line" size="small" aria-label={label} onClick={copy}>Copy</Button>
+      <Button tone="line" size="small" aria-label={label} onClick={copy}>{st("bots.copyWord")}</Button>
     </div>
   );
 }
@@ -87,7 +88,7 @@ export const day = (value: string | number | null | undefined): string => {
 };
 export const moment = (value: string | number | null | undefined): string => value == null || Number.isNaN(new Date(value).getTime()) ? "" : new Date(value).toLocaleString(dateLocale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export const words = (code: string): string => { const text = code.replace(/[_-]+/g, " ").trim(); return text.charAt(0).toUpperCase() + text.slice(1); };
-export const credits = (count: number): string => `${count.toLocaleString(dateLocale())} credit${count === 1 ? "" : "s"}`;
+export const credits = (count: number): string => st("bots.ncred", { count, n: count.toLocaleString(dateLocale()) });
 
 /** True when the element is at least this wide. A panel can be narrow on a wide screen, so the window's width won't do. */
 export function useWide(ref: React.RefObject<HTMLElement>, width: number): boolean {
@@ -110,7 +111,7 @@ export function ListAndOne({ list, one, onBack, top }: { list: React.ReactNode; 
       {(room || !one) && top}
       <div style={wide ? { display: "grid", gridTemplateColumns: "minmax(200px, 2fr) minmax(0, 3fr)", gap: 24, alignItems: "start" } : undefined}>
         {(wide || !one) && <div style={{ minWidth: 0 }}>{list}</div>}
-        {one && <div className="n-stack">{!wide && <Back onBack={onBack}>All</Back>}{one}</div>}
+        {one && <div className="n-stack">{!wide && <Back onBack={onBack}>{st("bots.all")}</Back>}{one}</div>}
       </div>
     </div>
   );

@@ -1,12 +1,13 @@
 "use client";
 
 import { t, dateLocale } from "@/lib/i18n/translator";
+import { t as st } from "@/lib/i18n/screens/machines";
 import * as React from "react";
 import { apiFetch, type SessionCredentials } from "@/lib/api";
 import { isProductPanelAuthUnavailable } from "@/lib/product-panel-auth";
 import { Button, Dialog, Failed, Field, Input, Loading, Menu, Note, Pill, Row, Rows, Select, Switch, plainError, useFeedback, useLoad } from "../../kit";
 import { useAct } from "../bots/parts";
-import { plural, when, words } from "./machines";
+import { counted, when, words } from "./machines";
 
 interface Computer {
   id: string; scope: { spaceId?: string; projectId?: string; branch?: string }; state: string; templateId: string; templateVersion: string; providerPreference: string; ownership: string; filesystemMode: string; connectionId: string | null;
@@ -16,7 +17,7 @@ interface Account { id: string; provider: string; ownership: string; status: str
 interface Spent { usage: { from: string; to: string; totalMicros: number; byIntegration: Array<{ kind: string; costMicros: number; awakeMinutes?: number }> }; notice: string }
 interface Credits { credits: number; eventCount: number; days: number; note: string }
 
-const MAY = [["agent37.computer.start", "Start the computer", "Agent37 may charge you for this"], ["agent37.computer.sleep", "Put it to sleep", ""], ["agent37.exec", "Run commands", ""], ["agent37.artifacts.read", "Read files you pick there", ""], ["agent37.artifacts.write", "Copy files you pick to it", ""]] as const;
+const MAY = [["agent37.computer.start", "machines.mayStart", "machines.mayStartNote"], ["agent37.computer.sleep", "machines.maySleep", ""], ["agent37.exec", "machines.mayExec", ""], ["agent37.artifacts.read", "machines.mayRead", ""], ["agent37.artifacts.write", "machines.mayWrite", ""]] as const;
 const dollars = (micros: number) => new Intl.NumberFormat(dateLocale(), { style: "currency", currency: "USD" }).format(micros / 1_000_000);
 const day = (at: number) => new Date(at).toISOString().slice(0, 10);
 
@@ -38,7 +39,7 @@ export function Rented({ spaceId, botId, session }: { spaceId: string; botId: st
     } catch (cause) { if (isProductPanelAuthUnavailable(cause)) return "off" as const; throw cause; }
   }, [spaceId, botId, session]);
   if (!data) return error ? <Failed onRetry={() => void reload()}>{error}</Failed> : <Loading rows={2} />;
-  if (data === "off") return <span className="n-grey">Rented computers are not available for this account yet.</span>;
+  if (data === "off") return <span className="n-grey">{st("machines.rentedOff")}</span>;
   const run = async (key: string, work: () => Promise<unknown>, done: string) => { await act(key, work, done); await reload(); };
   // A dialog shows its own error, so the work must fail there.
   const ask = (title: string, text: string, yes: string, work: () => Promise<unknown>, done: string, red = false) => confirm({ title, text, yes, red, run: async () => { await work(); await reload(); say(done); } });
@@ -50,32 +51,32 @@ export function Rented({ spaceId, botId, session }: { spaceId: string; botId: st
         const yours = computer.providerPreference === "agent37" && computer.ownership === "customer_owned", shared = computer.agentportLinkStatus === "active";
         const lost = computer.state === "recovery_required" && computer.activeOperationStatus === "indeterminate" && ["start", "sleep"].includes(computer.activeOperationType ?? "") ? computer.activeOperationId : null;
         return (
-          <Row key={computer.id} title={yours ? "Your Agent37 computer" : "Rented computer"} sub={[`${words(computer.templateId)} ${computer.templateVersion}`, words(computer.providerPreference), words(computer.filesystemMode), yours ? shared ? `the bot may: ${MAY.filter(([id]) => computer.agentportCapabilities?.includes(id)).map(([, label]) => label.toLowerCase()).join(", ")}` : "not shared with the bot" : ""].filter(Boolean).join(". ")}>
+          <Row key={computer.id} title={yours ? st("machines.yourAgentComputer") : st("machines.rentedComputer")} sub={[`${words(computer.templateId)} ${computer.templateVersion}`, words(computer.providerPreference), words(computer.filesystemMode), yours ? shared ? st("machines.botMayDo", { list: MAY.filter(([id]) => computer.agentportCapabilities?.includes(id)).map(([, label]) => st(label).toLowerCase()).join(", ") }) : st("machines.notSharedBot") : ""].filter(Boolean).join(". ")}>
             <Pill>{words(computer.state)}</Pill>
-            {lost && <Button size="small" tone="line" onClick={() => ask("Check what happened?", `Agent37 did not say if the last ${computer.activeOperationType} worked. This only looks, it does not do it again.`, "Check", async () => {
+            {lost && <Button size="small" tone="line" onClick={() => ask(st("machines.checkHappenedTitle"), computer.activeOperationType === "start" ? st("machines.checkStart") : st("machines.checkSleep"), st("machines.check"), async () => {
               const result = await send<{ operation?: { status?: string; observedState?: string } }>(`${at(computer)}/operations/${encodeURIComponent(lost)}/reconcile`, { confirm: true });
-              if (result.operation?.status !== "complete") throw new Error(`Agent37 says: ${words(result.operation?.observedState ?? "not known")}. Check again later.`);
-            }, "Checked")}>Check it</Button>}
-            <Menu label="Computer options" items={[
-              yours && !shared && { label: "Share with the bot", icon: "link", onSelect: () => setSharing(computer) },
-              yours && shared && { label: "Stop sharing", icon: "close", onSelect: () => ask("Stop sharing this computer?", "The bot can no longer use it. Your Agent37 account stays connected.", "Stop sharing", () => send(`${at(computer)}/agentport-revoke`, undefined, "agent37-unshare"), "No longer shared", true) },
-              { label: "Remove", icon: "trash", bad: true, onSelect: () => ask("Remove this computer?", "The bot can no longer use it, and its settings here are gone.", "Remove", () => send(at(computer), undefined, undefined, "DELETE"), "Removed", true) },
+              if (result.operation?.status !== "complete") throw new Error(st("machines.agentSays", { state: words(result.operation?.observedState ?? st("machines.notKnownState")) }));
+            }, st("machines.checked"))}>{st("machines.checkIt")}</Button>}
+            <Menu label={st("machines.computerOptions")} items={[
+              yours && !shared && { label: st("machines.shareWithBot"), icon: "link", onSelect: () => setSharing(computer) },
+              yours && shared && { label: st("machines.stopSharing"), icon: "close", onSelect: () => ask(st("machines.stopSharingTitle"), st("machines.stopSharingText"), st("machines.stopSharing"), () => send(`${at(computer)}/agentport-revoke`, undefined, "agent37-unshare"), st("machines.noLongerShared"), true) },
+              { label: st("machines.remove"), icon: "trash", bad: true, onSelect: () => ask(st("machines.removeComputerTitle"), st("machines.removeComputerText"), st("machines.remove"), () => send(at(computer), undefined, undefined, "DELETE"), st("machines.removed"), true) },
             ]} />
           </Row>);
-      })}</Rows> : <span className="n-grey">No rented computer for this bot.</span>}
-      <span className="n-line"><Button tone="line" size="small" icon="plus" onClick={() => setAdding(true)}>Add a computer</Button><Button size="small" busy={busy === "credits"} onClick={() => void act("credits", async () => setCredits(await get<Credits>(`/v1/usage?${new URLSearchParams({ days: "30", spaceId, projectId: botId })}`)))}>What did it cost?</Button></span>
-      {credits && <Note>{plural(credits.credits, "credit")} in {credits.days} days, from {plural(credits.eventCount, "use")}. {credits.note}</Note>}
-      <Rows label="Your Agent37 account">
+      })}</Rows> : <span className="n-grey">{st("machines.noRentedComputer")}</span>}
+      <span className="n-line"><Button tone="line" size="small" icon="plus" onClick={() => setAdding(true)}>{st("machines.addComputer")}</Button><Button size="small" busy={busy === "credits"} onClick={() => void act("credits", async () => setCredits(await get<Credits>(`/v1/usage?${new URLSearchParams({ days: "30", spaceId, projectId: botId })}`)))}>{st("machines.whatCost")}</Button></span>
+      {credits && <Note>{st("machines.costLine", { credits: counted("machines.creditCount", credits.credits), days: counted("machines.dayCount", credits.days), uses: counted("machines.useCount", credits.eventCount), note: credits.note })}</Note>}
+      <Rows label={st("machines.yourAgentAccount")}>
         {data.accounts.map((account) => { const gone = account.status === "revoked", money = spent[account.id]; return (
-          <Row key={account.id} title={`Agent37${account.region ? `, ${account.region}` : ""}`} sub={money ? `${dollars(money.usage.totalMicros)} from ${money.usage.from} to ${money.usage.to}. ${money.usage.byIntegration.map((item) => `${words(item.kind)} ${dollars(item.costMicros)}`).join(", ")}. ${money.notice}` : gone ? "Disconnected" : account.credentialCheckStatus === "verified" ? `The key works${account.controlPlaneVerifiedAt ? `, checked ${when(account.controlPlaneVerifiedAt)}` : ""}` : account.credentialCheckErrorCode ? "The key was refused. Connect again with a new one" : "The key is not checked yet"}>
+          <Row key={account.id} title={`Agent37${account.region ? `, ${account.region}` : ""}`} sub={money ? st("machines.spentLine", { amount: dollars(money.usage.totalMicros), from: money.usage.from, to: money.usage.to, items: money.usage.byIntegration.map((item) => `${words(item.kind)} ${dollars(item.costMicros)}`).join(", "), notice: money.notice }) : gone ? st("machines.disconnected") : account.credentialCheckStatus === "verified" ? account.controlPlaneVerifiedAt ? st("machines.keyWorksChecked", { time: when(account.controlPlaneVerifiedAt) }) : st("machines.keyWorks") : account.credentialCheckErrorCode ? st("machines.keyRefused") : st("machines.keyUnchecked")}>
             {!gone && <>
-              {account.credentialCheckStatus !== "verified" ? <Button size="small" tone="line" busy={busy === account.id} onClick={() => void run(account.id, () => send(`/v1/connections/${encodeURIComponent(account.id)}/verify`), "The key works")}>Check key</Button>
-                : <Button size="small" busy={busy === account.id} onClick={() => void act(account.id, async () => { const result = await get<Spent>(`/v1/connections/${encodeURIComponent(account.id)}/usage?from=${day(Date.now() - 29 * 86_400_000)}&to=${day(Date.now())}`); setSpent((now) => ({ ...now, [account.id]: result })); })}>What did it cost?</Button>}
-              <Button size="small" tone="line" onClick={() => ask("Disconnect Agent37?", "Bots stop using computers from this account. Cleaning up there can take a while.", "Disconnect", () => send(`/v1/connections/${encodeURIComponent(account.id)}`, undefined, undefined, "DELETE"), "Disconnected", true)}>Disconnect</Button></>}
+              {account.credentialCheckStatus !== "verified" ? <Button size="small" tone="line" busy={busy === account.id} onClick={() => void run(account.id, () => send(`/v1/connections/${encodeURIComponent(account.id)}/verify`), st("machines.keyWorks"))}>{st("machines.checkKey")}</Button>
+                : <Button size="small" busy={busy === account.id} onClick={() => void act(account.id, async () => { const result = await get<Spent>(`/v1/connections/${encodeURIComponent(account.id)}/usage?from=${day(Date.now() - 29 * 86_400_000)}&to=${day(Date.now())}`); setSpent((now) => ({ ...now, [account.id]: result })); })}>{st("machines.whatCost")}</Button>}
+              <Button size="small" tone="line" onClick={() => ask(st("machines.disconnectAgentTitle"), st("machines.disconnectAgentText"), st("machines.disconnect"), () => send(`/v1/connections/${encodeURIComponent(account.id)}`, undefined, undefined, "DELETE"), st("machines.disconnected"), true)}>{st("machines.disconnect")}</Button></>}
           </Row>); })}
-        <Row title={data.accounts.length ? "Connect another account" : "Connect your account"} sub="Agent37 bills you directly"><Button size="small" tone="line" onClick={() => setConnecting(true)}>Connect</Button></Row>
+        <Row title={data.accounts.length ? st("machines.connectAnother") : st("machines.connectYours")} sub={st("machines.billsDirect")}><Button size="small" tone="line" onClick={() => setConnecting(true)}>{st("machines.connect")}</Button></Row>
       </Rows>
-      {data.providers.length > 0 && <span className="n-small n-grey">Available now: {data.providers.map((item) => `${words(item.id)} (${words(item.status).toLowerCase()})`).join(", ")}.</span>}
+      {data.providers.length > 0 && <span className="n-small n-grey">{st("machines.availableNow", { list: data.providers.map((item) => `${words(item.id)} (${words(item.status).toLowerCase()})`).join(", ") })}</span>}
       {failed && <Note tone="bad">{failed}</Note>}
       {connecting && <Connect onClose={() => setConnecting(false)} onSave={async (credentials, region, key) => { await apiFetch("/v1/connections", { method: "POST", session, headers: { "idempotency-key": key }, body: JSON.stringify({ provider: "agent37", credentials, ...(region ? { region } : {}) }) }); setConnecting(false); await reload(); say(t("t.connectedCheck")); }} />}
       {adding && <Add accounts={data.accounts.filter((item) => item.ownership === "customer_owned" && item.status !== "revoked")} onClose={() => setAdding(false)} onAdd={async (account) => {
@@ -101,14 +102,14 @@ function Connect({ onClose, onSave }: { onClose: () => void; onSave: (credential
   const key = React.useMemo(() => `agent37-connect-${crypto.randomUUID()}`, [apiKey, instanceKey, region]); // eslint-disable-line react-hooks/exhaustive-deps
   const { busy, error, submit } = useSubmit(() => onSave({ apiKey: apiKey.trim(), instanceKey: instanceKey.trim() }, region.trim(), key));
   return (
-    <Dialog title="Connect Agent37" onClose={onClose}>
+    <Dialog title={st("machines.connectAgent")} onClose={onClose}>
       <form className="n-stack" onSubmit={submit}>
-        <p className="n-lead">Agent37 bills you directly for what bots use there.</p>
-        <Field label="API key"><Input type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} /></Field>
-        <Field label="Instance key"><Input type="password" autoComplete="off" value={instanceKey} onChange={(event) => setInstanceKey(event.target.value)} /></Field>
-        <Field label="Region" hint="Leave empty if you are not sure"><Input autoComplete="off" maxLength={80} value={region} onChange={(event) => setRegion(event.target.value)} /></Field>
+        <p className="n-lead">{st("machines.billsForUse")}</p>
+        <Field label={st("machines.apiKey")}><Input type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} /></Field>
+        <Field label={st("machines.instanceKey")}><Input type="password" autoComplete="off" value={instanceKey} onChange={(event) => setInstanceKey(event.target.value)} /></Field>
+        <Field label={st("machines.region")} hint={st("machines.regionHint")}><Input autoComplete="off" maxLength={80} value={region} onChange={(event) => setRegion(event.target.value)} /></Field>
         {error && <Note tone="bad">{error}</Note>}
-        <div className="n-dialog-end"><Button size="big" onClick={onClose}>Not now</Button><Button size="big" tone="dark" type="submit" busy={busy} disabled={!apiKey.trim() || !instanceKey.trim()}>Connect</Button></div>
+        <div className="n-dialog-end"><Button size="big" onClick={onClose}>{st("machines.notNow")}</Button><Button size="big" tone="dark" type="submit" busy={busy} disabled={!apiKey.trim() || !instanceKey.trim()}>{st("machines.connect")}</Button></div>
       </form>
     </Dialog>
   );
@@ -118,12 +119,12 @@ function Add({ accounts, onClose, onAdd }: { accounts: Account[]; onClose: () =>
   const [account, setAccount] = React.useState("");
   const { busy, error, submit } = useSubmit(() => onAdd(account));
   return (
-    <Dialog title="Add a computer for this bot?" onClose={onClose}>
+    <Dialog title={st("machines.addForBotTitle")} onClose={onClose}>
       <form className="n-stack" onSubmit={submit}>
-        <p className="n-lead">This saves the settings. Nothing starts and nothing is charged now.</p>
-        <Field label="Where"><Select value={account} onChange={(event) => setAccount(event.target.value)}><option value="">Let Naelao choose</option>{accounts.map((item) => <option key={item.id} value={item.id}>My Agent37 account{item.region ? `, ${item.region}` : ""}{item.credentialCheckStatus === "verified" ? "" : " (key not checked)"}</option>)}</Select></Field>
+        <p className="n-lead">{st("machines.savesSettings")}</p>
+        <Field label={st("machines.where")}><Select value={account} onChange={(event) => setAccount(event.target.value)}><option value="">{st("machines.letChoose")}</option>{accounts.map((item) => <option key={item.id} value={item.id}>{item.credentialCheckStatus === "verified" ? `${st("machines.myAgentAccount")}${item.region ? `, ${item.region}` : ""}` : st("machines.keyNotChecked", { name: `${st("machines.myAgentAccount")}${item.region ? `, ${item.region}` : ""}` })}</option>)}</Select></Field>
         {error && <Note tone="bad">{error}</Note>}
-        <div className="n-dialog-end"><Button size="big" onClick={onClose}>Not now</Button><Button size="big" tone="dark" type="submit" busy={busy}>Add</Button></div>
+        <div className="n-dialog-end"><Button size="big" onClick={onClose}>{st("machines.notNow")}</Button><Button size="big" tone="dark" type="submit" busy={busy}>{st("machines.add")}</Button></div>
       </form>
     </Dialog>
   );
@@ -133,12 +134,12 @@ function Share({ computer, onClose, onShare }: { computer: Computer; onClose: ()
   const [may, setMay] = React.useState<string[]>(computer.agentportCapabilities ?? []);
   const { busy, error, submit } = useSubmit(() => onShare(may));
   return (
-    <Dialog title="What may the bot do there?" onClose={onClose}>
+    <Dialog title={st("machines.whatMayBot")} onClose={onClose}>
       <form className="n-stack" onSubmit={submit}>
-        <Rows>{MAY.map(([id, label, note]) => <Row key={id} title={label} sub={note}><Switch label={label} on={may.includes(id)} onChange={(on) => setMay((now) => on ? [...now, id] : now.filter((item) => item !== id))} /></Row>)}</Rows>
-        <span className="n-small n-grey">The bot never sees your keys.</span>
+        <Rows>{MAY.map(([id, label, note]) => <Row key={id} title={st(label)} sub={note ? st(note) : ""}><Switch label={st(label)} on={may.includes(id)} onChange={(on) => setMay((now) => on ? [...now, id] : now.filter((item) => item !== id))} /></Row>)}</Rows>
+        <span className="n-small n-grey">{st("machines.neverSeesKeys")}</span>
         {error && <Note tone="bad">{error}</Note>}
-        <div className="n-dialog-end"><Button size="big" onClick={onClose}>Not now</Button><Button size="big" tone="dark" type="submit" busy={busy} disabled={may.length === 0}>Share</Button></div>
+        <div className="n-dialog-end"><Button size="big" onClick={onClose}>{st("machines.notNow")}</Button><Button size="big" tone="dark" type="submit" busy={busy} disabled={may.length === 0}>{st("machines.share")}</Button></div>
       </form>
     </Dialog>
   );

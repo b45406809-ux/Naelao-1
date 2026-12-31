@@ -3,10 +3,11 @@
 import * as React from "react";
 import { documentClauseNodeId } from "@naelao/agent-sdk";
 import { updateDocumentNodeLease, type SessionCredentials } from "@/lib/api";
+import { t } from "@/lib/i18n/screens/content";
 
 /** What to say when a part could not be held. A lock that is simply unavailable is not the person's problem: the save is checked again. */
 export const lockWords = (cause: unknown): string | null =>
-  (cause as { status?: number } | null)?.status === 409 ? "Someone else is working on this part right now." : null;
+  (cause as { status?: number } | null)?.status === 409 ? t("content.file.taken") : null;
 
 const RENEW_MS = 8_000;
 /** Holds the parts a person has decided on until they hand them to the bot or leave. Only a bot's own files can be held. */

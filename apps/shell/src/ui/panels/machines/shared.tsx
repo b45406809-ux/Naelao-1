@@ -1,6 +1,7 @@
 "use client";
 
 import { t } from "@/lib/i18n/translator";
+import { t as st } from "@/lib/i18n/screens/machines";
 import * as React from "react";
 import type { Project } from "@/lib/api";
 import { roleAtLeast } from "@/lib/roles";
@@ -16,11 +17,11 @@ export function useBotScope(bot: Project | undefined, fallback: "space" | "first
   if (bot && bot.role !== "space") return { scoped: bot, picker: null };
   const all = spaceBot ? [spaceBot, ...bots] : bots;
   const scoped = all.find((item) => item.id === picked) ?? (fallback === "first" ? bots[0] : undefined) ?? all[0];
-  return { scoped, picker: all.length > 1 && scoped ? <span style={{ width: "min(240px, 100%)" }}><BotSelect label="Whose" value={scoped.id} onChange={setPicked} /></span> : null };
+  return { scoped, picker: all.length > 1 && scoped ? <span style={{ width: "min(240px, 100%)" }}><BotSelect label={st("machines.whose")} value={scoped.id} onChange={setPicked} /></span> : null };
 }
 export function BotSelect({ label, value, onChange, disabled }: { label: string; value: string; onChange: (id: string) => void; disabled?: boolean }) {
   const { bots, spaceBot } = useShell();
-  return <Select aria-label={label} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>{spaceBot && <option value={spaceBot.id}>Space bot</option>}{bots.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select>;
+  return <Select aria-label={label} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>{spaceBot && <option value={spaceBot.id}>{st("machines.spaceBot")}</option>}{bots.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select>;
 }
 
 export function CopyBox({ text, label }: { text: string; label: string }) {
@@ -28,7 +29,7 @@ export function CopyBox({ text, label }: { text: string; label: string }) {
   return (
     <div className="n-soft" style={{ flexWrap: "wrap" }}>
       <code aria-label={label} style={{ flex: "1 1 220px", minWidth: 0, font: "12px/1.6 ui-monospace, Menlo, monospace", overflowWrap: "anywhere" }}>{text}</code>
-      <Button size="small" tone="line" onClick={() => void navigator.clipboard.writeText(text).then(() => say(t("t.copied")), () => say(t("t.copyBlocked")))}>Copy</Button>
+      <Button size="small" tone="line" onClick={() => void navigator.clipboard.writeText(text).then(() => say(t("t.copied")), () => say(t("t.copyBlocked")))}>{st("machines.copy")}</Button>
     </div>
   );
 }

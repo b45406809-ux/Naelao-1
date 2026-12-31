@@ -1,6 +1,7 @@
 "use client";
 
 import { t, dateLocale } from "@/lib/i18n/translator";
+import { t as st } from "@/lib/i18n/screens/machines";
 import * as React from "react";
 import { API_URL, type SessionCredentials } from "@/lib/api";
 import { createTunnelEnrollment, listNamedTunnels, updateNamedTunnel, type NamedTunnel, type TunnelEnrollment } from "@/lib/api/businesses";
@@ -17,7 +18,6 @@ export function useMachines(spaceId: string, session: SessionCredentials, botId?
   return { ...load, data: load.data?.filter((machine) => forBot(machine, botId)) ?? null };
 }
 
-const refused = "Only an owner or admin can do this. If you are one, try again in a moment.";
 const folders = (machine: NamedTunnel) => [...new Set(machine.grants.flatMap((grant) => grant.roots.map((root) => root.path)))];
 
 /** The person's own computers: what is connected, what bots see there, and adding or disconnecting one. */
@@ -30,29 +30,29 @@ export function YourComputers({ spaceId, session, botId, short }: { spaceId: str
   const [viewing, setViewing] = React.useState<string | null>(null);
   if (!data) return error ? <Failed onRetry={() => void reload()}>{error}</Failed> : <Loading rows={2} />;
   const change = async (machine: NamedTunnel, action: "revoke" | "remove") => {
-    try { await updateNamedTunnel(spaceId, machine.machineId, action, session); } catch (cause) { throw new Error(plainError(cause, refused)); }
+    try { await updateNamedTunnel(spaceId, machine.machineId, action, session); } catch (cause) { throw new Error(plainError(cause, st("machines.ownerOnlyComputer"))); }
     await reload();
     say(action === "revoke" ? t("t.isDisconnected", { name: machine.name }) : t("t.isRemoved", { name: machine.name }));
   };
   return (
     <div className="n-stack">
-      {data.length === 0 ? (short || !canManage) && <Empty title="No computer connected">Bots can work in one folder of a computer you connect here.{!canManage && " Ask an owner or admin to add one."}</Empty> : (
+      {data.length === 0 ? (short || !canManage) && <Empty title={st("machines.noComputerTitle")}>{st("machines.noComputerText")}{!canManage && ` ${st("machines.askOwnerAdd")}`}</Empty> : (
         <Rows>{data.map((machine) => {
           const state = machineState(machine, now);
           const sees = screenGrant(machine, session.endUserId, botId);
-          const users = [...new Set(machine.grants.map((grant) => grant.projectId ? botById(grant.projectId)?.name : "All bots").filter(Boolean))].join(", ");
+          const users = [...new Set(machine.grants.map((grant) => grant.projectId ? botById(grant.projectId)?.name : st("machines.allBots")).filter(Boolean))].join(", ");
           const ends = Math.min(...machine.grants.map((grant) => grant.expiresAt));
           const paths = folders(machine).join(", ");
           const screenBot = sees?.projectId ?? botId;
           return (
             <React.Fragment key={machine.machineId}>
               <Row lead={<LetterAvatar name={machine.name} size={30} color={state === "online" ? undefined : "var(--slate)"} />} title={machine.name}
-                sub={<>{paths ? `Bots see ${paths} only` : "No folder is shared"}{!short && users ? `. For ${users}` : ""}{!short && state !== "online" && machine.heartbeatAt ? `. Last seen ${when(machine.heartbeatAt)}` : ""}{!short && Number.isFinite(ends) && state !== "disconnected" ? `. Access ends ${new Date(ends).toLocaleDateString(dateLocale())}` : ""}</>}>
-                <Pill tone={state === "online" ? "green" : undefined}>{state === "online" ? "Online" : state === "offline" ? "Offline" : "Disconnected"}</Pill>
-                {!short && sees && screenBot && state === "online" && viewing !== machine.machineId && <Button size="small" aria-label={`See screen of ${machine.name}`} onClick={() => setViewing(machine.machineId)}>See screen</Button>}
+                sub={<>{paths ? st("machines.botsSee", { paths }) : st("machines.noFolderShared")}{!short && users ? `. ${st("machines.forUsers", { users })}` : ""}{!short && state !== "online" && machine.heartbeatAt ? `. ${st("machines.lastSeen", { time: when(machine.heartbeatAt) })}` : ""}{!short && Number.isFinite(ends) && state !== "disconnected" ? `. ${st("machines.accessEnds", { date: new Date(ends).toLocaleDateString(dateLocale()) })}` : ""}</>}>
+                <Pill tone={state === "online" ? "green" : undefined}>{state === "online" ? st("machines.online") : state === "offline" ? st("machines.offline") : st("machines.disconnected")}</Pill>
+                {!short && sees && screenBot && state === "online" && viewing !== machine.machineId && <Button size="small" aria-label={st("machines.seeScreenOf", { name: machine.name })} onClick={() => setViewing(machine.machineId)}>{st("machines.seeScreen")}</Button>}
                 {!short && canManage && (state === "disconnected"
-                  ? <Button size="small" tone="line" aria-label={`Remove ${machine.name}`} onClick={() => void change(machine, "remove").catch((cause: unknown) => say(plainError(cause)))}>Remove</Button>
-                  : <Button size="small" tone="line" aria-label={`Disconnect ${machine.name}`} onClick={() => confirm({ title: `Disconnect ${machine.name}?`, text: "Bots working there stop. To use it again you add it again.", yes: "Disconnect", no: "Keep it", red: true, run: () => change(machine, "revoke") })}>Disconnect</Button>)}
+                  ? <Button size="small" tone="line" aria-label={st("machines.removeName", { name: machine.name })} onClick={() => void change(machine, "remove").catch((cause: unknown) => say(plainError(cause)))}>{st("machines.remove")}</Button>
+                  : <Button size="small" tone="line" aria-label={st("machines.disconnectName", { name: machine.name })} onClick={() => confirm({ title: st("machines.disconnectNameTitle", { name: machine.name }), text: st("machines.disconnectComputerText"), yes: st("machines.disconnect"), no: st("machines.keepIt"), red: true, run: () => change(machine, "revoke") })}>{st("machines.disconnect")}</Button>)}
               </Row>
               {viewing === machine.machineId && sees && screenBot && state === "online" && <div style={{ padding: "12px 0" }}><MachineScreen spaceId={spaceId} botId={screenBot} machineId={machine.machineId} name={machine.name} control={sees.screen === "control"} session={session} onClose={() => setViewing(null)} /></div>}
             </React.Fragment>
@@ -90,7 +90,7 @@ function AddComputer({ spaceId, session, botId, first, onAdded }: { spaceId: str
       setMade({ ticket, folder: path, screen });
       setName(""); setFolder(""); setScreen(false);
       void onAdded();
-    } catch (cause) { setError(plainError(cause, "The computer could not be added. Each name can be used once, and only an owner or admin can add one.")); }
+    } catch (cause) { setError(plainError(cause, st("machines.computerAddFailed"))); }
     finally { setBusy(false); }
   };
   const download = () => {
@@ -103,32 +103,33 @@ function AddComputer({ spaceId, session, botId, first, onAdded }: { spaceId: str
 
   if (made) {
     const over = made.ticket.expiresAt <= now;
+    const [runBefore, runAfter] = st("machines.stepRun", { variable: "\u0000" }).split("\u0000");
     return (
       <div className="n-stack" style={box}>
-        <strong>Connect {made.ticket.name}</strong>
-        {over ? <Note tone="warn">This file no longer works. Make a new one.</Note> : <>
-          <span>1. Save this file on that computer.</span>
-          <span><Button tone="line" icon="download" onClick={download}>Download the file</Button></span>
-          <span>2. In the same place, set a passphrase in <code>NAELAO_BRIDGE_KEY_PASSPHRASE</code> and run this.</span>
-          <CopyBox label="Connect command" text={connectCommand(API_URL, made.ticket, made.folder, made.screen)} />
-          <span className="n-small n-grey">Works once, until {new Date(made.ticket.expiresAt).toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" })}. Bots only see the folder you picked.</span>
-          <More title="First time on that computer"><span className="n-grey">It needs Node 22. Then install the Naelao program once.</span><CopyBox label="Install command" text="npm install -g @naelao/bridge" /></More></>}
-        <span><Button size="small" tone="soft" onClick={() => setMade(null)}>{over ? "Make a new one" : "Done"}</Button></span>
+        <strong>{st("machines.connectName", { name: made.ticket.name })}</strong>
+        {over ? <Note tone="warn">{st("machines.fileExpired")}</Note> : <>
+          <span>{st("machines.stepSave")}</span>
+          <span><Button tone="line" icon="download" onClick={download}>{st("machines.downloadFile")}</Button></span>
+          <span>{runBefore}<code>NAELAO_BRIDGE_KEY_PASSPHRASE</code>{runAfter}</span>
+          <CopyBox label={st("machines.connectCommand")} text={connectCommand(API_URL, made.ticket, made.folder, made.screen)} />
+          <span className="n-small n-grey">{st("machines.worksOnce", { time: new Date(made.ticket.expiresAt).toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" }) })}</span>
+          <More title={st("machines.firstTime")}><span className="n-grey">{st("machines.needsNode")}</span><CopyBox label={st("machines.installCommand")} text="npm install -g @naelao/bridge" /></More></>}
+        <span><Button size="small" tone="soft" onClick={() => setMade(null)}>{over ? st("machines.makeNewOne") : st("machines.done")}</Button></span>
       </div>
     );
   }
   return (
     <form className="n-stack" style={box} onSubmit={(event) => void add(event)}>
-      <span><strong>{first ? "Connect a computer" : "Connect another"}</strong><br /><span className="n-grey">Name it and pick the one folder your bots may use. You get a command to run on it.</span></span>
+      <span><strong>{first ? st("machines.connectComputer") : st("machines.connectAnotherComputer")}</strong><br /><span className="n-grey">{st("machines.nameAndPick")}</span></span>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(200px, 100%), 1fr))", gap: 12 }}>
-        <Field label="Name"><Input value={name} maxLength={63} placeholder="Office laptop" onChange={(event) => setName(event.target.value)} /></Field>
-        <Field label="Folder"><Input value={folder} maxLength={1024} placeholder="/Users/jo/Quotes" onChange={(event) => setFolder(event.target.value)} /></Field>
-        {!botId && <Field label="Bot that may use it"><BotSelect label="Bot that may use it" value={user} onChange={setPicked} /></Field>}
+        <Field label={st("machines.name")}><Input value={name} maxLength={63} placeholder={st("machines.officeLaptop")} onChange={(event) => setName(event.target.value)} /></Field>
+        <Field label={st("machines.folder")}><Input value={folder} maxLength={1024} placeholder="/Users/jo/Quotes" onChange={(event) => setFolder(event.target.value)} /></Field>
+        {!botId && <Field label={st("machines.botMayUse")}><BotSelect label={st("machines.botMayUse")} value={user} onChange={setPicked} /></Field>}
       </div>
-      <span className="n-line"><Switch on={screen} onChange={setScreen} label="Let me and this bot see the screen and use the mouse and keyboard" /><span>See the screen, use mouse and keyboard</span></span>
-      {level < 6 && <span className="n-small n-grey">This bot can read and change files there. To run programs too, its work level must be 6 in its settings.</span>}
+      <span className="n-line"><Switch on={screen} onChange={setScreen} label={st("machines.screenSwitch")} /><span>{st("machines.seeAndUse")}</span></span>
+      {level < 6 && <span className="n-small n-grey">{st("machines.workLevel")}</span>}
       {error && <Note tone="bad">{error}</Note>}
-      <span><Button type="submit" tone="dark" busy={busy} disabled={!name.trim() || !folder.trim()}>Get the command</Button></span>
+      <span><Button type="submit" tone="dark" busy={busy} disabled={!name.trim() || !folder.trim()}>{st("machines.getCommand")}</Button></span>
     </form>
   );
 }
