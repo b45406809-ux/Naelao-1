@@ -149,6 +149,19 @@ jobs:
             --command="SELECT account FROM sandbox_executions LIMIT 0" \
             --remote
 
+      # 11.G6: web push needs one key pair per environment. Made here once, piped straight to the Worker and
+      # never printed or stored elsewhere. An existing pair is kept, because browsers subscribe to it.
+      - name: Create staging web push keys if missing
+        if: env.TARGET == 'staging'
+        run: |
+          have="$(npx wrangler secret list --name naelao-notifications-staging)"
+          if printf '%s' "$have" | grep -q WEB_PUSH_VAPID_PRIVATE_KEY && printf '%s' "$have" | grep -q WEB_PUSH_VAPID_PUBLIC_KEY; then
+            echo "web push keys already set"; exit 0
+          fi
+          node -e 'const { createECDH } = require("node:crypto"); const k = createECDH("prime256v1"); k.generateKeys(); process.stdout.write(JSON.stringify({ WEB_PUSH_VAPID_PUBLIC_KEY: k.getPublicKey("base64url", "uncompressed"), WEB_PUSH_VAPID_PRIVATE_KEY: k.getPrivateKey("base64url") }))' \
+            | npx wrangler secret bulk --name naelao-notifications-staging > /dev/null
+          echo "web push keys created"
+
       # Owner-approved (2026-12-02): staging Workers get their keys from this repository's GitHub
       # secrets, so nobody pastes them by hand. Values go to wrangler on stdin and are never printed.
       # A GitHub secret that is not set is skipped. Never runs for production.
