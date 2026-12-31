@@ -270,6 +270,8 @@ export function useThreadStates(threads: ThreadSummary[]): (thread: ThreadSummar
   return React.useCallback((thread) => {
     if (!thread.session_id) return "empty";
     if (approvals.some((item) => item.session_id === thread.session_id)) return "you";
+    // The open chat knows its own run at once; the cached answer may be from before it started.
+    if (Object.values(liveRuns).some((run) => run.running && run.threadId === thread.id)) return "running";
     return known.get(thread.session_id)?.state ?? "done";
-  }, [approvals]);
+  }, [approvals, liveRuns]);
 }
