@@ -1,11 +1,12 @@
 // D05.M2.5 / 11.G2: what agent session DOs remember about one person (Memory OS notes, facts, summaries, wiki and
-// their vectors), for data export and account erasure. `POST /internal/session-memory` finds the DOs; each DO
+// their vectors), and their chat transcripts and run history, for data export and account erasure. `POST /internal/session-memory` finds the DOs; each DO
 // answers on the same path through `handleSessionMemory`. Both are signed, internal calls only.
 import { getDOName } from "@naelao/crypto";
 import { actorAddress } from "@naelao/agent-sdk";
 import { mintInternalToken, signInternalRequest, verifyInternalRequest } from "@naelao/http";
 import { traced } from "@naelao/tracing";
 import type { Hono } from "hono";
+import { transcripts } from "./session-memory-transcripts.js";
 
 const PATH = "/internal/session-memory";
 const LIMIT = 5000;
@@ -34,7 +35,7 @@ export async function handleSessionMemory(sql: Sql, env: StoreEnv, request: Requ
   const legacy = body.own === true && present.has("agent_memory");
 
   if (body.action === "export") {
-    const out: Record<string, unknown[]> = {};
+    const out: Record<string, unknown[]> = transcripts(sql, present, "export", body.userId as string, body.runs === true, LIMIT);
     for (const [key, table] of tables) {
       const rows = sql.exec(`SELECT * FROM ${table} WHERE ${where} LIMIT ${LIMIT}`, body.userId).toArray();
       if (rows.length) out[key] = rows;
@@ -51,6 +52,7 @@ export async function handleSessionMemory(sql: Sql, env: StoreEnv, request: Requ
   }
   for (const [, table] of tables) sql.exec(`DELETE FROM ${table} WHERE ${where}`, body.userId);
   if (legacy) sql.exec("DELETE FROM agent_memory");
+  transcripts(sql, present, "erase", body.userId as string, body.runs === true, LIMIT);
   return Response.json({});
 }
 
@@ -59,7 +61,8 @@ interface RouteEnv {
   NAELAO_AGENT_DO: { idFromName(name: string): unknown; get(id: never): { fetch(request: Request): Promise<Response> } };
   SCRIPTS_R2?: R2Bucket;
 }
-interface Target { source: string; name: string; own: boolean }
+/** `runs`: every transcript in the DO is the person's (default: `own` for chats and their private space). */
+interface Target { source: string; name: string; own: boolean; runs?: boolean }
 
 const list = (value: unknown) => Array.isArray(value) ? value : [];
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 256;
@@ -79,7 +82,9 @@ async function targets(env: RouteEnv, body: Record<string, unknown>): Promise<Ta
   for (const id of ["naelao-agent", ...agents]) out.push({ source: `bot:${id}`, name: await agent(`${spaceId}:${id}`), own: false });
   out.push({ source: "space", name: actorAddress({ scope: "SPACE_WIDE", spaceId }), own: false });
   for (const project of list(body.projects) as Array<{ id?: unknown; own?: unknown }>) {
-    if (text(project?.id)) out.push({ source: `project:${project.id}`, name: actorAddress({ scope: "PROJECT_BOUND", spaceId, projectId: project.id }), own: project.own === true });
+    if (text(project?.id)) out.push({ source: `project:${project.id}`, name: actorAddress({ scope: "PROJECT_BOUND", spaceId, projectId: project.id }), own: project.own === true,
+      // Others may have run in an owned bot that has members; only erasure is told the bot is theirs alone.
+      runs: project.own === true && body.action === "erase" });
   }
   out.push({ source: "personal", name: actorAddress({ scope: "USER_PRIVATE", spaceId, userId }), own: true });
   return out;
@@ -96,7 +101,7 @@ export function registerSessionMemoryRoutes<E extends RouteEnv>(app: Hono<{ Bind
       const stub = env.NAELAO_AGENT_DO.get(env.NAELAO_AGENT_DO.idFromName(target.name) as never);
       const response = await traced(stub).fetch(await signInternalRequest(new Request(`http://agent-do${PATH}`, {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
-        body: JSON.stringify({ tenantId, userId: body.userId, action: body.action, own: target.own }),
+        body: JSON.stringify({ tenantId, userId: body.userId, action: body.action, own: target.own, runs: target.runs ?? target.own }),
       }), env.PLATFORM_SECRET));
       if (!response.ok) throw new Error(`session_memory_${response.status}`);
       const found = await response.json() as Record<string, unknown>;
