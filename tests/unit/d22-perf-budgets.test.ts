@@ -36,13 +36,11 @@ describe("D22.W13 performance budgets", () => {
     expect(routeFirstLoadBytes(join(SHELL, "no-such-build-dir"))).toBeNull();
   });
 
-  it("holds a route already over budget to its recorded ceiling, so it cannot grow", () => {
+  it("excuses no route: the main signed-in one is held to the same 200 KB", () => {
     const route = "/p/[slug]/(shell)/[[...path]]/page";
-    const ceiling = KNOWN_OVER_BUDGET[route]!;
-    expect(ceiling).toBeGreaterThan(ROUTE_JS_BUDGET_GZ_BYTES);
-    expect(evaluateRouteBudgets([{ route, bytes: ceiling }])).toEqual([]);
-    expect(evaluateRouteBudgets([{ route, bytes: ceiling + 1 }])).toEqual([{ route, bytes: ceiling + 1, budget: ceiling }]);
-    expect(Object.keys(KNOWN_OVER_BUDGET)).toEqual([route]);
+    expect(KNOWN_OVER_BUDGET).toEqual({});
+    expect(evaluateRouteBudgets([{ route, bytes: ROUTE_JS_BUDGET_GZ_BYTES }])).toEqual([]);
+    expect(evaluateRouteBudgets([{ route, bytes: ROUTE_JS_BUDGET_GZ_BYTES + 1 }])).toHaveLength(1);
   });
 
   it("does not pass a build it could not read", () => {

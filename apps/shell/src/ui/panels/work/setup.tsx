@@ -9,7 +9,7 @@ import { onboardingStepsFromAccount, summarizeOnboarding, type OnboardingStep } 
 import { Icon } from "../../icons";
 import { roleAtLeast } from "@/lib/roles";
 import { Bar, Button, Note, PanelHead, Row, Rows, plainError, useLoad } from "../../kit";
-import { opening } from "../../shell/Session";
+import { opening } from "../../shell/session-common";
 import { useShell } from "../../shell/ShellData";
 import { STARTERS, starterBots, starterTitle, watchFirstSuccess, type Starter } from "./starters";
 

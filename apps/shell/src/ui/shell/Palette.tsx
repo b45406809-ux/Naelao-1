@@ -6,7 +6,7 @@ import { composing } from "../chat/cards";
 import { BotTile, ProjectTile } from "../avatar";
 import { Icon } from "../icons";
 import { HASH_SESSIONS } from "../sessions";
-import { opening, sessionName, threadPath } from "./Session";
+import { opening, sessionName, threadPath } from "./session-common";
 import { useShell } from "./ShellData";
 
 interface Item { key: string; lead: React.ReactNode; title: string; sub?: string; end?: React.ReactNode; run: () => void }

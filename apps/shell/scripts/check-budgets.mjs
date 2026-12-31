@@ -15,10 +15,9 @@ const TIMING_METRICS = new Set([
   "interactive", "first-contentful-paint", "largest-contentful-paint", "total-blocking-time", "cumulative-layout-shift",
 ]);
 
-// Ruling (2026-12-31, D22.W13): the main signed-in route was about 308 KB when the budget was first enforced. It is held
-// at this ceiling so it cannot grow; the 200 KB target stays open. Lower it as panels are loaded on demand, and delete
-// the entry once the route fits. Never raise it or add a route without recording why.
-export const KNOWN_OVER_BUDGET = { "/p/[slug]/(shell)/[[...path]]/page": 312 * 1024 };
+// Routes excused from the target, each with its own ceiling. None: the main signed-in route fits since the chat and its
+// pages load on demand (2026-12-31, D22.W13). Never add one without recording why.
+export const KNOWN_OVER_BUDGET = {};
 
 // routes: [{ route, bytes }] where bytes is the gzipped first-load JS for that route.
 export function evaluateRouteBudgets(routes, budget = ROUTE_JS_BUDGET_GZ_BYTES) {

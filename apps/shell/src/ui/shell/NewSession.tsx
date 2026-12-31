@@ -12,7 +12,7 @@ import { Icon } from "../icons";
 import { IconButton, useDismiss, useFeedback, useIsPhone } from "../kit";
 import { Starters } from "../panels/work/setup";
 import { ConfirmEmail } from "./NoSpace";
-import { opening, sessionName, threadPath } from "./Session";
+import { opening, sessionName, threadPath } from "./session-common";
 import { useShell } from "./ShellData";
 
 export function NewSession() {

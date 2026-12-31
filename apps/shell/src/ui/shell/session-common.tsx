@@ -1,0 +1,31 @@
+"use client";
+
+// What the sidebar and the shell need of a session without loading the chat: names, addresses and placeholders.
+
+import type { ThreadSummary } from "@/lib/api";
+import { Button, Empty, Loading } from "../kit";
+import { hashSession } from "../sessions";
+import { useShell } from "./ShellData";
+
+/** The everyday chat with the Space bot, kept as one session. */
+export const TODAY = "Today";
+export const isHash = (thread: ThreadSummary) => /^#[a-z]+$/.test(thread.title ?? "");
+export const sessionName = (thread: ThreadSummary) => thread.title?.trim() || "New session";
+export const threadPath = (thread: ThreadSummary, spaceBotId?: string | null) => {
+  if (thread.project_id && thread.project_id === spaceBotId) {
+    const hash = isHash(thread) ? hashSession(thread.title!.slice(1)) : undefined;
+    return hash ? hash.path : thread.title === TODAY ? "tickets" : `tickets/${thread.id}`;
+  }
+  return thread.project_id ? `bots/${thread.project_id}/chats/${thread.id}` : `threads/${thread.id}`;
+};
+
+/** Words typed on the new session page, sent once the session is open. */
+export const opening = new Map<string, { text: string; files?: File[] }>();
+
+export function SessionSkeleton() {
+  return <><div className="n-top" /><div className="n-canvas show-canvas" style={{ gridTemplateColumns: "minmax(0,1fr) minmax(0,392px)" }}><div className="n-panel"><div className="n-panel-body"><Loading rows={4} /></div></div><div className="n-panel chat"><div className="n-panel-body"><Loading rows={2} /></div></div></div></>;
+}
+export function Shut({ title, children }: { title: string; children?: React.ReactNode }) {
+  const { go } = useShell();
+  return <div className="n-page" style={{ minHeight: "100%" }}><div className="n-page-card"><Empty title={title}>{children}<Button tone="dark" onClick={() => go("")}>Go home</Button></Empty></div></div>;
+}

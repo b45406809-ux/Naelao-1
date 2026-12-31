@@ -8,15 +8,24 @@ import { useProductAuth, useSessionCredentials } from "@/lib/auth-provider";
 import { PresentationProfileProvider } from "@/lib/presentation-profile";
 import { useProduct } from "@/lib/product-context";
 import { LogoTile } from "../avatar";
-import { Button, FeedbackProvider } from "../kit";
+import { Button, FeedbackProvider, Loading } from "../kit";
 import { parseRoute } from "../sessions";
 import { useThemeMode } from "../theme";
-import { NewSession } from "./NewSession";
 import { NoSpace } from "./NoSpace";
-import { Palette } from "./Palette";
-import { BotSession, ProjectSession, SessionSkeleton, Shut, ThreadByAddress, threadPath } from "./Session";
+import { SessionSkeleton, Shut, threadPath } from "./session-common";
 import { ShellDataProvider, useShell } from "./ShellData";
 import { Sidebar } from "./Sidebar";
+
+// The chat and its pages are the bulk of the code, so they load beside the sidebar instead of before it. They are asked
+// for as soon as this file runs, so they are normally here by the time the Spaces have loaded.
+const loadSession = () => import("./Session");
+const loadNewSession = () => import("./NewSession");
+if (typeof window !== "undefined") { void loadSession().catch(() => {}); void loadNewSession().catch(() => {}); }
+const BotSession = React.lazy(() => loadSession().then((m) => ({ default: m.BotSession })));
+const ProjectSession = React.lazy(() => loadSession().then((m) => ({ default: m.ProjectSession })));
+const ThreadByAddress = React.lazy(() => loadSession().then((m) => ({ default: m.ThreadByAddress })));
+const NewSession = React.lazy(() => loadNewSession().then((m) => ({ default: m.NewSession })));
+const Palette = React.lazy(() => import("./Palette").then((m) => ({ default: m.Palette })));
 
 export function Shell() {
   useThemeMode();
@@ -70,8 +79,8 @@ function App() {
   return (
     <div className={`n-app ${view.kind === "home" ? "n-on-home" : "n-on-session"}`} id="app">
       <Sidebar collapsed={collapsed} onCollapse={(next) => { setCollapsed(next); try { window.localStorage.setItem(foldKey, String(next)); } catch { /* this page only */ } }} onSearch={() => setSearching(true)} />
-      <main className="n-main" id="main"><Cookies /><Screen /></main>
-      {searching && <Palette onClose={() => setSearching(false)} />}
+      <main className="n-main" id="main"><Cookies /><React.Suspense fallback={view.kind === "home" || view.kind === "new" ? <div className="n-page"><Loading rows={4} /></div> : <SessionSkeleton />}><Screen /></React.Suspense></main>
+      {searching && <React.Suspense fallback={null}><Palette onClose={() => setSearching(false)} /></React.Suspense>}
     </div>);
 }
 
