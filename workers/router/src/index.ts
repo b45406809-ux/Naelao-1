@@ -2326,6 +2326,7 @@ const proxyBilling = async (c: { env: Env; get: (k: "claims") => NaelaoJwtClaims
     : new Response(JSON.stringify({ error_code: "billing_unavailable", message: "Billing worker not configured" }), { status: 503, headers: { "content-type": "application/json" } });
 api.all("/billing/subscription", proxyBilling);
 api.all("/billing/checkout", proxyBilling);
+api.all("/billing/topup", proxyBilling);
 api.all("/billing/portal", proxyBilling);
 api.all("/billing/dunning-notifications", proxyBilling);
 api.all("/billing/notification-deliveries", proxyBilling);

@@ -3,7 +3,7 @@
 import { t as st } from "@/lib/i18n/screens/panels-b";
 import { t } from "@/lib/i18n/translator";
 import * as React from "react";
-import { getBillingInvoices, getBillingModelCatalog, getBillingPlans, getBillingUsageAlerts, getProductUserBillingStatus, openBillingPortal, openCustomerPortal, startCustomerCheckout, startPlanCheckout, USAGE_ALERT_THRESHOLDS, type PaidTier, type PurchaseHistory, type UsageAlertMetric } from "@/lib/api";
+import { getBillingInvoices, getBillingModelCatalog, getBillingPlans, getBillingUsageAlerts, getProductUserBillingStatus, openBillingPortal, openCustomerPortal, startCustomerCheckout, startPlanCheckout, startTopupCheckout, USAGE_ALERT_THRESHOLDS, type PaidTier, type PurchaseHistory, type UsageAlertMetric } from "@/lib/api";
 import { modelLabel } from "@/lib/model-label";
 import { changePlan, getSpacePlan, quotePlanChangeRequest, saveAlertThresholds, type SpacePlanResponse } from "@/lib/plan-api";
 import { formatCount, formatDate, formatUsd, planLetter, type PlanOfferDto, type PlanQuoteDto } from "@/lib/plan-format";
@@ -51,12 +51,12 @@ function Payments({ session, help }: Pick<PanelProps, "session"> & { help: strin
     try {
       const plans = await getBillingPlans(session);
       const invoices = await getBillingInvoices(session).then((list) => list.data.map((row) => ({ ...row, at: row.paid_at }))).catch((cause) => { if (refused(cause)) return []; throw cause; });
-      return { team: true, on: plans.payments_enabled === true, invoices };
+      return { team: true, on: plans.payments_enabled === true, topups: plans.topups ?? [], invoices };
     } catch (cause) {
       if (!refused(cause)) throw cause;
       const own = await getProductUserBillingStatus(rootId, session).catch(() => null) as PurchaseHistory | null;
       // A person's sign-in can't ask whether payments are on; the first try says so.
-      return { team: false, on: true, invoices: (own?.purchase_history?.purchases ?? []).map((row) => ({ ...row, at: row.purchased_at })) };
+      return { team: false, on: true, topups: [], invoices: (own?.purchase_history?.purchases ?? []).map((row) => ({ ...row, at: row.purchased_at })) };
     }
   }, [rootId]);
   if (error) return <Failed onRetry={() => void reload()}>{st("panelsB.plan.payFail")}</Failed>;
@@ -74,6 +74,7 @@ function Payments({ session, help }: Pick<PanelProps, "session"> & { help: strin
         <Button tone="line" busy={busy === "growth"} disabled={busy !== ""} onClick={() => buy("growth")}>{st("panelsB.plan.getGrowth")}</Button>
         <Button tone="line" busy={busy === "business"} disabled={busy !== ""} onClick={() => buy("business")}>{st("panelsB.plan.getBusiness")}</Button>
         <Button tone="line" busy={busy === "card"} disabled={busy !== ""} onClick={() => void go("card", () => data.team ? openBillingPortal(session) : openCustomerPortal(rootId, session))}>{st("panelsB.plan.card")}</Button>
+        {data.topups.map((pack) => <Button key={pack.credits} tone="line" busy={busy === `credits-${pack.credits}`} disabled={busy !== ""} onClick={() => void go(`credits-${pack.credits}`, () => startTopupCheckout(session, pack.credits, window.location.href))}>{st("panelsB.plan.buyCredits", { count: formatCount(pack.credits), price: formatUsd(pack.usd) })}</Button>)}
       </div> : <Note>{st("panelsB.plan.paymentsOff")}</Note>}
       {said ? <Note tone="warn">{said}</Note> : null}
       {data.invoices.length ? <Table head={[st("panelsB.plan.paidOn"), st("panelsB.plan.colPlan"), st("panelsB.plan.amount")]} rows={data.invoices.map((row) => [formatDate(row.at), row.plan_tier.replace(/^./, (letter) => letter.toUpperCase()), `${(row.amount_cents / 100).toFixed(2)} ${row.currency}`])} /> : <p className="n-grey">{st("panelsB.plan.noInvoices")}</p>}

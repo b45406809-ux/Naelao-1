@@ -42,6 +42,12 @@ export async function resolveWhop(env, fetcher = fetch) {
     } else notes.push(`${name}: looks like a plan id`);
     secrets[name] = id; secrets[customer] = id;
   }
+  // Credit top-up packs: plan ids only, no lookup.
+  for (const credits of [1000, 5000, 20000]) {
+    const name = `WHOP_TOPUP_${credits}_PLAN_ID`;
+    if (/^plan_[A-Za-z0-9]+$/.test(value(name))) secrets[name] = value(name);
+    else if (value(name)) notes.push(`${name}: not a plan_ id`);
+  }
   return { secrets, notes };
 }
 

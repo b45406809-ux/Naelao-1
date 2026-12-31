@@ -1,5 +1,6 @@
 // G-D04: Quota checking and enforcement using CF KV as cache with D1 fallback
 import { MICROS_PER_CREDIT, planCreditAllowanceMicros } from "@naelao/billing-core";
+import { topupAllowanceMicros } from "./credit-topups.js";
 import { getPlanLimits } from "@naelao/entitlements";
 import type { PlanTier } from "@naelao/types";
 
@@ -70,6 +71,19 @@ export const PLAN_LIMITS: Record<string, QuotaLimits> = {
 export function planQuotaLimits(planTier: string, creditLimits: boolean): QuotaLimits {
   const limits = PLAN_LIMITS[planTier] ?? PLAN_LIMITS.free!;
   return creditLimits ? { ...limits, monthlyCreditMicros: planCreditAllowanceMicros(planTier) } : limits;
+}
+
+/** Plan limits with the credits an org bought added. A product's signed-up person spends only the plan's. */
+export async function creditLimitsFor(db: D1Database, orgId: string, planTier: string, creditLimits: boolean, scope?: QuotaScope): Promise<QuotaLimits> {
+  const limits = planQuotaLimits(planTier, creditLimits);
+  if (limits.monthlyCreditMicros === undefined || (scope && "person" in scope)) return limits;
+  const filter = scopeFilter(orgId, scope);
+  const bought = await topupAllowanceMicros(db, orgId, limits.monthlyCreditMicros, async (month) => {
+    const row = await db.prepare(`SELECT COALESCE(SUM(COALESCE(charge_micros,quantity*${UNPRICED_TOKEN_MICROS})),0) AS used FROM usage_events WHERE org_id=?${filter.sql} AND ${LLM_PLAN_USAGE_PREDICATE} AND substr(recorded_at,1,7)=?`)
+      .bind(orgId, ...filter.bindings, month).first<{ used: number }>();
+    return row?.used ?? 0;
+  });
+  return { ...limits, monthlyCreditMicros: limits.monthlyCreditMicros + bought };
 }
 
 /** Price assumed for a token that has no price yet: 1 micro-USD (US$1 per million), above the included models. */
@@ -506,7 +520,7 @@ export async function checkWindowedQuota(
   if (creditLimits && metric === "llm_tokens") {
     // Credits, not tokens: `current` and `limit` are whole credits for the month.
     const current = Math.ceil((await getPlanCreditUse(db, orgId)).usedMicros / MICROS_PER_CREDIT);
-    const limit = planCreditAllowanceMicros(planTier) / MICROS_PER_CREDIT;
+    const limit = Math.floor((await creditLimitsFor(db, orgId, planTier, true)).monthlyCreditMicros! / MICROS_PER_CREDIT);
     if (current >= limit) return { allowed: allowOverage, current, limit, window: "month", ...(allowOverage ? { overage: true } : {}) };
     return { allowed: true, current, limit, window: "month" };
   }

@@ -4576,8 +4576,9 @@ markup of 2026-11-30)
   price counts as US$1 per million. *Tests*: exact boundary; a large count of cheap tokens is admitted; only this
   month's plan-paid use counts.
 - **D10.M11.3 Top-ups** — 1,000 for $12, 5,000 for $55, 20,000 for $200, valid 12 months, spent after the plan's
-  credits. Not built: needs a one-time Whop plan per pack, the payment webhook grant and the draw order
-  (D10.M6.2).
+  credits. Built: `POST /billing/topup`, the grant from Whop's signed payment event, and the draw
+  (`credit-topups.ts`). A pack is offered only when its one-time Whop plan id (`WHOP_TOPUP_<credits>_PLAN_ID`) is
+  set; none are yet. A product's signed-up people do not spend them. Refunds do not yet remove credits.
 - **D10.M11.4 Template sales** — bought separately from the subscription: free, a one-time license ($49 to $499,
   built) or a monthly add-on (not built). Naelao keeps 10%; the seller's payment fees come out of the seller's
   share. Seller payouts are not built.
