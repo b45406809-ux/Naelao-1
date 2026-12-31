@@ -88,6 +88,7 @@ import { runStateDeltaFixture, validateStateDeltaSuite, type StateDeltaSuite, ty
 import type { WorkerLoaderBinding } from "../../agents/src/script-engine/code-runner.js";
 import { registerGraduationRoutes } from "./routes/graduation.js";
 import { checkpointRecentAuditDays } from "./audit-chain.js";
+import { pruneAuditLog } from "./audit-retention.js";
 import { recordAudit, scheduledJobGoalWarnings, airGappedOnlyFromConfig, applyDurableObjectJurisdiction, certifyArtifact, evaluateBlueprintSecurity, sanitizeAndScrubBlueprint, verifyArtifactCertificate, type ConformanceSuite, type ConformanceCertificate } from "@naelao/security";
 import { parseScheduledJobGrantConfig, parseScheduledJobRulesV1, validateScheduledJobGrantConfig } from "@naelao/security";
 import { decodeExtensionPublisherPublicKey, extensionPublisherKeyId, extensionPublisherSigningPayload, verifyExtensionPublisherRelease,
@@ -197,6 +198,9 @@ export interface Env {
   DYNAMIC_PAGE_HOST_SUFFIX?: string;
   NAELAO_CONFIG_KV: KVNamespace;
   EXPORTS_BUCKET: R2Bucket;
+  AUDIT_CHAIN_R2?: R2Bucket;
+  /** P30.10: "true" removes bot actions past the plan's period. Off everywhere until the owner says. */
+  AUDIT_RETENTION_ENABLED?: string;
   /** F-39: agent workspace bucket (read-only file viewer). Optional so tests/dev without R2 degrade. */
   SCRIPTS_R2?: R2Bucket;
   /** Knowledge-owned source/chunk objects captured only through the owner archive flow. */
@@ -13441,7 +13445,7 @@ export default traceHandlers({
     }
   },
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
-    try { await checkpointRecentAuditDays(env, _controller.scheduledTime); }
+    try { await checkpointRecentAuditDays(env, _controller.scheduledTime); await pruneAuditLog(env, _controller.scheduledTime); }
     catch (error) { console.error("[audit-chain]", error instanceof Error ? error.message : String(error)); }
     if (env.ENVIRONMENT === "staging" && env.QA_SEED_RUN_REQUEST) {
       try { await runPrivateStagingSeedSmoke(env, _controller.scheduledTime); }

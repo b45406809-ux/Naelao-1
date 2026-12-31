@@ -41,6 +41,13 @@ async function daysOf(bucket: R2Bucket, prefix: string): Promise<string[]> {
 
 const read = async (bucket: R2Bucket, key: string) => (await bucket.get(key))?.json<Checkpoint>();
 
+const prunedKey = (tenantId: string, spaceId: string) => `audit-pruned/${prefixOf(tenantId, spaceId)}mark`;
+
+/** Days before this one have had entries removed by retention, so their digest is no longer expected to match. */
+export async function markAuditPruned(env: AuditChainEnv, tenantId: string, spaceId: string, before: string): Promise<void> {
+  await env.AUDIT_CHAIN_R2?.put(prunedKey(tenantId, spaceId), JSON.stringify({ before }));
+}
+
 /** Writes the checkpoints for one finished day (UTC). A day already checkpointed is left as it is. */
 export async function checkpointAuditDay(env: AuditChainEnv, day: string): Promise<number> {
   const bucket = env.AUDIT_CHAIN_R2;
@@ -72,12 +79,13 @@ export async function checkAuditChain(env: AuditChainEnv, tenantId: string, spac
   const prefix = prefixOf(tenantId, spaceId);
   let previous: string | undefined;
   let checked = 0;
+  const pruned = (await (await bucket.get(prunedKey(tenantId, spaceId)))?.json<{ before: string }>())?.before ?? "";
   for (const day of await daysOf(bucket, prefix)) {
     const stored = await read(bucket, `${prefix}${day}.json`);
     const { results } = await env.PLATFORM_DB.prepare(`SELECT ${COLUMNS}, ${SPACE} AS space_id FROM audit_log
       WHERE created_at >= ? AND created_at < ? AND COALESCE(tenant_id, '') = ? AND ${SPACE} = ?`)
       .bind(day, nextDay(day), tenantId, spaceId).all<Row>();
-    if (!stored || (previous !== undefined && stored.previous !== previous) || await digestOf(results ?? [], stored.previous) !== stored.digest)
+    if (!stored || (previous !== undefined && stored.previous !== previous) || (day >= pruned && await digestOf(results ?? [], stored.previous) !== stored.digest))
       return { checked, brokenDay: day };
     previous = stored.digest;
     checked += 1;

@@ -217,6 +217,7 @@ import { createTracer, currentTraceId, traced, traceClass, currentTrace } from "
 import { emitWorkflowReceiptCard, resolveOperatingMode, SystemOneDecisionClient, decisionTokenBound, verifyCapabilityGrant, validateExtensionManifest, validateWidgetHostEvent, validateExtensionWidgetView, type WidgetHostEvent, type ExtensionWidgetView } from "@naelao/agent-sdk";
 import { scrubSecrets, secretValuesOf } from "@naelao/security";
 import { actionAuditWriter } from "../script-engine/action-audit.js";
+import { RUN_RECORD_DAYS, spaceRetentionPlan } from "@naelao/billing-core";
 import { applyDurableObjectJurisdiction, issueDelegationClaim, verifyDelegationClaim, readSpaceEgressPolicy } from "@naelao/security";
 import { routeMentionsWithSentry } from "../script-engine/mention-router.js";
 import { GatewayReasoner, OpenRouterEmbedder } from "../script-engine/reasoner.js";
@@ -1337,6 +1338,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       try { this.ctx.storage.sql.exec(`ALTER TABLE run_traces ADD COLUMN ${name} ${type}`); } catch { /* exists */ }
     }
 
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS record_retention (id INTEGER PRIMARY KEY CHECK (id = 1), days INTEGER NOT NULL)");
+
     // 11.G2: who asked for the run, so a shared DO can export and erase one person's finished runs. Older rows stay NULL.
     try { this.ctx.storage.sql.exec(`ALTER TABLE run_traces ADD COLUMN user_id TEXT`); } catch { /* exists */ }
 
@@ -2374,6 +2377,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     env.consumePlannerExcerptBudget = createPlannerExcerptBudget();
     // P30.04: what the Bot sends, pays, changes or deletes goes into the audit log.
     if (this.env.PLATFORM_DB) env.auditAction = actionAuditWriter(this.env.PLATFORM_DB);
+    if (this.env.PLATFORM_DB && this.env.RUN_LOG_RETENTION_ENABLED === "true") await this.noteRecordRetention(this.env.PLATFORM_DB, tenantId, spaceId);
     if (userId && callerRole && !airGappedOnly) {
       env.spaceCoordinationContext = async () => {
         try {
@@ -7798,7 +7802,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const none = { walDeleted: 0, tracesDeleted: 0, checkpointsCleared: 0 };
     if (this.env.RUN_LOG_RETENTION_ENABLED !== "true") return none;
     try {
-      const cutoff = now - NaelaoAgentDO.RUN_LOG_RETENTION_MS;
+      // P30.10: by plan once a run has noted it; until then the previous flat 90 days.
+      const noted = this.ctx.storage.sql.exec("SELECT days FROM record_retention LIMIT 1").toArray()[0] as { days: number } | undefined;
+      const cutoff = now - (noted ? noted.days * 24 * 60 * 60 * 1000 : NaelaoAgentDO.RUN_LOG_RETENTION_MS);
       const batch = NaelaoAgentDO.RUN_LOG_RETENTION_BATCH;
       // A run is active while its run_state row has no terminal_json (the same marker the cancel
       // path uses) or its agent_runs row is in any non-terminal status.
@@ -12595,6 +12601,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       sql.exec(`DELETE FROM run_stream WHERE ts < ?`, before);
     }
     return Response.json({ ...found, deleted: body?.apply === true });
+  }
+
+  private async noteRecordRetention(db: D1Database, tenantId: string, spaceId: string): Promise<void> {
+    try {
+      const days = RUN_RECORD_DAYS[await spaceRetentionPlan(db, tenantId, spaceId)];
+      this.ctx.storage.sql.exec("INSERT OR REPLACE INTO record_retention (id, days) VALUES (1, ?)", days);
+    } catch { /* an unreadable plan leaves the longer default */ }
   }
 
   private nextTraceSeq(runId: string): number {
