@@ -49,11 +49,24 @@ jobs:
               return source if isinstance(source, dict) else {}
           events = query("run_trace_steps")
           print("run_trace_steps events", len(events))
+          import re
+          def safe(detail):
+              # Only fixed codes: a leading snake_case code, or a loop verdict. Never free text.
+              found = re.match(r"(system_one:[a-z_]+|[a-z]+(?:_[a-z]+)+)", str(detail or ""))
+              return found.group(1) if found else ("(text %d chars)" % len(str(detail)) if detail else "")
+          seen = set()
           for event in events:
               data = body(event)
-              if not data.get("steps"): continue
-              for step in data["steps"]:
-                  print(str(data.get("runId", ""))[:8], step.get("seq"), step.get("phase"), step.get("name", ""), step.get("ok", ""), step.get("tokens", ""), step.get("ms", ""))
+              steps = data.get("steps")
+              if not steps: continue
+              run = str(data.get("runId", ""))[:8]
+              key = (run, steps[0].get("seq"), steps[-1].get("seq"), len(steps))
+              if key in seen: continue
+              seen.add(key)
+              print("== run", run, "steps", len(steps), "first", steps[0].get("seq"), "last", steps[-1].get("seq"))
+              for step in steps:
+                  keys = step.get("arg_keys") or []
+                  print(run, step.get("seq"), step.get("phase"), step.get("name", ""), step.get("ok", ""), step.get("tokens", ""), step.get("ms", ""), ",".join(k for k in keys if re.fullmatch(r"[A-Za-z_]{1,30}", str(k))), safe(step.get("detail")))
           names = collections.Counter()
           for event in query('"event"'):
               data = body(event)
