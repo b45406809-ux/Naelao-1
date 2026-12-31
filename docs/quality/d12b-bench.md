@@ -16,3 +16,9 @@ chains.
 Ruling: a third answer within a minute of our reply, in one thread in a day, stops the bot waking for it (the mail is
 still stored) — a machine that sends no auto-reply headers is otherwise answered forever — cost if wrong: a person who
 answers three times in under a minute each gets no bot reply in that thread until the next day.
+
+## B13 placement on staging (2026-12-31)
+
+One test email from the bot mail path to each of 8 Gmail inboxes the owner controls. The owner reports none in spam
+(8 of 8 inbox; target at least 90%). Limits: 8 of the 10 seeds asked for, Gmail only (no Outlook or Yahoo), one short
+message each.
