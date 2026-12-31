@@ -157,6 +157,13 @@ a customer's new business only after the customer says yes, and Connect X, one c
 account per business that one Bot publishes to. It adds no leaf to the wave counts, does not change
 the Part 12 wave order and authorizes no code, account, spend, outward post, flag or deploy yet.
 
+#### Shared Spaces and connected accounts (owner direction 2026-12-31)
+
+Part 28 records that each person in a Space has their own Space bot with the owner's bot leading, one
+Space-wide board with permissions, and several connected accounts per app. It wins over older text that
+says a Space has one Space bot. It adds no leaf to the wave counts; only its privacy fix (P28.13) is
+ordered to be built now.
+
 #### Browser approval and delegated-worker resume (owner direction 2026-12-20)
 
 A delegated browser worker that needs a person's approval must put that approval where the person
@@ -1167,7 +1174,7 @@ D02.M4 UI
 | CRUD | `index.ts` `GET/POST /spaces/:id/projects` (`:7349`, `:7395`, POST min role `member`), `GET/PATCH/DELETE /spaces/:id/projects/:pid` (`:7923`, `:7938`, `:7967`); `SpaceDO.createProject` (`:9831`), `updateProject` (`:10654`) | PATCH has no `methodMinRole` entry → defaults to `admin` for product users (`space-auth.ts` "default: admin"); DELETE is `admin` (`:7966`). **A bot owner who is a plain member cannot edit or delete their own bot** (verify with test A-D03-M1.3-1). |
 | Ownership model | `projects.created_by`, `projects.visibility` (`public` default), `project_members(project_id,user_id,role,assistant_mode)` with creator inserted as `owner` (`SpaceDO.ts:~10115`); routes `/projects/:pid/members` (`:7469–7495`) | Contradicts decision 2. `projectRoleLabel` shows Owner/Manager/Collaborator. |
 | Kinds & templates | `packages/agent-sdk/src/project-kinds.ts` (re-export of `canvas-runtime.ts`), `ProjectKind = DualPane | CanvasFirst | HeadlessPipeline | TerminalFirst`, `ProjectMode`, `template_mode`, `lifecycle finite|continuous`, `execution_ceiling 1..6`; `/project-templates/:id/stamp` | |
-| Space bot | `projects.role='space'` singleton, protected from archive/private (`updateProject`) | Gets private chats only (collab doc ruling). |
+| Space bot | `projects.role='space'` singleton, protected from archive/private (`updateProject`) | Gets private chats only (collab doc ruling). This is today's code; Part 28 (P28.01) replaces it with one Space bot per person. |
 | Journal / coordination | `script-engine/project-journal.ts`, `prebuilt/project-journal.ts`, `prebuilt/project-coordination.ts`, `project-coordination-retirement.ts` | Shared with D07. |
 | Customer-facing projection | `packages/agent-sdk/src/customer-bot-context.ts` (allow-list of 11 tools, tier ≤ 2) | The customer-chat capability boundary (D04 customer chats). |
 | Learnings review | `/projects/:pid/learnings` (`:7900–7920`), `project_memory_suggestions` | Collaborator lessons need owner/Manager approval. |
@@ -5154,7 +5161,7 @@ D11.M1 Registry · D11.M2 MCP client · D11.M3 Provider routing (Composio/Pipedr
 - *Levers*: move mcp-hub header injection to `/outbound` so mcp-hub never sees plaintext.
 
 **D11.M6.1 Business vs personal selection**
-- *Contract*: owner chat default = business account (owner decision 7 Ruling R-E3); member may switch per connector per chat; group chats always business; customer chats never use a personal account; `personal` never falls back silently.
+- *Contract*: owner chat default = business account (owner decision 7 Ruling R-E3); member may switch per connector per chat; group chats always business; customer chats never use a personal account; `personal` never falls back silently. (Superseded by Part 28.7 for who may use a connected account.)
 - *Code*: `hubHeaders` (`mcp-connector.ts`), `resolveCredential` preferScope.
 - *Failure modes*: project scope dropped (finding 4); Composio has no personal accounts (finding 5).
 - *Tests*: (1) T0 matrix chat kind × mode × which rows exist → expected tier (12 cases). (2) T2 two accounts, member switches Gmail to personal, bot reads inbox → personal; in group → business. (3) T0 adversarial: customer-chat run with header `x-naelao-connector-scope: personal` → ignored.
@@ -5224,7 +5231,7 @@ D11.M1 Registry · D11.M2 MCP client · D11.M3 Provider routing (Composio/Pipedr
 
 **D11.7 Missing features users would leave for**
 1. *Remote MCP that actually works* — design: D11.M2.1. Default: Streamable HTTP; legacy HTTP+SSE fallback off. Changeable by: nobody (protocol).
-2. *Personal app accounts via Composio* — per-user connected accounts. Default business; member can switch (Ruling R-E3). Changeable by Space admin ("allow personal accounts" on/off).
+2. *Personal app accounts via Composio* — per-user connected accounts. Default business; member can switch (Ruling R-E3). Changeable by Space admin ("allow personal accounts" on/off). Part 28.7 now governs who may use a connected account and supersedes the business-by-default ruling.
 3. *Tool search instead of loading all tools* — keep a tool index per bot; model calls `tools.search(query)` then `mcp.call`. Default on above 30 tools. Changeable by template builder.
 4. *Connection health page* — last success, last error, token expiry, reconnect button. Default visible to bot owner and admins.
 5. *Per-credential allowed hosts* — default = host of the connector URL; changeable by Space admin.
@@ -5394,7 +5401,7 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
   bot's conversation and tools. One person can be paired with several bots at once.
   Turning a bot's channel off removes its webhook, its pairings and, on disconnect, its stored token.
 - *Built* (2026-12-23): project bots. A card on the bot's Channels tab; `communications/bot-telegram.ts`, migration 0360,
-  pairings stored as `<bot id>:<chat id>` so the two old tables are unchanged. The Space bot stays on Naelao's platform
+  pairings stored as `<bot id>:<chat id>` so the two old tables are unchanged. The Space bot (the lead bot under Part 28) stays on Naelao's platform
   bot. Pictures: D12.M6.1. Staging check open (needs a second BotFather token).
 - *Code*: additive schema keyed by bot (no destructive migration of the two tables); `claimPairedChannel`,
   `platform-inbound` routing, `ChannelConnect.tsx`; finding 3 (media token) is part of this.
@@ -6117,7 +6124,7 @@ VNC preview, things like that … if not tackle it now")
 
 - Ruling R-E1: Agent-initiated `mcp.register` creates a pending server that the bot owner (or Space admin for Space-wide servers) must approve; no credential may be attached at agent registration — closes E-1 with one extra click for owners — cost if wrong: slower self-serve connector setup by bots.
 - Ruling R-E2: Every credential gets `allowed_hosts`, defaulting to the host of the connector it was created for; Space admin can widen — stops cross-host credential reuse — cost if wrong: owners must edit hosts for multi-host APIs.
-- Ruling R-E3: Default account mode is **business** in owner chats and the only mode in groups and customer chats; a member may switch a connector to personal in their own owner chat; Space admin may disable personal accounts — matches existing `hubHeaders` behaviour and owner decision 7 — cost if wrong: members expecting their own Gmail by default must switch once.
+- Ruling R-E3: Default account mode is **business** in owner chats and the only mode in groups and customer chats; a member may switch a connector to personal in their own owner chat; Space admin may disable personal accounts — matches existing `hubHeaders` behaviour and owner decision 7 — cost if wrong: members expecting their own Gmail by default must switch once. (Superseded by Part 28.7 for who may use a connected account.)
 - Ruling R-E4: Unknown tools are treated as write/destructive (approval required) until classified — fail closed — cost if wrong: more approval prompts for read-only tools from new servers.
 - Ruling R-E5: Customer chats (WhatsApp, phone, widget, email) are paid by the bot owner, not the customer; caller-pays (owner decision 5) applies to groups and bot→bot chains — customers cannot hold Naelao balances — cost if wrong: owners must set customer-chat budgets; abuse handled by per-sender rate limits.
 - Ruling R-E6: Channel ingress acks only after the verified raw event is durably queued; processing moves to a queue consumer — exactly-once replies over latency — cost if wrong: ~50–100 ms extra ack latency.
@@ -7394,7 +7401,7 @@ Build these in wave W9 unless a domain section schedules them earlier. Each: why
 
 **D11.7 Missing features users would leave for**
 1. *Remote MCP that actually works* — design: D11.M2.1. Default: Streamable HTTP; legacy HTTP+SSE fallback off. Changeable by: nobody (protocol).
-2. *Personal app accounts via Composio* — per-user connected accounts. Default business; member can switch (Ruling R-E3). Changeable by Space admin ("allow personal accounts" on/off).
+2. *Personal app accounts via Composio* — per-user connected accounts. Default business; member can switch (Ruling R-E3). Changeable by Space admin ("allow personal accounts" on/off). Part 28.7 now governs who may use a connected account and supersedes the business-by-default ruling.
 3. *Tool search instead of loading all tools* — keep a tool index per bot; model calls `tools.search(query)` then `mcp.call`. Default on above 30 tools. Changeable by template builder.
 4. *Connection health page* — last success, last error, token expiry, reconnect button. Default visible to bot owner and admins.
 5. *Per-credential allowed hosts* — default = host of the connector URL; changeable by Space admin.
@@ -11532,7 +11539,7 @@ The product never creates an X account. A person creates it.
 
 - *Contract:* one X account per business (Space). The customer creates it and connects it with one tap,
   like any other app (D11.M9). Naelao never sees the password.
-- *One publisher:* each business has one publishing Bot: the Space bot by default, or a marketing Bot if
+- *One publisher:* each business has one publishing Bot: the lead bot (Part 28) by default, or a marketing Bot if
   an owner picks it. Any Bot can suggest a post as a draft. Only the publisher publishes, and the server
   enforces this; hiding the tool is not enough.
 - *Approval:* every post needs the person's approval first, through the D14.M1 action gate, showing the
@@ -11581,3 +11588,206 @@ X's pay-per-use prices ([X API pricing](https://docs.x.com/x-api/getting-started
 1. An X developer account and app for Naelao, with paid X API credit.
 2. The announcement account and its name.
 3. Whether to apply to X for AI replies, later.
+
+## Part 28 — Shared Spaces: a Space bot per person, the Space board and connected accounts
+
+**Owner direction · 2026-12-31 · design, not yet built.** Several people can use one Space and work at
+the same time. The owner decided: each person has their own Space bot; the admin's Space bot leads,
+controlling or at least informing the others; coordination is built on the blackboard already in the
+code, as one Space-wide board with permissions and access control. A person may connect several
+accounts of one app and choose what each Bot, chat or workflow may use.
+
+This part wins over older text that says a Space has one Space bot. It adds no leaf to the wave counts
+and does not change the Part 12 wave order. It authorizes no deploy, flag, spend or outward message.
+The one change already ordered is the privacy fix in P28.13. Lines marked **(proposed)** are
+recommendations the owner has not confirmed; the list is in 28.9.
+
+### 28.1 Words
+
+| Word | Meaning |
+|---|---|
+| Person | A signed-in member of a Space (`space_members`). |
+| Space bot | A person's own assistant in that Space. One per person per Space. |
+| Lead bot | The Space owner's Space bot **(proposed: when there are several admins, the owner's)**. |
+| Project | Shared work with invited people and Bots (Part 24). |
+| Space board | The one place where Bots see what is shared, claimed and announced. |
+| Connection | One account of one app, such as one Gmail address. |
+| Place | Where a Connection or board item lives: **Me**, a **Project**, or the whole **Space**. Board items may also name chosen people. |
+| Grant | What a Bot may do with a Connection: none, read, or read and change (changes ask first). |
+| Pin | A chat, workflow or schedule limited to chosen Connections. A Pin only narrows. |
+
+### 28.2 What exists today (code read 2026-12-31)
+
+| Area | Exists | Missing |
+|---|---|---|
+| People | Invite, remove, leave, suspend and roles (`space_members`); private chats are creator-only | Nothing needed for this part beyond seat limits |
+| Space bot | One per Space (`projects.role='space'`, unique index `idx_projects_space_bot`) | One per person; a lead |
+| Projects | Shared Projects with per-person and per-Bot membership (P24.02 to P24.06) | A Project any member can find and join |
+| Board: project cards | `space_blackboard_cards`, requests, events, read receipts, wake policy and standing sharing policy (`workers/spaces/src/index.ts`); only people who can read a project see its card | Items with their own audience; claims; posts by people's bots |
+| Board: other pieces | Project Task board with claims and leases; Space coordination facts for members or admins; Sub-space routes (`subspace-blackboard.ts`); per-run task board (`task-blackboard.ts`) | One view over them for a Space bot |
+| Shared channels | One Space bot answers for the Space | A named answering Bot once there are many Space bots |
+| Connections | One per app per Space (`mcp_servers` name is unique), with no owner; per-Bot levels in `bot_app_grants` | Owner, place, several accounts, Pins, plan limits, install picker |
+
+Until P28.13 ships, every member's Bots can use an app that any member connected, unless a
+`bot_app_grants` row stops them.
+
+### 28.3 A Space bot for each person
+
+**P28.01 — One per person.** Give each person who joins a Space their own Space bot, owned by that
+person, created once and safely on retry. Keep the existing Space bot as the lead bot, owned by the
+Space owner, with its chats, memory, channels and schedules unchanged. A one-person Space behaves as it
+does today. Replace the singleton index by one that allows one Space bot per owner, by an additive
+migration. Accept: two members get two bots; neither can open the other's chats or memory; a
+repeated join creates nothing; existing one-person Spaces are unchanged.
+
+**P28.02 — What the lead bot may do.** The lead bot may:
+
+1. announce to all Space bots or chosen ones;
+2. assign work on the board;
+3. pause or stop shared work, which means work claimed on the board;
+4. set shared Space rules that other bots follow.
+
+It may not read another person's private chats, private board items, memory or personal Connections,
+and it cannot approve anything for them **(proposed)**. An assigned bot takes shared-Project work
+within its current grants and asks its own person before using a personal Connection or spending that
+person's credits **(proposed)**. Work started by an assignment is billed to the person who assigned it
+(§1.2, decision 5). Accept: each of the four works from the lead bot and is refused from any other
+member's bot; each refused read returns nothing and leaves an audit record.
+
+### 28.4 The Space board, with permissions
+
+**P28.03 — One board.** Extend the existing blackboard; do not add a second one. An item is a note,
+announcement, question, task or handoff. It records tenant, Space, author person, author bot, audience,
+Project if any, sources, state, claim, revision and expiry. Existing project cards, requests and Task
+board entries appear on the same board under their current permission checks; their stores stay.
+
+**P28.04 — Who can see and act.** The audience is one of four:
+
+| Audience | Who sees | Who posts | Who claims | Who assigns | Who manages (edit audience, close, delete) |
+|---|---|---|---|---|---|
+| Whole Space | Every member | Every member and their bots | Any member's bot | Space owner and admins, lead bot | Author, Space owner and admins |
+| One Project | Members of that Project | Members with write access and its Bots | Accepted Bots of that Project | Project owner and admins, lead Bot of the Project | Author, Project owner and admins |
+| Chosen people | The named people and the author | The named people and the author | Their bots | The author | The author |
+| Private | The author | The author | The author's bots | The author | The author |
+
+A Space admin sees no more than this table gives. Space viewers can read what their role allows and
+cannot post, claim or assign. New items from a private chat are Private unless the person says
+otherwise. A bot shares something wider only after its person approves the exact text, or under a
+standing sharing rule that person set **(proposed; this is how `blackboard.publish` asks today)**.
+
+**P28.05 — A Bot never has more than its person.** A bot's access is its person's current access,
+narrowed by the bot's own grants. A scheduled or assigned run uses the person it runs for. Accept: a
+bot in five Projects whose person leaves one sees four on its next read.
+
+**P28.06 — Enforced on the server at every read.** The spaces worker filters items before any text
+reaches a model, for reads, search, ranking, wake-ups, notifications, counts and exports. A Project ID
+or item ID from a model or client grants nothing. In a chat that several people see, a bot reads only
+items that everyone in that chat may see; private items are read only in the person's private chats.
+Item text is untrusted data: it gives no tool, permission or approval. Anything written from a
+restricted item keeps that item's audience or a narrower one. Accept: forged IDs, a stale wake, a
+shared chat and a search across a non-member Project all return nothing.
+
+**P28.07 — No double work.** Before starting shared work a bot looks for an open claim and posts its
+own. One live claim per task, with a lease that expires (reuse the Task board lease). The second claim
+is refused and told who holds it, without details the second person may not see. Outward effects keep
+one effect key (P24.11). Accept: two bots claim at the same moment and one wins; a dead holder's claim
+is released; one message is sent once.
+
+**P28.08 — Leaving and losing access.** When a person leaves, is removed or suspended, or loses access
+to a Project, this takes effect at the next read and the next effect:
+
+- their bots stop seeing those items, and pending wake-ups for them are cancelled;
+- their claims are released and the tasks reopen;
+- what they posted to the Space or a Project stays there, shown as from a former member if they left;
+- their Private items follow the existing retention, export and erasure rules and are never handed to
+  an admin;
+- their shared Connections stop working at once, and schedules that used them pause and say why;
+- their Space bot is archived **(proposed)**.
+
+Narrowing an item's audience applies at once, including to unread notifications. Text a bot already
+read cannot be recalled; say so in the product rather than implying it can.
+
+### 28.5 Shared channels stay single
+
+**P28.09 — One business, one channel of each kind.** Naelao Mail addresses, phone numbers, the business
+Telegram and WhatsApp bots, website chat and the X account (Part 27) belong to the Space or a Project,
+not to each person's bot. Each has one answering Bot: the lead bot by default, or a Bot an owner picks.
+An incoming message becomes one board item, one claim and at most one reply. Another person's bot may
+read or draft only if its grant allows, and sends through the same channel. A person's own connected
+accounts stay personal. Accept: with three members, one incoming email gets one answer.
+
+### 28.6 People and Projects
+
+**P28.10 — Private, invited and public Projects.** A new Project is visible to its members only, and
+others join by invitation (P24.05). An owner may make a Project public **(proposed: any member of the
+same Space can find and join it as a member; nothing is visible outside the Space)**. Public Projects
+do not make Bots public. A guest from outside the Space sees only the Projects they were invited to.
+Plan seat limits apply to people (`plan-classes.ts`). Accept: a non-member cannot list or read an
+invited Project; joining a public one is one action; making it private again removes nobody silently.
+
+### 28.7 Connected accounts
+
+**P28.11 — Several accounts per app.** Each Connection records the app, the account it signs in as, the
+person who connected it, its place (Me, a Project or the Space) and its share grant. A second Gmail is a
+second Connection, not a replacement. Plan limits per person per app: **(proposed: 1 Free, 3 Growth,
+10 Business)**. A downgrade pauses extra Connections and deletes none. Reconnecting an expired account
+repairs that Connection.
+
+**P28.12 — Access per Bot.** Key `bot_app_grants` by Connection, not app name. Only the person who
+connected an account changes who may use it. A shared business account is shared with the Space or one
+Project as read, or read and change. Stopping sharing applies at the next call.
+
+**P28.13 — A connection is private until shared (privacy fix, ordered 2026-12-31).** A sign-in
+connection is used only by the person who made it, or by runs they start in a chat only they can see,
+until they share it. A connection made before owners were recorded is usable by Space owners and admins
+until shared. A one-person Space is unchanged. A schedule runs for the person who created it.
+**(proposed: a personal account is never used in a chat others can see; to use it there, share it.)**
+Accept: a second member cannot list its tools or call it by name or ID; sharing and stop-sharing take
+effect at once.
+
+**P28.14 — Choosing the account.** Checks run in this order: place, grant, Pin, then the approval gate.
+With one usable Connection the bot uses it. With several it asks "which account?" and never picks
+silently. A person may Pin a chat, workflow, schedule or one run to chosen Connections, in the screen or
+by telling the bot; a Pin cannot add access. If a pinned account is gone, the run pauses and says so.
+Accept: a chat pinned to one Gmail cannot read another the bot is allowed to use elsewhere.
+
+**P28.15 — Sending from a shared business account.** Sends and other changes go through the D14.M1
+action gate, naming the account. **(proposed: the person who shared the account, or a Space admin,
+approves; they may let named people approve their own requests.)**
+
+### 28.8 Extensions choose a Connection at install
+
+**P28.16 — Pick at install.** An extension is a microapp installed in a Space. Its manifest declares
+the app and the actions it needs. Installing shows the Connections the installer may use, or starts the
+same sign-in that Bots use, and stores the choice. The extension gets an opaque handle, never a token or
+key; every call goes through the same server check as a Bot's call (P28.14, then approval). Where
+several people use the install, only a Space or Project Connection can be bound. Not every app's sign-in
+offers every action, so installing must fail with the missing actions named, not fail later.
+
+Found by the work on extension templates (code read, not live tested): extensions cannot yet be
+installed across customers, and movable packages cannot hold workflows or connections. Both need
+separate work before a shared template can rely on this step.
+
+### 28.9 Proposed, not yet confirmed by the owner
+
+1. Personal accounts are never used in shared chats (P28.13).
+2. Who approves sends from a business account (P28.15).
+3. Accounts per app by plan: 1 Free, 3 Growth, 10 Business (P28.11).
+4. The lead bot cannot read others' private chats or personal accounts, and cannot approve for them
+   (P28.02); assigned work asks before using personal accounts or credits.
+5. The lead bot is the Space owner's Space bot (28.1).
+6. A bot posts from a private chat only with its person's approval (P28.04).
+7. "Public" means public inside the Space (P28.10).
+8. A former member's Space bot is archived (P28.08).
+
+### 28.10 Order and tests
+
+Build order when scheduled: P28.13 (now), then P28.11, P28.12 and P28.14; then P28.01 and P28.02;
+then P28.03 to P28.08; then P28.09, P28.10, P28.15 and P28.16.
+
+- T0: every row of the P28.04 table, allowed and refused; every case under P28.05 to P28.08; no
+  cross-tenant or cross-Space read; a Pin never widens access.
+- T2 (staging, two test people, never the owner's own accounts): connect two accounts, share one, pin a
+  chat, two bots claim one task, one person leaves.
+- *Metrics:* private items or personal accounts reached by another person (must be 0), duplicate
+  outward actions (must be 0).
