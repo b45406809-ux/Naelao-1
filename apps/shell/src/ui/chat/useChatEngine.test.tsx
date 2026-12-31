@@ -8,7 +8,7 @@ import { useChatEngine } from "./useChatEngine";
 
 const api = vi.hoisted(() => ({
   getMessages: vi.fn(), startSession: vi.fn(), sendMessage: vi.fn(), cancelRun: vi.fn(), pollRun: vi.fn(),
-  getStreamUrl: vi.fn(), truncateMessagesFrom: vi.fn(), getActiveRun: vi.fn(), getInterruptedRun: vi.fn(), listApprovals: vi.fn(), getShellManifest: vi.fn(),
+  getStreamUrl: vi.fn(), uploadChatFiles: vi.fn(), truncateMessagesFrom: vi.fn(), getActiveRun: vi.fn(), getInterruptedRun: vi.fn(), listApprovals: vi.fn(), getShellManifest: vi.fn(),
 }));
 vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api")>()), ...api }));
 vi.mock("@/lib/usage-api", () => ({ getSpaceUsage: () => Promise.resolve(null) }));
@@ -52,6 +52,31 @@ beforeEach(() => {
   api.getShellManifest.mockResolvedValue({ model: null });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
+
+describe("useChatEngine attachments", () => {
+  const file = (name: string, size = 1) => Object.defineProperty(new File(["x"], name), "size", { value: size });
+  const attach = async (hook: Hook, files: File[]) => { await act(async () => { await hook.result.current.attachFiles(files); }); };
+
+  it("says why before uploading a program or a file that is too large", async () => {
+    const hook = start(); await ready(hook);
+    for (const [files, words] of [
+      [[file("setup.exe")], "\"setup.exe\" is a program, so it can't be attached."],
+      [[file("film.mp4", 60 * 1024 * 1024)], "\"film.mp4\" is over the 20 MB limit."],
+      [[1, 2, 3, 4].map((n) => file(`part${n}.zip`, 16 * 1024 * 1024)), "Those files are over 60 MB together. Attach fewer at once."],
+    ] as const) {
+      await attach(hook, [...files]);
+      expect(hook.result.current.uploadNotice).toBe(words);
+    }
+    expect(api.uploadChatFiles).not.toHaveBeenCalled();
+  });
+
+  it("says what the server refused", async () => {
+    const hook = start(); await ready(hook);
+    api.uploadChatFiles.mockRejectedValue(new ApiError("no", 415, "file_type_not_allowed"));
+    await attach(hook, [file("photo.png")]);
+    expect(hook.result.current.uploadNotice).toBe("\"photo.png\" is a program, so it can't be attached.");
+  });
+});
 
 describe("useChatEngine transport", () => {
   it("sends, shows the reply as it streams, then keeps one finished answer", async () => {
