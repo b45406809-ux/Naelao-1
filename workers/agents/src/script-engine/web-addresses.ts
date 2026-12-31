@@ -204,9 +204,29 @@ export function mayOpen(state: AddressState, raw: string, allowedHosts: readonly
   return !checkExfilTaint(url, state.private.filter((source) => !source.text.includes(raw))).tainted;
 }
 
+const ADDRESS_FIELD = /(?:url|uri|link|website|domain)s?$/i;
+
+/**
+ * Values in a connected app call that are web addresses, which the app's service may open: a whole value (or a list
+ * of them) starting http(s)://, or a bare domain in a field named for one. Words that merely mention an address, such
+ * as a search of the person's own mail, are not addresses being opened.
+ */
+function addressValues(value: unknown, field = "", depth = 0): string[] {
+  if (depth > 6 || value === null || value === undefined) return [];
+  if (typeof value === "string") {
+    const parts = value.trim().split(/[\s,]+/).filter(Boolean);
+    const isAddress = (part: string) => /^(?:https?:)?\/\//i.test(part)
+      || (ADDRESS_FIELD.test(field) && /^(?:[a-z0-9-]+\.)+[a-z]{2,24}(?:[/?#:].*)?$/i.test(part));
+    return parts.length && parts.every(isAddress) ? parts.map((part) => part.replace(/^\/\//, "https://")) : [];
+  }
+  if (typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, item]) => addressValues(item, Array.isArray(value) ? field : key, depth + 1));
+}
+
 /** The addresses an action would open, read from its parameters or its command text. */
 export function addressesOpened(name: string, params: Record<string, unknown>): string[] {
   if (WEB_OPERATIONS.has(name)) return typeof params["url"] === "string" && params["url"] ? [params["url"]] : [];
+  if (name === "mcp.call") return addressValues([params["params"], params["params_list"]]);
   if (!/^(?:Bash|Naelao)/.test(name)) return [];
   const command = params["commands"] ?? params["command"] ?? params["cmd"];
   if (typeof command !== "string" || !NETWORK_WORD.test(command)) return [];

@@ -11848,7 +11848,9 @@ Accept: showing such a reply makes no request to the outside host on any of thos
 together itself asks before it is opened, by browser, page fetch or shell alike. An address a person
 typed, or one that came back unchanged from a search or a page, stays free unless it carries private
 data. A site's front page with nothing else in the address stays free. With nobody watching, the
-address is refused and the Bot says so. Helpers inherit the rule, and a parent's own text does not
+address is refused and the Bot says so. A page number up to 999 added to an address on a site the
+person typed stays free. A web address handed to a connected app, alone or in a batch, falls under
+the same rule. Helpers inherit the rule, and a parent's own text does not
 make an address trusted. Accept: each of the three routes asks in a watched run and refuses in an
 unwatched one; 20 searches of a connected mailbox and an ordinary web research task ask nothing.
 
@@ -11880,7 +11882,7 @@ To be closed or accepted by the owner, one by one:
    network and are not covered by P29.02.
 2. Clicking on a page already open can send what that page holds. Typing is covered by P29.02a.
 3. Workflow steps, extension code and voice calls that reach out on their own.
-4. Connected-app actions marked read-only that take a web address or free text.
+4. Connected-app actions that send free text to an outside service, such as a web search or scraper.
 5. Outside text saved earlier in memory, files or chat history is not remembered as outside later.
 6. Apps a Bot builds and shows in a live preview can make their own requests.
 7. A choice between ready-made links can still signal a little.
