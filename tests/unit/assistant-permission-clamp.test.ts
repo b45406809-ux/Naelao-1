@@ -5,13 +5,14 @@ import {
   DEFAULT_TRUSTED_ACTIONS,
   READ_SAFE_PREBUILT_OPS,
   resolveAssistantApprovalPlan,
+  UNASKED_READS,
 } from "../../workers/agents/src/script-engine/assistant-access.js";
 import { ScriptToolSurface } from "../../workers/agents/src/script-engine/tool-surface.js";
 import type { ScriptEngineEnv } from "../../workers/agents/src/script-engine/types.js";
 import { createDOSqlStorage } from "./helpers/sqlite-do-shim.js";
 
 const expectedPreapproved = (autoApproved: string[], askBefore: string[] = []) =>
-  [...new Set([...autoApproved, ...DEFAULT_TRUSTED_ACTIONS, ...READ_SAFE_PREBUILT_OPS])]
+  [...new Set([...autoApproved, ...DEFAULT_TRUSTED_ACTIONS, ...READ_SAFE_PREBUILT_OPS, ...UNASKED_READS])]
     .filter((action) => !askBefore.includes(action));
 
 // F-36 enforcement (assistant per-user clamp was defined but never called): SpaceDO's

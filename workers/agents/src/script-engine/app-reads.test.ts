@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { isReadOnlyAppCall, isReadOnlyTool } from "./app-reads.js";
 import { resolveAssistantApprovalPlan } from "./assistant-access.js";
+import { mcpConnector } from "./prebuilt/mcp-connector.js";
 import { isGated, runScriptLoop } from "./loop.js";
 
 const TOOLS = [
@@ -52,5 +53,23 @@ describe("which app calls ask", () => {
     await runScriptLoop({ ...(env() as object), ...(callerRole ? { callerRole } : {}) } as never, tools as never,
       { decide: vi.fn(async () => decisions.shift() ?? { action: "answer", text: "ok" }) } as never, [], { goal: "look", maxSteps: 6, ...plan } as never);
     expect(tools.run).toHaveBeenCalledTimes(calls);
+  });
+});
+
+describe("an app the bot may only read", () => {
+  const call = (tool: string) => {
+    const hubWorker = hub("composio");
+    const ctx = { env: { ...(env() as object), mcpHubWorker: hubWorker, projectId: "p1", userId: "u1",
+      botAppGrants: [{ project_id: "p1", owner_user_id: "", app_key: "gmail", level: "read" }] }, run: vi.fn() };
+    return { hubWorker, result: mcpConnector.operations.call({ server: "gmail", tool }, ctx as never) };
+  };
+  it("runs a lookup the app marks read-only and tells the hub it is a read", async () => {
+    const { hubWorker, result } = call("GMAIL_FETCH_EMAILS");
+    await result;
+    const sent = hubWorker.fetch.mock.calls.map(([input]) => input as Request).find((request) => request.url.endsWith("/tools/call"))!;
+    expect(sent.headers.get("x-naelao-connector-action-kind")).toBe("read");
+  });
+  it("still refuses a send", async () => {
+    await expect(call("GMAIL_SEND_EMAIL").result).rejects.toThrow(/would change something/);
   });
 });

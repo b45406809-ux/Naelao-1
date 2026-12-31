@@ -21,6 +21,7 @@
  * ledger a user's external sales; connector operations remain subject to scope and approval policy.
  */
 
+import { isReadOnlyAppCall } from "../app-reads.js";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { getConnector } from "../../connectors/catalogue.js";
 import { botAppDecision, botAppRefusal, connectorActionKind, isAppOfferedToBot } from "../../connectors/bot-app-grants.js";
@@ -260,7 +261,10 @@ Verify the result after an external write. If a request times out or returns an 
       // Per-bot app permissions (Connected apps → Who can touch what). The hub re-checks live;
       // refusing here gives the model the reason without a provider round trip.
       const visible = isAppOfferedToBot(ctx.env, server.name);
-      const decision = botAppDecision(ctx.env, server.name, tool);
+      // Catalogue apps state each tool's kind. A Composio tool is a read only by the app's own marking.
+      let kind = connectorActionKind(server.name, tool);
+      if (kind === "write" && botAppDecision(ctx.env, server.name, tool) !== "allow" && await isReadOnlyAppCall(ctx.env, args)) kind = "read";
+      const decision = botAppDecision(ctx.env, server.name, tool, kind);
       if (!visible || decision === "deny") throw await reportBlockedAction(ctx, botAppRefusal(server.name, decision, tool, visible), server.name, tool);
       // asks_first: only a call the loop's approval flow approved (exact input, one use) may say so.
       const approved = decision === "approval"
@@ -274,7 +278,7 @@ Verify the result after an external write. If a request times out or returns an 
         method: "POST",
         body: { tool_name: tool, input: params },
       }, ref, {
-        "x-naelao-connector-action-kind": connectorActionKind(server.name, tool),
+        "x-naelao-connector-action-kind": kind,
         ...(approved ? { "x-naelao-app-grant-approved": "1" } : {}),
       });
     },

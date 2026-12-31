@@ -77,7 +77,8 @@ export async function composioToolCall(
 ): Promise<ComposioToolCallResult> {
   // The connection's own user id, as Composio holds it: never a value from the request. Some projects refuse
   // a call without it. Looked up before the call, so a tool is only ever sent once.
-  const userId = await composioAccountUserId(connectionId, apiKey);
+  const held = (await composioAccount(connectionId, apiKey))?.user_id;
+  const userId = typeof held === "string" ? held : "";
   const resp = await fetch(`${API_BASE}/tools/execute/${encodeURIComponent(toolName)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-api-key": apiKey },
@@ -101,14 +102,13 @@ export async function composioToolCall(
   return { result: data.data };
 }
 
-async function composioAccountUserId(connectionId: string, apiKey: string): Promise<string | null> {
+/** A connected account as Composio holds it, or null when it cannot be read. */
+async function composioAccount(connectionId: string, apiKey: string): Promise<{ user_id?: unknown; toolkit?: { slug?: string } } | null> {
   try {
     const resp = await fetch(`${API_BASE}/connected_accounts/${encodeURIComponent(connectionId)}`, {
       headers: { "x-api-key": apiKey }, signal: AbortSignal.timeout(15_000),
     });
-    if (!resp.ok) return null;
-    const account = await readBoundedResponseJson<{ user_id?: unknown }>(resp, MAX_PROVIDER_JSON_BYTES);
-    return typeof account.user_id === "string" && account.user_id ? account.user_id : null;
+    return resp.ok ? await readBoundedResponseJson(resp, MAX_PROVIDER_JSON_BYTES) : null;
   } catch {
     return null;
   }
@@ -116,11 +116,8 @@ async function composioAccountUserId(connectionId: string, apiKey: string): Prom
 
 /** Lists the tools of a connected account's toolkit. v3 lists by toolkit, so the account is resolved first. */
 export async function composioListTools(connectionId: string, apiKey: string): Promise<{ tools: unknown[] }> {
-  const acctResp = await fetch(`${API_BASE}/connected_accounts/${encodeURIComponent(connectionId)}`, {
-    headers: { "x-api-key": apiKey }, signal: AbortSignal.timeout(15_000),
-  });
-  if (!acctResp.ok) return { tools: [] };
-  const acct = await readBoundedResponseJson<{ toolkit?: { slug?: string } }>(acctResp, MAX_PROVIDER_JSON_BYTES);
+  const acct = await composioAccount(connectionId, apiKey);
+  if (!acct) return { tools: [] };
   const toolkitSlug = acct.toolkit?.slug;
   if (!toolkitSlug) return { tools: [] };
   const resp = await fetch(`${API_BASE}/tools?toolkit_slug=${encodeURIComponent(toolkitSlug)}&limit=100`, {
