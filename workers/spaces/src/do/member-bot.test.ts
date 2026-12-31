@@ -37,6 +37,10 @@ describe("a member's own bot", () => {
     const bot = ((await (await send("/projects/member-bot", { space_id: "s", user_id: "ben", label: "Ben" })).json()) as { id: string }).id;
     await send(`/projects/${bot}/memory/facts?user_id=ben`, { entity: "Ben", relation: "likes", attribute: "tea" });
 
+    await send("/tasks", { space_id: "s", project_id: bot, title: "Ben's errand" });
+    const tasksFor = async (user: string) => ((await (await send(`/tasks?space_id=s&viewer_id=${user}`)).json()) as { data: unknown[] }).data.length;
+    expect([await tasksFor("cy"), await tasksFor("ben")]).toEqual([0, 1]);
+
     const seen = await (await send(`/projects/${bot}?viewer_id=cy&space_manager=1`)).json() as Record<string, unknown>;
     expect(seen["name"]).toBe("Ben's assistant");
     expect(seen["description"]).toBeUndefined();

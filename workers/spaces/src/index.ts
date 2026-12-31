@@ -12129,6 +12129,8 @@ app.get("/spaces/:spaceId/tasks", async (c) => {
   if (threadId) qs.set("thread_id", threadId);
   const status = c.req.query("status");
   if (status) qs.set("status", status);
+  const viewerId = c.req.header("x-naelao-user-id");
+  if (viewerId) qs.set("viewer_id", viewerId);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const res = await forwardToSpaceDO(stub, `/tasks?${qs.toString()}`, "GET");
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });

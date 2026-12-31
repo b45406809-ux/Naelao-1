@@ -17629,6 +17629,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       clauses.push("status = ?");
       args.push(status);
     }
+    const viewerId = params.get("viewer_id");
+    if (viewerId) {
+      clauses.push("(project_id IS NULL OR project_id NOT IN (SELECT id FROM projects WHERE private_to_owner = 1 AND COALESCE(created_by, '') <> ?))");
+      args.push(viewerId);
+    }
     const rows = queryAll<{ dependencies: string; file_paths?: string }>(
       this.ctx.storage.sql as never,
       `SELECT * FROM tasks WHERE ${clauses.join(" AND ")} ORDER BY created_at ASC LIMIT 200`,
