@@ -46,8 +46,10 @@ const PRODUCT_USER_ERASURE_FENCE_MIGRATION = readFileSync(join(__dirname, "../..
 const DUNNING_ATTEMPT_RECEIPTS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0233_dunning_notification_attempt_receipts.sql"), "utf8");
 const DUNNING_PRODUCT_SCOPE_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0252_product_user_dunning_status_scope.sql"), "utf8");
 
+const DELETION_GRACE_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0375_data_export_account_deletion.sql"), "utf8");
+
 function makeEnv() {
-  const fakeDb = createFakeD1([USERS_MIGRATION, SPACES_TABLE_SQL, BUILDER_DASHBOARD_MIGRATION, CREDENTIALS_MIGRATION, PASSWORD_RESET_MIGRATION, EMAIL_VERIFICATION_MIGRATION, DELETED_AT_MIGRATION, PRODUCT_END_USER_LANGUAGE_MIGRATION, WHATSAPP_AUTH_MIGRATION, WEBSITE_CONNECTIONS_MIGRATION, ASSISTANT_COMMUNICATIONS_MIGRATION, PRODUCT_REGISTRY_MIGRATION, PRODUCT_ACCOUNT_RECOVERY_MIGRATION, PRODUCT_USER_ERASURE_FENCE_MIGRATION, DUNNING_ATTEMPT_RECEIPTS_MIGRATION, DUNNING_PRODUCT_SCOPE_MIGRATION]);
+  const fakeDb = createFakeD1([USERS_MIGRATION, SPACES_TABLE_SQL, BUILDER_DASHBOARD_MIGRATION, CREDENTIALS_MIGRATION, PASSWORD_RESET_MIGRATION, EMAIL_VERIFICATION_MIGRATION, DELETED_AT_MIGRATION, PRODUCT_END_USER_LANGUAGE_MIGRATION, WHATSAPP_AUTH_MIGRATION, WEBSITE_CONNECTIONS_MIGRATION, ASSISTANT_COMMUNICATIONS_MIGRATION, PRODUCT_REGISTRY_MIGRATION, PRODUCT_ACCOUNT_RECOVERY_MIGRATION, PRODUCT_USER_ERASURE_FENCE_MIGRATION, DUNNING_ATTEMPT_RECEIPTS_MIGRATION, DUNNING_PRODUCT_SCOPE_MIGRATION, DELETION_GRACE_MIGRATION]);
   const notifyCalls: Array<{ to: string; subject: string; body: string }> = [];
   return {
     PLATFORM_SECRET: "test-platform-secret",
@@ -451,7 +453,11 @@ describe("WhatsApp magic-login token transport", () => {
 describe("DELETE /spaces/:spaceId/product-users/me (Tier 2/3 follow-up: GDPR erasure — export existed, deletion didn't)", () => {
   async function signup(env: ReturnType<typeof makeEnv>, productId: string, email = "jane@acme.com") {
     const res = await spacesWorker.fetch(req(`/spaces/${productId}/end-users/signup`, { email, password: "hunter22" }), env as never, execCtx);
-    return res.json() as Promise<{ end_user_id: string; session_token: string }>;
+    const account = await res.json() as { end_user_id: string; session_token: string };
+    // 11.G2: the erasure runs only for an account whose 30-day grace is over.
+    await env.PLATFORM_DB.prepare(`INSERT INTO account_deletions (product_space_id, end_user_id, tenant_id, status, requested_at, execute_after)
+      VALUES (?, ?, 'tenant-1', 'running', '2026-01-01T00:00:00.000Z', '2026-01-31T00:00:00.000Z')`).bind(productId, account.end_user_id).run();
+    return account;
   }
 
   async function eraseReq(productId: string, endUserId: string, tenantId: string): Promise<Request> {

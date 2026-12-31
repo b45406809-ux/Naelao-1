@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml triggers.crons",
-    "rows": 42
+    "rows": 44
   },
   "crons": [
     {"worker":"agentport","scope":"production","script_name":"agentport-api-production (derived)","cron":"* * * * *"},
@@ -33,6 +33,7 @@
     {"worker":"knowledge","scope":"staging","script_name":"naelao-knowledge-staging (derived)","cron":"*/5 * * * *"},
     {"worker":"knowledge","scope":"top-level","script_name":"naelao-knowledge","cron":"*/5 * * * *"},
     {"worker":"notifications","scope":"top-level","script_name":"naelao-notifications","cron":"*/15 * * * *"},
+    {"worker":"provisioner","scope":"staging","script_name":"naelao-provisioner-staging (derived)","cron":"*/5 * * * *"},
     {"worker":"sandboxes","scope":"production","script_name":"naelao-sandboxes-production","cron":"*/5 * * * *"},
     {"worker":"sandboxes","scope":"staging","script_name":"naelao-sandboxes-staging","cron":"*/5 * * * *"},
     {"worker":"sandboxes","scope":"top-level","script_name":"naelao-sandboxes","cron":"*/5 * * * *"},
@@ -42,6 +43,7 @@
     {"worker":"sweeper","scope":"production","script_name":"naelao-sweeper-production (derived)","cron":"0 3 * * *"},
     {"worker":"sweeper","scope":"top-level","script_name":"naelao-sweeper","cron":"0 3 * * *"},
     {"worker":"synthetics","scope":"production","script_name":"naelao-synthetics-production (derived)","cron":"* * * * *"},
+    {"worker":"synthetics","scope":"staging","script_name":"naelao-synthetics-staging (derived)","cron":"*/5 * * * *"},
     {"worker":"synthetics","scope":"top-level","script_name":"naelao-synthetics","cron":"* * * * *"},
     {"worker":"workflows","scope":"production","script_name":"naelao-workflows-production (derived)","cron":"*/30 * * * *"},
     {"worker":"workflows","scope":"staging","script_name":"naelao-workflows-staging (derived)","cron":"*/30 * * * *"},

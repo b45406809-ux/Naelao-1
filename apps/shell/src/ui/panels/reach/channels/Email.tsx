@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/screens/bots";
 import * as React from "react";
 import type { AssistantMailbox } from "@/lib/api";
 import { Button, Field, Input, More, Note, Row, Rows, Switch, TextArea } from "../../../kit";
@@ -19,20 +20,20 @@ export function Email({ mailbox, onChange, ...where }: Where & { mailbox: Assist
   const address = mailbox.identity?.email_address;
   return (
     <div className="n-stack">
-      {address ? <CopyText text={address} label="Copy the email address" /> : <Note>This Space has no email address yet. It appears here when setup is done.</Note>}
+      {address ? <CopyText text={address} label={t("bots.copyEmail")} /> : <Note>{t("bots.noEmail")}</Note>}
       {rule && <Rows>
-        <Row title="Ask before every email" sub={rule.mode === "approve" ? "Drafts wait in the inbox for you" : "It writes on its own to the people below"}><Switch on={rule.mode === "approve"} disabled={busy !== null} label="Ask before every email" onChange={(on) => void policy({ mode: on ? "approve" : "standing" }, on ? "It asks first" : "It may write to the people on the list")} /></Row>
-        <Row title="Your own email" sub="So it knows it's you who writes"><Button tone="line" busy={busy === "pair"} onClick={() => void act("pair", () => call("register-owner-contact", {}, true), "Your email is linked")}>Link</Button></Row>
+        <Row title={t("bots.askEmail")} sub={rule.mode === "approve" ? t("bots.askEmail.on") : t("bots.askEmail.off")}><Switch on={rule.mode === "approve"} disabled={busy !== null} label={t("bots.askEmail")} onChange={(on) => void policy({ mode: on ? "approve" : "standing" }, on ? t("bots.asksFirst") : t("bots.mayList"))} /></Row>
+        <Row title={t("bots.ownEmail")} sub={t("bots.ownEmail.b")}><Button tone="line" busy={busy === "pair"} onClick={() => void act("pair", () => call("register-owner-contact", {}, true), t("bots.emailLinked"))}>{t("bots.link")}</Button></Row>
       </Rows>}
-      {rule && <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void policy({ recipients: list, dailySendLimit: Math.min(1000, Math.max(1, Math.round(Number(limit)) || rule.dailySendLimit)) }, "Saved"); }}>
-        {rule.mode === "standing" && <Field label="People it may write to without asking" hint="One email address per line"><TextArea rows={3} value={people} onChange={(event) => setPeople(event.target.value)} /></Field>}
-        <Field label="Most emails a day" hint="Nothing goes out after that"><Input type="number" min={1} max={1000} value={limit} onChange={(event) => setLimit(event.target.value)} style={{ maxWidth: 140 }} /></Field>
-        {(list.join() !== rule.recipients.join() || Number(limit) !== rule.dailySendLimit) && <Button tone="dark" type="submit" busy={busy === "policy"} style={{ alignSelf: "flex-start" }}>Save</Button>}
+      {rule && <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void policy({ recipients: list, dailySendLimit: Math.min(1000, Math.max(1, Math.round(Number(limit)) || rule.dailySendLimit)) }, t("bots.saved")); }}>
+        {rule.mode === "standing" && <Field label={t("bots.people.ok")} hint={t("bots.onePerLine")}><TextArea rows={3} value={people} onChange={(event) => setPeople(event.target.value)} /></Field>}
+        <Field label={t("bots.mostEmails")} hint={t("bots.mostEmails.h")}><Input type="number" min={1} max={1000} value={limit} onChange={(event) => setLimit(event.target.value)} style={{ maxWidth: 140 }} /></Field>
+        {(list.join() !== rule.recipients.join() || Number(limit) !== rule.dailySendLimit) && <Button tone="dark" type="submit" busy={busy === "policy"} style={{ alignSelf: "flex-start" }}>{t("bots.save")}</Button>}
       </form>}
       <Problem>{error}</Problem>
-      <More title="Give it work by email">
-        <p className="n-grey">Get a mark, put it in the subject of your next email to this address, and it knows the work comes from you. Each mark works once.</p>
-        {marker ? <><CopyText text={marker.subject_marker} label="Copy the mark" /><p className="n-small n-grey">Works until {moment(marker.expires_at)}.</p></> : <Button tone="line" busy={busy === "mark"} style={{ alignSelf: "flex-start" }} onClick={() => void act("mark", async () => setMarker(await call("command-token", {}, true)))}>Get a mark</Button>}
+      <More title={t("bots.mailWork")}>
+        <p className="n-grey">{t("bots.mailWork.p")}</p>
+        {marker ? <><CopyText text={marker.subject_marker} label={t("bots.copyMark")} /><p className="n-small n-grey">{t("bots.worksUntil", { time: moment(marker.expires_at) })}</p></> : <Button tone="line" busy={busy === "mark"} style={{ alignSelf: "flex-start" }} onClick={() => void act("mark", async () => setMarker(await call("command-token", {}, true)))}>{t("bots.getMark")}</Button>}
       </More>
     </div>
   );

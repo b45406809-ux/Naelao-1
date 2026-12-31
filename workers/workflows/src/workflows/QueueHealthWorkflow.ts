@@ -12,6 +12,7 @@ import {
   type QueueIntervalMetrics,
   type QueueHealthSource,
 } from "./queue-health-model.js";
+import { traceClass } from "../../../../packages/tracing/src/index.js";
 
 export interface QueueHealthParams {
   triggeredAt: string;
@@ -118,3 +119,4 @@ export class QueueHealthWorkflow extends WorkflowEntrypoint<Env, QueueHealthPara
     return { metrics: normalizeQueueAnalytics(rows, observedAt, windowStart, windowEnd), returnedRows: rows.length };
   }
 }
+traceClass(QueueHealthWorkflow);

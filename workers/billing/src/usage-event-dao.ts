@@ -1,3 +1,4 @@
+import { currentTrace } from "../../../packages/tracing/src/index.js";
 export interface UsageEventRowInput {
   id: string;
   orgId: string;
@@ -95,6 +96,11 @@ function prepareUsageEventRow(database: D1Database, event: UsageEventRowInput): 
     if (!["priced", "unpriced", "estimated", "missing"].includes(event.priceStatus)) throw new RangeError("priceStatus is invalid");
     columns.push("price_status");
     values.push(event.priceStatus);
+  }
+  const traceId = currentTrace()?.traceId;
+  if (traceId) {
+    columns.push("trace_id");
+    values.push(traceId);
   }
   return database.prepare(
     `INSERT OR IGNORE INTO usage_events (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`

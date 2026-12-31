@@ -7,6 +7,7 @@ import { restoreWsSessionMeta, type WsSessionMeta } from "./session-meta";
 import { blocksNodeEdit } from "./node-lease-gate";
 import { parseBroadcastAudience, socketMayReceive } from "./audience";
 import { SpaceEventLog } from "./event-log";
+import { traced, traceClass, traceHandlers } from "../../../packages/tracing/src/index.js";
 
 interface Env {
   ENVIRONMENT: string;
@@ -177,7 +178,7 @@ export class WsHubDO extends DurableObject<Env> {
     const payload = event.payload && typeof event.payload === "object" && !Array.isArray(event.payload) ? event.payload : {};
     const nodeId = typeof (payload as Record<string, unknown>).nodeId === "string" ? String((payload as Record<string, unknown>).nodeId) : "";
     if (actionIsDocumentMutation(event.action) && nodeId && typeof event.projectId === "string") {
-      const leaseResponse = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/document-node-lease/status", {
+      const leaseResponse = await traced(this.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents/internal/document-node-lease/status", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": meta.tenantId, "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, meta.tenantId) },
         body: JSON.stringify({ tenant_id: meta.tenantId, space_id: meta.spaceId, project_id: event.projectId, node_id: nodeId, holder_id: meta.userId, holder_type: "HUMAN" }),
@@ -195,7 +196,7 @@ export class WsHubDO extends DurableObject<Env> {
     const escapedPayload = JSON.stringify(payload).replace(/[<&]/g, c => c === "<" ? "\\u003c" : "\\u0026");
     const action = event.action as string;
     const goal = `<ui_action_event user="${meta.userId!.replace(/[\"&<>]/g, "_")}" action="${action.replace(/[\"&<>]/g, "_")}" payload="${escapedPayload.replace(/"/g, "&quot;")}" />`;
-    const runResponse = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(`http://agents/agents/${encodeURIComponent(meta.agentId!)}/script/run`, {
+    const runResponse = await traced(this.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request(`http://agents/agents/${encodeURIComponent(meta.agentId!)}/script/run`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -415,6 +416,7 @@ export class WsHubDO extends DurableObject<Env> {
     this.sessions.delete(ws);
   }
 }
+traceClass(WsHubDO);
 
 /** The Space a request is about: the upgrade names it in the query, a broadcast in its body. */
 async function requestedSpaceId(request: Request, url: URL): Promise<string> {
@@ -430,7 +432,7 @@ async function requestedSpaceId(request: Request, url: URL): Promise<string> {
 }
 
 // Main worker — routes WebSocket upgrades and broadcast calls to the Space's WsHubDO
-export default {
+export default traceHandlers({
   async fetch(request: Request, env: Env): Promise<Response> {
     if (!env.PLATFORM_SECRET) {
       return new Response(
@@ -456,6 +458,6 @@ export default {
     const stub = env.WS_HUB.get(doId);
 
     // Forward the request to the DO, preserving all headers and body
-    return stub.fetch(await upgradeInternalRequest(request, env.PLATFORM_SECRET));
+    return traced(stub).fetch(await upgradeInternalRequest(request, env.PLATFORM_SECRET));
   },
-} satisfies ExportedHandler<Env>;
+}) satisfies ExportedHandler<Env>;

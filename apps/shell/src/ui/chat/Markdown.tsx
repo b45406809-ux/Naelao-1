@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { t } from "@/lib/i18n/screens/chat";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { GeneratedWidget } from "./GeneratedWidget";
@@ -9,12 +10,12 @@ import { GenerativeUi } from "./GenerativeUi";
 import { Ring } from "../kit";
 
 function WorkflowReceiptCard({ card }: { card: WorkflowReceipt }): React.ReactElement {
-  const status = card.status === "succeeded" ? "finished" : card.status === "failed" ? "failed" : "was stopped";
+  const headline = card.status === "succeeded" ? "chat.receipt.finished" : card.status === "failed" ? "chat.receipt.failed" : "chat.receipt.stopped";
   const logUrl = safeReceiptUrl(card.logUrl);
   const seconds = Math.max(1, Math.round(card.durationMs / 1000));
   return <details className="n-details">
-    <summary><Ring state={card.status === "succeeded" ? "done" : "failed"} />{card.workflowName} {status} in {seconds < 90 ? `${seconds} s` : `${Math.round(seconds / 60)} min`}</summary>
-    <div className="n-stack"><p>{card.summary}</p>{logUrl ? <a href={logUrl} target="_blank" rel="noopener noreferrer">Open the full log</a> : card.logUrl ? <span className="n-grey n-small">Full log link unavailable</span> : null}</div>
+    <summary><Ring state={card.status === "succeeded" ? "done" : "failed"} />{t(headline, { name: card.workflowName, duration: seconds < 90 ? t("chat.receipt.seconds", { count: seconds }) : t("chat.receipt.minutes", { count: Math.round(seconds / 60) }) })}</summary>
+    <div className="n-stack"><p>{card.summary}</p>{logUrl ? <a href={logUrl} target="_blank" rel="noopener noreferrer">{t("chat.receipt.openLog")}</a> : card.logUrl ? <span className="n-grey n-small">{t("chat.receipt.noLog")}</span> : null}</div>
   </details>;
 }
 
@@ -103,7 +104,7 @@ function MarkdownText({ text, onAction }: { text: string; onAction?: (widgetId: 
   if (receipt) return <WorkflowReceiptCard card={receipt} />;
   const parts = text.split(/(<ui_widget\s+type="[^"]+">[\s\S]*?<\/ui_widget>)/g);
   return (
-    <>{parts.map((part, index) => { const match = part.match(/^<ui_widget\s+type="([^"]+)">([\s\S]*)<\/ui_widget>$/); if (!match) return <ReactMarkdown key={index} remarkPlugins={[remarkGfm]} components={COMPONENTS as never}>{part}</ReactMarkdown>; try { const json = JSON.parse(match[2]!); return <GeneratedWidget key={index} value={{ ...json, type: match[1] }} {...(onAction ? { onAction } : {})}/>; } catch { return <span key={index}>Invalid widget</span>; } })}</>
+    <>{parts.map((part, index) => { const match = part.match(/^<ui_widget\s+type="([^"]+)">([\s\S]*)<\/ui_widget>$/); if (!match) return <ReactMarkdown key={index} remarkPlugins={[remarkGfm]} components={COMPONENTS as never}>{part}</ReactMarkdown>; try { const json = JSON.parse(match[2]!); return <GeneratedWidget key={index} value={{ ...json, type: match[1] }} {...(onAction ? { onAction } : {})}/>; } catch { return <span key={index}>{t("chat.widget.invalid")}</span>; } })}</>
   );
 }
 

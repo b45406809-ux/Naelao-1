@@ -28,6 +28,7 @@
 // could describe in words, not a fabricated precision the platform can't actually back up.
 
 import * as React from "react";
+import { t } from "@/lib/i18n/screens/chat";
 
 const INSPECTOR_SCRIPT = `
 (function () {
@@ -122,7 +123,7 @@ export function HtmlPreviewFrame({
   }, [html, interactive]);
   return (
     <iframe
-      title={title ?? "Preview"}
+      title={title ?? t("chat.preview")}
       sandbox={interactive ? "allow-scripts" : ""}
       data-naelao-dom-inspector={interactive ? "true" : undefined}
       srcDoc={srcDoc}

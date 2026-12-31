@@ -1,5 +1,6 @@
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { recordWebsiteRefreshUsageReceiptMetric } from "./retrieval-telemetry.js";
+import { traced } from "../../../packages/tracing/src/index.js";
 
 interface UsageReceiptEnvironment {
   PLATFORM_DB: D1Database;
@@ -31,7 +32,7 @@ export async function flushWebsiteRefreshUsageOutbox(env: UsageReceiptEnvironmen
     let errorCode: "billing_usage_unavailable" | "billing_usage_rejected" | null = null;
     try {
       const token = await mintInternalToken(env.PLATFORM_SECRET, receipt.tenant_id);
-      const response = await env.BILLING_WORKER.fetch(await signInternalRequest(new Request("http://billing-worker/billing/usage", {
+      const response = await traced(env.BILLING_WORKER).fetch(await signInternalRequest(new Request("http://billing-worker/billing/usage", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": receipt.tenant_id,
           "x-naelao-internal-token": token },

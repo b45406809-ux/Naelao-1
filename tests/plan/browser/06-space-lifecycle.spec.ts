@@ -53,8 +53,11 @@ test("J2.2: a failed Space retries its saved intent and reports when intent is m
     expect(messagesResponse.ok()).toBeTruthy();
     const replay = await messagesResponse.json() as { messages: unknown[]; savedIntent: unknown };
     expect(replay.messages).toHaveLength(2);
-    expect(replay.messages[0]).toEqual(replay.savedIntent);
-    expect(replay.messages[1]).toEqual(replay.savedIntent);
+    // The queue adds a trace id to each message (D19.8.4); the saved intent is the rest.
+    for (const message of replay.messages as Array<Record<string, unknown>>) {
+      const { trace_id: _trace, ...intent } = message;
+      expect(intent).toEqual(replay.savedIntent);
+    }
 
     const missingIntentSpaceId = await createFailedSpace(`QA J2.2 Missing ${testInfo.project.name}`);
     const removed = await page.request.post("http://127.0.0.1:8787/__test/browser/qa-remove-provisioning-intent", { data: { spaceId: missingIntentSpaceId } });
@@ -420,8 +423,11 @@ test("J2.6: deleted Space data is inaccessible and the local erasure outbox disp
   const afterDeletion = await page.request.get(`http://127.0.0.1:8787/v1/spaces/${createdSpace.id}/projects`, { headers: browserHeaders });
   expect(afterDeletion.status()).toBe(403);
 
-  const spacesPage = await page.goto(`/p/${fixture.productSlug}/spaces`, { waitUntil: "domcontentloaded" });
-  expect(spacesPage?.ok()).toBeTruthy();
+  // WebKit reports "interrupted by another navigation" when the open page reloads itself at the same moment.
+  await expect(async () => {
+    const spacesPage = await page.goto(`/p/${fixture.productSlug}/spaces`, { waitUntil: "domcontentloaded" });
+    expect(spacesPage?.ok()).toBeTruthy();
+  }).toPass({ timeout: 30_000 });
   await expectFirstSpacePage(page, fixture.productSlug);
   await expect(page.getByText(deletedSpaceName, { exact: true })).toHaveCount(0);
 

@@ -4,6 +4,7 @@ import { validateWorkspaceScope, type WorkspaceScope } from "./workspace-contrac
 import { advanceWorkspaceErasureCursor, beginProjectWorkspaceErasure, finalizeProjectSandboxDataErasure, restartCompletedWorkspaceErasure, workspaceErasureTombstone } from "./phase6-erasure.js";
 import { exportWorkspaceErasureReceipt, type WorkspaceErasureBackupBindings } from "./erasure-backup.js";
 import { eraseProjectPrivateStateBackups, type PrivateStateBackupBindings } from "./private-state-backup.js";
+import { traced } from "@naelao/tracing";
 
 type CleanupEnv = WorkspaceCoordinatorBindings & WorkspaceErasureBackupBindings & PrivateStateBackupBindings & {
   PLATFORM_SECRET?: string;
@@ -59,7 +60,7 @@ async function notifyWorkspaceBrowserProfiles(env: CleanupEnv, scope: WorkspaceS
         // BrowserRuntimeScope validation rejects expired sessions. The profile owner key does
         // not include expiry, so refresh only this validation field while retaining its owner.
         const revokeScope = { ...profileScope, expiresAt: Date.now() + 60_000 };
-        const response = await env.BROWSER_WORKER.fetch(await signInternalRequest(new Request("https://browser.internal/v1/website-profile/revoke", {
+        const response = await traced(env.BROWSER_WORKER).fetch(await signInternalRequest(new Request("https://browser.internal/v1/website-profile/revoke", {
           method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId,
             "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) },
           body: JSON.stringify(revokeScope), signal: AbortSignal.timeout(5000),
@@ -109,7 +110,7 @@ async function notifyWorkspaceBrowserSessions(env: CleanupEnv, scope: WorkspaceS
     if (sessionScope && env.BROWSER_WORKER && env.PLATFORM_SECRET) {
       try {
         const eraseScope = { ...sessionScope, expiresAt: Date.now() + 60_000 };
-        const response = await env.BROWSER_WORKER.fetch(await signInternalRequest(new Request("https://browser.internal/v1/workspace-erasure/browser-session", {
+        const response = await traced(env.BROWSER_WORKER).fetch(await signInternalRequest(new Request("https://browser.internal/v1/workspace-erasure/browser-session", {
           method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId,
             "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) },
           body: JSON.stringify(eraseScope), signal: AbortSignal.timeout(5000),
@@ -166,7 +167,7 @@ async function notifyWorkspaceRuntimes(env: CleanupEnv, scope: WorkspaceScope): 
     let errorCode = "runtime_namespace_unavailable";
     if (namespace) {
       try {
-        const response = await namespace.get(namespace.idFromName(row.object_name)).fetch(await signInternalRequest(new Request("http://runtime/_internal/workspace/erase", {
+        const response = await traced(namespace.get(namespace.idFromName(row.object_name))).fetch(await signInternalRequest(new Request("http://runtime/_internal/workspace/erase", {
           method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) },
           body: JSON.stringify({ scope, confirm: true }), signal: AbortSignal.timeout(5000),
         }), env.PLATFORM_SECRET));

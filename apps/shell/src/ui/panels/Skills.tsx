@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/screens/panels-b";
 import * as React from "react";
 import { assistantMailApi, exportSkill, getAssistantCapabilities, getSkillsDirectory, importSkill, inheritSkills } from "@/lib/api";
 import { Markdown } from "../chat/Markdown";
@@ -19,20 +20,20 @@ export default function Skills({ spaceId, session, bot, small }: PanelProps) {
   const picker = React.useRef<HTMLInputElement>(null);
   const can = useLoad(() => getAssistantCapabilities(spaceId, session, projectId), [spaceId, projectId]);
   const caps = can.data;
-  if (small) return <><PanelHead title="Skills" />{can.error ? <Failed onRetry={() => void can.reload()}>{can.error}</Failed> : !caps ? <Loading /> : caps.skills.length ? <Rows>{caps.skills.slice(0, 5).map((skill) => <Row key={skill.name} title={skillName(skill.name)} />)}</Rows> : <p className="n-grey" style={{ marginTop: 8 }}>No skills learned yet. Bots pick them up as they work.</p>}</>;
+  if (small) return <><PanelHead title={t("panelsB.skill.title")} />{can.error ? <Failed onRetry={() => void can.reload()}>{can.error}</Failed> : !caps ? <Loading /> : caps.skills.length ? <Rows>{caps.skills.slice(0, 5).map((skill) => <Row key={skill.name} title={skillName(skill.name)} />)}</Rows> : <p className="n-grey" style={{ marginTop: 8 }}>{t("panelsB.skill.noneSmall")}</p>}</>;
   const open = (name: string, save: boolean) => void act(name, async () => { const file = await exportSkill(spaceId, name, session); if (save) saveText(`${name}.SKILL.md`, file.markdown, "text/markdown"); else setRead({ name, text: file.markdown.replace(/^---\n[\s\S]*?\n---\n/, "") }); });
   return (
     <div className="n-stack">
-      <PanelHead title="Skills"><Segment label="Show" value={tab} options={[{ value: "have", label: "Learned" }, { value: "add", label: "Add" }]} onChange={setTab} /></PanelHead>
-      <input ref={picker} type="file" accept=".md,text/markdown" hidden aria-label="Skill file" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void act("file", async () => { await importSkill(spaceId, await file.text(), session); await can.reload(); setTab("have"); }, "Skill added"); }} />
+      <PanelHead title={t("panelsB.skill.title")}><Segment label={t("panelsB.skill.show")} value={tab} options={[{ value: "have", label: t("panelsB.skill.learned") }, { value: "add", label: t("panelsB.skill.add") }]} onChange={setTab} /></PanelHead>
+      <input ref={picker} type="file" accept=".md,text/markdown" hidden aria-label={t("panelsB.skill.file")} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void act("file", async () => { await importSkill(spaceId, await file.text(), session); await can.reload(); setTab("have"); }, t("panelsB.skill.added")); }} />
       {failed && <Note tone="bad">{failed}</Note>}
       {tab === "add" ? <Directory spaceId={spaceId} session={session} onAdded={can.reload} onFile={() => picker.current?.click()} fileBusy={busy === "file"} /> : can.error ? <Failed onRetry={() => void can.reload()}>{can.error}</Failed> : !caps ? <Loading /> : <>
-        {caps.skills.length === 0 ? <Empty title="No skills learned yet"><span>When a bot does something well, it keeps the steps as a skill and does it the same way next time.</span><Button tone="line" onClick={() => draft("Learn how to ")}>Teach a skill</Button></Empty>
-          : <Rows>{caps.skills.map((skill) => <Row key={skill.name} title={skillName(skill.name)} onOpen={() => open(skill.name, false)}><Menu label={`More for ${skillName(skill.name)}`} items={[{ label: "Read it", icon: "file", onSelect: () => open(skill.name, false) }, { label: "Download", icon: "download", onSelect: () => open(skill.name, true) }]} /></Row>)}</Rows>}
+        {caps.skills.length === 0 ? <Empty title={t("panelsB.skill.emptyTitle")}><span>{t("panelsB.skill.emptyText")}</span><Button tone="line" onClick={() => draft("Learn how to ")}>{t("panelsB.skill.teach")}</Button></Empty>
+          : <Rows>{caps.skills.map((skill) => <Row key={skill.name} title={skillName(skill.name)} onOpen={() => open(skill.name, false)}><Menu label={t("panelsB.skill.moreFor", { name: skillName(skill.name) })} items={[{ label: t("panelsB.skill.read"), icon: "file", onSelect: () => open(skill.name, false) }, { label: t("panelsB.skill.download"), icon: "download", onSelect: () => open(skill.name, true) }]} /></Row>)}</Rows>}
         <Shown spaceId={spaceId} session={session} projectId={projectId} />
-        {caps.prebuilts.length > 0 && <More title={`Built-in abilities (${caps.prebuilt_count})`}><Rows>{caps.prebuilts.map((item) => <Row key={item.name} title={skillName(item.name)} sub={item.description} />)}</Rows></More>}
+        {caps.prebuilts.length > 0 && <More title={t("panelsB.skill.builtin", { count: caps.prebuilt_count })}><Rows>{caps.prebuilts.map((item) => <Row key={item.name} title={skillName(item.name)} sub={item.description} />)}</Rows></More>}
       </>}
-      {read && <Dialog wide title={skillName(read.name)} onClose={() => setRead(null)}><Markdown text={read.text} /><div className="n-dialog-end"><Button onClick={() => open(read.name, true)}>Download</Button><Button tone="dark" onClick={() => setRead(null)}>Close</Button></div></Dialog>}
+      {read && <Dialog wide title={skillName(read.name)} onClose={() => setRead(null)}><Markdown text={read.text} /><div className="n-dialog-end"><Button onClick={() => open(read.name, true)}>{t("panelsB.skill.download")}</Button><Button tone="dark" onClick={() => setRead(null)}>{t("panelsB.skill.close")}</Button></div></Dialog>}
     </div>
   );
 }
@@ -45,17 +46,17 @@ function Directory({ spaceId, session, onAdded, onFile, fileBusy }: Scope & { on
   const shown = (data?.skills ?? []).filter((skill) => !needle || `${skill.name} ${skill.description}`.toLowerCase().includes(needle));
   return (
     <div className="n-stack">
-      {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading /> : data.skills.length === 0 ? <Empty title="No more skills to add"><span>Skills that work well in Spaces like yours show up here.</span></Empty> : <>
-        {data.skills.length > 6 && <SearchField value={search} onChange={setSearch} placeholder="Search skills" />}
-        <Rows>{shown.map((skill) => <Row key={skill.name} title={skillName(skill.name)} sub={skill.description}><Button tone="line" busy={busy === skill.name} onClick={() => void act(skill.name, async () => { await inheritSkills(spaceId, session, [skill.name]); await Promise.all([reload(), onAdded()]); }, "Skill added")}>Add</Button></Row>)}</Rows>
+      {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading /> : data.skills.length === 0 ? <Empty title={t("panelsB.skill.noMore")}><span>{t("panelsB.skill.noMoreText")}</span></Empty> : <>
+        {data.skills.length > 6 && <SearchField value={search} onChange={setSearch} placeholder={t("panelsB.skill.search")} />}
+        <Rows>{shown.map((skill) => <Row key={skill.name} title={skillName(skill.name)} sub={skill.description}><Button tone="line" busy={busy === skill.name} onClick={() => void act(skill.name, async () => { await inheritSkills(spaceId, session, [skill.name]); await Promise.all([reload(), onAdded()]); }, t("panelsB.skill.added"))}>{t("panelsB.skill.add")}</Button></Row>)}</Rows>
       </>}
-      <span><Button tone="line" icon="upload" busy={fileBusy} onClick={onFile}>Add from a file</Button></span>
+      <span><Button tone="line" icon="upload" busy={fileBusy} onClick={onFile}>{t("panelsB.skill.fromFile")}</Button></span>
       {failed && <Note tone="bad">{failed}</Note>}
     </div>
   );
 }
 
-const STATUS: Record<string, string> = { draft: "Not tried yet", validated: "Tried and works", enabled: "In use", disabled: "Off", failed: "Did not work" };
+const STATUS: Record<string, (() => string) | undefined> = { draft: () => t("panelsB.skill.st.draft"), validated: () => t("panelsB.skill.st.validated"), enabled: () => t("panelsB.skill.st.enabled"), disabled: () => t("panelsB.skill.st.off"), failed: () => t("panelsB.skill.st.failed") };
 
 /** Website steps a person showed the bot. One must pass a test before it can be switched on. */
 function Shown({ spaceId, session, projectId }: Scope & { projectId?: string | undefined }) {
@@ -66,19 +67,19 @@ function Shown({ spaceId, session, projectId }: Scope & { projectId?: string | u
   const call = <T,>(action: string, args: Record<string, unknown> = {}, write = false) => assistantMailApi<T>(spaceId, session, { action, ...(projectId ? { projectId } : {}), ...args }, write);
   const { data, reload } = useLoad(async () => (await call<{ skills: Array<{ name: string; description: string; status: string }> }>("learning-list")).skills, [spaceId, projectId]);
   if (!data?.length) return null;
-  const turn = (name: string, enabled: boolean) => act(name, async () => { await call("learning-enable", { name, confirm: true, enabled }, true); await reload(); }, enabled ? "In use" : "Off");
+  const turn = (name: string, enabled: boolean) => act(name, async () => { await call("learning-enable", { name, confirm: true, enabled }, true); await reload(); }, enabled ? t("panelsB.skill.st.enabled") : t("panelsB.skill.st.off"));
   return (
     <div>
-      <Rows label="Shown by you on a website">{data.map((skill) => (
-        <Row key={skill.name} title={skillName(skill.name)} sub={[skill.description, STATUS[skill.status] ?? skill.status].filter(Boolean).join(" · ")}>
-          {["validated", "enabled"].includes(skill.status) ? <Switch label={`Use ${skillName(skill.name)}`} on={skill.status === "enabled"} disabled={Boolean(busy)} onChange={(on) => void turn(skill.name, on)} /> : <Button tone="line" onClick={() => draft(`Test the browser skill "${skill.name}" with a test account and made-up details.`)}>Test it</Button>}
-          <Menu label={`More for ${skillName(skill.name)}`} items={[
-            { label: "See the steps", icon: "list", onSelect: () => void act(skill.name, async () => { const { skill: full } = await call<{ skill: unknown }>("learning-read", { name: skill.name }); setDetail({ name: skill.name, text: JSON.stringify(full, null, 2) }); }) },
-            { label: "Delete", icon: "trash", bad: true, onSelect: () => confirm({ title: `Delete ${skillName(skill.name)}?`, yes: "Delete", red: true, text: "To get it back you have to show the steps again.", run: async () => { await call("learning-discard", { name: skill.name, confirm: true }, true); await reload(); } }) },
+      <Rows label={t("panelsB.skill.shownBy")}>{data.map((skill) => (
+        <Row key={skill.name} title={skillName(skill.name)} sub={[skill.description, STATUS[skill.status]?.() ?? skill.status].filter(Boolean).join(" · ")}>
+          {["validated", "enabled"].includes(skill.status) ? <Switch label={t("panelsB.skill.use", { name: skillName(skill.name) })} on={skill.status === "enabled"} disabled={Boolean(busy)} onChange={(on) => void turn(skill.name, on)} /> : <Button tone="line" onClick={() => draft(`Test the browser skill "${skill.name}" with a test account and made-up details.`)}>{t("panelsB.skill.test")}</Button>}
+          <Menu label={t("panelsB.skill.moreFor", { name: skillName(skill.name) })} items={[
+            { label: t("panelsB.skill.steps"), icon: "list", onSelect: () => void act(skill.name, async () => { const { skill: full } = await call<{ skill: unknown }>("learning-read", { name: skill.name }); setDetail({ name: skill.name, text: JSON.stringify(full, null, 2) }); }) },
+            { label: t("panelsB.skill.delete"), icon: "trash", bad: true, onSelect: () => confirm({ title: t("panelsB.skill.deleteQ", { name: skillName(skill.name) }), yes: t("panelsB.skill.delete"), red: true, text: t("panelsB.skill.deleteText"), run: async () => { await call("learning-discard", { name: skill.name, confirm: true }, true); await reload(); } }) },
           ]} />
         </Row>))}</Rows>
       {failed && <Note tone="bad">{failed}</Note>}
-      {detail && <Dialog wide title={skillName(detail.name)} onClose={() => setDetail(null)}><pre className="n-pre">{detail.text}</pre><div className="n-dialog-end"><Button tone="dark" onClick={() => setDetail(null)}>Close</Button></div></Dialog>}
+      {detail && <Dialog wide title={skillName(detail.name)} onClose={() => setDetail(null)}><pre className="n-pre">{detail.text}</pre><div className="n-dialog-end"><Button tone="dark" onClick={() => setDetail(null)}>{t("panelsB.skill.close")}</Button></div></Dialog>}
     </div>
   );
 }

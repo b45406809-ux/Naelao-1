@@ -17,6 +17,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
+import { traceClass } from "@naelao/tracing";
 
 interface ApiKeyRow {
   id: string;
@@ -171,3 +172,4 @@ export class BuilderAccountDO extends DurableObject {
     return Response.json({ error: "not_found" }, { status: 404 });
   }
 }
+traceClass(BuilderAccountDO);

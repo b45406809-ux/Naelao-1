@@ -2,15 +2,19 @@
 
 // What may interrupt this person, when, and the daily summary.
 
+import { t as st } from "@/lib/i18n/screens/people";
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { getBrowserPushConfig, getNotificationPreferences, removeBrowserPushSubscription, saveBrowserPushSubscription, saveNotificationPreferences, type NotificationAlertKind, type NotificationPreferencesResponse, type NotificationPreferencesUpdate, type SessionCredentials } from "@/lib/api";
+import { registerServiceWorker } from "@/lib/service-worker";
 import { HHMM, browserTimeZone, mergePreferences, preferenceErrorText, timeZoneOptions } from "@/lib/notification-preferences";
 import { Failed, Field, Input, Loading, Note, Row, Rows, Select, Switch, plainError, useFeedback, useLoad } from "../../kit";
 
 type Scope = { spaceId: string; session: SessionCredentials };
-const KINDS: ReadonlyArray<{ kind: NotificationAlertKind; title: string }> = [
-  { kind: "decision", title: "A bot needs a decision" }, { kind: "failure", title: "Something failed for good" }, { kind: "sign_in", title: "An app sign-in expired" }, { kind: "credits", title: "Credits pass 80%" }, { kind: "routine", title: "Scheduled work finished" },
-];
+type Kind = NotificationAlertKind | "mention";
+const KINDS = [
+  { kind: "decision", key: "people.alert.decision" }, { kind: "mention", key: "people.alert.mention" }, { kind: "failure", key: "people.alert.failure" }, { kind: "sign_in", key: "people.alert.signIn" }, { kind: "credits", key: "people.alert.credits" }, { kind: "routine", key: "people.alert.routine" },
+] as const satisfies ReadonlyArray<{ kind: Kind; key: string }>;
 
 function usePush({ spaceId, session }: Scope) {
   const { say } = useFeedback();
@@ -24,7 +28,9 @@ function usePush({ spaceId, session }: Scope) {
       try {
         const config = await getBrowserPushConfig(spaceId, session);
         if (!config.enabled || !config.publicKey) { set("closed"); return; }
-        set(await (await navigator.serviceWorker.register("/sw.js")).pushManager.getSubscription() ? "on" : "off");
+        const worker = await registerServiceWorker();
+        if (!worker) { set("missing"); return; }
+        set(await worker.pushManager.getSubscription() ? "on" : "off");
       } catch { set("closed"); }
     })();
     return () => { stale = true; };
@@ -34,15 +40,17 @@ function usePush({ spaceId, session }: Scope) {
     try {
       const config = await getBrowserPushConfig(spaceId, session);
       if (!config.enabled || !config.publicKey) { setState("closed"); return; }
-      const worker = await navigator.serviceWorker.register("/sw.js"), now = await worker.pushManager.getSubscription();
-      if (now) { await removeBrowserPushSubscription(spaceId, now.endpoint, session); await now.unsubscribe(); setState("off"); say("Alerts are off in this browser."); return; }
-      if (await Notification.requestPermission() !== "granted") { say("Your browser blocks alerts. Allow them for this site, then try again."); return; }
+      const worker = await registerServiceWorker();
+      if (!worker) { setState("missing"); return; }
+      const now = await worker.pushManager.getSubscription();
+      if (now) { await removeBrowserPushSubscription(spaceId, now.endpoint, session); await now.unsubscribe(); setState("off"); say(t("t.alertsOff")); return; }
+      if (await Notification.requestPermission() !== "granted") { say(t("t.alertsBlocked")); return; }
       const text = config.publicKey.replace(/-/g, "+").replace(/_/g, "/");
       const key = Uint8Array.from(atob(text + "=".repeat((4 - text.length % 4) % 4)), (letter) => letter.charCodeAt(0));
       const made = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key as BufferSource });
       try { await saveBrowserPushSubscription(spaceId, made.toJSON(), session); } catch (cause) { await made.unsubscribe(); throw cause; }
-      setState("on"); say("Alerts are on in this browser.");
-    } catch (cause) { say(plainError(cause, "Alerts could not be changed. Try again.")); } finally { setBusy(false); }
+      setState("on"); say(t("t.alertsOn"));
+    } catch (cause) { say(plainError(cause, t("t.alertsFailed"))); } finally { setBusy(false); }
   };
   return { state, busy, toggle };
 }
@@ -52,7 +60,7 @@ export function Alerts(scope: Scope) {
   const { data, error, reload, setData } = useLoad(() => getNotificationPreferences(spaceId, session), [spaceId]);
   const turn = React.useRef(0), latest = React.useRef<NotificationPreferencesResponse | null>(null);
   latest.current = data;
-  if (error) return <Failed onRetry={() => void reload()}>Your alert settings did not load. {error}</Failed>;
+  if (error) return <Failed onRetry={() => void reload()}>{st("people.alert.failed")} {error}</Failed>;
   if (!data) return <Loading />;
   const prefs = data.preferences, { digest, quiet_hours: quiet } = prefs;
   const save = async (update: NotificationPreferencesUpdate) => {
@@ -67,21 +75,21 @@ export function Alerts(scope: Scope) {
   const grid: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12, padding: "4px 0 12px" };
   return (
     <div>
-      <Rows label="Tell me right away when">
-        {push.state === "on" || push.state === "off" ? <Row title="Alerts in this browser" sub={push.state === "on" ? "On. Pick below what they are about." : "Turn this on to get the ones below."}><Switch label="Alerts in this browser" on={push.state === "on"} disabled={push.busy} onChange={() => void push.toggle()} /></Row>
-          : push.state === "loading" ? null : <div style={{ padding: "10px 0" }}><Note>{push.state === "missing" ? "This browser can't show alerts. Everything still lands in Activity." : "Alerts are not available for this account yet. Everything still lands in Activity."}</Note></div>}
-        {KINDS.map(({ kind, title }) => <Row key={kind} title={title}><Switch label={title} on={prefs.alerts[kind]} onChange={(on) => void save({ alerts: { [kind]: on } })} /></Row>)}
+      <Rows label={st("people.alert.tellMe")}>
+        {push.state === "on" || push.state === "off" ? <Row title={st("people.alert.browser")} sub={push.state === "on" ? st("people.alert.browserOn") : st("people.alert.browserOff")}><Switch label={st("people.alert.browser")} on={push.state === "on"} disabled={push.busy} onChange={() => void push.toggle()} /></Row>
+          : push.state === "loading" ? null : <div style={{ padding: "10px 0" }}><Note>{push.state === "missing" ? st("people.alert.noBrowser") : st("people.alert.closed")}</Note></div>}
+        {KINDS.map(({ kind, key }) => <Row key={kind} title={st(key)}><Switch label={st(key)} on={(prefs.alerts as Partial<Record<Kind, boolean>>)[kind] ?? true} onChange={(on) => void save({ alerts: { [kind]: on } })} /></Row>)}
       </Rows>
-      <Rows label="Quiet hours">
-        <Row title="Hold alerts overnight" sub="Payments and failures still reach you"><Switch label="Hold alerts overnight" on={quiet.enabled} onChange={(on) => void save({ quiet_hours: { enabled: on } })} /></Row>
-        {quiet.enabled ? <div style={grid}><Field label="From"><Input {...time(quiet.start, (start) => void save({ quiet_hours: { start } }))} /></Field><Field label="Until"><Input {...time(quiet.end, (end) => void save({ quiet_hours: { end } }))} /></Field></div> : null}
+      <Rows label={st("people.alert.quiet")}>
+        <Row title={st("people.alert.hold")} sub={st("people.alert.holdSub")}><Switch label={st("people.alert.hold")} on={quiet.enabled} onChange={(on) => void save({ quiet_hours: { enabled: on } })} /></Row>
+        {quiet.enabled ? <div style={grid}><Field label={st("people.alert.from")}><Input {...time(quiet.start, (start) => void save({ quiet_hours: { start } }))} /></Field><Field label={st("people.alert.until")}><Input {...time(quiet.end, (end) => void save({ quiet_hours: { end } }))} /></Field></div> : null}
       </Rows>
-      <Rows label="Daily summary">
-        <Row title="One summary a day" sub="What got done and what waits for you"><Switch label="One summary a day" on={digest.enabled} onChange={(on) => void save({ digest: { enabled: on } })} /></Row>
-        {digest.enabled ? <><div style={grid}><Field label="At"><Input {...time(digest.time, (next) => void save({ digest: { time: next } }))} /></Field></div>
-          {data.digest_channels.includes("email") || digest.channel === "email" ? <Row title="Also by email" sub="To the address you confirmed"><Switch label="Also by email" on={digest.channel === "email"} onChange={(on) => void save({ digest: { channel: on ? "email" : "in_app" } })} /></Row> : null}</> : null}
+      <Rows label={st("people.alert.digest")}>
+        <Row title={st("people.alert.oneSummary")} sub={st("people.alert.oneSummarySub")}><Switch label={st("people.alert.oneSummary")} on={digest.enabled} onChange={(on) => void save({ digest: { enabled: on } })} /></Row>
+        {digest.enabled ? <><div style={grid}><Field label={st("people.alert.at")}><Input {...time(digest.time, (next) => void save({ digest: { time: next } }))} /></Field></div>
+          {data.digest_channels.includes("email") || digest.channel === "email" ? <Row title={st("people.alert.email")} sub={st("people.alert.emailSub")}><Switch label={st("people.alert.email")} on={digest.channel === "email"} onChange={(on) => void save({ digest: { channel: on ? "email" : "in_app" } })} /></Row> : null}</> : null}
       </Rows>
-      <div style={{ marginTop: 14, maxWidth: 320 }}><Field label="Your time zone"><Select value={prefs.timezone} onChange={(event) => void save({ timezone: event.target.value })}>{timeZoneOptions(prefs.timezone).map((zone) => <option key={zone} value={zone}>{zone.replace(/_/g, " ")}</option>)}</Select></Field></div>
+      <div style={{ marginTop: 14, maxWidth: 320 }}><Field label={st("people.alert.zone")}><Select value={prefs.timezone} onChange={(event) => void save({ timezone: event.target.value })}>{timeZoneOptions(prefs.timezone).map((zone) => <option key={zone} value={zone}>{zone.replace(/_/g, " ")}</option>)}</Select></Field></div>
     </div>
   );
 }

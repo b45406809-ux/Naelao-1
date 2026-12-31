@@ -91,7 +91,7 @@ describe("fetchRunOrTaskStatus", () => {
 
   it("falls back to TaskDO and translates 'complete' -> 'completed', unwrapping result.final_answer", async () => {
     const env = makeEnv({
-      taskDoResponse: Response.json({ task_id: "task-1", status: "complete", result: { final_answer: "the answer" }, error: null }),
+      taskDoResponse: Response.json({ task_id: "task-1", session_id: "sess-1", status: "complete", result: { final_answer: "the answer" }, error: null }),
     });
     const { status, body } = await fetchRunOrTaskStatus(env as never, "tenant-1", "sess-1", "space-1", "task-1");
     expect(status).toBe(200);
@@ -99,13 +99,13 @@ describe("fetchRunOrTaskStatus", () => {
   });
 
   it("translates 'queued'/'processing' to 'running'", async () => {
-    const env = makeEnv({ taskDoResponse: Response.json({ task_id: "task-1", status: "queued", result: null, error: null }) });
+    const env = makeEnv({ taskDoResponse: Response.json({ task_id: "task-1", session_id: "sess-1", status: "queued", result: null, error: null }) });
     const { body } = await fetchRunOrTaskStatus(env as never, "tenant-1", "sess-1", "space-1", "task-1");
     expect(body.status).toBe("running");
   });
 
   it("passes through a failed task's error", async () => {
-    const env = makeEnv({ taskDoResponse: Response.json({ task_id: "task-1", status: "failed", result: null, error: "boom" }) });
+    const env = makeEnv({ taskDoResponse: Response.json({ task_id: "task-1", session_id: "sess-1", status: "failed", result: null, error: "boom" }) });
     const { body } = await fetchRunOrTaskStatus(env as never, "tenant-1", "sess-1", "space-1", "task-1");
     expect(body).toEqual({ id: "task-1", status: "failed", error: "boom" });
   });

@@ -11,6 +11,7 @@ import { resendVerification, verifyEmail } from "@/lib/productAccount";
 import { useProduct } from "@/lib/product-context";
 import { AuthButtonLink, AuthLink, AuthPage, failure, productHref } from "@/ui/auth/AuthPage";
 import { Button, Field, Input, More, Note, Ring } from "@/ui/kit";
+import { t } from "@/lib/i18n/screens/shell";
 
 export default function VerifyEmailPage() {
   const product = useProduct();
@@ -30,7 +31,7 @@ export default function VerifyEmailPage() {
     setStatus("checking");
     setError(null);
     try { await verifyEmail(product.space_id, token); setStatus("done"); }
-    catch (cause) { setStatus("idle"); setError(failure(cause, "This link is invalid or has expired.")); }
+    catch (cause) { setStatus("idle"); setError(failure(cause, t("shell.page.linkInvalid"))); }
   }, [product.space_id]);
 
   React.useEffect(() => {
@@ -69,23 +70,23 @@ export default function VerifyEmailPage() {
   }, [linkToken, knownEmail, resend]);
 
   if (status === "done") return (
-    <AuthPage title="Email confirmed" lead={<span role="status">Your free credits are in.</span>}>
-      {signedIn ? <Button tone="dark" size="big" onClick={() => router.replace(`/p/${product.slug}`)}>Continue to Naelao</Button> : <AuthButtonLink href={productHref(product.slug, "login")}>Sign in</AuthButtonLink>}
+    <AuthPage title={t("shell.page.verify.done")} lead={<span role="status">{t("shell.page.verify.credits")}</span>}>
+      {signedIn ? <Button tone="dark" size="big" onClick={() => router.replace(`/p/${product.slug}`)}>{t("shell.page.verify.continue")}</Button> : <AuthButtonLink href={productHref(product.slug, "login")}>{t("shell.page.signIn")}</AuthButtonLink>}
     </AuthPage>);
-  if (status === "checking") return <AuthPage title="Confirming your email"><p role="status" className="n-line"><Ring state="running" />One moment</p></AuthPage>;
+  if (status === "checking") return <AuthPage title={t("shell.page.verify.confirming")}><p role="status" className="n-line"><Ring state="running" />{t("shell.page.verify.moment")}</p></AuthPage>;
   return (
-    <AuthPage title="Confirm your email" lead={`Open the link we sent${knownEmail ? ` to ${knownEmail}` : " to your email"}. Your free credits arrive when you do.`}
-      foot={signedIn ? <AuthLink href={productHref(product.slug)}>Skip for now</AuthLink> : <AuthLink href={productHref(product.slug, "login")}>Back to sign in</AuthLink>}>
+    <AuthPage title={t("shell.page.verify.title")} lead={knownEmail ? t("shell.page.verify.leadTo", { email: knownEmail }) : t("shell.page.verify.lead")}
+      foot={signedIn ? <AuthLink href={productHref(product.slug)}>{t("shell.page.verify.skip")}</AuthLink> : <AuthLink href={productHref(product.slug, "login")}>{t("shell.page.backToSignIn")}</AuthLink>}>
       {error && <Note tone="bad">{error}</Note>}
       <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void resend(knownEmail ?? email); }}>
-        {!knownEmail && <Field label="Email"><Input id="verify-email-address" type="email" autoComplete="email" placeholder="you@business.com" required value={email} onChange={(event) => setEmail(event.target.value)} /></Field>}
-        <Button type="submit" tone="line" size="big">Resend verification email</Button>
-        {sent && <p role="status" className="n-lead">If that account exists and isn&apos;t yet verified, a new link is on its way.</p>}
+        {!knownEmail && <Field label={t("shell.page.email")}><Input id="verify-email-address" type="email" autoComplete="email" placeholder="you@business.com" required value={email} onChange={(event) => setEmail(event.target.value)} /></Field>}
+        <Button type="submit" tone="line" size="big">{t("shell.page.verify.resend")}</Button>
+        {sent && <p role="status" className="n-lead">{t("shell.page.verify.resent")}</p>}
       </form>
-      <More title="Paste a code instead">
+      <More title={t("shell.page.verify.paste")}>
         <form className="n-stack" onSubmit={(event) => { event.preventDefault(); if (typedToken.trim()) void verify(typedToken.trim()); }}>
-          <Field label="Code from the email"><Input id="verify-email-token" autoComplete="one-time-code" value={typedToken} onChange={(event) => setTypedToken(event.target.value)} /></Field>
-          <Button type="submit" tone="dark" size="big" disabled={!typedToken.trim()}>Confirm</Button>
+          <Field label={t("shell.page.verify.code")}><Input id="verify-email-token" autoComplete="one-time-code" value={typedToken} onChange={(event) => setTypedToken(event.target.value)} /></Field>
+          <Button type="submit" tone="dark" size="big" disabled={!typedToken.trim()}>{t("shell.page.verify.confirm")}</Button>
         </form>
       </More>
     </AuthPage>);

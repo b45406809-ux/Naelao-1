@@ -42,6 +42,8 @@ function testEnv() {
         bind(...values: unknown[]) {
           return {
             async first() {
+              // 11.G2: these accounts have served their 30-day grace.
+              if (sql.includes("FROM account_deletions")) return { due: 1 };
               if (sql.includes("SELECT 1 AS current FROM products")) return currentDunning ? { current: 1 } : null;
               if (sql.includes("JOIN space_members sm")) return { role: "owner" };
               if (sql.includes("SELECT tenant_id, product_id FROM spaces")) return spaces.get(String(values[0])) ?? null;

@@ -308,6 +308,14 @@ export interface TraceStep {
   output_tokens?: number | undefined;
   cached_input_tokens?: number | undefined;
   usage_source?: "provider" | undefined;
+  /** For a "reason" step: the model asked, the upstream provider that served it, the provider-reported
+   *  charge and the time to the first streamed token. Each is absent when not reported. */
+  model?: string | undefined;
+  provider?: string | undefined;
+  cost_usd?: number | undefined;
+  ttft_ms?: number | undefined;
+  /** The code a failed step carried, when it carried one. */
+  error_code?: string | undefined;
   ok?: boolean | undefined;
   detail?: string | undefined;
   /** A reasoning-capable model's own chain-of-thought for this "reason" step, when the model

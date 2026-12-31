@@ -1,4 +1,6 @@
 // x-trace-id propagation across service bindings, span writing to Analytics Engine
+// @ts-ignore -- only typed where @types/node is loaded; every Worker runs with nodejs_compat.
+import { AsyncLocalStorage } from "node:async_hooks";
 
 export interface Span {
   trace_id: string;
@@ -370,4 +372,127 @@ export function withTrace(target: TraceableFetcher, trace: TraceEnvelope): Trace
       return target.fetch(request);
     },
   };
+}
+
+// ── Per-request trace context (D19.8.4) ───────────────────────────────────────
+// AsyncLocalStorage keeps one trace per request or run. A field on a Durable Object would be
+// shared by overlapping runs. The store lives on globalThis so that a bundle holding both the
+// package build and its source still has one context.
+
+interface TraceStore {
+  run<T>(trace: TraceEnvelope, fn: () => T): T;
+  getStore(): TraceEnvelope | undefined;
+}
+
+const STORE_KEY = Symbol.for("naelao.trace-context");
+const holder = globalThis as unknown as Record<symbol, TraceStore | undefined>;
+const store: TraceStore = (holder[STORE_KEY] ??= new (AsyncLocalStorage as unknown as new () => TraceStore)());
+
+export function runWithTrace<T>(trace: TraceEnvelope, fn: () => T): T {
+  return store.run({ traceId: trace.traceId.toLowerCase(), sampled: trace.sampled ?? true }, fn);
+}
+
+/** The trace of the current request or run, or undefined outside one. */
+export function currentTrace(): TraceEnvelope | undefined {
+  return store.getStore();
+}
+
+/** The current trace id; outside any request or run, a fresh one. */
+export function currentTraceId(): string {
+  return store.getStore()?.traceId ?? generateTraceId();
+}
+
+/**
+ * Wraps an internal target (service binding or Durable Object stub) so the call carries the current
+ * trace. Never use it on a third-party fetch. The arguments keep their shape.
+ */
+export function traced<T extends { fetch: (...args: never[]) => unknown }>(target: T): Pick<T, "fetch"> {
+  const fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const inner = target as unknown as TraceableFetcher;
+    const isRequest = typeof input === "object" && "headers" in input;
+    const given = init?.headers ?? (isRequest ? (input as Request).headers : undefined);
+    if (new Headers(given).has("traceparent")) return init === undefined ? inner.fetch(input) : inner.fetch(input, init);
+    const trace = store.getStore() ?? { traceId: generateTraceId(), sampled: true };
+    const added = {
+      traceparent: formatTraceparent(trace.traceId, generateSpanId(), trace.sampled ?? true),
+      "x-trace-id": trace.traceId,
+    };
+    // A plain header object stays a plain object; anything else becomes Headers.
+    let headers: HeadersInit;
+    if (!(given instanceof Headers) && !Array.isArray(given)) {
+      headers = { ...(given as Record<string, string> | undefined), ...added };
+    } else {
+      const merged = new Headers(given as Headers);
+      for (const [name, value] of Object.entries(added)) merged.set(name, value);
+      headers = merged;
+    }
+    if (isRequest) return inner.fetch(new Request(input as Request, { ...init, headers }));
+    return inner.fetch(input, { ...init, headers });
+  };
+  return { fetch } as unknown as Pick<T, "fetch">;
+}
+
+/**
+ * The trace an entry point runs under: the incoming traceparent (a request), a trace_id carried by a
+ * queue message or workflow payload, the trace already in progress, or a fresh one.
+ */
+export function entryTrace(input: unknown): TraceEnvelope {
+  const value = input as { headers?: unknown; trace_id?: unknown; payload?: { trace_id?: unknown } } | null | undefined;
+  if (value?.headers instanceof Headers) {
+    const incoming = parseTraceparent(value.headers.get("traceparent"));
+    if (incoming) return { traceId: incoming.traceId, sampled: incoming.sampled };
+  }
+  const carried = value?.payload?.trace_id ?? value?.trace_id;
+  if (typeof carried === "string" && TRACE_ID_PATTERN.test(carried) && !/^0+$/.test(carried))
+    return { traceId: carried.toLowerCase(), sampled: true };
+  return store.getStore() ?? { traceId: generateTraceId(), sampled: true };
+}
+
+const HANDLER_NAMES = ["fetch", "scheduled", "queue", "email", "alarm", "run", "webSocketMessage", "webSocketClose", "webSocketError"];
+
+type AnyHandler = (this: unknown, ...args: unknown[]) => unknown;
+
+function wrapHandlers(target: Record<string, unknown>): void {
+  for (const name of HANDLER_NAMES) {
+    if (!Object.hasOwn(target, name) || typeof target[name] !== "function") continue;
+    const original = target[name] as AnyHandler;
+    target[name] = function (this: unknown, ...args: unknown[]) {
+      // webSocket callbacks receive the socket, not a request.
+      const trace = entryTrace(name.startsWith("webSocket") ? undefined : args[0]);
+      return runWithTrace(trace, () => original.apply(this, args));
+    };
+  }
+}
+
+/** Entry point for a module Worker: `export default traceHandlers({ fetch, scheduled })`. */
+export function traceHandlers<T extends object>(handlers: T): T {
+  const copy = { ...handlers };
+  wrapHandlers(copy as Record<string, unknown>);
+  return copy;
+}
+
+/** Entry point for Durable Object, Workflow and entrypoint classes: call once after the class. */
+export function traceClass(target: { prototype: object }): void {
+  wrapHandlers(target.prototype as Record<string, unknown>);
+}
+
+interface SendableQueue {
+  send: (body: never, options?: never) => unknown;
+}
+
+/** A queue message carries the trace of the request or run that sent it, as `trace_id`. */
+export function withTraceId<T>(body: T): T {
+  const trace = store.getStore();
+  if (!trace || !body || typeof body !== "object" || Array.isArray(body) || "trace_id" in body) return body;
+  return { ...body, trace_id: trace.traceId };
+}
+
+export function tracedQueue<T extends SendableQueue>(queue: T): T {
+  type Loose = { send(...args: unknown[]): Promise<void>; sendBatch(messages: Iterable<{ body: unknown }>, options?: unknown): Promise<void> };
+  const inner = queue as unknown as Loose;
+  return {
+    send: (body: unknown, ...rest: unknown[]) => inner.send(withTraceId(body), ...rest),
+    sendBatch: (messages: Iterable<{ body: unknown }>, ...rest: [unknown?]) =>
+      inner.sendBatch(Array.from(messages, (message) => ({ ...message, body: withTraceId(message.body) })), ...rest),
+  } as unknown as T;
 }

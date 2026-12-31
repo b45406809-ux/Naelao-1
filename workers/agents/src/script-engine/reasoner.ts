@@ -1035,6 +1035,10 @@ export class GatewayReasoner implements Reasoner {
   /** Usage from the most recently completed decide() call (Reasoner.lastUsage contract) —
    *  real per-token accounting read by the loop's budget/credit tracking, not a proxy. */
   lastUsage: ReasonerUsage | undefined;
+  /** For the run timeline: the model asked, who served it and the time to first streamed token. */
+  lastModel: string | undefined;
+  lastProvider: string | undefined;
+  lastTtftMs: number | undefined;
   /** The model's own chain-of-thought from the most recently completed decide() call, when the
    *  model/provider returned one (see ReasoningRequest's doc) — undefined for every model that
    *  doesn't report one. Mirrors lastUsage's "read immediately after each awaited decide()" contract. */
@@ -1222,6 +1226,9 @@ export class GatewayReasoner implements Reasoner {
     const repairBad = this.pendingRepair;
     this.pendingRepair = undefined;
     this.lastUsage = undefined;
+    this.lastModel = undefined;
+    this.lastProvider = undefined;
+    this.lastTtftMs = undefined;
     this.lastThinking = undefined;
     this.lastNarration = undefined;
     this.lastMessage = undefined;
@@ -1590,8 +1597,11 @@ export class GatewayReasoner implements Reasoner {
     let transientRetries = 0;
     let retryWaitMs = 0;
     let compatibilityRetries = 0;
+    let dispatchedAt = 0;
     for (;;) {
     try {
+      this.lastModel = query.model;
+      dispatchedAt = Date.now();
       const requestGateway: GatewayOpts = byokCandidateKeys.length
         ? { ...this.deps.gateway, openRouterApiKey: byokCandidateKeys[byokCandidateIndex]! }
         : this.deps.gateway;
@@ -1703,6 +1713,7 @@ export class GatewayReasoner implements Reasoner {
       thinking?: string | undefined;
       assistantMessage?: ProviderAssistantMessage | undefined;
       error?: string | undefined;
+      provider?: string | undefined;
     } = streaming
       ? await parseUniversalStream(resp, (progress) => {
           // Which field carries user-visible text depends on which action the model chose, and
@@ -1719,10 +1730,12 @@ export class GatewayReasoner implements Reasoner {
                   // tool_choice:"required" entirely and only ever answer in prose — a real,
                   // observed degradation), so plain streamed text is treated as answer text.
                   { answer: progress.text || undefined };
+          this.lastTtftMs ??= Date.now() - dispatchedAt;
           if (partial.doing || partial.say || partial.answer) input.onDelta?.(partial);
         })
       : normalizeUniversalResponse(await resp.json());
     const { text, usage, toolCall, thinking, assistantMessage, error: streamError } = parsed;
+    if (parsed.provider) this.lastProvider = parsed.provider;
     if (usage) this.lastUsage = usage;
     if (usage) await this.deps.inferenceCompleted?.(usage).catch(() => undefined);
     if (thinking) this.lastThinking = thinking;

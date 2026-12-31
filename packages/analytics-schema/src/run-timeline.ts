@@ -1,6 +1,6 @@
 // D19.M1.2 run timeline: one run's steps, model calls and tool calls as a timeline JSON document.
-// Pure: the caller supplies the run row and its step rows (D1, see the migration note in the
-// report). Long runs page; timing is stored as durations, so clock skew cannot make one negative.
+// Pure: the caller supplies the run and its steps (the agent DO reads them from run_traces). Long runs
+// page; timing is stored as durations, so clock skew cannot make one negative.
 
 export type TimelineStepKind = "model_call" | "tool_call" | "step";
 export type TimelineStepStatus = "ok" | "error";
@@ -87,6 +87,43 @@ export function buildRunTimeline(
     totals,
     page: { offset, limit, total: steps.length, nextOffset },
     steps: pageSteps,
+  };
+}
+
+/** The fields of an agent DO trace step (run_traces) a timeline step is made from. */
+export interface TraceTimelineSource {
+  phase: string;
+  name?: string | undefined;
+  detail?: string | undefined;
+  ok?: boolean | undefined;
+  duration_ms?: number | undefined;
+  input_tokens?: number | undefined;
+  output_tokens?: number | undefined;
+  model?: string | undefined;
+  provider?: string | undefined;
+  cost_usd?: number | undefined;
+  ttft_ms?: number | undefined;
+  error_code?: string | undefined;
+  /** When the step was recorded, i.e. when it ended (ms since epoch). */
+  ts: number;
+}
+
+/** "reason" is a model call and "run" a tool call; every other phase is a plain step. */
+export function traceToTimelineStep(step: TraceTimelineSource): TimelineStepInput {
+  const durationMs = Math.max(0, step.duration_ms ?? 0);
+  return {
+    kind: step.phase === "reason" ? "model_call" : step.phase === "run" ? "tool_call" : "step",
+    name: step.name ?? step.phase,
+    startedAt: new Date(step.ts - durationMs).toISOString(),
+    durationMs,
+    status: step.ok === false || step.phase === "give_up" ? "error" : "ok",
+    ...(step.error_code ? { errorCode: step.error_code } : {}),
+    ...(step.model ? { model: step.model } : {}),
+    ...(step.provider ? { provider: step.provider } : {}),
+    ...(step.input_tokens !== undefined ? { tokensIn: step.input_tokens } : {}),
+    ...(step.output_tokens !== undefined ? { tokensOut: step.output_tokens } : {}),
+    ...(step.cost_usd !== undefined ? { costUsdMicro: Math.round(step.cost_usd * 1_000_000) } : {}),
+    ...(step.ttft_ms !== undefined ? { ttftMs: step.ttft_ms } : {}),
   };
 }
 

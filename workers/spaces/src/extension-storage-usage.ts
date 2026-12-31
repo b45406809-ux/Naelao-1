@@ -1,4 +1,5 @@
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
+import { traced } from "@naelao/tracing";
 
 export interface ExtensionStorageUsageEnv {
   PLATFORM_SECRET: string;
@@ -13,7 +14,7 @@ export async function reportExtensionArtifactWrite(
   if (!env.BILLING_WORKER || !Number.isSafeInteger(input.bytes) || input.bytes <= 0) return;
   try {
     const idempotencyKey = `extension-artifact:${input.spaceId}:${input.bundleId}:${input.version}:${input.path}`;
-    await env.BILLING_WORKER.fetch(await signInternalRequest(new Request("http://billing-worker/billing/usage", {
+    await traced(env.BILLING_WORKER).fetch(await signInternalRequest(new Request("http://billing-worker/billing/usage", {
       method: "POST",
       headers: {
         "content-type": "application/json",

@@ -9,6 +9,8 @@ import {
 } from "@/lib/api";
 import { startConnectorConnect, submitManualConnectorKey } from "@/lib/connectorActions";
 import { userFacingErrorMessage } from "@/lib/user-facing-errors";
+import { currentLocale, t } from "@/lib/i18n/translator";
+import { t as st } from "@/lib/i18n/screens/chat";
 import { Icon } from "../icons";
 import { Bar, Button, Dialog, Field, Input, Note, Pill, Ring, plainError, useFeedback, useLoad } from "../kit";
 import { HtmlPreviewFrame } from "./HtmlPreviewFrame";
@@ -22,7 +24,7 @@ type Scope = { spaceId: string; session: SessionCredentials };
 export function requestOf(item: PendingApproval): RunPendingApproval {
   const parse = <T,>(text: string | null | undefined): T | undefined => { try { return text ? JSON.parse(text) as T : undefined; } catch { return undefined; } };
   if (item.kind === "question") {
-    return { approval_id: item.id, question_id: item.id, action_name: "AskUser", question: item.question ?? "Please provide the missing information.", options: parse<string[]>(item.options_json) ?? [], ...((questions) => questions ? { questions } : {})(parse<NonNullable<RunPendingApproval["questions"]>>(item.questions_json)) };
+    return { approval_id: item.id, question_id: item.id, action_name: "AskUser", question: item.question ?? st("chat.request.missing"), options: parse<string[]>(item.options_json) ?? [], ...((questions) => questions ? { questions } : {})(parse<NonNullable<RunPendingApproval["questions"]>>(item.questions_json)) };
   }
   const params = parse<Record<string, unknown>>(item.tool_input);
   return { approval_id: item.id, action_name: item.tool_name, ...(params ? { params } : {}), expires_at: item.expires_at };
@@ -40,27 +42,32 @@ export function DecisionCard({ spaceId, session, request, who, onDone }: Scope &
     setBusy(true); setFailed(false);
     try {
       if (answer === "approved") await approveAction(spaceId, request.approval_id, session);
-      else await rejectAction(spaceId, request.approval_id, why?.trim() || "Declined from chat", session);
+      else await rejectAction(spaceId, request.approval_id, why?.trim() || t("appr.declinedFromChat"), session);
       setDone(answer);
       onDone?.(answer);
       if (alwaysAllow) await alwaysApproveAction(spaceId, request.action_name, session).then(() => setAlways("done"), () => setAlways("failed"));
     } catch { setFailed(true); } finally { setBusy(false); }
   };
   return (
-    <div className="n-card" role="group" aria-label={`${who} needs your OK`}>
-      <strong>{who} wants to {humanAction(request.action_name)}</strong>
+    <div className="n-card" role="group" aria-label={t("appr.group", { who })}>
+      <strong>{t("appr.wants", { who, action: currentLocale() === "en" ? humanAction(request.action_name) : request.action_name })}</strong>
       {params.length > 0 && <dl className="n-params">{params.map(([key, value]) => <React.Fragment key={key}><dt>{key.replace(/[_-]+/g, " ")}</dt><dd>{paramPreview(value)}</dd></React.Fragment>)}</dl>}
-      {done ? <span className="n-status"><Ring state={done === "approved" ? "done" : "failed"} />{done === "approved" ? "Approved. It carries on from here." : "Skipped. It won't do this."}{always === "done" && " It won't ask about this again."}{always === "failed" && " Only an admin can turn off asking for this."}</span>
-        : why !== null ? <><Input autoFocus value={why} onChange={(event) => setWhy(event.target.value)} placeholder="Why not? (optional)" aria-label="Why not" /><span className="n-card-end"><Button tone="dark" busy={busy} onClick={() => void act("declined")}>Skip it</Button><Button disabled={busy} onClick={() => setWhy(null)}>Back</Button></span></>
-          : <span className="n-card-end"><Button tone="dark" busy={busy} onClick={() => void act("approved")}>Approve</Button><Button disabled={busy} onClick={() => setWhy("")}>Skip</Button><Button disabled={busy} className="n-grey" onClick={() => void act("approved", true)}>Always allow</Button></span>}
-      {failed && <Note tone="bad">That didn&apos;t go through. Try again, or answer it in #approvals.</Note>}
+      {done ? <span className="n-status"><Ring state={done === "approved" ? "done" : "failed"} />{done === "approved" ? t("appr.approvedCarries") : t("appr.skipped")}{always === "done" && ` ${t("appr.wontAsk")}`}{always === "failed" && ` ${t("appr.adminOnly")}`}</span>
+        : why !== null ? <><Input autoFocus value={why} onChange={(event) => setWhy(event.target.value)} placeholder={t("appr.whyNotOptional")} aria-label={t("appr.whyNot")} /><span className="n-card-end"><Button tone="dark" busy={busy} onClick={() => void act("declined")}>{t("appr.skipIt")}</Button><Button disabled={busy} onClick={() => setWhy(null)}>{t("appr.back")}</Button></span></>
+          : <span className="n-card-end"><Button tone="dark" busy={busy} onClick={() => void act("approved")}>{t("appr.approve")}</Button><Button disabled={busy} onClick={() => setWhy("")}>{t("appr.skip")}</Button><Button disabled={busy} className="n-grey" onClick={() => void act("approved", true)}>{t("appr.always")}</Button></span>}
+      {failed && <Note tone="bad">{t("appr.failed")}</Note>}
     </div>
   );
 }
 
+/** True while an input method is composing. Safari ends composition before the Enter key, which then reads 229. */
+export const composing = (event: React.KeyboardEvent) => event.nativeEvent.isComposing || event.keyCode === 229;
+/** A touch screen keyboard has no Shift+Enter, so there Enter is a new line and the Send button sends. */
+export const touchKeyboard = () => window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+
 /** The bot is waiting for an answer: one question or a few. */
 export function QuestionCard({ spaceId, session, request, who, onDone }: Scope & { request: RunPendingApproval; who: string; onDone?: (() => void) | undefined }) {
-  const items = request.questions?.length ? request.questions.slice(0, 5) : [{ question: request.question ?? "Please provide the missing information.", ...(request.options?.length ? { options: request.options } : {}) }];
+  const items = request.questions?.length ? request.questions.slice(0, 5) : [{ question: request.question ?? t("q.missing"), ...(request.options?.length ? { options: request.options } : {}) }];
   const [answers, setAnswers] = React.useState<string[]>(() => items.map(() => ""));
   const [state, setState] = React.useState<"" | "busy" | "done" | "failed">("");
   const id = request.question_id ?? request.approval_id;
@@ -73,17 +80,17 @@ export function QuestionCard({ spaceId, session, request, who, onDone }: Scope &
     } catch { setState("failed"); }
   };
   const set = (index: number, value: string) => setAnswers((now) => now.map((answer, at) => at === index ? value : answer));
-  if (state === "done") return <span className="n-status"><Ring state="done" />Thanks. {who} is carrying on.</span>;
+  if (state === "done") return <span className="n-status"><Ring state="done" />{t("q.thanks", { who })}</span>;
   return (
-    <div className="n-card" role="group" aria-label={`${who} has a question`}>
+    <div className="n-card" role="group" aria-label={t("q.group", { who })}>
       {items.map((item, index) => (
         <div key={`${item.question}-${index}`} className="n-stack" style={{ gap: 8 }}>
           <strong>{item.question}</strong>
           {item.options?.length ? <span className="n-line">{item.options.map((option) => <button key={option} type="button" className="n-chip" aria-pressed={answers[index] === option} disabled={state === "busy"} onClick={() => { set(index, option); if (items.length === 1) void send([option]); }}>{option}</button>)}</span> : null}
-          <Input value={answers[index] ?? ""} onChange={(event) => set(index, event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && index === items.length - 1) void send(answers); }} placeholder={item.options?.length ? "Or type an answer" : "Type your answer"} aria-label={item.question} disabled={state === "busy"} />
+          <Input value={answers[index] ?? ""} onChange={(event) => set(index, event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !composing(event) && index === items.length - 1) void send(answers); }} placeholder={item.options?.length ? t("q.orType") : t("q.type")} aria-label={item.question} disabled={state === "busy"} />
         </div>))}
-      <span className="n-card-end"><Button tone="dark" busy={state === "busy"} disabled={!answers.every((answer) => answer.trim())} onClick={() => void send(answers)}>Send answer</Button></span>
-      {state === "failed" && <Note tone="bad">I couldn&apos;t send that. Try again.</Note>}
+      <span className="n-card-end"><Button tone="dark" busy={state === "busy"} disabled={!answers.every((answer) => answer.trim())} onClick={() => void send(answers)}>{t("q.send")}</Button></span>
+      {state === "failed" && <Note tone="bad">{t("q.failed")}</Note>}
     </div>
   );
 }
@@ -103,7 +110,7 @@ export const isHtml = (type: string | undefined, name: string) => (type ?? "").i
 
 /** Shows what is inside a file: a page, a formatted note, or plain text. */
 export function FileView({ file, name, height = 420, interactive }: { file: { content?: string | null | undefined; content_type?: string | null | undefined; binary?: boolean | undefined; too_large?: boolean | undefined }; name: string; height?: number | string; interactive?: boolean }) {
-  if (file.too_large || file.binary || !file.content) return <Note>{file.binary ? "This file can't be shown here. Download it to open it." : file.too_large ? "This file is too large to show. Download it to open it." : "This file is empty."}</Note>;
+  if (file.too_large || file.binary || !file.content) return <Note>{file.binary ? st("chat.file.cantShow") : file.too_large ? st("chat.file.tooLarge") : st("chat.file.empty")}</Note>;
   if (isHtml(file.content_type ?? undefined, name)) return <HtmlPreviewFrame html={file.content} title={name} height={height} interactive={interactive ?? false} />;
   if (/\.(md|markdown)$/i.test(name) || file.content_type?.includes("markdown")) return <Markdown text={file.content} />;
   return <pre className="n-pre">{file.content}</pre>;
@@ -114,10 +121,10 @@ export function FileCard({ spaceId, session, artifactId, name, type }: Scope & {
   const [open, setOpen] = React.useState(false);
   return (
     <div className="n-card" style={{ padding: 10 }}>
-      <span className="n-line" style={{ flexWrap: "nowrap" }}><Icon name="file" size={18} /><span className="n-row-text" style={{ flexBasis: 0 }}><strong style={{ overflowWrap: "anywhere" }}>{name}</strong><span className="n-row-sub">{error ? "Couldn't load it" : isHtml(data?.content_type ?? type, name) ? "Page" : "File"}</span></span>
-        <Button size="small" tone="soft" onClick={() => setOpen(true)}>Open</Button></span>
-      {open && <Dialog wide title={name} onClose={() => setOpen(false)}>{error ? <Note tone="bad">{error}</Note> : data ? <FileView file={data} name={name} interactive /> : <span className="n-grey">Loading…</span>}
-        <div className="n-dialog-end"><Button onClick={() => setOpen(false)}>Close</Button><Button tone="dark" icon="download" disabled={!data?.content} onClick={() => data?.content && saveText(name, data.content, data.content_type)}>Download</Button></div></Dialog>}
+      <span className="n-line" style={{ flexWrap: "nowrap" }}><Icon name="file" size={18} /><span className="n-row-text" style={{ flexBasis: 0 }}><strong style={{ overflowWrap: "anywhere" }}>{name}</strong><span className="n-row-sub">{error ? st("chat.file.loadFailed") : isHtml(data?.content_type ?? type, name) ? st("chat.file.page") : st("chat.file.file")}</span></span>
+        <Button size="small" tone="soft" onClick={() => setOpen(true)}>{st("chat.open")}</Button></span>
+      {open && <Dialog wide title={name} onClose={() => setOpen(false)}>{error ? <Note tone="bad">{error}</Note> : data ? <FileView file={data} name={name} interactive /> : <span className="n-grey">{st("chat.loading")}</span>}
+        <div className="n-dialog-end"><Button onClick={() => setOpen(false)}>{st("chat.close")}</Button><Button tone="dark" icon="download" disabled={!data?.content} onClick={() => data?.content && saveText(name, data.content, data.content_type)}>{st("chat.file.download")}</Button></div></Dialog>}
     </div>
   );
 }
@@ -129,13 +136,13 @@ export function ConnectCard({ spaceId, session, id, name, onContinue }: Scope & 
   const [key, setKey] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
   const [saved, setSaved] = React.useState(false);
-  if (saved || (app?.connected && !app.needs_reconnect)) return onContinue ? <div className="n-soft"><span>{name} is connected.</span><Button size="small" tone="dark" className="n-push" onClick={onContinue}>Carry on</Button></div> : null;
+  if (saved || (app?.connected && !app.needs_reconnect)) return onContinue ? <div className="n-soft"><span>{st("chat.connect.done", { name })}</span><Button size="small" tone="dark" className="n-push" onClick={onContinue}>{st("chat.connect.carryOn")}</Button></div> : null;
   const run = async (work: () => Promise<void>) => { setBusy(true); setError(""); try { await work(); } catch (cause) { setError(plainError(cause)); } finally { setBusy(false); } };
   return (
-    <div className="n-card"><strong>{app?.needs_reconnect ? "Reconnect" : "Connect"} {name}</strong><span className="n-grey">{app?.needs_reconnect ? "Its sign-in has expired." : "It is needed for what you just asked."}</span>
-      {key !== null && <Field label="Key"><Input type="password" autoComplete="off" value={key} onChange={(event) => setKey(event.target.value)} /></Field>}
-      <span className="n-card-end">{key === null ? <Button tone="dark" busy={busy} disabled={!app} onClick={() => void run(async () => { if ((await startConnectorConnect(spaceId, session, app!, window.location.href)).needsManualKey) setKey(""); })}>{app?.needs_reconnect ? "Reconnect" : "Connect"}</Button>
-        : <Button tone="dark" busy={busy} disabled={!key.trim()} onClick={() => void run(async () => { await submitManualConnectorKey(spaceId, session, id, key.trim()); setKey(null); setSaved(true); })}>Save</Button>}</span>
+    <div className="n-card"><strong>{app?.needs_reconnect ? st("chat.connect.reconnectName", { name }) : st("chat.connect.connectName", { name })}</strong><span className="n-grey">{app?.needs_reconnect ? st("chat.connect.expired") : st("chat.connect.needed")}</span>
+      {key !== null && <Field label={st("chat.connect.key")}><Input type="password" autoComplete="off" value={key} onChange={(event) => setKey(event.target.value)} /></Field>}
+      <span className="n-card-end">{key === null ? <Button tone="dark" busy={busy} disabled={!app} onClick={() => void run(async () => { if ((await startConnectorConnect(spaceId, session, app!, window.location.href)).needsManualKey) setKey(""); })}>{app?.needs_reconnect ? st("chat.connect.reconnect") : st("chat.connect.connect")}</Button>
+        : <Button tone="dark" busy={busy} disabled={!key.trim()} onClick={() => void run(async () => { await submitManualConnectorKey(spaceId, session, id, key.trim()); setKey(null); setSaved(true); })}>{st("chat.save")}</Button>}</span>
       {error && <Note tone="bad">{error}</Note>}
     </div>
   );
@@ -152,11 +159,11 @@ export function ReviewCard({ spaceId, session, projectId, review }: Scope & { pr
   const settled = ["merged", "revisions_requested", "rejected"].includes(status);
   const decide = async (answer: "merge" | "request_changes" | "reject") => { setBusy(true); setError(""); try { setStatus((await decidePullRequestCard(spaceId, projectId, review.id, answer, session)).status); } catch (cause) { setError(plainError(cause)); } finally { setBusy(false); } };
   return (
-    <section className="n-card" aria-label="Change to review">
-      <span className="n-line"><strong>{String(card.title ?? "Changes to review")}</strong>{settled && <Pill tone={status === "merged" ? "green" : undefined}>{status === "merged" ? "Added" : status === "rejected" ? "Turned down" : "Sent back"}</Pill>}</span>
+    <section className="n-card" aria-label={st("chat.review.label")}>
+      <span className="n-line"><strong>{String(card.title ?? st("chat.review.title"))}</strong>{settled && <Pill tone={status === "merged" ? "green" : undefined}>{status === "merged" ? st("chat.review.added") : status === "rejected" ? st("chat.review.turnedDown") : st("chat.review.sentBack")}</Pill>}</span>
       {typeof card.reasoning === "string" && <p style={{ whiteSpace: "pre-wrap" }}>{card.reasoning}</p>}
-      {files.length > 0 && <details className="n-details"><summary style={{ minHeight: 28 }}>{files.length} file{files.length === 1 ? "" : "s"} changed</summary><ul>{files.slice(0, 30).map((file, index) => <li key={index} className="n-small">{String(file.path ?? "")} <span className="n-grey">{String(file.status ?? "changed")}</span></li>)}</ul></details>}
-      {!settled && <span className="n-card-end"><Button tone="dark" busy={busy} onClick={() => void decide("merge")}>Add it</Button><Button disabled={busy} onClick={() => void decide("request_changes")}>Ask for changes</Button><Button disabled={busy} onClick={() => void decide("reject")}>Turn down</Button></span>}
+      {files.length > 0 && <details className="n-details"><summary style={{ minHeight: 28 }}>{st("chat.review.files", { count: files.length })}</summary><ul>{files.slice(0, 30).map((file, index) => <li key={index} className="n-small">{String(file.path ?? "")} <span className="n-grey">{String(file.status ?? st("chat.review.changed"))}</span></li>)}</ul></details>}
+      {!settled && <span className="n-card-end"><Button tone="dark" busy={busy} onClick={() => void decide("merge")}>{st("chat.review.addIt")}</Button><Button disabled={busy} onClick={() => void decide("request_changes")}>{st("chat.review.askChanges")}</Button><Button disabled={busy} onClick={() => void decide("reject")}>{st("chat.review.turnDown")}</Button></span>}
       {error && <Note tone="bad">{error}</Note>}
     </section>
   );
@@ -176,11 +183,11 @@ export function Sources({ spaceId, session, projectId, citations }: Scope & { pr
       const found = await resolveCitation(spaceId, projectId, citation, session);
       setOpen({ citation, content: found.content, ...(found.citation.heading_path ? { path: found.citation.heading_path } : {}) });
       window.dispatchEvent(new CustomEvent("naelao:citation-open", { detail: { ordinal: citation.ordinal } }));
-    } catch (cause) { setOpen({ citation, error: plainError(cause, "This source is not available.") }); }
+    } catch (cause) { setOpen({ citation, error: plainError(cause, st("chat.sources.unavailable")) }); }
   };
   return (
-    <span className="n-line" aria-label="Sources" style={{ gap: 4 }}>{[...citations].sort((a, b) => a.ordinal - b.ordinal).map((citation) => <button key={citation.identity} type="button" className="n-pill" style={{ border: 0 }} onClick={() => void show(citation)}>{citation.ordinal} {citation.label ?? "Source"}</button>)}
-      {open && <Dialog wide title={open.citation.label ?? `Source ${open.citation.ordinal}`} onClose={() => setOpen(null)}>{open.path?.length ? <span className="n-grey n-small">{open.path.join(" / ")}</span> : null}{open.error ? <Note tone="bad">{open.error}</Note> : open.content === undefined ? <span className="n-grey">Loading…</span> : <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.55 }}>{open.content}</div>}<div className="n-dialog-end"><Button onClick={() => setOpen(null)}>Close</Button></div></Dialog>}
+    <span className="n-line" aria-label={st("chat.sources.label")} style={{ gap: 4 }}>{[...citations].sort((a, b) => a.ordinal - b.ordinal).map((citation) => <button key={citation.identity} type="button" className="n-pill" style={{ border: 0 }} onClick={() => void show(citation)}>{citation.ordinal} {citation.label ?? st("chat.sources.one")}</button>)}
+      {open && <Dialog wide title={open.citation.label ?? st("chat.sources.numbered", { number: open.citation.ordinal })} onClose={() => setOpen(null)}>{open.path?.length ? <span className="n-grey n-small">{open.path.join(" / ")}</span> : null}{open.error ? <Note tone="bad">{open.error}</Note> : open.content === undefined ? <span className="n-grey">{st("chat.loading")}</span> : <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.55 }}>{open.content}</div>}<div className="n-dialog-end"><Button onClick={() => setOpen(null)}>{st("chat.close")}</Button></div></Dialog>}
     </span>
   );
 }
@@ -196,11 +203,14 @@ export function UnfinishedCard({ spaceId, session, sessionId, run, onContinued, 
       if (action === "continue" && result.run_id) onContinued(result.run_id); else onDismissed();
     } catch (cause) { setError(plainError(cause)); setBusy(false); }
   };
+  // The server words its explanation in English; other languages get the catalog's sentence when there is one.
+  const worded = userFacingErrorMessage(run.reason, run.failure_kind);
+  const explanation = currentLocale() !== "en" && worded !== run.reason ? worded : run.explanation ?? worded;
   return (
-    <div className="n-card"><span className="n-line"><Ring state="failed" /><strong>{run.failure_kind === "user_cancelled" ? "Stopped" : "This didn't finish"}</strong></span>
-      <p>{run.explanation ?? userFacingErrorMessage(run.reason, run.failure_kind)}</p>
-      {run.steps_completed > 0 && <span className="n-grey">{run.steps_completed} step{run.steps_completed === 1 ? " is" : "s are"} done and won&apos;t be repeated.</span>}
-      <span className="n-card-end"><Button tone="dark" busy={busy} onClick={() => void answer("continue")}>{run.failure_kind === "plan_quota_exhausted" ? "Continue after reset or plan change" : run.clears_on_its_own ? "Try again now" : "Continue"}</Button><Button disabled={busy} onClick={() => void answer("dismiss")}>Leave it</Button></span>
+    <div className="n-card"><span className="n-line"><Ring state="failed" /><strong>{run.failure_kind === "user_cancelled" ? t("stop.stopped") : t("stop.unfinished")}</strong></span>
+      <p>{explanation}</p>
+      {run.steps_completed > 0 && <span className="n-grey">{t("stop.stepsDone", { count: run.steps_completed })}</span>}
+      <span className="n-card-end"><Button tone="dark" busy={busy} onClick={() => void answer("continue")}>{run.failure_kind === "plan_quota_exhausted" ? t("stop.afterReset") : run.clears_on_its_own ? t("stop.tryNow") : t("stop.continue")}</Button><Button disabled={busy} onClick={() => void answer("dismiss")}>{t("stop.leave")}</Button></span>
       {error && <Note tone="bad">{error}</Note>}
     </div>
   );
@@ -210,12 +220,12 @@ export function UnfinishedCard({ spaceId, session, sessionId, run, onContinued, 
 export function HandoffCard({ spaceId, session, title, sessionId, request, reply }: Scope & { title: string; sessionId?: string | null | undefined; request?: Message | undefined; reply?: Message | undefined }) {
   const [messages, setMessages] = React.useState<Message[] | null>(request ? [request, ...(reply ? [reply] : [])] : null);
   const [error, setError] = React.useState("");
-  const nameOf = (message: Message) => message.metadata?.assistant_delegation || message.author_type === "assistant" || (!message.author_id && message.role === "user") ? "Space bot" : agentDisplayName(message.author_id ?? message.agent_id);
+  const nameOf = (message: Message) => message.metadata?.assistant_delegation || message.author_type === "assistant" || (!message.author_id && message.role === "user") ? st("chat.handoff.spaceBot") : agentDisplayName(message.author_id ?? message.agent_id);
   return (
-    <details className="n-card n-details" style={{ padding: "4px 14px" }} onToggle={(event) => { if (event.currentTarget.open && !messages && sessionId) getMessages(spaceId, sessionId, session).then(setMessages).catch(() => setError("Couldn't load this exchange.")); }}>
+    <details className="n-card n-details" style={{ padding: "4px 14px" }} onToggle={(event) => { if (event.currentTarget.open && !messages && sessionId) getMessages(spaceId, sessionId, session).then(setMessages).catch(() => setError(st("chat.handoff.loadFailed"))); }}>
       <summary><Icon name="helpers" />{title}</summary>
-      <div className="n-stack" style={{ paddingBottom: 10 }}>{error ? <Note tone="bad">{error}</Note> : messages ? messages.map((message) => <div key={message.id}><span className="n-small n-grey">{nameOf(message)}</span><Markdown text={message.content} /></div>) : <span className="n-grey">{sessionId ? "Loading…" : "No messages yet."}</span>}
-        {request && !reply && <span className="n-grey">{request.metadata?.assistant_delegation?.awaiting_reply === false ? "Sent without asking for a reply." : "No reply yet."}</span>}</div>
+      <div className="n-stack" style={{ paddingBottom: 10 }}>{error ? <Note tone="bad">{error}</Note> : messages ? messages.map((message) => <div key={message.id}><span className="n-small n-grey">{nameOf(message)}</span><Markdown text={message.content} /></div>) : <span className="n-grey">{sessionId ? st("chat.loading") : st("chat.handoff.none")}</span>}
+        {request && !reply && <span className="n-grey">{request.metadata?.assistant_delegation?.awaiting_reply === false ? st("chat.handoff.noReplyAsked") : st("chat.handoff.noReply")}</span>}</div>
     </details>
   );
 }
@@ -225,9 +235,9 @@ export type AppCardView = { title: string; body?: string; tone?: "neutral" | "su
 export function AppCard({ view }: { view: AppCardView }) {
   return (
     <section className="n-card" aria-label={view.title}>
-      <span className="n-line"><strong>{view.title}</strong>{view.tone && view.tone !== "neutral" ? <Pill tone={view.tone === "success" ? "green" : view.tone === "warning" ? "orange" : "red"}>{view.tone === "success" ? "Good" : view.tone === "warning" ? "Check" : "Problem"}</Pill> : null}</span>
+      <span className="n-line"><strong>{view.title}</strong>{view.tone && view.tone !== "neutral" ? <Pill tone={view.tone === "success" ? "green" : view.tone === "warning" ? "orange" : "red"}>{view.tone === "success" ? st("chat.app.good") : view.tone === "warning" ? st("chat.app.check") : st("chat.app.problem")}</Pill> : null}</span>
       {view.body && <p style={{ whiteSpace: "pre-wrap" }}>{view.body}</p>}
-      {view.layout === "progress" && view.progress !== undefined && <Bar value={view.progress} label={`${view.progress}% done`} />}
+      {view.layout === "progress" && view.progress !== undefined && <Bar value={view.progress} label={st("chat.app.percentDone", { percent: view.progress })} />}
       {view.fields?.length ? <dl className="n-params">{view.fields.map((field, index) => <React.Fragment key={index}><dt>{field.label}</dt><dd>{field.value}</dd></React.Fragment>)}</dl> : null}
       {view.items?.length ? <ol className="n-rows">{view.items.map((item, index) => <li key={index} className="n-line" style={{ padding: "8px 0", flexWrap: "nowrap" }}>{item.status && <Ring size={14} state={item.status === "complete" ? "done" : item.status === "failed" ? "failed" : item.status === "running" ? "running" : "waiting"} />}<span style={{ flex: 1 }}>{item.title}</span>{item.detail && <span className="n-grey">{item.detail}</span>}</li>)}</ol> : null}
     </section>
@@ -237,10 +247,10 @@ export function AppCard({ view }: { view: AppCardView }) {
 /** The plan or credits stopped the run. */
 export function LimitDialog({ code, message, support, onPlan, onClose }: { code: string; message: string; support?: string | null | undefined; onPlan: () => void; onClose: () => void }) {
   const limit = code === "quota_exceeded" || code === "infra_quota_exceeded" || code === "insufficient_credits";
-  return <Dialog title={limit ? "You're out of credits for now" : "Your plan is paused"} onClose={onClose}><p className="n-lead">{message}</p>{support && <p className="n-small n-grey">Need help? <a className="n-link" href={support}>Contact support</a></p>}<div className="n-dialog-end"><Button size="big" onClick={onClose}>Not now</Button><Button size="big" tone="dark" onClick={onPlan}>See your plan</Button></div></Dialog>;
+  return <Dialog title={limit ? t("limit.credits") : t("limit.paused")} onClose={onClose}><p className="n-lead">{message}</p>{support && <p className="n-small n-grey">{t("limit.help")} <a className="n-link" href={support}>{t("notice.support")}</a></p>}<div className="n-dialog-end"><Button size="big" onClick={onClose}>{t("common.notNow")}</Button><Button size="big" tone="dark" onClick={onPlan}>{t("limit.plan")}</Button></div></Dialog>;
 }
 
 export function useCopy() {
   const { say } = useFeedback();
-  return React.useCallback((text: string) => { navigator.clipboard.writeText(text).then(() => say("Copied"), () => say("Couldn't copy that")); }, [say]);
+  return React.useCallback((text: string) => { navigator.clipboard.writeText(text).then(() => say(t("t.copied")), () => say(t("t.copyFailed"))); }, [say]);
 }

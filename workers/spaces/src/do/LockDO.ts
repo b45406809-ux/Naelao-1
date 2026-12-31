@@ -11,6 +11,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
+import { traceClass } from "@naelao/tracing";
 
 const DEFAULT_TTL_MS = 30_000;
 const MIN_TTL_MS = 1_000;
@@ -135,3 +136,4 @@ export class LockDO extends DurableObject {
     return rows[0] ?? { holder: null, expires_at: null };
   }
 }
+traceClass(LockDO);

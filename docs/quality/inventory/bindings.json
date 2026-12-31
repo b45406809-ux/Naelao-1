@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 655,
+    "rows": 657,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -166,6 +166,8 @@
     {"from":"spaces","scope":"top-level","binding":"KNOWLEDGE_WORKER","to":"naelao-knowledge"},
     {"from":"spaces","scope":"top-level","binding":"NOTIFICATIONS_WORKER","to":"naelao-notifications"},
     {"from":"spaces","scope":"top-level","binding":"WS_GATEWAY","to":"naelao-ws-gateway"},
+    {"from":"synthetics","scope":"staging","binding":"AGENTS_WORKER","to":"naelao-agents-staging"},
+    {"from":"synthetics","scope":"staging","binding":"ROUTER","to":"naelao-router-staging"},
     {"from":"workflows","scope":"production","binding":"AGENTS_WORKER","to":"naelao-agents-production"},
     {"from":"workflows","scope":"production","binding":"EMAIL_WORKER","to":"naelao-email-production"},
     {"from":"workflows","scope":"production","binding":"KNOWLEDGE_WORKER","to":"naelao-knowledge-production"},
@@ -182,13 +184,12 @@
   "bindings": [
     {"worker":"admin","scope":"production","kind":"analytics_engine","binding":"ANALYTICS","target":"naelao_events"},
     {"worker":"admin","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"database_id_set":true}},
-    {"worker":"admin","scope":"production","kind":"queue_consumer","binding":null,"target":"naelao-dlq-production","detail":{"max_batch_size":10,"max_retries":0}},
+    {"worker":"admin","scope":"production","kind":"queue_consumer","binding":null,"target":"naelao-dlq-production","detail":{"max_batch_size":10,"max_retries":5}},
     {"worker":"admin","scope":"staging","kind":"analytics_engine","binding":"ANALYTICS","target":"naelao_events"},
     {"worker":"admin","scope":"staging","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-staging","detail":{"database_id_set":true}},
-    {"worker":"admin","scope":"staging","kind":"queue_consumer","binding":null,"target":"naelao-dlq-staging","detail":{"max_batch_size":10,"max_retries":0}},
     {"worker":"admin","scope":"top-level","kind":"analytics_engine","binding":"ANALYTICS","target":"naelao_events"},
     {"worker":"admin","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"database_id_set":true}},
-    {"worker":"admin","scope":"top-level","kind":"queue_consumer","binding":null,"target":"naelao-dlq","detail":{"max_batch_size":10,"max_retries":0}},
+    {"worker":"admin","scope":"top-level","kind":"queue_consumer","binding":null,"target":"naelao-dlq","detail":{"max_batch_size":10,"max_retries":5}},
     {"worker":"agentport","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
     {"worker":"agentport","scope":"production","kind":"service","binding":"NAELAO_EMAIL","target":"naelao-email-production"},
     {"worker":"agentport","scope":"staging","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-staging","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
@@ -769,6 +770,8 @@
     {"worker":"sweeper","scope":"top-level","kind":"vectorize","binding":"KB_VECTORS","target":"naelao-kb-vectors"},
     {"worker":"synthetics","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"database_id_set":true}},
     {"worker":"synthetics","scope":"staging","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-staging","detail":{"database_id_set":true}},
+    {"worker":"synthetics","scope":"staging","kind":"service","binding":"AGENTS_WORKER","target":"naelao-agents-staging"},
+    {"worker":"synthetics","scope":"staging","kind":"service","binding":"ROUTER","target":"naelao-router-staging"},
     {"worker":"synthetics","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"database_id_set":true}},
     {"worker":"workflows","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"database_id_set":true}},
     {"worker":"workflows","scope":"production","kind":"kv","binding":"QUOTA_CACHE","target":"<id set>"},
@@ -792,6 +795,7 @@
     {"worker":"workflows","scope":"production","kind":"workflow","binding":"SPACE_PROVISIONING","target":"SpaceProvisioningWorkflow","detail":{"class_name":"SpaceProvisioningWorkflow"}},
     {"worker":"workflows","scope":"staging","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-staging","detail":{"database_id_set":true}},
     {"worker":"workflows","scope":"staging","kind":"kv","binding":"QUOTA_CACHE","target":"<id set>"},
+    {"worker":"workflows","scope":"staging","kind":"queue_consumer","binding":null,"target":"naelao-dlq-staging","detail":{"max_batch_size":10,"max_retries":5}},
     {"worker":"workflows","scope":"staging","kind":"queue_consumer","binding":null,"target":"naelao-events-staging","detail":{"dead_letter_queue":"naelao-dlq-staging","max_batch_size":100,"max_batch_timeout":10,"max_retries":3,"max_concurrency":50}},
     {"worker":"workflows","scope":"staging","kind":"queue_producer","binding":"ANALYTICS_QUEUE","target":"naelao-analytics-staging"},
     {"worker":"workflows","scope":"staging","kind":"queue_producer","binding":"EVENTS_QUEUE","target":"naelao-events-staging"},

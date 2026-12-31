@@ -4,6 +4,8 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { t } from "@/lib/i18n/translator";
+import { t as st } from "@/lib/i18n/screens/shell";
 import { Icon, type IconName } from "./icons";
 
 type Tone = "dark" | "line" | "soft" | "red" | "card" | "quiet";
@@ -122,10 +124,10 @@ export function Note({ tone, children, role }: { tone?: "bad" | "warn" | "good" 
   return <div className={`n-note ${tone ?? ""}`} role={role ?? (tone === "bad" ? "alert" : undefined)}>{children}</div>;
 }
 export function Loading({ rows = 3 }: { rows?: number }) {
-  return <div className="n-stack" role="status" aria-label="Loading">{Array.from({ length: rows }, (_, index) => <div key={index} className="n-skel" style={{ width: `${100 - index * 8}%` }} />)}</div>;
+  return <div className="n-stack" role="status" aria-label={t("common.loading")}>{Array.from({ length: rows }, (_, index) => <div key={index} className="n-skel" style={{ width: `${100 - index * 8}%` }} />)}</div>;
 }
 export function Failed({ children, onRetry }: { children: React.ReactNode; onRetry?: () => void }) {
-  return <Note tone="bad"><span className="n-line">{children}{onRetry ? <Button size="small" tone="line" onClick={onRetry}>Try again</Button> : null}</span></Note>;
+  return <Note tone="bad"><span className="n-line">{children}{onRetry ? <Button size="small" tone="line" onClick={onRetry}>{t("common.tryAgain")}</Button> : null}</span></Note>;
 }
 export function More({ title, children, open }: { title: React.ReactNode; children: React.ReactNode; open?: boolean }) {
   // The inside mounts on first opening, so a closed part loads nothing, and stays mounted after that.
@@ -157,7 +159,7 @@ export function useLoad<T>(load: () => Promise<T>, deps: React.DependencyList): 
   React.useEffect(() => { setData(null); setError(null); void reload(); return () => { turn.current++; }; }, deps);
   return { data, error, loading, reload, setData };
 }
-export function plainError(cause: unknown, fallback = "Something went wrong. Try again."): string {
+export function plainError(cause: unknown, fallback = t("chat.error.generic")): string {
   const text = cause instanceof Error ? cause.message : "";
   // Server codes and bare status lines mean nothing to a person.
   return text && text.length < 240 && !/^\w+_\w+$|^Request failed \(\d+\)|JWT|Authorization header|^HTTP \d+/i.test(text) ? text : fallback;
@@ -189,7 +191,7 @@ export function Menu({ label, items, icon = "more", align = "right", up }: { lab
     <span ref={ref} style={{ position: "relative", display: "inline-flex" }}>
       <IconButton icon={icon} label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)} />
       {open && (
-        <div className="n-menu" role="menu" style={{ [up ? "bottom" : "top"]: "calc(100% + 6px)", [align]: 0 }}>
+        <div className="n-menu" role="menu" style={{ [up ? "bottom" : "top"]: "calc(100% + 6px)", [align === "left" ? "insetInlineStart" : "insetInlineEnd"]: 0 }}>
           {shown.map((item) => (
             <button key={item.label} type="button" role="menuitem" className={item.bad ? "bad" : ""} disabled={item.disabled} onClick={() => { setOpen(false); ref.current?.querySelector("button")?.focus(); item.onSelect(); }}>
               {item.icon && <Icon name={item.icon} />}{item.label}
@@ -241,10 +243,10 @@ function ConfirmDialog({ ask, onClose }: { ask: ConfirmOptions; onClose: () => v
   return (
     <Dialog title={ask.title} onClose={onClose}>
       {ask.text ? <div className="n-lead">{ask.text}</div> : null}
-      {ask.typeToConfirm ? <Field label={`Type ${ask.typeToConfirm} to go on`}><Input value={typed} onChange={(event) => setTyped(event.target.value)} /></Field> : null}
+      {ask.typeToConfirm ? <Field label={t("common.typeToConfirm", { word: ask.typeToConfirm })}><Input value={typed} onChange={(event) => setTyped(event.target.value)} /></Field> : null}
       {error && <Note tone="bad">{error}</Note>}
       <div className="n-dialog-end">
-        <Button size="big" onClick={onClose} disabled={busy}>{ask.no ?? "Not now"}</Button>
+        <Button size="big" onClick={onClose} disabled={busy}>{ask.no ?? t("common.notNow")}</Button>
         <Button size="big" tone={ask.red ? "red" : "dark"} busy={busy} disabled={Boolean(ask.typeToConfirm) && typed.trim() !== ask.typeToConfirm}
           onClick={async () => { setBusy(true); setError(""); try { await ask.run(); onClose(); } catch (cause) { setError(plainError(cause)); setBusy(false); } }}>{ask.yes}</Button>
       </div>
@@ -267,12 +269,12 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
   return (
     <Feedback.Provider value={value}>
       {children}
-      {toast && <div className="n-toast" role="status">{toast.text}{toast.undo ? <button type="button" onClick={() => { toast.undo?.(); setToast(null); }}>Undo</button> : <span style={{ width: 8 }} />}</div>}
+      {toast && <div className="n-toast" role="status">{toast.text}{toast.undo ? <button type="button" onClick={() => { toast.undo?.(); setToast(null); }}>{st("shell.undo")}</button> : <span style={{ width: 8 }} />}</div>}
       {ask && <ConfirmDialog key={ask.title} ask={ask} onClose={() => setAsk(null)} />}
     </Feedback.Provider>
   );
 }
-/** `say("Saved")` or `say("Schedule paused", undo)`; `confirm({...})` for the few things that need a yes. */
+/** `say(t("t.saved"))` or `say("Schedule paused", undo)`; `confirm({...})` for the few things that need a yes. */
 export function useFeedback() {
   const value = React.useContext(Feedback);
   if (!value) throw new Error("useFeedback needs FeedbackProvider");

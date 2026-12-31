@@ -5,6 +5,7 @@ import { resetPassword } from "@/lib/productAccount";
 import { useProduct } from "@/lib/product-context";
 import { AuthButtonLink, AuthLink, AuthPage, failure, PasswordField, productHref } from "@/ui/auth/AuthPage";
 import { Button, Field, Input, Note } from "@/ui/kit";
+import { t } from "@/lib/i18n/screens/shell";
 
 export default function ResetPasswordPage() {
   const product = useProduct();
@@ -37,17 +38,17 @@ export default function ResetPasswordPage() {
     setBusy(true);
     setError(null);
     try { await resetPassword(product.space_id, (linkToken || typedToken).trim(), password); setPassword(""); setDone(true); }
-    catch (cause) { setError(failure(cause, "This link is invalid or has expired.")); } finally { setBusy(false); }
+    catch (cause) { setError(failure(cause, t("shell.page.linkInvalid"))); } finally { setBusy(false); }
   }
 
-  if (done) return <AuthPage title="Password changed" lead={<span role="status">Sign in with your new password.</span>}><AuthButtonLink href={productHref(product.slug, "login")}>Sign in</AuthButtonLink></AuthPage>;
+  if (done) return <AuthPage title={t("shell.page.reset.changed")} lead={<span role="status">{t("shell.page.reset.signInNew")}</span>}><AuthButtonLink href={productHref(product.slug, "login")}>{t("shell.page.signIn")}</AuthButtonLink></AuthPage>;
   return (
-    <AuthPage title="Set a new password" lead="A reset link works once, for one hour." foot={<><AuthLink href={productHref(product.slug, "forgot-password")}>Get a new link</AuthLink> or <AuthLink href={productHref(product.slug, "login")}>go back to sign in</AuthLink></>}>
+    <AuthPage title={t("shell.page.reset.title")} lead={t("shell.page.reset.lead")} foot={<><AuthLink href={productHref(product.slug, "forgot-password")}>{t("shell.page.reset.newLink")}</AuthLink> {t("shell.auth.or")} <AuthLink href={productHref(product.slug, "login")}>{t("shell.page.reset.goBack")}</AuthLink></>}>
       <form className="n-stack" onSubmit={(event) => void submit(event)}>
-        {!linkToken && <Field label="Code from your email" hint="Opening the link in the email fills this in for you."><Input id="reset-password-token" autoComplete="one-time-code" required value={typedToken} onChange={(event) => setTypedToken(event.target.value)} /></Field>}
-        <PasswordField label="New password" id="reset-password-new" autoComplete="new-password" minLength={8} placeholder="At least 8 characters" required value={password} onChange={(event) => setPassword(event.target.value)} />
+        {!linkToken && <Field label={t("shell.page.reset.code")} hint={t("shell.page.reset.codeHint")}><Input id="reset-password-token" autoComplete="one-time-code" required value={typedToken} onChange={(event) => setTypedToken(event.target.value)} /></Field>}
+        <PasswordField label={t("shell.page.reset.newPassword")} id="reset-password-new" autoComplete="new-password" minLength={8} placeholder={t("shell.page.passwordHint")} required value={password} onChange={(event) => setPassword(event.target.value)} />
         {error && <Note tone="bad">{error}</Note>}
-        <Button type="submit" tone="dark" size="big" busy={busy}>Save password</Button>
+        <Button type="submit" tone="dark" size="big" busy={busy}>{t("shell.page.reset.save")}</Button>
       </form>
     </AuthPage>);
 }

@@ -1,5 +1,5 @@
 {
-  "workers/admin/src/index.ts": 4,
+  "workers/admin/src/index.ts": 3,
   "workers/agentport/src/core/routes.ts": 4,
   "workers/agentport/src/index.ts": 13,
   "workers/agentport/src/notifications.ts": 3,
@@ -64,8 +64,6 @@
   "workers/knowledge/src/website-refresh-usage.ts": 2,
   "workers/marketplace/src/index.ts": 13,
   "workers/notifications/src/dispatch-gate.ts": 1,
-  "workers/notifications/src/push-preferences.ts": 1,
-  "workers/provisioner/src/index.ts": 1,
   "workers/router/src/index.ts": 4,
   "workers/router/src/platform-notifications.ts": 1,
   "workers/router/src/preferred-language.ts": 2,
@@ -74,6 +72,7 @@
   "workers/sandboxes/src/provider-deletion-reconciliation.ts": 17,
   "workers/sandboxes/src/runtime-usage.ts": 2,
   "workers/spaces/src/create-space.ts": 2,
+  "workers/spaces/src/data-export-job.ts": 6,
   "workers/spaces/src/erasure-request-state.ts": 5,
   "workers/spaces/src/index.ts": 17,
   "workers/spaces/src/product-account-security-outbox.ts": 5,
@@ -91,6 +90,7 @@
   "workers/spaces/src/space-ownership-transfer.ts": 1,
   "workers/spaces/src/website-connection-erasure.ts": 3,
   "workers/sweeper/src/index.ts": 12,
+  "workers/synthetics/src/index.ts": 1,
   "workers/workflows/src/workflows/DataErasureWorkflow.ts": 3,
-  "workers/workflows/src/workflows/erasure-cleanup.ts": 17
+  "workers/workflows/src/workflows/erasure-cleanup.ts": 19
 }

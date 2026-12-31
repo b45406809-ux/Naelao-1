@@ -13,11 +13,12 @@ import { Catalogue, useConnect } from "./reach/apps/Catalogue";
 import { OwnApps } from "./reach/apps/OwnApps";
 import { ProjectApps } from "./reach/apps/ProjectApps";
 import { Websites } from "./reach/apps/Websites";
+import { t } from "@/lib/i18n/screens/panels-a";
 
 type Tab = "apps" | "websites" | "own";
 
 export default function Apps(props: PanelProps) {
-  if (props.project) return <div className="n-stack"><PanelHead title="Apps" lead="Accounts connected for this project only." /><ProjectApps spaceId={props.spaceId} session={props.session} projectId={props.project.id} small={props.small} /></div>;
+  if (props.project) return <div className="n-stack"><PanelHead title={t("panelsA.apps.title")} lead={t("panelsA.apps.projectLead")} /><ProjectApps spaceId={props.spaceId} session={props.session} projectId={props.project.id} small={props.small} /></div>;
   return props.bot && props.bot.role !== "space" ? <BotApps {...props} bot={props.bot} /> : <SpaceApps {...props} />;
 }
 
@@ -40,17 +41,17 @@ function SpaceApps(props: PanelProps) {
     const apps = access.apps.slice(0, 5);
     return (
       <div className="n-stack">
-        <PanelHead title="Apps"><span className="n-actions"><Button size="small" onClick={() => go("connectors")}>Open</Button></span></PanelHead>
+        <PanelHead title={t("panelsA.apps.title")}><span className="n-actions"><Button size="small" onClick={() => go("connectors")}>{t("panelsA.open")}</Button></span></PanelHead>
         {list.error || access.error ? <Failed onRetry={() => { void list.reload(); void access.reload(); }}>{list.error ?? access.error}</Failed> : !list.data || !access.ready ? <Loading />
-          : apps.length === 0 ? <Empty title="No apps connected yet">Bots can use an app once you connect it.</Empty>
+          : apps.length === 0 ? <Empty title={t("panelsA.apps.none")}>{t("panelsA.apps.noneText")}</Empty>
             : <Rows>{apps.map((app) => <Row key={app.key} title={app.name} sub={whoUses(app, bots, access.grants)} />)}</Rows>}
       </div>
     );
   }
   return (
     <div className="n-stack">
-      <PanelHead title="Connected apps"><Segment<Tab> label="Kind" value={tab} onChange={setTab} options={[{ value: "apps", label: "Apps" }, { value: "websites", label: "Websites" }, { value: "own", label: "Your own" }]} /></PanelHead>
-      {tab !== "websites" && broken?.map((id) => <Note key={id} tone="warn"><span className="n-line">{words(id)} no longer accepts its sign-in.<Button size="small" tone="line" aria-label={`Sign in again to ${words(id)}`} onClick={() => { setAgain(id); setTab("own"); }}>Sign in again</Button></span></Note>)}
+      <PanelHead title={t("panelsA.apps.connected")}><Segment<Tab> label={t("panelsA.apps.kind")} value={tab} onChange={setTab} options={[{ value: "apps", label: t("panelsA.apps.title") }, { value: "websites", label: t("panelsA.apps.websites") }, { value: "own", label: t("panelsA.apps.own") }]} /></PanelHead>
+      {tab !== "websites" && broken?.map((id) => <Note key={id} tone="warn"><span className="n-line">{t("panelsA.apps.broken", { name: words(id) })}<Button size="small" tone="line" aria-label={t("panelsA.apps.signInTo", { name: words(id) })} onClick={() => { setAgain(id); setTab("own"); }}>{t("panelsA.apps.signIn")}</Button></span></Note>)}
       {tab === "websites" ? <Websites spaceId={spaceId} session={session} bots={bots} small={false} />
         : list.error && !list.data ? <Failed onRetry={() => void list.reload()}>{list.error}</Failed> : !list.data ? <Loading rows={5} />
           : tab === "apps" ? <Catalogue spaceId={spaceId} session={session} connectors={list.data} access={access} bots={bots} connect={connect} />
@@ -69,13 +70,13 @@ function BotApps({ bot, ...props }: PanelProps & { bot: NonNullable<PanelProps["
   const apps = small ? access.apps.slice(0, 4) : access.apps;
   return (
     <div className="n-stack">
-      <PanelHead title="Apps">{small ? <span className="n-actions"><Button size="small" onClick={() => openPanel("apps")}>Open</Button></span>
-        : <Segment label="Kind" value={tab} onChange={setTab} options={[{ value: "apps", label: "Apps" }, { value: "websites", label: "Websites" }]} />}</PanelHead>
+      <PanelHead title={t("panelsA.apps.title")}>{small ? <span className="n-actions"><Button size="small" onClick={() => openPanel("apps")}>{t("panelsA.open")}</Button></span>
+        : <Segment label={t("panelsA.apps.kind")} value={tab} onChange={setTab} options={[{ value: "apps", label: t("panelsA.apps.title") }, { value: "websites", label: t("panelsA.apps.websites") }]} />}</PanelHead>
       {tab === "websites" ? <Websites spaceId={spaceId} session={session} projectId={bot.id} bots={bots} small={false} />
         : list.error || access.error ? <Failed onRetry={() => { void list.reload(); void access.reload(); }}>{list.error ?? access.error}</Failed>
           : !list.data || !access.ready ? <Loading />
-            : apps.length === 0 ? <Empty title="No apps connected yet">Connect one and choose what {bot.name} may do with it.<Button tone="line" onClick={() => go("connectors")}>Connect an app</Button></Empty>
-              : <><BotAccess access={access} bot={bot} apps={apps} />{!small && <Button tone="line" icon="plus" style={{ alignSelf: "flex-start" }} onClick={() => go("connectors")}>Connect another app</Button>}</>}
+            : apps.length === 0 ? <Empty title={t("panelsA.apps.none")}>{t("panelsA.apps.connectOne", { name: bot.name })}<Button tone="line" onClick={() => go("connectors")}>{t("panelsA.apps.connect")}</Button></Empty>
+              : <><BotAccess access={access} bot={bot} apps={apps} />{!small && <Button tone="line" icon="plus" style={{ alignSelf: "flex-start" }} onClick={() => go("connectors")}>{t("panelsA.apps.connectAnother")}</Button>}</>}
     </div>
   );
 }

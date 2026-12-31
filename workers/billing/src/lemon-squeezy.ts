@@ -17,6 +17,7 @@ import { withReceipt } from "@naelao/idempotency";
  *     → fire "payment_failed" goal (dunning workflow)
  */
 
+import { recordBillingEvent, recordTemplateMoneyEvent } from "./billing-audit.js";
 import { LemonSqueezyProvider } from "@naelao/billing-core";
 import type { NormalizedBillingEvent } from "@naelao/billing-core";
 import { readBoundedRequestText } from "@naelao/http";
@@ -364,6 +365,8 @@ async function settleNativeTemplateRoyalty(event: NormalizedBillingEvent, env: L
     .bind(subscriptionId, event.spaceId).first<{ id: string }>();
   if (!subscription) throw new Error("captured template payment has no active matching subscription");
   await settleTemplateSubscriptionPayment(env.PLATFORM_DB, event.spaceId, event.amountCents, event.providerEventId, event.subscriptionId, subscriptionId);
+  await recordTemplateMoneyEvent(env.PLATFORM_DB, { eventType: "billing_template_payment", ref: event.providerEventId,
+    resourceType: "space", resourceId: event.spaceId });
   return true;
 }
 
@@ -458,6 +461,8 @@ async function recordNativeTemplateSubscriptionRefund(
       .bind(webhookBodySha256).first<{ id: string }>();
     if (!existing) throw new Error("template subscription refund receipt was not persisted");
   }
+  if (linked) await recordTemplateMoneyEvent(env.PLATFORM_DB, { eventType: "billing_template_payment_refunded", ref: webhookBodySha256,
+    resourceType: "space", resourceId: linked.space_id });
 }
 
 async function syncNativeTemplateSubscriptionStatus(event: NormalizedBillingEvent, env: LemonSqueezyEnv): Promise<boolean> {
@@ -589,6 +594,7 @@ export async function handleLemonSqueezyWebhook(
       const run = await withReceipt(webhookReceipt("lemon_squeezy", planEventId, event.type, env.PLATFORM_DB), async () => {
         if (topCustom["kind"] === "platform_plan") await recordPlatformPlanSubscription(event, env);
         else await recordProductUserPlanSubscription(event, env);
+        await recordBillingEvent(env.PLATFORM_DB, event);
         return { value: null };
       });
       if (run.duplicate) {

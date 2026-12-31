@@ -1,13 +1,15 @@
+import { t } from "@/lib/i18n/screens/bots";
+import { dateLocale } from "@/lib/i18n/translator";
 import type { BotAppGrant, BotAppGrantLevel, BotAppGrantsResponse, ConnectorInfo, DirectoryApp, DirectoryPage } from "@/lib/api";
 import { cellLevel } from "@/lib/botAppGrants";
 
 export interface AppItem { id: string; name: string; about: string; logo?: string | undefined; connected: boolean; expired: boolean; personal: boolean; curated?: ConnectorInfo | undefined }
 
 export const LEVELS: ReadonlyArray<{ value: BotAppGrantLevel; label: string; short: string; hint: string }> = [
-  { value: "read_write", label: "Read and change", short: "Yes", hint: "Can read and make changes" },
-  { value: "read", label: "Only read", short: "Reads", hint: "Can look things up, never changes anything" },
-  { value: "asks_first", label: "Ask me first", short: "Asks", hint: "Asks you before every action" },
-  { value: "no_access", label: "No access", short: "No", hint: "Can't see or use this app" },
+  { value: "read_write", get label() { return t("bots.lv.rw"); }, get short() { return t("bots.lv.rw.s"); }, get hint() { return t("bots.lv.rw.h"); } },
+  { value: "read", get label() { return t("bots.lv.r"); }, get short() { return t("bots.lv.r.s"); }, get hint() { return t("bots.lv.r.h"); } },
+  { value: "asks_first", get label() { return t("bots.lv.ask"); }, get short() { return t("bots.lv.ask.s"); }, get hint() { return t("bots.lv.ask.h"); } },
+  { value: "no_access", get label() { return t("bots.lv.no"); }, get short() { return t("bots.lv.no.s"); }, get hint() { return t("bots.lv.no.h"); } },
 ];
 
 /** The catalogue writes with long dashes; a comma reads better here. */
@@ -30,17 +32,17 @@ export function appList(connectors: ConnectorInfo[], directory: DirectoryApp[], 
 }
 
 export function catalogueNote(providers: DirectoryPage["providers"]): string | null {
-  if (providers.length > 0 && providers.every((item) => !item.available)) return "Only the apps below can be connected right now. The full list is switched off.";
-  return providers.some((item) => !item.available && item.reason !== "not_configured") ? "Part of the list can't be reached right now, so some apps may be missing." : null;
+  if (providers.length > 0 && providers.every((item) => !item.available)) return t("bots.cat.only");
+  return providers.some((item) => !item.available && item.reason !== "not_configured") ? t("bots.cat.part") : null;
 }
 
 /** "Mara and Iva", "All bots", "No bots": who may use an app. */
 export function whoUses(app: { key: string; personal: boolean }, bots: ReadonlyArray<{ id: string; name: string }>, grants: readonly BotAppGrant[]): string {
   const allowed = bots.filter((bot) => cellLevel(grants, { app_key: app.key, project_id: bot.id, personal: app.personal }) !== "no_access");
-  if (allowed.length === 0) return "No bots";
-  if (allowed.length === bots.length) return "All bots";
-  if (allowed.length > 3) return `${allowed.length} bots`;
-  return new Intl.ListFormat("en", { type: "conjunction" }).format(allowed.map((bot) => bot.name));
+  if (allowed.length === 0) return t("bots.noBots");
+  if (allowed.length === bots.length) return t("bots.allBots");
+  if (allowed.length > 3) return t("bots.nbots", { count: allowed.length, n: allowed.length });
+  return new Intl.ListFormat(dateLocale(), { type: "conjunction" }).format(allowed.map((bot) => bot.name));
 }
 
 export interface GrantApp { key: string; name: string; logo?: string | undefined; personal: boolean }

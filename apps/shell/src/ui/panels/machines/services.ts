@@ -1,5 +1,7 @@
 // What outside services cost and how an alert about it reached the person.
 
+import { dateLocale } from "@/lib/i18n/translator";
+import { t } from "@/lib/i18n/screens/machines";
 import type { ManagedServiceDashboard } from "@/lib/api";
 
 type Source = "operator_imported" | "provider_api_observed";
@@ -28,13 +30,14 @@ export function amountIn(typed: string): number | null {
   return micros > 0 && micros <= 1_000_000_000_000 ? micros : null;
 }
 export function money(micros: number, currency: string): string {
-  try { return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(micros / 1_000_000); } catch { return `${amountText(micros)} ${currency}`; }
+  try { return new Intl.NumberFormat(dateLocale(), { style: "currency", currency }).format(micros / 1_000_000); } catch { return `${amountText(micros)} ${currency}`; }
 }
+type Key = Parameters<typeof t>[0];
 type Alert = ManagedServiceDashboard["providerCostAlerts"][number];
-const PUSH: Record<string, string> = { delivered: "Shown in your browser", no_subscription: "Browser alerts are not on", suppressed: "Browser alert held back", ambiguous: "Browser alert not confirmed" };
-const EMAIL: Record<string, string> = { provider_accepted: "email sent", provider_rejected: "the email was refused", ambiguous: "email not confirmed, it is not sent again", suppressed: "email held back", no_recipient: "you have no email address here" };
+const PUSH: Record<string, Key> = { delivered: "machines.pushDelivered", no_subscription: "machines.pushNoSub", suppressed: "machines.pushHeld", ambiguous: "machines.pushAmbiguous" };
+const EMAIL: Record<string, Key> = { provider_accepted: "machines.emailSent", provider_rejected: "machines.emailRefused", ambiguous: "machines.emailAmbiguous", suppressed: "machines.emailHeld", no_recipient: "machines.noRecipient" };
 export const alertDelivery = (alert: Pick<Alert, "pushDeliveryStatus" | "emailDeliveryStatus">) => [
-  alert.pushDeliveryStatus ? PUSH[alert.pushDeliveryStatus] ?? "Browser alert on its way" : "", alert.emailDeliveryStatus ? EMAIL[alert.emailDeliveryStatus] ?? "email on its way" : ""].filter(Boolean).join(", ");
+  alert.pushDeliveryStatus ? t(PUSH[alert.pushDeliveryStatus] ?? "machines.pushOnWay") : "", alert.emailDeliveryStatus ? t(EMAIL[alert.emailDeliveryStatus] ?? "machines.emailOnWay") : ""].filter(Boolean).join(", ");
 /** Names of companies keep their own spelling. */
 const NAMES: Record<string, string> = { agentmail: "AgentMail", higgsfield: "Higgsfield", openrouter: "OpenRouter", telnyx: "Telnyx", twilio: "Twilio", agent37: "Agent37" };
 export const company = (provider: string) => NAMES[provider] ?? provider.replace(/[_-]+/g, " ").replace(/^./, (first) => first.toUpperCase());

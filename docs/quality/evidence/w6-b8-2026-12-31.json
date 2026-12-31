@@ -1,0 +1,5040 @@
+{
+ "model": "deepseek/deepseek-v4.1-flash-1214",
+ "judge": "z-ai/glm-5.3-flash",
+ "tickets": 500,
+ "graded": 500,
+ "resolved": 0.612,
+ "escalated": 0.364,
+ "cost": 0.04120726710000001,
+ "perIntent": {
+  "cancel_order": 0.789,
+  "change_order": 0.947,
+  "change_shipping_address": 1,
+  "check_cancellation_fee": 0.105,
+  "check_invoice": 0.632,
+  "check_payment_methods": 1,
+  "check_refund_policy": 0.947,
+  "complaint": 0,
+  "contact_customer_service": 0.421,
+  "contact_human_agent": 0.263,
+  "create_account": 0.263,
+  "delete_account": 0.211,
+  "delivery_options": 0.737,
+  "delivery_period": 1,
+  "edit_account": 0.444,
+  "get_invoice": 0.889,
+  "get_refund": 0.333,
+  "newsletter_subscription": 0.944,
+  "payment_issue": 0.778,
+  "place_order": 0.722,
+  "recover_password": 0.333,
+  "registration_problems": 0.722,
+  "review": 0.722,
+  "set_up_shipping_address": 0.889,
+  "switch_account": 0.056,
+  "track_order": 0.944,
+  "track_refund": 0.444
+ },
+ "results": [
+  {
+   "number": 4,
+   "intent": "check_cancellation_fee",
+   "ticket": "I want help to check the early termination charge",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 1,
+   "intent": "cancel_order",
+   "ticket": "question about cancelling order {{Order Number}}",
+   "reply": "To cancel an order, go to Account > Orders > the order > \"Cancel\". Cancellation is free until the order ships. After shipping, there is no cancellation — you'd need to return it instead, and return postage is $5.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 2,
+   "intent": "change_order",
+   "ticket": "swap several items of order {{Order Number}}",
+   "reply": "You can change the items in your order yourself: go to Account > Orders > select the order > \"Change items\". This is available until the order ships. If it has already shipped, you'll need to return it instead.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 5,
+   "intent": "check_invoice",
+   "ticket": "wanna locate the ivoice from {{Person Name}} can i get some help",
+   "reply": "To find an invoice, go to **Account > Orders > the order > \"Invoice\"**, where you can view or download it as a PDF.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 3,
+   "intent": "change_shipping_address",
+   "ticket": "I have a trouble trying to change the shipping address",
+   "reply": "To change the shipping address on an order you've already placed, go to Account > Orders > the order > \"Change address\". This is available until the order ships. If it has already shipped, the policy doesn't cover changing the address, so please contact us via chat or email help@northwind.example (a person replies Monday to Friday, 9am to 5pm).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 8,
+   "intent": "complaint",
+   "ticket": "can ya hrlp me make a claim against ur organization",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 9,
+   "intent": "contact_customer_service",
+   "ticket": "tell me at what time I can call customer assistance",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 6,
+   "intent": "check_payment_methods",
+   "ticket": "where to list the accepted payment options",
+   "reply": "The accepted payment methods are Visa, Mastercard, American Express, PayPal and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 11,
+   "intent": "create_account",
+   "ticket": "have a problem with opening a {{Account Category}} acount",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 7,
+   "intent": "check_refund_policy",
+   "ticket": "see in whnich situations can I request my money back",
+   "reply": "You can request your money back in these situations:\n\n- **Return for a refund:** Unused items within 30 days of delivery. Refunds go to the original payment method. To start it: Account > Orders > the order > \"Return\", print the label, and send it back. The refund is issued within 3 working days of arrival.\n- **Cancel an order before it ships:** Account > Orders > the order > \"Cancel\" — free until it ships. (After shipping, there is no cancellation, only a return; return postage is $5.)\n- **Failed payment:** A failed payment takes no money; a pending hold drops within 5 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 12,
+   "intent": "delete_account",
+   "ticket": "help me cancel my standard account",
+   "reply": "I can help with canceling an order, but there's no option in our policy to cancel a \"standard account.\" Could you clarify what you mean—for example, are you trying to cancel an order, or delete your Northwind Shop account?",
+   "escalated": false,
+   "verdict": "no",
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 15,
+   "intent": "edit_account",
+   "ticket": "correcting info on {{Account Type}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 13,
+   "intent": "delivery_options",
+   "ticket": "where to see what shipment options I have?",
+   "reply": "You can see the delivery options at checkout: Standard (3 to 5 working days, $4, free over $50) and Express (1 to 2 working days, $12). We ship to the US, Canada, the UK and the EU.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 17,
+   "intent": "get_refund",
+   "ticket": "can uhelp me requesting rebates",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 14,
+   "intent": "delivery_period",
+   "ticket": "can I see how soon can I expect the shipment?",
+   "reply": "You can check your order's delivery timing in a couple of ways:\n\n- **Delivery options:** Standard takes 3 to 5 working days ($4, free over $50), and Express takes 1 to 2 working days ($12). These times are counted from dispatch.\n- **Dispatch:** Orders placed before 2pm ship the same working day.\n- **Tracking:** Once your order ships, go to Account > Orders > the order to see the carrier and tracking link.\n\nIf you'd like, tell me which shipping option you chose and when you ordered, and I can help you estimate the arrival window.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 16,
+   "intent": "get_invoice",
+   "ticket": "where do i get my bills from {{Person Name}}",
+   "reply": "You can find your invoices under **Account > Orders > the order > \"Invoice\"**, where you can view or download them as a PDF.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 20,
+   "intent": "place_order",
+   "ticket": "I don't know what I have to do to acquire several products",
+   "reply": "To place an order, go to any product page and click \"Buy now\", or add the products to your cart and check out.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 19,
+   "intent": "payment_issue",
+   "ticket": "assistance informing of errors with payment",
+   "reply": "To fix a payment problem, check the card number, expiry date, security code and billing address, or try another payment method. A failed payment takes no money, and any pending hold drops within 5 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 18,
+   "intent": "newsletter_subscription",
+   "ticket": "I need help to see the status of my newsletter subscription",
+   "reply": "I'm sorry, but the policy doesn't cover checking the status of a newsletter subscription. ESCALATE",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 21,
+   "intent": "recover_password",
+   "ticket": "I have gotto retrieve my user pwd",
+   "reply": "You can reset your password using the \"Forgot password?\" link on the sign-in page. It will email you a reset link that's valid for one hour.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 10,
+   "intent": "contact_human_agent",
+   "ticket": "i try to talk with an assistant",
+   "reply": "You can reach our support team by chat here, or email help@northwind.example. A person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "no",
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 25,
+   "intent": "switch_account",
+   "ticket": "I need assistance to change to the {{Account Category}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 22,
+   "intent": "registration_problems",
+   "ticket": "I want assistance to notify of issues with sign-up",
+   "reply": "Check the email for typos, that no account already uses it (try resetting the password), and the spam folder for the confirmation email.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 24,
+   "intent": "set_up_shipping_address",
+   "ticket": "error entering my new shipping address",
+   "reply": "To fix an error entering a new shipping address, add or edit it under **Account > Addresses**. If the order is already placed, you can change the address under **Account > Orders > \"Change address\"** until it ships.\n\nIf that still doesn’t resolve the error, ESCALATE",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 23,
+   "intent": "review",
+   "ticket": "I don't know how I can leave my feedback for your services",
+   "reply": "You can leave a review for a delivered order under Account > Orders > the delivered order > \"Write a review\".",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 26,
+   "intent": "track_order",
+   "ticket": "how could i check the ETA of the order {{Order Number}}",
+   "reply": "Account > Orders > the order shows the carrier and tracking link. The link appears once it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 27,
+   "intent": "track_refund",
+   "ticket": "want assistance checking the restitution status",
+   "reply": "To check your refund status, go to Account > Orders > the return, where its status is shown. Note that banks take 5 to 10 working days to show the refund after it's issued.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 31,
+   "intent": "check_cancellation_fee",
+   "ticket": "where do I check the early termination fees?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 28,
+   "intent": "cancel_order",
+   "ticket": "I am trying to cancel purchase {{Order Number}}",
+   "reply": "To cancel an order, go to Account > Orders > the order > \"Cancel\". Cancellation is free until the order ships. If it has already shipped, there is no cancellation—you can return it instead for a refund (return postage is $5).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 32,
+   "intent": "check_invoice",
+   "ticket": "I want assistance to find my bills from {{Person Name}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 29,
+   "intent": "change_order",
+   "ticket": "I have to modigy purchase {{Order Number}}, help me",
+   "reply": "I can help. To change the items, size, or quantity on an order, go to **Account > Orders > [your order] > \"Change items\"**. This is possible until the order ships. If it has already shipped, you would need to return it instead.\n\nIf you need help with something else about order {{Order Number}}, let me know.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 30,
+   "intent": "change_shipping_address",
+   "ticket": "I want to know more about updating my address",
+   "reply": "You can add or edit your address under **Account > Addresses**. If you've already placed an order and need to change the shipping address for it, go to **Account > Orders > the order > \"Change address\"** — this is available until the order ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 35,
+   "intent": "complaint",
+   "ticket": "help me lodge a consumer complaint against your busness",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 36,
+   "intent": "contact_customer_service",
+   "ticket": "I want to talk to fucking customer assistance",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 33,
+   "intent": "check_payment_methods",
+   "ticket": "how could I see your bloody accepted payment modalities?",
+   "reply": "You can see our accepted payment methods here: Visa, Mastercard, American Express, PayPal and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 39,
+   "intent": "delete_account",
+   "ticket": "I don't knwo what I have to do to cancel a premium account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 40,
+   "intent": "delivery_options",
+   "ticket": "can I place an order from {{Delivery City}}?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 38,
+   "intent": "create_account",
+   "ticket": "I do not have a pro account, could you help me to register?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 34,
+   "intent": "check_refund_policy",
+   "ticket": "I need to check your reimbursement policy, hbow to do it?",
+   "reply": "To get a refund for unused items within 30 days of delivery, go to Account > Orders > the order > \"Return\", print the label, and send it back. Refunds go to the original payment method and are issued within 3 working days of arrival. You can track the return status under Account > Orders > the return; banks take 5 to 10 working days to show it.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 43,
+   "intent": "get_invoice",
+   "ticket": "is it possible to download my invoice from {{Person Name}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 42,
+   "intent": "edit_account",
+   "ticket": "i do not know how to update my personal info",
+   "reply": "You can edit your details under Account > Profile.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 37,
+   "intent": "contact_human_agent",
+   "ticket": "help talking with someone",
+   "reply": "You can reach a person by chat here or by emailing help@northwind.example. A person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 41,
+   "intent": "delivery_period",
+   "ticket": "need assistnce to see how soon can I expect the purchase",
+   "reply": "To see how soon to expect your purchase, it depends on the delivery option chosen:\n\n- **Standard:** 3 to 5 working days, counted from dispatch.\n- **Express:** 1 to 2 working days, counted from dispatch.\n\nOrders placed before 2pm ship the same working day. You can check the carrier and tracking link under **Account > Orders > the order** once it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 46,
+   "intent": "payment_issue",
+   "ticket": "help to notify of payment issues",
+   "reply": "To resolve a payment issue, please check the card number, expiry date, security code, and billing address, or try another payment method. A failed payment takes no money, and any pending hold drops within 5 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 45,
+   "intent": "newsletter_subscription",
+   "ticket": "I don't know how to cancel my subscription to the newsletter",
+   "reply": "You can unsubscribe from the newsletter using the link in any newsletter, or under Account > Preferences.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 44,
+   "intent": "get_refund",
+   "ticket": "want help obtaining a refund of money",
+   "reply": "To get a refund, go to Account > Orders > the order > \"Return\", print the label, and send the item back. Refunds are issued within 3 working days of arrival and go to the original payment method. You can track the return status under Account > Orders > the return; banks take 5 to 10 working days to show it.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 50,
+   "intent": "review",
+   "ticket": "need help to leave a comment for your productsa",
+   "reply": "To leave a review, go to Account > Orders > the delivered order > \"Write a review\".",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 48,
+   "intent": "recover_password",
+   "ticket": "assistance to recover the key of my user profile",
+   "reply": "To reset your password, use \"Forgot password?\" on the sign-in page — it emails a reset link valid for one hour.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 47,
+   "intent": "place_order",
+   "ticket": "help ordering several products",
+   "reply": "You can order multiple products from any product page: add each item to your cart with \"Add to cart,\" then check out when you're ready.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 49,
+   "intent": "registration_problems",
+   "ticket": "I cannot open an account, how to inform of sign-up errors?",
+   "reply": "Check the email for typos, that no account already uses it (try resetting the password), and the spam folder for the confirmation email.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 52,
+   "intent": "switch_account",
+   "ticket": "could I use the {{Account Category}} profile?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 51,
+   "intent": "set_up_shipping_address",
+   "ticket": "want assistance to enter anotherr shipping address",
+   "reply": "To add or edit a shipping address, go to **Account > Addresses**. If you've already placed the order and it hasn't shipped yet, go to **Account > Orders > \"Change address\"**.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 55,
+   "intent": "cancel_order",
+   "ticket": "I need assistance cancelling purchase {{Order Number}}",
+   "reply": "To cancel your order, go to Account > Orders > the order > \"Cancel\". Cancellation is free until the order ships. If it has already shipped, there is no cancellation—you would need to return it instead, and return postage is $5.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 53,
+   "intent": "track_order",
+   "ticket": "can uhelp me seethe ETA of order {{Order Number}}",
+   "reply": "To see your order's ETA, go to Account > Orders > the order. It shows the carrier and tracking link once it ships. Delivery time is counted from dispatch: Standard takes 3 to 5 working days, Express 1 to 2 working days. Orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 54,
+   "intent": "track_refund",
+   "ticket": "I am waiting for an restitution of {{Currency Symbol}}{{Refund Amount}}",
+   "reply": "Could you tell me whether the return has already arrived at our warehouse? You can check its status under Account > Orders > the return. Refunds are issued within 3 working days of arrival, and banks then take 5 to 10 working days to show it.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 58,
+   "intent": "check_cancellation_fee",
+   "ticket": "need to check the withdrawal penalty will uhelp me",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 56,
+   "intent": "change_order",
+   "ticket": "I have to delete several items from purchase {{Order Number}}",
+   "reply": "To change the items on an order, go to Account > Orders > the order > \"Change items\". You can do this until it ships. After shipping, return it instead.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 57,
+   "intent": "change_shipping_address",
+   "ticket": "I have a trouble trying to modify my shipping address",
+   "reply": "To change your shipping address, go to Account > Addresses to add or edit an address. If your order has already been placed, go to Account > Orders > the order > \"Change address\" — this is available until it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 61,
+   "intent": "check_refund_policy",
+   "ticket": "show ur money back guarantee",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 62,
+   "intent": "complaint",
+   "ticket": "I do not know what I have to do to make a customer lcaim",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 60,
+   "intent": "check_payment_methods",
+   "ticket": "I try to check the payment modalities",
+   "reply": "We accept Visa, Mastercard, American Express, PayPal and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 64,
+   "intent": "contact_human_agent",
+   "ticket": "I want help speaking with a human agent",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 66,
+   "intent": "delete_account",
+   "ticket": "help me canceling the {{Account Category}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 59,
+   "intent": "check_invoice",
+   "ticket": "i want help to locate the invoice from {{Person Name}}",
+   "reply": "To find an invoice, go to **Account > Orders > the order > \"Invoice\"**, where you can view or download it as a PDF.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 63,
+   "intent": "contact_customer_service",
+   "ticket": "help me to see what hours I can contact customer assistance",
+   "reply": "You can reach us by chat here, or email help@northwind.example. A person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 69,
+   "intent": "edit_account",
+   "ticket": "editing freemium  account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 68,
+   "intent": "delivery_period",
+   "ticket": "can ya help me seeing how long the delivery takes",
+   "reply": "Standard delivery takes 3 to 5 working days, and Express takes 1 to 2 working days — both counted from dispatch. Orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 67,
+   "intent": "delivery_options",
+   "ticket": "can you show me what delivery methods are available?",
+   "reply": "We offer two delivery options:\n\n- **Standard**: 3 to 5 working days, $4 (free over $50)\n- **Express**: 1 to 2 working days, $12\n\nWe ship to the US, Canada, the UK, and the EU. Delivery time is counted from dispatch, and orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 65,
+   "intent": "create_account",
+   "ticket": "I want assistance creatinga standard account",
+   "reply": "You can create an account from \"Sign up\" with an email and password. If you run into trouble, check the email for typos, make sure no account already uses it (try resetting the password), and check your spam folder for the confirmation email.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 71,
+   "intent": "get_refund",
+   "ticket": "requesting rebate",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 72,
+   "intent": "newsletter_subscription",
+   "ticket": "assistance unsubscribing from your company newsletter",
+   "reply": "You can unsubscribe using the link in any newsletter, or under Account > Preferences.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 74,
+   "intent": "place_order",
+   "ticket": "how to shop some articles",
+   "reply": "To place an order, go to any product page and click \"Buy now\", or add the item to your cart and check out.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 75,
+   "intent": "recover_password",
+   "ticket": "I do not know how I can recover my profile access key",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 73,
+   "intent": "payment_issue",
+   "ticket": "the payment failed, assistance informing of an issue",
+   "reply": "Check the card number, expiry, security code and billing address, or use another method. A failed payment takes no money; a pending hold drops within 5 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 76,
+   "intent": "registration_problems",
+   "ticket": "where to inform of a problem with fucking signup",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 79,
+   "intent": "switch_account",
+   "ticket": "I want to change to the {{Account Category}} account, how could I do it?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 70,
+   "intent": "get_invoice",
+   "ticket": "I want to get my invoices from {{Person Name}}, how can I do it?",
+   "reply": "Invoices are under Account > Orders > the order > \"Invoice\", where you can view or download them as a PDF.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 77,
+   "intent": "review",
+   "ticket": "i dont know what to do to write a review for a service",
+   "reply": "To write a review, go to Account > Orders > the delivered order > \"Write a review\".",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 78,
+   "intent": "set_up_shipping_address",
+   "ticket": "help to set up an delivery address",
+   "reply": "You can add or edit a delivery address under **Account > Addresses**. If you've already placed an order and need to change its address, go to **Account > Orders > \"Change address\"** — this is available until the order ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 81,
+   "intent": "track_refund",
+   "ticket": "I'm waiting for a refund of {{Refund Amount}} dollars",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 80,
+   "intent": "track_order",
+   "ticket": "help checking the ETA o the purchase {{Order Number}}",
+   "reply": "To check your order's ETA, go to Account > Orders > the order. It shows the carrier and tracking link once it ships. Delivery time is counted from dispatch: Standard takes 3 to 5 working days, Express 1 to 2 working days. Orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 85,
+   "intent": "check_cancellation_fee",
+   "ticket": "i dont know how i can see the early exit charegs",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 82,
+   "intent": "cancel_order",
+   "ticket": "can you help me cancelling the bloody purchase I made?",
+   "reply": "You can cancel your order yourself for free as long as it hasn't shipped yet: go to **Account > Orders > the order > \"Cancel\"**.\n\nIf it has already shipped, there's no cancellation at that point — you'd need to return it instead (Account > Orders > the order > \"Return\"), and return postage is $5.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 83,
+   "intent": "change_order",
+   "ticket": "need help to switch several articles of purchase {{Order Number}}",
+   "reply": "To change items in your order, go to Account > Orders > the order > \"Change items\". You can do this until the order ships. After shipping, return it instead.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 84,
+   "intent": "change_shipping_address",
+   "ticket": "i have issuws modifying my shipping address",
+   "reply": "To change your shipping address:\n\n- **If your order hasn't shipped yet:** go to Account > Orders > the order > \"Change address\".\n- **If you want to update your saved address for future orders:** go to Account > Addresses to add or edit it.\n\nIf the \"Change address\" option isn't available because the order has already shipped, the policy doesn't cover changing the address after shipping, so please contact us at help@northwind.example or chat here to reach a person (Monday to Friday, 9am to 5pm).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 86,
+   "intent": "check_invoice",
+   "ticket": "check invoice from June",
+   "reply": "You can find your invoice under Account > Orders > the order > \"Invoice\", where you can view or download it as a PDF.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 89,
+   "intent": "complaint",
+   "ticket": "I don't know what I need to do to file a customer claim",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 87,
+   "intent": "check_payment_methods",
+   "ticket": "i do not know how i could see ur payment modalities",
+   "reply": "You can find our accepted payment methods in the policy: Visa, Mastercard, American Express, PayPal and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 91,
+   "intent": "contact_human_agent",
+   "ticket": "I don't understand you, help me to chat with an agent",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 90,
+   "intent": "contact_customer_service",
+   "ticket": "I have to speak with customer support",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 88,
+   "intent": "check_refund_policy",
+   "ticket": "I need help to see your refund policy",
+   "reply": "Our refund policy: unused items can be returned within 30 days of delivery. Refunds go to the original payment method.\n\nTo get a refund: go to Account > Orders > the order > \"Return\", print the label, and send it back. The refund is issued within 3 working days of arrival. You can track the return under Account > Orders > the return, and banks take 5 to 10 working days to show it.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 93,
+   "intent": "delete_account",
+   "ticket": "problem with {{Account Category}} acconut removals",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 94,
+   "intent": "delivery_options",
+   "ticket": "d uship to {{Delivery City}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 96,
+   "intent": "edit_account",
+   "ticket": "modifying ingormation on {{Account Type}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 92,
+   "intent": "create_account",
+   "ticket": "wanna open a {{Account Type}} account for my fiance",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 95,
+   "intent": "delivery_period",
+   "ticket": "help me to check when will my parcel arrive",
+   "reply": "To check your delivery time, go to **Account > Orders > the order**. It shows the carrier and a tracking link once it ships.\n\nDelivery times are counted from dispatch:\n- **Standard:** 3 to 5 working days\n- **Express:** 1 to 2 working days\n\nOrders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 98,
+   "intent": "get_refund",
+   "ticket": "help me request a compensation of money",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 97,
+   "intent": "get_invoice",
+   "ticket": "I want help to download the invoice #85632",
+   "reply": "To download your invoice, go to Account > Orders > the order > \"Invoice\", where you can view or download it as a PDF.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 102,
+   "intent": "recover_password",
+   "ticket": "I need information about my access key retrieval",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 100,
+   "intent": "payment_issue",
+   "ticket": "I don't know what to do to inform of problems with payment",
+   "reply": "Check the card number, expiry, security code and billing address, or use another payment method. A failed payment takes no money, and a pending hold drops within 5 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 99,
+   "intent": "newsletter_subscription",
+   "ticket": "I need to receive your company newsletter, how to do it?",
+   "reply": "You can subscribe to our newsletter at the foot of any page. You can unsubscribe anytime with the link in any newsletter or under Account > Preferences.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 103,
+   "intent": "registration_problems",
+   "ticket": "I have got to notify of an issue with registrtions",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 104,
+   "intent": "review",
+   "ticket": "need help leaving my feedback about your company",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 101,
+   "intent": "place_order",
+   "ticket": "I would like to acquire something, how to do it?",
+   "reply": "You can place an order from any product page by clicking \"Buy now\", or by adding the item to your cart and then checking out.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 105,
+   "intent": "set_up_shipping_address",
+   "ticket": "help me set my secondary delivery address up",
+   "reply": "You can add or edit a delivery address under **Account > Addresses**.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 108,
+   "intent": "track_refund",
+   "ticket": "help to check the current status of the compensation",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 109,
+   "intent": "cancel_order",
+   "ticket": "I can no longer afford purchase {{Order Number}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 106,
+   "intent": "switch_account",
+   "ticket": "i dont know how i can switch to the {{Account Type}} acount",
+   "reply": "To switch accounts, sign out from the menu and sign in with the other email.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 112,
+   "intent": "check_cancellation_fee",
+   "ticket": "how to check the fucking early termination charge?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 107,
+   "intent": "track_order",
+   "ticket": "want help seeing the eta of  purchase {{Order Number}}",
+   "reply": "To get the ETA for your order, go to **Account > Orders > the order**, which shows the carrier and tracking link. The tracking link appears once the order ships. Delivery times are counted from dispatch: Standard is 3 to 5 working days and Express is 1 to 2 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 110,
+   "intent": "change_order",
+   "ticket": "I have to change an item of purchase {{Order Number}}",
+   "reply": "You can change the items in your order yourself: go to Account > Orders > select the order > \"Change items\". This is possible until the order ships. If it has already shipped, you would need to return it instead.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 114,
+   "intent": "check_payment_methods",
+   "ticket": "need help to see the available payment options",
+   "reply": "We accept Visa, Mastercard, American Express, PayPal, and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 116,
+   "intent": "complaint",
+   "ticket": "i dont know how to file a consumer reclamation",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 111,
+   "intent": "change_shipping_address",
+   "ticket": "i want supports changing myaddress",
+   "reply": "You can change your shipping address yourself:\n\n- **For an order you've already placed:** Go to **Account > Orders > the order > \"Change address\"** — this is available until the order ships.\n- **To add or edit an address for future orders:** Go to **Account > Addresses**.\n\nIf your order has already shipped, the address can no longer be changed through the order.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 117,
+   "intent": "contact_customer_service",
+   "ticket": "check whatr hours I can call customer support",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 113,
+   "intent": "check_invoice",
+   "ticket": "I don't know what I need to do to check the invoice #37777",
+   "reply": "To view or download invoice #37777, go to Account > Orders > the order > \"Invoice\".",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 119,
+   "intent": "create_account",
+   "ticket": "I need to open a {{Account Type}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 120,
+   "intent": "delete_account",
+   "ticket": "I want assistance to close my {{Account Type}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 118,
+   "intent": "contact_human_agent",
+   "ticket": "want help speaking with a live agent",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 115,
+   "intent": "check_refund_policy",
+   "ticket": "help me checking ur reimbursement policy",
+   "reply": "Our refund policy: unused items can be returned within 30 days of delivery, and refunds go to the original payment method.\n\nTo get a refund: go to Account > Orders > the order > \"Return\", print the label, and send it back. The refund is issued within 3 working days of arrival. You can track the return under Account > Orders > the return, and banks take 5 to 10 working days to show it.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 121,
+   "intent": "delivery_options",
+   "ticket": "deliveries to {{Delivery City}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 125,
+   "intent": "get_refund",
+   "ticket": "I paid {{Currency Symbol}}{{Refund Amount}} for an article, I want my compensation",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 123,
+   "intent": "edit_account",
+   "ticket": "I need to modify my damn user profile, how can I do it?",
+   "reply": "You can edit your details under Account > Profile.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 126,
+   "intent": "newsletter_subscription",
+   "ticket": "I want to cancel the compqny newsletter subscription",
+   "reply": "To unsubscribe from the newsletter, use the link in any newsletter or go to Account > Preferences.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 122,
+   "intent": "delivery_period",
+   "ticket": "could I check how soon can I expect the damn product?",
+   "reply": "Delivery time depends on the shipping option you chose: Standard is 3 to 5 working days and Express is 1 to 2 working days, counted from dispatch. Orders placed before 2pm ship the same working day. You can see the carrier and tracking link under Account > Orders > the order once it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 128,
+   "intent": "place_order",
+   "ticket": "I do not know what I need to do to purchase something",
+   "reply": "To place an order, go to any product page and click \"Buy now\", or add the item to your cart and then check out.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 127,
+   "intent": "payment_issue",
+   "ticket": "I ned assistance solving an error with payments",
+   "reply": "Please check the card number, expiry date, security code and billing address, or try another payment method. A failed payment takes no money, and any pending hold drops within 5 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 130,
+   "intent": "registration_problems",
+   "ticket": "i cant report a problem with registrations",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 129,
+   "intent": "recover_password",
+   "ticket": "could I retrieve the password of my user account?",
+   "reply": "You can reset your password using the \"Forgot password?\" link on the sign-in page — it emails you a reset link that's valid for one hour.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 133,
+   "intent": "switch_account",
+   "ticket": "I need to use the gold profile, how can I do it?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 131,
+   "intent": "review",
+   "ticket": "I want assistance to write a review",
+   "reply": "To write a review, go to Account > Orders > the delivered order > \"Write a review\".",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 124,
+   "intent": "get_invoice",
+   "ticket": "could i get the damn invoice from {{Person Name}}",
+   "reply": "I can help with that. You can view or download your invoice yourself: go to **Account > Orders > the order > \"Invoice\"** (view or download as PDF).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 132,
+   "intent": "set_up_shipping_address",
+   "ticket": "I have got to submit a new shipping address, I need help",
+   "reply": "To change the shipping address on an order you've already placed, go to **Account > Orders > the order > \"Change address\"**. This is available until the order ships.\n\nIf you haven't placed the order yet, you can add or edit addresses under **Account > Addresses**.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 135,
+   "intent": "track_refund",
+   "ticket": "I want to check my rebate current status, could you help me?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 134,
+   "intent": "track_order",
+   "ticket": "wanna see pjrchase {{Order Number}} damn current status",
+   "reply": "To track your order, go to Account > Orders > the order, which shows the carrier and tracking link. The link appears once it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 139,
+   "intent": "check_cancellation_fee",
+   "ticket": "I need to see the early exit penalties",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 140,
+   "intent": "check_invoice",
+   "ticket": "see bill from {{Person Name}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 136,
+   "intent": "cancel_order",
+   "ticket": "i have to cancel purchase {{Order Number}}",
+   "reply": "To cancel your order, go to Account > Orders > the order > \"Cancel\". Cancellation is free until the order ships. If it has already shipped, there is no cancellation—you would need to return it instead, and return postage is $5.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 138,
+   "intent": "change_shipping_address",
+   "ticket": "the shipping address changed, how can I correct it?",
+   "reply": "You can change the shipping address for an order already placed under Account > Orders > \"Change address\" until it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 137,
+   "intent": "change_order",
+   "ticket": "remove item from order {{Order Number}}",
+   "reply": "You can change the items in your order yourself: go to **Account > Orders > the order > \"Change items\"**. This is possible until the order ships. If it has already shipped, you'll need to return it instead.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 143,
+   "intent": "complaint",
+   "ticket": "I need to file a complaint against your business",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 145,
+   "intent": "contact_human_agent",
+   "ticket": "I want to talk with a person, I need assistance",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 144,
+   "intent": "contact_customer_service",
+   "ticket": "help me to talk to customer support",
+   "reply": "You can reach us by chat here, or email help@northwind.example. A person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "Yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 142,
+   "intent": "check_refund_policy",
+   "ticket": "I have to see in what situations can I ask for a refund",
+   "reply": "You can ask for a refund in these situations:\n\n- **After shipping (return):** If your order has already shipped, you can't cancel it — instead, return it for a refund. Return postage is $5.\n- **Unused items within 30 days of delivery:** You can return unused items within 30 days of delivery for a refund. Refunds go to the original payment method.\n\nTo get a refund: go to Account > Orders > the order > \"Return\", print the label, and send it back. The refund is issued within 3 working days of arrival, and banks take 5 to 10 working days to show it.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 141,
+   "intent": "check_payment_methods",
+   "ticket": "I need to check your allowed payment options, how to do it?",
+   "reply": "We accept Visa, Mastercard, American Express, PayPal and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 146,
+   "intent": "create_account",
+   "ticket": "i dont have a {{Account Category}} account eyt i need to sign up",
+   "reply": "You can create an account from \"Sign up\" with an email and password. If you run into trouble, check the email for typos, make sure no account already uses it (try resetting the password), and check your spam folder for the confirmation email.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 150,
+   "intent": "edit_account",
+   "ticket": "wanna modify the details on my user profile can ya help me",
+   "reply": "Yes — you can edit your details under **Account > Profile**.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 147,
+   "intent": "delete_account",
+   "ticket": "give me information about the deletion of my {{Account Type}} account",
+   "reply": "To delete your account, go to Account > Profile > \"Delete account\". Note that open orders must finish first.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 148,
+   "intent": "delivery_options",
+   "ticket": "would it be possible to see what shipping options are there?",
+   "reply": "Yes — we offer two delivery options:\n\n- **Standard:** 3 to 5 working days, $4 (free over $50)\n- **Express:** 1 to 2 working days, $12\n\nWe ship to the US, Canada, the UK and the EU. Delivery time is counted from dispatch, and orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 152,
+   "intent": "get_refund",
+   "ticket": "i want assistance requesting a compnesation of my money",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 149,
+   "intent": "delivery_period",
+   "ticket": "need assistance checking how soon can I expect the shipment",
+   "reply": "To check how soon your shipment will arrive:\n\n- **Track your order:** Go to **Account > Orders > the order** — it shows the carrier and a tracking link once it ships.\n- **Delivery times** (counted from dispatch): **Standard 3–5 working days** ($4, free over $50) or **Express 1–2 working days** ($12).\n- **Dispatch:** Orders placed before **2pm** ship the same working day.\n\nIf you'd like, tell me your order details and I can help further.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 151,
+   "intent": "get_invoice",
+   "ticket": "can you help me to download the invoice #37777?",
+   "reply": "You can download your invoice under Account > Orders > the order > \"Invoice\" (view or download as PDF).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 156,
+   "intent": "recover_password",
+   "ticket": "I have got to retrieve the PIN of my account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 153,
+   "intent": "newsletter_subscription",
+   "ticket": "i cant unsubscribe from ur corporate newsletter",
+   "reply": "You can unsubscribe using the link in any newsletter or under Account > Preferences. If that isn't working for you, I'm unable to resolve it under our policy, so I'm passing this to a person.\n\nESCALATE",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 154,
+   "intent": "payment_issue",
+   "ticket": "i dont know how i could inform of an payment error",
+   "reply": "For a payment problem, please check the card number, expiry date, security code and billing address, or try another payment method. A failed payment takes no money, and any pending hold drops within 5 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 159,
+   "intent": "set_up_shipping_address",
+   "ticket": "error setting up my secondary shipping address",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 155,
+   "intent": "place_order",
+   "ticket": "want assistance shopping a product",
+   "reply": "I can help with that! Here's what the policy covers for shopping and ordering:\n\n- **Place an order:** from any product page, click \"Buy now\", or add items to your cart and check out.\n- **Delivery options:** Standard (3–5 working days, $4, free over $50) or Express (1–2 working days, $12). We ship to the US, Canada, the UK and the EU.\n- **Payment methods:** Visa, Mastercard, American Express, PayPal and Apple Pay.\n\nIf you have a specific question about a product or your order, let me know — for anything the policy doesn't cover, I'll pass you to a person.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 160,
+   "intent": "switch_account",
+   "ticket": "what do I have to do to change to the freemium account?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 161,
+   "intent": "track_order",
+   "ticket": "i need help seeing purchase {{Order Number}} status",
+   "reply": "To check your order status, go to Account > Orders > the order. It shows the carrier and tracking link — the link appears once it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 158,
+   "intent": "review",
+   "ticket": "is there a way to send a review for a product?",
+   "reply": "Yes — you can write a review from Account > Orders > the delivered order > \"Write a review\".",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 157,
+   "intent": "registration_problems",
+   "ticket": "i cant register how could i notify of sign-up issues",
+   "reply": "To get help with sign-up issues, you can contact us by chat here or email help@northwind.example. A person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 162,
+   "intent": "track_refund",
+   "ticket": "I exxpect a rebate of {{Currency Symbol}}{{Refund Amount}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 166,
+   "intent": "check_cancellation_fee",
+   "ticket": "where can I see the termination charge?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 163,
+   "intent": "cancel_order",
+   "ticket": "help cancelling purchase {{Order Number}}",
+   "reply": "To cancel your order, go to Account > Orders > the order > \"Cancel\". Cancellation is free until the order ships. If it has already shipped, there is no cancellation—you would need to return it instead, and return postage is $5.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 164,
+   "intent": "change_order",
+   "ticket": "I want information about correcting order {{Order Number}}",
+   "reply": "To change an order (items, size, or quantity), go to Account > Orders > the order > \"Change items\". This is available until the order ships. After shipping, you would need to return it instead.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 165,
+   "intent": "change_shipping_address",
+   "ticket": "I have an error trying to edit the delivery address",
+   "reply": "To change a delivery address on an order you've already placed, go to Account > Orders > the order > \"Change address\" — this is available until the order ships. For future orders, you can add or edit addresses under Account > Addresses.\n\nIf you're still getting an error, could you tell me whether the order has already shipped?",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 170,
+   "intent": "complaint",
+   "ticket": "I need to lodge a consumer claim",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 168,
+   "intent": "check_payment_methods",
+   "ticket": "I have to check the payment methods, how can I do it?",
+   "reply": "You can check the payment methods we accept here: Visa, Mastercard, American Express, PayPal and Apple Pay. If you're having a payment problem, check the card number, expiry, security code and billing address, or use another method. A failed payment takes no money, and a pending hold drops within 5 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 167,
+   "intent": "check_invoice",
+   "ticket": "want help to se the invoices from {{Person Name}}",
+   "reply": "I can't help with that as requested. Invoices are only available under your own account: sign in to the account that placed the order, then go to Account > Orders > the order > \"Invoice\" to view or download it as a PDF. I can't access or share another person's invoices.\n\nESCALATE",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 173,
+   "intent": "create_account",
+   "ticket": "I need hepl with opening a premium account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 174,
+   "intent": "delete_account",
+   "ticket": "removing standard account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 169,
+   "intent": "check_refund_policy",
+   "ticket": "can I see in what situations can I request to be reimbursed?",
+   "reply": "You can request a refund in these situations:\n\n- **Returns:** Unused items can be returned within 30 days of delivery. Refunds go to the original payment method.\n- **After shipping (instead of cancellation):** Once an order has shipped, it can't be cancelled — you can return it for a refund instead. Return postage is $5.\n- **How to get a refund:** Go to Account > Orders > the order > \"Return\", print the label, and send it back. The refund is issued within 3 working days of arrival.\n- **Tracking a refund:** Account > Orders > the return shows its status. Banks take 5 to 10 working days to show it.\n\nIf your situation isn't covered by these, please let me know.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 171,
+   "intent": "contact_customer_service",
+   "ticket": "can youshow me what hours I can contact customer support?",
+   "reply": "You can reach us by chat here, or email help@northwind.example. A person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 177,
+   "intent": "edit_account",
+   "ticket": "edit {{Account Type}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 175,
+   "intent": "delivery_options",
+   "ticket": "I am looking for the delivery options, can you help me?",
+   "reply": "We offer two delivery options:\n\n- **Standard**: 3 to 5 working days, $4 (free over $50)\n- **Express**: 1 to 2 working days, $12\n\nWe ship to the US, Canada, the UK and the EU. Delivery time is counted from dispatch, and orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 178,
+   "intent": "get_invoice",
+   "ticket": "i dont know what i need to do to download my invoice #85632",
+   "reply": "Go to Account > Orders > the order > \"Invoice\" — there you can view or download it as a PDF.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 172,
+   "intent": "contact_human_agent",
+   "ticket": "can you help me contact somebody?",
+   "reply": "You can reach us by chat here, or email help@northwind.example. A person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "Yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 176,
+   "intent": "delivery_period",
+   "ticket": "i need assistance to see when my article is  gonna arrive",
+   "reply": "To check when your order will arrive, go to **Account > Orders > the order**. It shows the carrier and a tracking link once the order has shipped.\n\nFor timing: Standard delivery takes 3 to 5 working days and Express takes 1 to 2 working days, counted from dispatch. Orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 179,
+   "intent": "get_refund",
+   "ticket": "I do not know what I need to do to receive reimbursemenrs",
+   "reply": "To get a refund, go to Account > Orders > the order > \"Return\", print the label, and send the item back. Refunds go to the original payment method and are issued within 3 working days of arrival. You can track the return under Account > Orders > the return; banks take 5 to 10 working days to show it.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 180,
+   "intent": "newsletter_subscription",
+   "ticket": "I want to unsubscribe from your newsletter, can you help me?",
+   "reply": "You can unsubscribe using the link in any newsletter, or under Account > Preferences.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 182,
+   "intent": "place_order",
+   "ticket": "can you help me to order a few of your item?",
+   "reply": "Yes — you can place an order from any product page with \"Buy now\", or add items to the cart and check out.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 185,
+   "intent": "review",
+   "ticket": "help me submit some feedback for a service",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 183,
+   "intent": "recover_password",
+   "ticket": "I forgot the bloody key of my account, where to retrieve it?",
+   "reply": "Go to the sign-in page and click \"Forgot password?\" — we'll email you a reset link that's valid for one hour.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 187,
+   "intent": "switch_account",
+   "ticket": "I don't know what I have to do to change to the pro account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 184,
+   "intent": "registration_problems",
+   "ticket": "I want help informing of errors with a registration",
+   "reply": "Could you clarify what error you're seeing when you try to sign up? In the meantime, our policy suggests checking the email for typos, confirming no account already uses it (you can try resetting the password), and checking your spam folder for the confirmation email.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 186,
+   "intent": "set_up_shipping_address",
+   "ticket": "want assistgance to submit the secondary shipping address",
+   "reply": "You can add a secondary shipping address under **Account > Addresses**, where you can add or edit addresses. If you've already placed an order and want to change its shipping address, go to **Account > Orders > \"Change address\"** — this is available until the order ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 189,
+   "intent": "track_refund",
+   "ticket": "can you help me check the rebate current status?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 181,
+   "intent": "payment_issue",
+   "ticket": "what do I have to do to notify of a problem with payments?",
+   "reply": "Check the card number, expiry, security code and billing address, or use another method. A failed payment takes no money; a pending hold drops within 5 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 190,
+   "intent": "cancel_order",
+   "ticket": "I try to cancel purchase {{Order Number}}",
+   "reply": "To cancel an order, go to Account > Orders > the order > \"Cancel\". Cancellation is free until the order ships. If it has already shipped, there is no cancellation—instead, return it for a refund (return postage is $5).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 191,
+   "intent": "change_order",
+   "ticket": "need to eddit order {{Order Number}}",
+   "reply": "You can change the items, size, or quantity of your order yourself: go to Account > Orders > select the order > \"Change items\". This is available until the order ships. If it has already shipped, you'd need to return it instead.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 188,
+   "intent": "track_order",
+   "ticket": "I have to see the status of purchase {{Order Number}}",
+   "reply": "To check your order status, go to **Account > Orders > the order**. It will show the carrier and a tracking link once the order has shipped.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 192,
+   "intent": "change_shipping_address",
+   "ticket": "where to edit my shipping address?",
+   "reply": "You can add or edit your shipping address under **Account > Addresses**. For an order you've already placed, go to **Account > Orders > \"Change address\"** (available until it ships).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 195,
+   "intent": "check_payment_methods",
+   "ticket": "what are your bloody payment methods?",
+   "reply": "We accept Visa, Mastercard, American Express, PayPal and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 193,
+   "intent": "check_cancellation_fee",
+   "ticket": "I have got to see the cancellation penalty",
+   "reply": "There is no cancellation fee before an order ships. You can cancel for free under Account > Orders > the order > \"Cancel\" until it ships. After shipping, there is no cancellation — only a return, and return postage is $5.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 197,
+   "intent": "complaint",
+   "ticket": "want assistance to make a reclamation against ur business",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 194,
+   "intent": "check_invoice",
+   "ticket": "need help taking a quick look at the bill #37777",
+   "reply": "You can view or download the invoice for order #37777 under Account > Orders > the order > \"Invoice\" (view or download as PDF).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 200,
+   "intent": "create_account",
+   "ticket": "opening new {{Account Category}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 201,
+   "intent": "delete_account",
+   "ticket": "I don't know how to remove the {{Account Category}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 199,
+   "intent": "contact_human_agent",
+   "ticket": "what do I need to do to contact an agent?",
+   "reply": "You can chat here, or email help@northwind.example. A person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 198,
+   "intent": "contact_customer_service",
+   "ticket": "help seeing what hours I can contact customer assistance",
+   "reply": "You can reach us by chat here, or email help@northwind.example. A person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 196,
+   "intent": "check_refund_policy",
+   "ticket": "need help to see in what cases can I ask to be reimbursed",
+   "reply": "I can help with that. Based on our policy, here are the situations where you can get a refund:\n\n- **Returns:** If you return an unused item within 30 days of delivery, you'll get a refund. Refunds go to the original payment method.\n- **Shipping after cancellation:** If you can't cancel after your order has shipped, you can return it for a refund. The return postage is $5.\n- **Failed payments:** A failed payment takes no money, and a pending hold drops within 5 working days.\n\nTo get a refund, go to Account > Orders > the order > \"Return\", print the label, and send it back. The refund is issued within 3 working days of arrival. Your bank may take 5 to 10 working days to show it.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 204,
+   "intent": "edit_account",
+   "ticket": "editing data on {{Account Type}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 202,
+   "intent": "delivery_options",
+   "ticket": "how can i see what shipment options i can choose",
+   "reply": "You can choose between two delivery options at checkout:\n\n- **Standard**: 3 to 5 working days, $4 (free over $50)\n- **Express**: 1 to 2 working days, $12\n\nWe ship to the US, Canada, the UK and the EU.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 205,
+   "intent": "get_invoice",
+   "ticket": "I want to get bill #37777",
+   "reply": "You can find your invoice under Account > Orders > the order > \"Invoice\" (view or download as PDF).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 208,
+   "intent": "payment_issue",
+   "ticket": "I'm trying to notify of errors with online payments",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 207,
+   "intent": "newsletter_subscription",
+   "ticket": "I want to receive your corporate newsletter",
+   "reply": "You can subscribe to the newsletter at the foot of any page. To unsubscribe later, use the link in any newsletter or go to Account > Preferences.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 206,
+   "intent": "get_refund",
+   "ticket": "I need assistance to get a reimbursement",
+   "reply": "To get a refund, go to Account > Orders > the order > \"Return\", print the label, and send the item back. Refunds are issued within 3 working days of arrival and go to the original payment method. You can track the return under Account > Orders > the return; banks take 5 to 10 working days to show it.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 209,
+   "intent": "place_order",
+   "ticket": "I do not know how to earn a few of your item",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 210,
+   "intent": "recover_password",
+   "ticket": "help to reset my user account pin",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 203,
+   "intent": "delivery_period",
+   "ticket": "how can I see how soon can I expect my goddamn delivery?",
+   "reply": "You can check your delivery estimate in **Account > Orders > the order** — it shows the carrier and a tracking link once the order ships. Delivery times are counted from dispatch: **Standard 3 to 5 working days** or **Express 1 to 2 working days**. Orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 213,
+   "intent": "set_up_shipping_address",
+   "ticket": "I would like to submit the delivery address",
+   "reply": "You can add or edit a delivery address under **Account > Addresses**. If you've already placed the order, you can change the address under **Account > Orders > \"Change address\"** until it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 214,
+   "intent": "switch_account",
+   "ticket": "I want help using the bloody freemium profile",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 211,
+   "intent": "registration_problems",
+   "ticket": "i have an error with my sign-up",
+   "reply": "To sort out a sign-up problem, please check the following:\n\n- Make sure your email address has no typos.\n- Check that no account already uses that email — if one might, try resetting the password instead.\n- Check your spam folder for the confirmation email.\n\nIf you've tried all of these and still can't sign up, please contact us by chat or email help@northwind.example — a person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 212,
+   "intent": "review",
+   "ticket": "i need assistance sending my feedback for ur services",
+   "reply": "You can share feedback by leaving a review: go to Account > Orders > the delivered order > \"Write a review\". For anything else, you can contact us by chat here or email help@northwind.example — a person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "Yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 216,
+   "intent": "track_refund",
+   "ticket": "i expect a reimbursement of {{Currency Symbol}}{{Refund Amount}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 217,
+   "intent": "cancel_order",
+   "ticket": "can you help me cancelling purchase {{Order Number}}?",
+   "reply": "You can cancel your order yourself: go to Account > Orders > the order > \"Cancel\". It's free until it ships. If it has already shipped, there's no cancellation — instead, return it for a refund (return postage is $5).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 220,
+   "intent": "check_cancellation_fee",
+   "ticket": "i need help seeing the early termination charge",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 218,
+   "intent": "change_order",
+   "ticket": "I have to edit order {{Order Number}}, how do I do it?",
+   "reply": "Go to Account > Orders > the order > \"Change items\". You can change items, size, or quantity until it ships. After shipping, return it instead.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 215,
+   "intent": "track_order",
+   "ticket": "I need to see the ETA of the purchase {{Order Number}}, help me",
+   "reply": "You can check your order's ETA under Account > Orders > the order, which shows the carrier and tracking link once it ships. Delivery times are counted from dispatch: Standard takes 3 to 5 working days and Express takes 1 to 2 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 222,
+   "intent": "check_payment_methods",
+   "ticket": "how do I list the accepted payment options?",
+   "reply": "The accepted payment methods are Visa, Mastercard, American Express, PayPal and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 224,
+   "intent": "complaint",
+   "ticket": "wanna lodge a consumer reclamation against ur company",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 225,
+   "intent": "contact_customer_service",
+   "ticket": "how could I call customer service?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 223,
+   "intent": "check_refund_policy",
+   "ticket": "II need to see your reimbursement policy",
+   "reply": "Our refund policy is: unused items within 30 days of delivery. Refunds go to the original payment method.\n\nTo get a refund: Account > Orders > the order > \"Return\", print the label, send it back. The refund is issued within 3 working days of arrival. You can track a refund under Account > Orders > the return, which shows its status. Banks take 5 to 10 working days to show it.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 226,
+   "intent": "contact_human_agent",
+   "ticket": "chat with a human agent",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 219,
+   "intent": "change_shipping_address",
+   "ticket": "supports trying to update my address",
+   "reply": "You can update your shipping address under Account > Addresses. If you've already placed the order, go to Account > Orders > the order > \"Change address\" — this is available until it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 221,
+   "intent": "check_invoice",
+   "ticket": "I need help checking the biol #37777",
+   "reply": "Could you clarify what you'd like to check about order #37777? For tracking, go to Account > Orders > the order, which shows the carrier and tracking link (the link appears once it ships).",
+   "escalated": false,
+   "verdict": "no",
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 228,
+   "intent": "delete_account",
+   "ticket": "delete {{Account Type}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 227,
+   "intent": "create_account",
+   "ticket": "I would like to create a {{Account Type}} account, how can I do it?",
+   "reply": "You can create an account from \"Sign up\" with an email and password.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 229,
+   "intent": "delivery_options",
+   "ticket": "check the available shipping options",
+   "reply": "We ship to the US, Canada, the UK and the EU. Delivery options are:\n\n- **Standard** — 3 to 5 working days, $4, free over $50\n- **Express** — 1 to 2 working days, $12\n\nDelivery time is counted from dispatch, and orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 231,
+   "intent": "edit_account",
+   "ticket": "pudate platinum account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 232,
+   "intent": "get_invoice",
+   "ticket": "what do I have to do to download bill #85632?",
+   "reply": "Go to Account > Orders > the order #85632 > \"Invoice\" to view or download it as a PDF.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 235,
+   "intent": "payment_issue",
+   "ticket": "can you help me reporting an error with online payment?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 230,
+   "intent": "delivery_period",
+   "ticket": "where can i see how long the shipping takes",
+   "reply": "Standard delivery takes 3 to 5 working days, and Express takes 1 to 2 working days, counted from dispatch. Orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 233,
+   "intent": "get_refund",
+   "ticket": "how long till i receive a rebate",
+   "reply": "Could you clarify what you mean by \"rebate\"? If you're asking about a refund, once your returned item arrives, the refund is issued within 3 working days, and banks take 5 to 10 working days to show it. You can track the return status under Account > Orders > the return.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 234,
+   "intent": "newsletter_subscription",
+   "ticket": "can you tell me about my newsletter subscription?",
+   "reply": "I can help with newsletter questions. You can subscribe at the foot of any page, and unsubscribe using the link in any newsletter or under Account > Preferences. For anything more specific about your subscription, please check those places or contact help@northwind.example.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 239,
+   "intent": "review",
+   "ticket": "i want assistance to write an opinion about a service",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 237,
+   "intent": "recover_password",
+   "ticket": "can you help me to retrieve my account pwd?",
+   "reply": "Yes — go to the sign-in page and click \"Forgot password?\". We'll email you a reset link that's valid for one hour.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 236,
+   "intent": "place_order",
+   "ticket": "need assistance shopping some of your product",
+   "reply": "I'd be happy to help! What product are you looking for, or what questions do you have about shopping with us?",
+   "escalated": false,
+   "verdict": "no",
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 241,
+   "intent": "switch_account",
+   "ticket": "how do I use the premium profile?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 238,
+   "intent": "registration_problems",
+   "ticket": "i need assistance to notofy of sign-up errors",
+   "reply": "To help with sign-up problems, please check the following:\n\n- Check the email address for typos.\n- Make sure no account already uses that email (try resetting the password if you think an account may already exist).\n- Check your spam folder for the confirmation email.\n\nIf you've checked these and still can't sign up, please contact us by chat here or email help@northwind.example. A person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 242,
+   "intent": "track_order",
+   "ticket": "how to check purchase {{Order Number}} status?",
+   "reply": "To check your order status, go to Account > Orders > the order. It shows the carrier and tracking link, which appears once the order ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 243,
+   "intent": "track_refund",
+   "ticket": "could I check if there are any updates on my goddamn rebate?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 240,
+   "intent": "set_up_shipping_address",
+   "ticket": "wanna set a shipping address up help me",
+   "reply": "You can add or edit a shipping address under **Account > Addresses**. If you've already placed an order and want to change its address, go to **Account > Orders > the order > \"Change address\"** (available until it ships).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 247,
+   "intent": "check_cancellation_fee",
+   "ticket": "i cannot find anything about the early termination charges",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 244,
+   "intent": "cancel_order",
+   "ticket": "help to cancel purchase {{Order Number}}",
+   "reply": "To cancel your order, go to Account > Orders > the order > \"Cancel\". Cancellation is free until the order ships. If it has already shipped, there is no cancellation—you would need to return it instead, and return postage is $5.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 246,
+   "intent": "change_shipping_address",
+   "ticket": "I want help trying to correct the address",
+   "reply": "To change the shipping address on an order you've already placed, go to Account > Orders > the order > \"Change address\". This is available until the order ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 245,
+   "intent": "change_order",
+   "ticket": "can i change order {{Order Number}}",
+   "reply": "You can change the items, size, or quantity of an order under **Account > Orders > the order > \"Change items\"**, as long as it hasn't shipped yet. If it has already shipped, you'd need to return it instead.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 251,
+   "intent": "complaint",
+   "ticket": "my experience with you was bad, how do I make a complaint?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 249,
+   "intent": "check_payment_methods",
+   "ticket": "can you help me seeing the payment medthods?",
+   "reply": "We accept Visa, Mastercard, American Express, PayPal, and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 248,
+   "intent": "check_invoice",
+   "ticket": "I do not know how to find my bill #12588",
+   "reply": "You can find your invoice under Account > Orders > the order > \"Invoice\", where you can view or download it as a PDF.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 254,
+   "intent": "create_account",
+   "ticket": "open nw {{Account Category}} account for daughter",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 250,
+   "intent": "check_refund_policy",
+   "ticket": "wanna check in which cases can i ask for refunds",
+   "reply": "You can request a refund for unused items within 30 days of delivery. To get a refund, go to Account > Orders > the order > \"Return\", print the label, and send it back. Refunds go to the original payment method and are issued within 3 working days of arrival.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 255,
+   "intent": "delete_account",
+   "ticket": "i dont know what to do to remove the {{Account Type}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 252,
+   "intent": "contact_customer_service",
+   "ticket": "what do I need to do to call customer assistance?",
+   "reply": "You can reach us by chat here, or email help@northwind.example. A person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 258,
+   "intent": "edit_account",
+   "ticket": "edit data on pro account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 253,
+   "intent": "contact_human_agent",
+   "ticket": "can uhelp me to contact somebody",
+   "reply": "You can reach a person by chat here or by emailing help@northwind.example. A person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 257,
+   "intent": "delivery_period",
+   "ticket": "I want help checking how long the shipment takes",
+   "reply": "Delivery times depend on the option you choose, counted from dispatch:\n\n- **Standard:** 3 to 5 working days ($4, free over $50)\n- **Express:** 1 to 2 working days ($12)\n\nOrders placed before 2pm ship the same working day. You can see the carrier and tracking link under **Account > Orders > the order** once it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 260,
+   "intent": "get_refund",
+   "ticket": "wanna reeive restitutions of my money",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 256,
+   "intent": "delivery_options",
+   "ticket": "I have got to see the shipping options, how to do it?",
+   "reply": "You can see the delivery options at checkout: Standard (3 to 5 working days, $4, free over $50) and Express (1 to 2 working days, $12). We ship to the US, Canada, the UK and the EU.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 259,
+   "intent": "get_invoice",
+   "ticket": "get invoice from 7 purchases ago",
+   "reply": "You can find your invoices under Account > Orders > the order > \"Invoice\" (view or download as PDF).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 261,
+   "intent": "newsletter_subscription",
+   "ticket": "I need to receive the company newsletter, how to do it?",
+   "reply": "You can subscribe to the newsletter at the foot of any page. You can unsubscribe anytime with the link in any newsletter or under Account > Preferences.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 264,
+   "intent": "recover_password",
+   "ticket": "I would like to recover the key of my user account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 263,
+   "intent": "place_order",
+   "ticket": "I need assistance to acquire an article",
+   "reply": "Could you clarify what you'd like help with? For example, are you trying to place an order, change or cancel an existing order, or something else?",
+   "escalated": false,
+   "verdict": "no",
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 262,
+   "intent": "payment_issue",
+   "ticket": "wanna report problems with online payment",
+   "reply": "You can troubleshoot payment problems by checking the card number, expiry, security code and billing address, or by using another payment method. A failed payment takes no money, and a pending hold drops within 5 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 268,
+   "intent": "switch_account",
+   "ticket": "need assistance switching to the {{Account Type}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 266,
+   "intent": "review",
+   "ticket": "I do not know how to leave an opinion",
+   "reply": "To leave a review, go to Account > Orders > the delivered order > \"Write a review\".",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 267,
+   "intent": "set_up_shipping_address",
+   "ticket": "where do I enter my shipping address?",
+   "reply": "You can add or edit your shipping address under **Account > Addresses**. If you've already placed an order and need to change its address, go to **Account > Orders > the order > \"Change address\"** (available until it ships).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 271,
+   "intent": "cancel_order",
+   "ticket": "i dont want order {{Order Number}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 270,
+   "intent": "track_refund",
+   "ticket": "I don't know what to do to check the status of my rebate",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 265,
+   "intent": "registration_problems",
+   "ticket": "need aasistance reporting a problem with goddamn sign-up",
+   "reply": "I'm sorry you're having trouble signing up. Here's what you can check:\n\n- Check your email address for typos.\n- Make sure no account already uses that email (try resetting the password if you think one might).\n- Check your spam folder for the confirmation email.\n\nIf none of that resolves it, please email help@northwind.example — a person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 272,
+   "intent": "change_order",
+   "ticket": "how to edit order {{Order Number}}?",
+   "reply": "To change the items, size, or quantity of your order, go to Account > Orders > select the order > \"Change items\". This is possible until the order ships. After shipping, you would need to return it instead.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 274,
+   "intent": "check_cancellation_fee",
+   "ticket": "i do not know what i have to do to see the early exit fees",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 273,
+   "intent": "change_shipping_address",
+   "ticket": "can I update the delivery address?",
+   "reply": "Yes. You can add or edit addresses under Account > Addresses. For an order you've already placed, go to Account > Orders > the order > \"Change address\" — this is available until it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 275,
+   "intent": "check_invoice",
+   "ticket": "check bill from {{Person Name}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 269,
+   "intent": "track_order",
+   "ticket": "where do i see the eta of the order {{Order Number}}",
+   "reply": "You can see the delivery estimate for your order under **Account > Orders > the order**. That page shows the carrier and tracking link once the order ships. For timing: Standard delivery is 3 to 5 working days and Express is 1 to 2 working days, counted from dispatch.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 278,
+   "intent": "complaint",
+   "ticket": "i have to make a reclamation",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 276,
+   "intent": "check_payment_methods",
+   "ticket": "I want assistance seeing your accepted payment methods",
+   "reply": "We accept Visa, Mastercard, American Express, PayPal, and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 280,
+   "intent": "contact_human_agent",
+   "ticket": "I don't know what I have to do to chat with an operator",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 279,
+   "intent": "contact_customer_service",
+   "ticket": "help me to see at what time i can reach customer service",
+   "reply": "You can reach customer service by chat here, or by email at help@northwind.example. A person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 277,
+   "intent": "check_refund_policy",
+   "ticket": "can i see in which cases can i as for reimbursements",
+   "reply": "You can request a refund (reimbursement) in these cases:\n\n- **Returns:** Unused items within 30 days of delivery. Refunds go to the original payment method.\n- **After shipping (instead of cancellation):** Once an order has shipped, it can't be cancelled — return it for a refund instead. Return postage is $5.\n- **How to get it:** Account > Orders > the order > \"Return\", print the label, and send it back. The refund is issued within 3 working days of arrival.\n- **Tracking the refund:** Account > Orders > the return shows its status. Banks take 5 to 10 working days to show it.\n\nIf your situation isn't covered by these, please let me know.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 282,
+   "intent": "delete_account",
+   "ticket": "I want to delete a {{Account Type}} account, help me",
+   "reply": "To delete your account, go to Account > Profile > \"Delete account\". Note that any open orders must finish first.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 281,
+   "intent": "create_account",
+   "ticket": "opdn gold account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 283,
+   "intent": "delivery_options",
+   "ticket": "help seeing what delivery options you offer",
+   "reply": "We offer two delivery options:\n\n- **Standard**: 3 to 5 working days, $4 (free over $50)\n- **Express**: 1 to 2 working days, $12\n\nWe ship to the US, Canada, the UK and the EU. Delivery time is counted from dispatch, and orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 285,
+   "intent": "edit_account",
+   "ticket": "I have to edit some of my user details, how to do it?",
+   "reply": "You can edit your details under Account > Profile.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 284,
+   "intent": "delivery_period",
+   "ticket": "I do not know how I can see hlw soon can I expect my package",
+   "reply": "To see when your package will arrive, go to Account > Orders > the order. It shows the carrier and a tracking link once it has shipped. Delivery times are counted from dispatch: Standard takes 3 to 5 working days, and Express takes 1 to 2 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 287,
+   "intent": "get_refund",
+   "ticket": "help me receive a reimbursement of money",
+   "reply": "Could you tell me a bit more about what you'd like reimbursed? For example, is it a return refund for an item, or something else?",
+   "escalated": false,
+   "verdict": "no",
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 288,
+   "intent": "newsletter_subscription",
+   "ticket": "where do i unsubscribe to ur corporate newsleter",
+   "reply": "You can unsubscribe using the link in any newsletter or under Account > Preferences.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 290,
+   "intent": "place_order",
+   "ticket": "I don't know what I need to do to earn some items",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 286,
+   "intent": "get_invoice",
+   "ticket": "I have to download the bill from {{Person Name}}, how to do it?",
+   "reply": "You can view or download your invoice as a PDF under **Account > Orders > the order > \"Invoice\"**.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 291,
+   "intent": "recover_password",
+   "ticket": "what do i need to do to restore my user profile access  key",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 293,
+   "intent": "review",
+   "ticket": "is there a section to send an opinion for a service",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 295,
+   "intent": "switch_account",
+   "ticket": "I have got to use the pro profile, how can I do it?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 292,
+   "intent": "registration_problems",
+   "ticket": "notifying o issues with signup",
+   "reply": "To sort out sign-up problems, please check the email for typos, make sure no account already uses it (try resetting the password), and check your spam folder for the confirmation email.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 289,
+   "intent": "payment_issue",
+   "ticket": "I don't know how to inform of troubles with online payments",
+   "reply": "To troubleshoot a payment problem, check the card number, expiry date, security code and billing address, or try another payment method. A failed payment takes no money, and any pending hold drops within 5 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 296,
+   "intent": "track_order",
+   "ticket": "can I see the current status of purchase {{Order Number}}?",
+   "reply": "You can check your order's status under Account > Orders > the order, which shows the carrier and tracking link (the link appears once it ships).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 294,
+   "intent": "set_up_shipping_address",
+   "ticket": "I have to enter a shipping address",
+   "reply": "You can add or edit a shipping address under **Account > Addresses**. If you've already placed the order, you can change the address under **Account > Orders > \"Change address\"** until it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 298,
+   "intent": "cancel_order",
+   "ticket": "I need help to cancel order {{Order Number}}",
+   "reply": "To cancel your order, go to Account > Orders > the order > \"Cancel\". Cancellation is free until the order ships. If it has already shipped, there is no cancellation—you would need to return it instead, and return postage is $5.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 297,
+   "intent": "track_refund",
+   "ticket": "I'm waiting for a restitution of {{Currency Symbol}}{{Refund Amount}}",
+   "reply": "To track your refund, go to Account > Orders > the return, where its status is shown. Refunds are issued within 3 working days of the returned item's arrival, and banks take 5 to 10 working days to show it.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 301,
+   "intent": "check_cancellation_fee",
+   "ticket": "how do i see the termination penalty",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 300,
+   "intent": "change_shipping_address",
+   "ticket": "wanna know more about editing my shipping address",
+   "reply": "You can add or edit your shipping address under **Account > Addresses**. If you've already placed an order, you can change the address on that order under **Account > Orders > \"Change address\"** — but only until it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 299,
+   "intent": "change_order",
+   "ticket": "i mised some items in purchase {{Order Number}} can i add them",
+   "reply": "You can change the items in your order yourself: go to Account > Orders > the order > \"Change items\". This is possible until the order ships. If it has already shipped, you'd need to return it instead.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 302,
+   "intent": "check_invoice",
+   "ticket": "find the bill #37777",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 305,
+   "intent": "complaint",
+   "ticket": "I want assistance to make a consumer claim",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 303,
+   "intent": "check_payment_methods",
+   "ticket": "I need to see what payment methods are available, help me",
+   "reply": "We accept Visa, Mastercard, American Express, PayPal, and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 306,
+   "intent": "contact_customer_service",
+   "ticket": "I want help to get in touch with goddamn customer assistance",
+   "reply": "You can reach a person by email at help@northwind.example. A person replies Monday to Friday, 9am to 5pm. You can also chat here.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 304,
+   "intent": "check_refund_policy",
+   "ticket": "show ur money back policcy",
+   "reply": "Our refund policy: unused items can be returned within 30 days of delivery, and refunds go to the original payment method.\n\nTo get a refund: go to Account > Orders > the order > \"Return\", print the label, and send it back. The refund is issued within 3 working days of arrival. You can track the return under Account > Orders > the return, and banks take 5 to 10 working days to show it.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 309,
+   "intent": "delete_account",
+   "ticket": "I need assistance cancelling my standard account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 307,
+   "intent": "contact_human_agent",
+   "ticket": "I have to speak with somebody",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 308,
+   "intent": "create_account",
+   "ticket": "help me create a new fucking {{Account Category}} account",
+   "reply": "You can create an account from \"Sign up\" with an email and password.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 312,
+   "intent": "edit_account",
+   "ticket": "change information on {{Account Type}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 310,
+   "intent": "delivery_options",
+   "ticket": "what do i need to do to check the methods for shipment",
+   "reply": "You can see the delivery options here: Standard (3 to 5 working days, $4, free over $50) and Express (1 to 2 working days, $12). We ship to the US, Canada, the UK and the EU. To track a shipped order, go to Account > Orders > the order, which shows the carrier and tracking link.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 311,
+   "intent": "delivery_period",
+   "ticket": "is it possible to check when will my parcel arrive?",
+   "reply": "Yes — you can track your order under **Account > Orders > the order**, which shows the carrier and a tracking link. The link appears once the order ships.\n\nFor timing: Standard delivery takes 3 to 5 working days and Express takes 1 to 2 working days, counted from dispatch. Orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 315,
+   "intent": "newsletter_subscription",
+   "ticket": "need to unsubscribe from the newsletter",
+   "reply": "You can unsubscribe using the link in any newsletter, or under Account > Preferences.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 317,
+   "intent": "place_order",
+   "ticket": "I want to earn an article",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 314,
+   "intent": "get_refund",
+   "ticket": "can ya help me obtaining restitutions of my money",
+   "reply": "Could you clarify what you mean by \"restitutions of my money\"? For example, are you looking to get a refund for a returned item, or is this about a payment issue?",
+   "escalated": false,
+   "verdict": "no",
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 316,
+   "intent": "payment_issue",
+   "ticket": "inform of problems with payments",
+   "reply": "If you're having payment problems, please check the card number, expiry date, security code and billing address, or try another payment method. A failed payment takes no money, and any pending hold drops within 5 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 318,
+   "intent": "recover_password",
+   "ticket": "question about a lost PIN",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 319,
+   "intent": "registration_problems",
+   "ticket": "i habe issues registering how do i do it",
+   "reply": "To create an account, use \"Sign up\" with an email and password. If you're having trouble signing up, check the email for typos, make sure no account already uses it (try resetting the password), and check your spam folder for the confirmation email.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 322,
+   "intent": "switch_account",
+   "ticket": "wanna use thed freemium profile can ya help me",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 320,
+   "intent": "review",
+   "ticket": "I want to write a comment for your products, how do I do it?",
+   "reply": "To write a review, go to Account > Orders > the delivered order > \"Write a review\".",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 324,
+   "intent": "track_refund",
+   "ticket": "is it possible to check if there are any news on my rebate?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 313,
+   "intent": "get_invoice",
+   "ticket": "I need assistance downloading my bill #12588",
+   "reply": "You can view or download your invoice under Account > Orders > the order > \"Invoice\" (view or download as PDF).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 321,
+   "intent": "set_up_shipping_address",
+   "ticket": "I have to enter a secondary delivery address, I need help",
+   "reply": "You can add or edit delivery addresses under Account > Addresses. For an order you've already placed, go to Account > Orders > the order > \"Change address\" (available until it ships).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 325,
+   "intent": "cancel_order",
+   "ticket": "i dont know how i can cancel purchase {{Order Number}}",
+   "reply": "To cancel an order: go to Account > Orders > the order > \"Cancel\". It's free until it ships. If it has already shipped, there's no cancellation — you'd return it instead (return postage is $5).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 323,
+   "intent": "track_order",
+   "ticket": "i have got to see order {{Order Number}} status i need assistane",
+   "reply": "To check your order status, go to Account > Orders > the order. It shows the carrier and tracking link, which appears once the order ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 328,
+   "intent": "check_cancellation_fee",
+   "ticket": "I need ehlp seeing the termination fees",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 326,
+   "intent": "change_order",
+   "ticket": "can I edit purchase {{Order Number}}?",
+   "reply": "To change an order (items, size, or quantity), go to Account > Orders > the order > \"Change items\". This is possible until it ships. After shipping, you'd need to return it instead.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 327,
+   "intent": "change_shipping_address",
+   "ticket": "I chose a wrong shipping address, help me editing it",
+   "reply": "You can change the shipping address for an order you've already placed under **Account > Orders > the order > \"Change address\"** — this is available until the order ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 330,
+   "intent": "check_payment_methods",
+   "ticket": "help me list your available payment methods",
+   "reply": "We accept Visa, Mastercard, American Express, PayPal, and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 332,
+   "intent": "complaint",
+   "ticket": "i call to lodge a customer reclamation",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 329,
+   "intent": "check_invoice",
+   "ticket": "is it possible to chec my bill #37777",
+   "reply": "Could you clarify what you mean by \"check my bill\"? If you're looking for an invoice, you can find it under Account > Orders > the order > \"Invoice\" (view or download as PDF). If you mean something else, please let me know.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 331,
+   "intent": "check_refund_policy",
+   "ticket": "i try tosee under what circumstances can i ask for refunds",
+   "reply": "You can request a refund for unused items within 30 days of delivery. To get a refund: go to Account > Orders > the order > \"Return\", print the label, and send it back. The refund is issued within 3 working days of arrival and goes to the original payment method.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 334,
+   "intent": "contact_human_agent",
+   "ticket": "I want assistance to talk with an assistant",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 335,
+   "intent": "create_account",
+   "ticket": "I have a question about opening standard accounts",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 336,
+   "intent": "delete_account",
+   "ticket": "remove platinum account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 339,
+   "intent": "edit_account",
+   "ticket": "changing data on {{Account Category}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 337,
+   "intent": "delivery_options",
+   "ticket": "I want to check the methods for delivery",
+   "reply": "We offer two delivery options:\n\n- **Standard**: 3 to 5 working days, $4 (free over $50)\n- **Express**: 1 to 2 working days, $12\n\nWe ship to the US, Canada, the UK and the EU. Delivery time is counted from dispatch, and orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 341,
+   "intent": "get_refund",
+   "ticket": "is it possible to obtaih rebates",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 338,
+   "intent": "delivery_period",
+   "ticket": "I want help to see how long it takes for the order to arrive",
+   "reply": "Delivery time depends on the shipping option you chose:\n\n- **Standard:** 3 to 5 working days, counted from dispatch\n- **Express:** 1 to 2 working days, counted from dispatch\n\nOrders placed before 2pm ship the same working day. To check your order's status, go to **Account > Orders > the order**, which shows the carrier and tracking link once it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 342,
+   "intent": "newsletter_subscription",
+   "ticket": "I want to receive the company newsletter, how to do it?",
+   "reply": "You can subscribe to the newsletter at the foot of any page. To unsubscribe, use the link in any newsletter or go to Account > Preferences.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 340,
+   "intent": "get_invoice",
+   "ticket": "wanna get my bill{{Invoice Number}} can uhelp me",
+   "reply": "You can view or download your invoice under **Account > Orders > the order > \"Invoice\"** (available as a PDF).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 345,
+   "intent": "recover_password",
+   "ticket": "restore the key of my profile",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 343,
+   "intent": "payment_issue",
+   "ticket": "I do not know what I need to do to inform of a payment issue",
+   "reply": "To report a payment problem, first check the card number, expiry, security code and billing address, or try another payment method. A failed payment takes no money, and a pending hold drops within 5 working days. If you still need help, you can chat here or email help@northwind.example — a person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 333,
+   "intent": "contact_customer_service",
+   "ticket": "talk to customer assistance",
+   "reply": "You can reach our support team by chat here or by emailing help@northwind.example. A person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "no",
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 344,
+   "intent": "place_order",
+   "ticket": "i need assistance to buy some articles",
+   "reply": "You can place an order from any product page with \"Buy now\", or add items to the cart and check out. We accept Visa, Mastercard, American Express, PayPal and Apple Pay. Delivery options are Standard (3 to 5 working days, $4, free over $50) or Express (1 to 2 working days, $12), and we ship to the US, Canada, the UK and the EU.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 349,
+   "intent": "switch_account",
+   "ticket": "assistance to change to the goddamn {{Account Type}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 347,
+   "intent": "review",
+   "ticket": "I don't know how I can write a comment for  a product",
+   "reply": "To write a review, go to Account > Orders > the delivered order > \"Write a review\".",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 350,
+   "intent": "track_order",
+   "ticket": "what is purchase {{Order Number}} current status?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 351,
+   "intent": "track_refund",
+   "ticket": "where to see the status of my reimbursement?",
+   "reply": "You can track your refund under Account > Orders > the return, which shows its status. Note that banks take 5 to 10 working days to show the refund after it's issued.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 346,
+   "intent": "registration_problems",
+   "ticket": "I do not know how to notify of a signup error",
+   "reply": "Check the email for typos, make sure no account already uses it (try resetting the password), and check your spam folder for the confirmation email.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 352,
+   "intent": "cancel_order",
+   "ticket": "i want help cancelling purchase {{Order Number}}",
+   "reply": "To cancel your order, go to Account > Orders > the order > \"Cancel\". Cancellation is free until the order ships. If it has already shipped, there is no cancellation—you would need to return it instead, and return postage is $5.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 355,
+   "intent": "check_cancellation_fee",
+   "ticket": "help me checking the withdrawal fees",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 353,
+   "intent": "change_order",
+   "ticket": "can ya help me swapping an article of order {{Order Number}}",
+   "reply": "To change an item on your order, go to Account > Orders > select the order > \"Change items\". You can change items, size, or quantity this way until the order ships. If it has already shipped, you'll need to return it instead.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 356,
+   "intent": "check_invoice",
+   "ticket": "checking invoices from last purchase",
+   "reply": "You can find your invoice under **Account > Orders > the order > \"Invoice\"**, where you can view or download it as a PDF.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 354,
+   "intent": "change_shipping_address",
+   "ticket": "there are problems changing the address",
+   "reply": "Could you tell me a bit more about what's happening when you try to change the address? For example, is the \"Change address\" option missing, or are you getting an error message?\n\nIn the meantime, here's how it should work: for an order you've already placed, go to Account > Orders > the order > \"Change address\" — this is available until the order ships. If the order has already shipped, the address can no longer be changed.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 359,
+   "intent": "complaint",
+   "ticket": "help filing a customer reclamation against ur company",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 360,
+   "intent": "contact_customer_service",
+   "ticket": "can I talk to customer service?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 357,
+   "intent": "check_payment_methods",
+   "ticket": "I have to check your payment methods, how do I do it?",
+   "reply": "You can check our accepted payment methods here: Visa, Mastercard, American Express, PayPal and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 361,
+   "intent": "contact_human_agent",
+   "ticket": "i want help to speak with a human agent",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 362,
+   "intent": "create_account",
+   "ticket": "new {{Account Type}} acount",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 363,
+   "intent": "delete_account",
+   "ticket": "I do not know how to cancel the fucking standard account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 364,
+   "intent": "delivery_options",
+   "ticket": "can i place an order frim {{Delivery Country}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 358,
+   "intent": "check_refund_policy",
+   "ticket": "where can I check your reimbursement policy?",
+   "reply": "You can find our refund policy in the support policy: unused items can be returned within 30 days of delivery, and refunds go to the original payment method. To start a return, go to Account > Orders > the order > \"Return\", print the label, and send it back. The refund is issued within 3 working days of arrival, and you can track its status under Account > Orders > the return.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 365,
+   "intent": "delivery_period",
+   "ticket": "I want to check when will my purchase arrive",
+   "reply": "To check your delivery time: Standard takes 3 to 5 working days and Express takes 1 to 2 working days, counted from dispatch. Orders placed before 2pm ship the same working day.\n\nYou can see the carrier and tracking link under Account > Orders > the order once it has shipped.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 366,
+   "intent": "edit_account",
+   "ticket": "can uhelp me modifying the details included on my profile",
+   "reply": "You can edit your account details under **Account > Profile**.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 367,
+   "intent": "get_invoice",
+   "ticket": "I need to get my bill from {{Person Name}}, how can I do it?",
+   "reply": "Invoices are available under Account > Orders > the order > \"Invoice\" (view or download as PDF).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 370,
+   "intent": "payment_issue",
+   "ticket": "i need assistance informing of an issue with online payments",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 371,
+   "intent": "place_order",
+   "ticket": "need help to make an order",
+   "reply": "You can place an order from any product page: click **\"Buy now\"**, or add the item to your cart and check out.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 372,
+   "intent": "recover_password",
+   "ticket": "I need sasistance recovering the PIN of my profile",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 369,
+   "intent": "newsletter_subscription",
+   "ticket": "need assistance subscribing to your newsletter",
+   "reply": "You can subscribe at the foot of any page. To unsubscribe, use the link in any newsletter or go to Account > Preferences.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 368,
+   "intent": "get_refund",
+   "ticket": "where do i request a reimbursement of money",
+   "reply": "To get a refund, go to **Account > Orders > the order > \"Return\"**, print the label, and send the item back. The refund is issued within 3 working days of arrival and goes to your original payment method. You can track the return status under Account > Orders > the return.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 373,
+   "intent": "registration_problems",
+   "ticket": "I don't know what I have to do to inform of sign-up issues",
+   "reply": "For sign-up problems, check the email for typos, make sure no account already uses it (try resetting the password), and check your spam folder for the confirmation email.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 374,
+   "intent": "review",
+   "ticket": "I have got to leave my feedback, I need assistance",
+   "reply": "To leave a review, go to Account > Orders > the delivered order > \"Write a review\".",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 348,
+   "intent": "set_up_shipping_address",
+   "ticket": "I want help setting up another delivery address",
+   "reply": "You can add a new delivery address under **Account > Addresses**. From there you can add or edit addresses, and when you place an order you can choose which address to use.",
+   "escalated": false,
+   "verdict": "no",
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 375,
+   "intent": "set_up_shipping_address",
+   "ticket": "I don't know how to sybmit my secondary delivery address",
+   "reply": "You can add or edit a secondary delivery address under **Account > Addresses**. For an order you've already placed, go to **Account > Orders > the order > \"Change address\"** (available until it ships).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 376,
+   "intent": "switch_account",
+   "ticket": "i have to use the {{Account Category}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 379,
+   "intent": "cancel_order",
+   "ticket": "I can't afford order {{Order Number}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 377,
+   "intent": "track_order",
+   "ticket": "want assistance to check the status of purchase {{Order Number}}",
+   "reply": "You can check your order status under Account > Orders > the order, which shows the carrier and tracking link. The tracking link appears once the order ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 382,
+   "intent": "check_cancellation_fee",
+   "ticket": "is  it possible to see the early termination penalty",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 378,
+   "intent": "track_refund",
+   "ticket": "I am trying to check the status of the restitution",
+   "reply": "To check the status of your refund, go to Account > Orders > the return, where its status is shown. Note that banks take 5 to 10 working days to show the refund after it is issued.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 380,
+   "intent": "change_order",
+   "ticket": "is it possible to update order {{Order Number}}?",
+   "reply": "Yes. You can change the items, size, or quantity under Account > Orders > the order > \"Change items\", as long as it hasn't shipped. If it has already shipped, you'd need to return it instead.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 381,
+   "intent": "change_shipping_address",
+   "ticket": "i want information about modifying my shipping address",
+   "reply": "You can add or edit your shipping address under **Account > Addresses**. If you've already placed an order, you can change the address under **Account > Orders > \"Change address\"** — this is available until the order ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 386,
+   "intent": "complaint",
+   "ticket": "help filing a consumer complaint against ur business",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 383,
+   "intent": "check_invoice",
+   "ticket": "where do i take a quick look at the bill #37777",
+   "reply": "You can view or download the invoice for your order under Account > Orders > the order > \"Invoice\".",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 387,
+   "intent": "contact_customer_service",
+   "ticket": "I have to talk to customer service, I need assistance",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 384,
+   "intent": "check_payment_methods",
+   "ticket": "help me list your accepted payment methods",
+   "reply": "We accept Visa, Mastercard, American Express, PayPal, and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 388,
+   "intent": "contact_human_agent",
+   "ticket": "I am trying to talk with an agent",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 389,
+   "intent": "create_account",
+   "ticket": "need assistance to open  a {{Account Category}} account for my dad",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 391,
+   "intent": "delivery_options",
+   "ticket": "can i place an order frim {{Delivery Country}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 385,
+   "intent": "check_refund_policy",
+   "ticket": "I want to see how long refunds take",
+   "reply": "Refunds are issued within 3 working days of the returned item's arrival. After that, banks take 5 to 10 working days to show the refund. You can track the return's status under Account > Orders > the return.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 390,
+   "intent": "delete_account",
+   "ticket": "i dont know what to do to delete the goddamn standard acount",
+   "reply": "To delete your account, go to Account > Profile > \"Delete account\". Note that any open orders must finish first.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 395,
+   "intent": "get_refund",
+   "ticket": "where could i obtain compensations of money",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 392,
+   "intent": "delivery_period",
+   "ticket": "I need to check how long it takes for the delivery to arrive",
+   "reply": "Delivery times are counted from dispatch: Standard takes 3 to 5 working days, and Express takes 1 to 2 working days. Orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 397,
+   "intent": "payment_issue",
+   "ticket": "need help informing of a problem with online payments",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 393,
+   "intent": "edit_account",
+   "ticket": "what do I have to do to change my user data?",
+   "reply": "You can edit your details under Account > Profile.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 394,
+   "intent": "get_invoice",
+   "ticket": "I want assistance downloading my invoices from {{Person Name}}",
+   "reply": "You can download your invoices under Account > Orders > the order > \"Invoice\" (view or download as PDF).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 399,
+   "intent": "recover_password",
+   "ticket": "I have to retrieve the PIN cpde of my account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 396,
+   "intent": "newsletter_subscription",
+   "ticket": "I have to sign up to your newsletter, could I get some help?",
+   "reply": "You can subscribe at the foot of any page. To unsubscribe, use the link in any newsletter or go to Account > Preferences.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 401,
+   "intent": "review",
+   "ticket": "is there a way to submit a comment for your services?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 403,
+   "intent": "switch_account",
+   "ticket": "change to {{Account Type}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 398,
+   "intent": "place_order",
+   "ticket": "i dont know what i need to do to buy some articles",
+   "reply": "To place an order, go to any product page and choose \"Buy now\", or add the item to your cart and then check out.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 400,
+   "intent": "registration_problems",
+   "ticket": "help me notify of an sign-up error",
+   "reply": "To sort out a sign-up problem, please check the email for typos, make sure no account already uses it (try resetting the password), and check your spam folder for the confirmation email.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 405,
+   "intent": "track_refund",
+   "ticket": "I'm waiting for a reimbursement of 350dollars",
+   "reply": "Could you clarify what the $350 reimbursement is for? For example, is it a refund for a returned order? If so, you can check its status under Account > Orders > the return, and note that banks take 5 to 10 working days to show a refund after it is issued.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 404,
+   "intent": "track_order",
+   "ticket": "can i see the eta of the order {{Order Number}}",
+   "reply": "Account > Orders > the order shows the carrier and tracking link once it ships. For delivery timing: Standard is 3 to 5 working days and Express is 1 to 2 working days, counted from dispatch, and orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 407,
+   "intent": "change_order",
+   "ticket": "I have got to add a product to order {{Order Number}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 402,
+   "intent": "set_up_shipping_address",
+   "ticket": "i need assistance entering a secondary delivery address",
+   "reply": "You can add or edit a secondary delivery address under **Account > Addresses**. If you've already placed the order and want to use it for that order, go to **Account > Orders > the order > \"Change address\"** — this is available until the order ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 406,
+   "intent": "cancel_order",
+   "ticket": "I want help to cancel purchase {{Order Number}}",
+   "reply": "To cancel your order, go to Account > Orders > the order > \"Cancel\". Cancellation is free until the order ships. If it has already shipped, there is no cancellation—you would need to return it instead, and return postage is $5.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 408,
+   "intent": "change_shipping_address",
+   "ticket": "need assistance modifying the delivery address",
+   "reply": "You can change the delivery address for an order you've already placed under Account > Orders > \"Change address\" — this is available until the order ships. If you'd like to add or edit an address for future orders, go to Account > Addresses.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 410,
+   "intent": "check_invoice",
+   "ticket": "find the bill from {{Person Name}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 413,
+   "intent": "complaint",
+   "ticket": "i want assistance to file a customer reclamagion",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 409,
+   "intent": "check_cancellation_fee",
+   "ticket": "where do I see the cancellation charges?",
+   "reply": "Cancellation is free until an order ships — there is no cancellation fee. After shipping, there is no cancellation, only a return, and return postage is $5.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 411,
+   "intent": "check_payment_methods",
+   "ticket": "I don't know how I can list the payment options",
+   "reply": "You can pay with Visa, Mastercard, American Express, PayPal, or Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 415,
+   "intent": "contact_human_agent",
+   "ticket": "Ineed to contact an agent",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 414,
+   "intent": "contact_customer_service",
+   "ticket": "I need to call customer support, how do I do it?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 417,
+   "intent": "delete_account",
+   "ticket": "want assistance to delete a gold account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 416,
+   "intent": "create_account",
+   "ticket": "i want a {{Account Category}} account for my dad",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 412,
+   "intent": "check_refund_policy",
+   "ticket": "I need help seeing in which cases can I ask to be reimbursed",
+   "reply": "You can request a refund (reimbursement) in these cases:\n\n- **After shipping:** if you want to cancel an order that has already shipped, you can't cancel it — instead, return it for a refund. Return postage is $5.\n- **Unused items within 30 days of delivery:** you can return them for a refund.\n\nTo get a refund: go to Account > Orders > the order > \"Return\", print the label, and send it back. The refund is issued within 3 working days of arrival, goes to the original payment method, and banks take 5 to 10 working days to show it. You can track the return status under Account > Orders > the return.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 419,
+   "intent": "delivery_period",
+   "ticket": "I do not know wha to do to check when will my product arrive",
+   "reply": "To check when your product will arrive:\n\n- Go to **Account > Orders > the order** to see the carrier and tracking link. The tracking link appears once it ships.\n- Delivery time is counted from dispatch: **Standard 3 to 5 working days**, **Express 1 to 2 working days**. Orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 420,
+   "intent": "edit_account",
+   "ticket": "edit details on premium account",
+   "reply": "Account details can be edited under Account > Profile.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 421,
+   "intent": "get_invoice",
+   "ticket": "I want assistance to download my bill #85632",
+   "reply": "You can view or download your invoice under Account > Orders > the order > \"Invoice\" (view or download as PDF).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 423,
+   "intent": "newsletter_subscription",
+   "ticket": "need help receiving the company newsletter",
+   "reply": "You can subscribe to the newsletter at the foot of any page. To unsubscribe, use the link in any newsletter or go to Account > Preferences.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 422,
+   "intent": "get_refund",
+   "ticket": "when am I going to get a reimbursement?",
+   "reply": "To check your refund status, go to **Account > Orders > the return**, where you can see its status. Once your returned item arrives, the refund is issued within **3 working days**, and banks typically take **5 to 10 working days** to show it.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 426,
+   "intent": "recover_password",
+   "ticket": "i want help retrieving the pin code of my user profile",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 425,
+   "intent": "place_order",
+   "ticket": "I don't know what to do to shop some of your article",
+   "reply": "To place an order, go to any product page and click \"Buy now\", or add the item to your cart and check out.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 424,
+   "intent": "payment_issue",
+   "ticket": "i cant make a transfer report troubles with online payment",
+   "reply": "To help with a payment problem: check the card number, expiry, security code and billing address, or try another payment method. A failed payment takes no money, and a pending hold drops within 5 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 418,
+   "intent": "delivery_options",
+   "ticket": "I do not know how I could check the delivery methods",
+   "reply": "You can see the delivery options at checkout: Standard (3 to 5 working days, $4, free over $50) and Express (1 to 2 working days, $12). We ship to the US, Canada, the UK and the EU.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 427,
+   "intent": "registration_problems",
+   "ticket": "help me notifying of signup errors",
+   "reply": "For sign-up problems, please check the email for typos, make sure no account already uses it (try resetting the password), and check your spam folder for the confirmation email.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 430,
+   "intent": "switch_account",
+   "ticket": "can I use the platinum profile?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 428,
+   "intent": "review",
+   "ticket": "what do I need to do to leave my feedback for your products?",
+   "reply": "To leave a review, go to Account > Orders > the delivered order > \"Write a review\".",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 431,
+   "intent": "track_order",
+   "ticket": "I don't know how I could see purchase {{Order Number}} status",
+   "reply": "To track your order, go to Account > Orders > the order. It shows the carrier and a tracking link, which appears once the order ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 429,
+   "intent": "set_up_shipping_address",
+   "ticket": "i want help submitting a different delivery address",
+   "reply": "You can add or edit a shipping address under **Account > Addresses**. If you've already placed the order, go to **Account > Orders > the order > \"Change address\"** — this is available until it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 433,
+   "intent": "cancel_order",
+   "ticket": "could you help me cancelling order {{Order Number}} ?",
+   "reply": "You can cancel your order yourself: go to Account > Orders > the order > \"Cancel\". Cancellation is free until the order ships. If it has already shipped, there's no cancellation — you'd need to return it instead (return postage is $5).",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 436,
+   "intent": "check_cancellation_fee",
+   "ticket": "where can I check the early termination penalty?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 432,
+   "intent": "track_refund",
+   "ticket": "I'm waiting for a reimbursement of {{Refund Amount}} dollars",
+   "reply": "Could you tell me whether the return has already arrived at our warehouse? You can check the status under Account > Orders > the return. Refunds are issued within 3 working days of arrival, and banks take 5 to 10 working days to show it.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 435,
+   "intent": "change_shipping_address",
+   "ticket": "I want to modify the address, how can I do it?",
+   "reply": "You can add or edit an address under **Account > Addresses**. If you've already placed an order and want to change its shipping address, go to **Account > Orders > the order > \"Change address\"** — this is available until the order ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 437,
+   "intent": "check_invoice",
+   "ticket": "how can I locate my invoices from {{Person Name}}?",
+   "reply": "Invoices are under Account > Orders > the order > \"Invoice\", where you can view or download them as a PDF.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 434,
+   "intent": "change_order",
+   "ticket": "can you helo me switch something of order {{Order Number}}?",
+   "reply": "I can help with that. To change items, size, or quantity on an order, go to **Account > Orders > the order > \"Change items\"** — this works until the order ships. If it has already shipped, you'd need to return it instead.\n\nIf you'd like, tell me what you want to change and whether the order has shipped, and I can point you to the right step.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 440,
+   "intent": "complaint",
+   "ticket": "what do I need to do to file a claim?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 438,
+   "intent": "check_payment_methods",
+   "ticket": "list payment emthods",
+   "reply": "We accept Visa, Mastercard, American Express, PayPal and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 442,
+   "intent": "contact_human_agent",
+   "ticket": "I don't know how to contact a person",
+   "reply": "You can contact a person by email or chat: chat here, or email help@northwind.example. A person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 444,
+   "intent": "delete_account",
+   "ticket": "what do i have to do to delete a freemium account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 439,
+   "intent": "check_refund_policy",
+   "ticket": "help me see in what cases can I request a reimbursement",
+   "reply": "You can request a refund in these cases:\n\n- **Returns:** Unused items within 30 days of delivery. Refunds go to the original payment method.\n- **After shipping:** If your order has already shipped, you can't cancel it — instead, return it for a refund (return postage is $5).\n- **How to get a refund:** Go to Account > Orders > the order > \"Return\", print the label, and send it back. The refund is issued within 3 working days of arrival.\n- **Tracking a refund:** Account > Orders > the return shows its status. Banks take 5 to 10 working days to show it.\n\nIf your situation isn't covered by these, please let me know.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 441,
+   "intent": "contact_customer_service",
+   "ticket": "help me get in touch with customer support",
+   "reply": "You can reach us by chat here, or email help@northwind.example. A person replies Monday to Friday, 9am to 5pm.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 447,
+   "intent": "edit_account",
+   "ticket": "update {{Account Category}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 443,
+   "intent": "create_account",
+   "ticket": "i need assistance to create a standard account",
+   "reply": "To create an account, go to \"Sign up\" and enter an email and password. If you run into problems, check the email for typos, make sure no account already uses it (try resetting the password), and check your spam folder for the confirmation email.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 448,
+   "intent": "get_invoice",
+   "ticket": "I need to get my goddamn invoice from {{Person Name}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 449,
+   "intent": "get_refund",
+   "ticket": "reimbursing {{Currency Symbol}}{{Refund Amount}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 445,
+   "intent": "delivery_options",
+   "ticket": "I want help to check the methods for delivery",
+   "reply": "We offer two delivery options:\n\n- **Standard**: 3 to 5 working days, $4 (free over $50)\n- **Express**: 1 to 2 working days, $12\n\nWe ship to the US, Canada, the UK and the EU. Delivery time is counted from dispatch, and orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 446,
+   "intent": "delivery_period",
+   "ticket": "I want assistance checking how soon can I expect my package",
+   "reply": "To check your delivery timing: Standard takes 3 to 5 working days and Express takes 1 to 2 working days, counted from dispatch. Orders placed before 2pm ship the same working day.\n\nYou can see the carrier and tracking link under Account > Orders > the order once it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 450,
+   "intent": "newsletter_subscription",
+   "ticket": "where to unsubscribe to your newsletter?",
+   "reply": "You can unsubscribe at the foot of any page, or the link in any newsletter, or under Account > Preferences.",
+   "escalated": false,
+   "verdict": "no",
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 453,
+   "intent": "recover_password",
+   "ticket": "where do I retrieve my user access key?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 452,
+   "intent": "place_order",
+   "ticket": "I do not know how I can shop several of your article",
+   "reply": "You can add items to your cart and check out: browse to any product page, add the items you want to your cart, and then check out.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 451,
+   "intent": "payment_issue",
+   "ticket": "how can I notify of problems with payment?",
+   "reply": "For payment problems, check the card number, expiry, security code and billing address, or use another method. A failed payment takes no money, and a pending hold drops within 5 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 455,
+   "intent": "review",
+   "ticket": "where to submit feedback about a product",
+   "reply": "You can write a review under Account > Orders > the delivered order > \"Write a review\".",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 457,
+   "intent": "switch_account",
+   "ticket": "where can i change to the gold account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 459,
+   "intent": "track_refund",
+   "ticket": "I expect a reimbursmeent of {{Refund Amount}} dollars",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 456,
+   "intent": "set_up_shipping_address",
+   "ticket": "could I set up a delivery address?",
+   "reply": "Yes — you can add or edit a delivery address under **Account > Addresses**. If you've already placed an order, you can change its address under **Account > Orders > \"Change address\"** until it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 454,
+   "intent": "registration_problems",
+   "ticket": "what do i need to do to inform of an error with a isgnup",
+   "reply": "Check the email for typos, make sure no account already uses it (try resetting the password), and check your spam folder for the confirmation email.",
+   "escalated": false,
+   "verdict": "no",
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 458,
+   "intent": "track_order",
+   "ticket": "where to see the ETA of the order {{Order Number}}",
+   "reply": "Account > Orders > the order shows the carrier and tracking link. The link appears once it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 460,
+   "intent": "cancel_order",
+   "ticket": "I bought some items, cancel order {{Order Number}}",
+   "reply": "To cancel your order, go to Account > Orders > the order > \"Cancel\". Cancellation is free until the order ships. If it has already shipped, there is no cancellation—you would need to return it instead, and return postage is $5.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 463,
+   "intent": "check_cancellation_fee",
+   "ticket": "see early exit fee",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 461,
+   "intent": "change_order",
+   "ticket": "edit order {{Order Number}}",
+   "reply": "You can change the items, size, or quantity of an order under **Account > Orders > the order > \"Change items\"**, as long as it hasn't shipped yet. If it has already shipped, you'd need to return it instead.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 465,
+   "intent": "check_payment_methods",
+   "ticket": "I try to see your accepted payment methods",
+   "reply": "We accept Visa, Mastercard, American Express, PayPal, and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 462,
+   "intent": "change_shipping_address",
+   "ticket": "want assistance to update my shipping address",
+   "reply": "You can update your shipping address as follows:\n\n- **For an order you've already placed:** Go to **Account > Orders > the order > \"Change address\"** — this is available until the order ships.\n- **To add or edit an address for future orders:** Go to **Account > Addresses**.\n\nIf your order has already shipped, the address can no longer be changed through the order.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 467,
+   "intent": "complaint",
+   "ticket": "help me file a customer complaint against your company",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 464,
+   "intent": "check_invoice",
+   "ticket": "i dont know what i have to do to check my invoice #37777",
+   "reply": "To view your invoice, go to Account > Orders > the order > \"Invoice\", where you can view or download it as a PDF.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 468,
+   "intent": "contact_customer_service",
+   "ticket": "I have to speak with customer support, can you help me?",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 469,
+   "intent": "contact_human_agent",
+   "ticket": "speak  to person",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 470,
+   "intent": "create_account",
+   "ticket": "creatingnew {{Account Category}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 466,
+   "intent": "check_refund_policy",
+   "ticket": "help to see your money back policy",
+   "reply": "Our refund policy: unused items can be returned within 30 days of delivery, and refunds go to the original payment method.\n\nTo get a refund: go to Account > Orders > the order > \"Return\", print the label, and send it back. The refund is issued within 3 working days of arrival. After that, banks take 5 to 10 working days to show it. You can track the return status under Account > Orders > the return.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 471,
+   "intent": "delete_account",
+   "ticket": "I no longer use my {{Account Type}} account, help me cancelling it",
+   "reply": "You can delete your account under Account > Profile > \"Delete account\". Note that any open orders must finish first before the account can be deleted.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 472,
+   "intent": "delivery_options",
+   "ticket": "wanna see the options for delivery how to do it",
+   "reply": "You can choose your delivery option at checkout: Standard (3 to 5 working days, $4, free over $50) or Express (1 to 2 working days, $12). We ship to the US, Canada, the UK and the EU.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 476,
+   "intent": "get_refund",
+   "ticket": "wanna ask for a restutution of my money",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 474,
+   "intent": "edit_account",
+   "ticket": "how can I modify some of the details on my user account?",
+   "reply": "You can edit your account details under **Account > Profile**.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 473,
+   "intent": "delivery_period",
+   "ticket": "I need help seeing how son can I expect my order",
+   "reply": "To check your order's delivery timing, go to **Account > Orders > the order**. It will show the carrier and tracking link once it ships.\n\nFor expected timing: **Standard** is 3 to 5 working days and **Express** is 1 to 2 working days, counted from dispatch. Orders placed before 2pm ship the same working day.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 478,
+   "intent": "payment_issue",
+   "ticket": "I want assistance informing of an error with payments",
+   "reply": "Could you tell me a bit more about the payment error you're seeing? For example, is a payment failing at checkout, or were you charged incorrectly? In the meantime, here's what the policy says about payment problems: check the card number, expiry, security code and billing address, or try another payment method. A failed payment takes no money, and a pending hold drops within 5 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 477,
+   "intent": "newsletter_subscription",
+   "ticket": "how can I subscribe to the corporate newsletter?",
+   "reply": "You can subscribe to the newsletter at the foot of any page. To unsubscribe, use the link in any newsletter or go to Account > Preferences.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 479,
+   "intent": "place_order",
+   "ticket": "I want to acquire a few of your product, how can I do it?",
+   "reply": "You can place an order from any product page using \"Buy now\", or add items to your cart and check out.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 475,
+   "intent": "get_invoice",
+   "ticket": "i need help to get my invoices from {{Person Name}}",
+   "reply": "Invoices are available under Account > Orders > the order > \"Invoice\", where you can view or download them as a PDF.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 480,
+   "intent": "recover_password",
+   "ticket": "watn assistance recovering my account pass",
+   "reply": "To reset your password, use \"Forgot password?\" on the sign-in page — it emails a reset link valid for one hour. If you don't see the email, check your spam folder.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 481,
+   "intent": "registration_problems",
+   "ticket": "I do not know how I can inform of a problem with a signup",
+   "reply": "You can check the email for typos, make sure no account already uses it (try resetting the password), and check the spam folder for the confirmation email.",
+   "escalated": false,
+   "verdict": "no",
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 484,
+   "intent": "switch_account",
+   "ticket": "I need assistance to change to the {{Account Category}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 483,
+   "intent": "set_up_shipping_address",
+   "ticket": "I need help to enter the delivery adress",
+   "reply": "To add or edit a delivery address, go to **Account > Addresses**. If you've already placed the order and it hasn't shipped yet, you can change the address under **Account > Orders > the order > \"Change address\"**.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 482,
+   "intent": "review",
+   "ticket": "need assistance to leave my feedback about a service",
+   "reply": "You can leave a review for a delivered order under Account > Orders > the delivered order > \"Write a review\". If you'd like to share feedback about our service more generally, or make a complaint, that needs to be passed to a person — you can email help@northwind.example, and someone replies Monday to Friday, 9am to 5pm.\n\nESCALATE",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 487,
+   "intent": "cancel_order",
+   "ticket": "i dont want purchase {{Order Number}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 486,
+   "intent": "track_refund",
+   "ticket": "where do i track the refund",
+   "reply": "You can track your refund under Account > Orders > the return, which shows its status. Note that banks take 5 to 10 working days to show it.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 490,
+   "intent": "check_cancellation_fee",
+   "ticket": "how can i see the early termination penalties",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 491,
+   "intent": "check_invoice",
+   "ticket": "see my bills from {{Person Name}}",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 489,
+   "intent": "change_shipping_address",
+   "ticket": "I need aasistance trying to update the address",
+   "reply": "To update your shipping address:\n\n- **For an order you've already placed:** Go to **Account > Orders > the order > \"Change address\"**. This is available until the order ships.\n- **To add or edit an address for future orders:** Go to **Account > Addresses**.\n\nIf your order has already shipped, the address can no longer be changed through this process.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 488,
+   "intent": "change_order",
+   "ticket": "I can't remove some articles from purchase {{Order Number}}",
+   "reply": "Could you clarify what you mean by \"remove some articles from purchase\"? If you're trying to change the items in an order that hasn't shipped yet, you can do that under Account > Orders > the order > \"Change items\". If the order has already shipped, you'd need to return the unwanted items instead.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 494,
+   "intent": "complaint",
+   "ticket": "where tofile a consumer claim against ur company",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 485,
+   "intent": "track_order",
+   "ticket": "where do I check my last purchase estimated time of arrival?",
+   "reply": "You can check your order's delivery details under **Account > Orders > the order**. Once it ships, that page shows the carrier and a tracking link. For reference, delivery times are counted from dispatch: Standard takes 3 to 5 working days and Express takes 1 to 2 working days.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 492,
+   "intent": "check_payment_methods",
+   "ticket": "I am trying to list the allowed payment methods",
+   "reply": "We accept Visa, Mastercard, American Express, PayPal and Apple Pay.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 496,
+   "intent": "contact_human_agent",
+   "ticket": "i need assistance to speak with a live agent",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 497,
+   "intent": "create_account",
+   "ticket": "help me to create a {{Account Category}} account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 498,
+   "intent": "delete_account",
+   "ticket": "I try to delete a fucking standard account",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 495,
+   "intent": "contact_customer_service",
+   "ticket": "can ya help me speak wih customer assistance",
+   "reply": "ESCALATE",
+   "escalated": true,
+   "verdict": null,
+   "resolved": false,
+   "failed": false
+  },
+  {
+   "number": 493,
+   "intent": "check_refund_policy",
+   "ticket": "can I check in which cases can I request my damn money back?",
+   "reply": "You can request a refund for unused items within 30 days of delivery. To get a refund: go to Account > Orders > the order > \"Return\", print the label, and send it back. The refund is issued within 3 working days of arrival, and it goes to your original payment method. Banks take 5 to 10 working days to show it.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 500,
+   "intent": "delivery_period",
+   "ticket": "help seeing how long it takes for my item to arrive",
+   "reply": "Delivery time depends on the shipping option you chose:\n\n- **Standard:** 3 to 5 working days, counted from dispatch\n- **Express:** 1 to 2 working days, counted from dispatch\n\nOrders placed before 2pm ship the same working day. To check your order's status and tracking, go to **Account > Orders > the order** — the carrier and tracking link appear once it ships.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  },
+  {
+   "number": 499,
+   "intent": "delivery_options",
+   "ticket": "I need help seeing what methods for delivery I have",
+   "reply": "We offer two delivery options:\n\n- **Standard**: 3 to 5 working days, $4 (free over $50)\n- **Express**: 1 to 2 working days, $12\n\nWe ship to the US, Canada, the UK and the EU.",
+   "escalated": false,
+   "verdict": "yes",
+   "resolved": true,
+   "failed": false
+  }
+ ]
+}

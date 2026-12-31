@@ -121,3 +121,16 @@ describe("workers.build fails closed", () => {
     expect(run).not.toHaveBeenCalled();
   });
 });
+
+describe("a task on the person's computer", () => {
+  it("is not given to the browser helper, which cannot reach it", async () => {
+    const { helperForTask } = await import("../worker-roster.js");
+    expect(helperForTask("browser", "On my connected computer check-box, click the green button")).toBe("coder");
+    expect(helperForTask("browser", "Read the computer’s screen")).toBe("coder");
+    expect(helperForTask("browser", "Open example.com and fill in the form")).toBe("browser");
+    expect(helperForTask("researcher", "What is a connected computer?")).toBe("researcher");
+    const run = vi.fn(async (_name: string, params: { tasks: Array<{ assigned_role: string }> }) => params);
+    await goalPlanner.operations["workers.delegate"]!({ worker: "browser", task: "Click OK on my connected computer" }, { run } as never);
+    expect(run.mock.calls[0]![1].tasks[0]!.assigned_role).toBe("coder");
+  });
+});

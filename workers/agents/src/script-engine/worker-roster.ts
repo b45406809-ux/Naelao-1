@@ -30,7 +30,7 @@ export const WORKER_ROSTER: readonly RosterWorker[] = [
   { id: "coder", title: "Coder", use_for: "write or change files, run scripts (python3/node), build, test, archives, durable workflows (create, run, check status), run commands on the person's connected computers",
     tools: ["Bash", "Read", "Edit", "code.run_js", "code.execute_python", "workflow.create", "workflow.run", "workflow.status", "environment.list", "environment.execute", "environment.status", "environment.screen", "environment.screen_input"], shell: ["python3", "node", "tar", "zip", "yq", "jq", "sqlite3", "curl"],
     skills: ["reusable-command-authoring"], prebuilts: ["code-exec", "file-manager", "r2-workspace", "workspace", "runtime-discovery", "dynamic-workflow", "execution-environments"], tier: "standard",
-    tips: "Write files with a heredoc (cat > f.py << 'EOF'), run them with python3/node, and answer as soon as the requested check passes. Read and write CSV with Python's csv module, never by splitting on commas. For a durable workflow, call workflow.create (name, code exporting execute(step, ctx), capabilities) then workflow.run and workflow.status; do not search the shell for a workflow command. The person's own computer is reached only through environment.list, then environment.execute on the machine listed there (job: true for anything that may take over a minute), then environment.status for its result; environment.screen shows its screen and environment.screen_input clicks or types there." },
+    tips: "Write files with a heredoc (cat > f.py << 'EOF'), run them with python3/node, and answer as soon as the requested check passes. Read and write CSV with Python's csv module, never by splitting on commas. For a durable workflow, call workflow.create (name, code exporting execute(step, ctx), capabilities) then workflow.run and workflow.status; do not search the shell for a workflow command. The person's own computer is reached only through environment.list, then environment.execute on the machine listed there (job: true for anything that may take over a minute), then environment.status for its result; environment.screen shows its screen and environment.screen_input clicks or types there. Do not click or submit a second time only because the screen looks unchanged: say that nothing visibly changed." },
   { id: "researcher", title: "Researcher", use_for: "search the web, read pages and documents, compare sources, cite",
     tools: ["search", "fetch_page", "document.summarize", "Bash"], shell: ["fetch-md", "curl", "jq"], skills: ["conversation-research-worker"], prebuilts: ["web-search", "knowledge-base", "conversation", "document-processing", "code-exec"], tier: "economy",
     tips: "Search before you answer: run web-search.search (or fetch-md <url>) for every fact that can change (hours, prices, dates, events, addresses) and read at least one source page. Never answer from memory alone. Answer with the findings and their source URLs." },
@@ -49,6 +49,12 @@ export const WORKER_ROSTER: readonly RosterWorker[] = [
     tools: ["Read", "Edit", "document.summarize", "document.extract", "write_file"], shell: ["cat", "pandoc"], skills: [], prebuilts: ["document-processing", "knowledge-base", "file-manager", "r2-workspace", "artifacts", "code-exec"], tier: "standard",
     tips: "Your source material is in this task text (dependency results included); do not search the workspace for it. When the task names an output file, write the complete file with Write before answering, then answer with its path and a short summary." },
 ];
+
+/** The browser helper drives Naelao's own browser and cannot see or touch a person's computer, yet planners still
+ *  hand it "click this on my connected computer" (B19, D16.M12). Such work goes to the helper that can. */
+export function helperForTask(role: string, task: string): string {
+  return role.trim().toLowerCase() === "browser" && /\bconnected computer\b|\bcomputer['’]s screen\b/i.test(task) ? "coder" : role;
+}
 
 export function findRosterWorker(id: string): RosterWorker | undefined {
   return WORKER_ROSTER.find((worker) => worker.id === id.trim().toLowerCase());

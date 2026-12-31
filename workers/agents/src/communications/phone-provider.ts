@@ -6,6 +6,7 @@ import {
   type TwilioVoiceCredentials,
 } from "../voice/twilio-telephony.js";
 import type { CommunicationIdentity } from "./core.js";
+import { traced } from "@naelao/tracing";
 
 export class PhoneProviderError extends Error {
   constructor(
@@ -83,7 +84,7 @@ export async function resolvePhoneCredentials(
     identity.tenant_id,
     identity.space_id
   );
-  const response = await env.CREDENTIALS_WORKER.fetch(
+  const response = await traced(env.CREDENTIALS_WORKER).fetch(
     new Request(
       `http://credentials/v1/internal/spaces/${encodeURIComponent(identity.space_id)}/credentials/${encodeURIComponent(phoneCredentialName(identity))}/plaintext`,
       {

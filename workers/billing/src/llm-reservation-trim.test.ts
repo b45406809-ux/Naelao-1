@@ -8,7 +8,7 @@ import billing, { expireLlmTokenReservations } from "./index.js";
 
 const SECRET = "test-secret";
 const migration = (name: string) => readFileSync(join(__dirname, "../../../infra/migrations", name), "utf8");
-const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL DEFAULT (datetime('now')),
+const USAGE_EVENTS = `CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL DEFAULT (datetime('now')),
   event_hash TEXT UNIQUE,schema_version INTEGER NOT NULL DEFAULT 1,unit TEXT,rate_card_version TEXT,cost_credits INTEGER,project_id TEXT,run_id TEXT,provider TEXT,model_id TEXT,payer_kind TEXT,decision TEXT,metadata_json TEXT,
   service_identity_id TEXT,service_authorization_revision TEXT,installation_id TEXT,connector_provider TEXT,runtime_tier INTEGER,subject_hash TEXT,seed_batch_id TEXT,
   charge_micros INTEGER,provider_cost_micros INTEGER,price_status TEXT)`;

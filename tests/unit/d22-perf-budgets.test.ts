@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { evaluateRouteBudgets, ROUTE_JS_BUDGET_GZ_BYTES, routeFirstLoadBytes, validateLighthouseBudget } from "../../apps/shell/scripts/check-budgets.mjs";
+import { evaluateRouteBudgets, KNOWN_OVER_BUDGET, ROUTE_JS_BUDGET_GZ_BYTES, routeFirstLoadBytes, validateLighthouseBudget } from "../../apps/shell/scripts/check-budgets.mjs";
 
 // D22.W13 / D22.M6.2: performance budgets are enforced by a script and a Lighthouse budget file.
 const SHELL = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "apps/shell");
@@ -33,5 +34,20 @@ describe("D22.W13 performance budgets", () => {
 
   it("reports no route data when there is no build to measure", async () => {
     expect(routeFirstLoadBytes(join(SHELL, "no-such-build-dir"))).toBeNull();
+  });
+
+  it("excuses no route: the main signed-in one is held to the same 200 KB", () => {
+    const route = "/p/[slug]/(shell)/[[...path]]/page";
+    expect(KNOWN_OVER_BUDGET).toEqual({});
+    expect(evaluateRouteBudgets([{ route, bytes: ROUTE_JS_BUDGET_GZ_BYTES }])).toEqual([]);
+    expect(evaluateRouteBudgets([{ route, bytes: ROUTE_JS_BUDGET_GZ_BYTES + 1 }])).toHaveLength(1);
+  });
+
+  it("does not pass a build it could not read", () => {
+    const dir = mkdtempSync(join(tmpdir(), "budgets-"));
+    writeFileSync(join(dir, "app-build-manifest.json"), JSON.stringify({ pages: {} }));
+    expect(() => routeFirstLoadBytes(dir)).toThrow(/no routes/);
+    writeFileSync(join(dir, "app-build-manifest.json"), JSON.stringify({ pages: { "/a/page": ["static/chunks/gone.js"] } }));
+    expect(() => routeFirstLoadBytes(dir)).toThrow(/gone\.js/);
   });
 });

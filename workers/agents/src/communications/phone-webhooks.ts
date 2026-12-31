@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { enqueueIngress, INGRESS_MARKER_HEADER, isIngressReplay } from "../channels/ingress-queue.js";
 import { twilioInboundIdempotencyKey, withTwilioInboundIdempotency } from "./twilio-inbound-idempotency.js";
 import { TwilioAdapter } from "@cloudflare/voice-twilio";
 import { validateTwilioFormWebhook, validateTwilioMediaStream } from "../voice/twilio-telephony.js";
@@ -27,6 +28,7 @@ import {
   resolvePhoneCredentials,
   xml,
 } from "./phone-provider.js";
+import { traced } from "@naelao/tracing";
 const response = (body: string, status = 200) =>
   new Response(
     `<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`,
@@ -179,6 +181,15 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
       return reject();
     const form = new URLSearchParams(raw);
     if (form.get("AccountSid") !== credentials.accountSid) return reject();
+    // D12.M1.2: an SMS is acknowledged once stored and queued; the queue posts it back here, signature and all.
+    let replay = false;
+    if (event === "sms") {
+      replay = await isIngressReplay(c.env.PLATFORM_SECRET, "sms", identity.space_id, raw, c.req.header(INGRESS_MARKER_HEADER));
+      if (!replay && c.env.CHANNEL_INGRESS_QUEUE_ENABLED === "true"
+        && await enqueueIngress(c.env, { channel: "sms", spaceId: identity.space_id, rawBody: raw,
+          path: new URL(c.req.url).pathname, headers: Object.fromEntries(c.req.raw.headers) }))
+        return response("");
+    }
     // D20.8.4: the callback is authenticated and its tenant is known; only now may its provider
     // idempotency key take a lock. A replayed callback returns the cached TwiML without side effects.
     const idempotencyKey = await twilioInboundIdempotencyKey(
@@ -187,7 +198,7 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
       c.req.header("i-twilio-idempotency-token") ?? null,
       raw,
     );
-    return withTwilioInboundIdempotency(c.env.PLATFORM_DB, identity.tenant_id, idempotencyKey, async () => {
+    const handled = await withTwilioInboundIdempotency(c.env.PLATFORM_DB, identity.tenant_id, idempotencyKey, async () => {
       // Final statuses may arrive after disable. They may only update known scoped records.
       if (event === "status") {
         const sid = form.get("MessageSid") ?? form.get("CallSid") ?? "";
@@ -407,7 +418,7 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
           if (!quota.meta.changes) return reject();
           let settingsRevision: number | null;
           try {
-            const pinned = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
+            const pinned = await traced(c.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
               method: "POST",
               headers: {
                 "content-type": "application/json",
@@ -448,7 +459,7 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
         const callbackToken = c.req.header("i-twilio-idempotency-token") ?? form.get("SequenceNumber") ?? `${digits}:${speech}`;
         const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(callbackToken));
         const eventHash = Array.from(new Uint8Array(digest).slice(0, 12), byte => byte.toString(16).padStart(2, "0")).join("");
-        const dispatched = await c.env.AGENTS_WORKER.fetch(
+        const dispatched = await traced(c.env.AGENTS_WORKER).fetch(
           await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
             method: "POST",
             headers: {
@@ -509,7 +520,8 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
         )
           .bind(binding.id, limit)
           .run();
-        if (!admitted.meta.changes) return response('<Reject reason="busy"/>', 429);
+        // A queued SMS over the daily limit is dropped, not tried again.
+        if (!admitted.meta.changes) return replay ? response("") : response('<Reject reason="busy"/>', 429);
       }
       const count = Number(form.get("NumMedia") ?? "0");
       if (!Number.isSafeInteger(count) || count < 0 || count > 10)
@@ -576,7 +588,7 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
           .run();
       }
       if (binding.purpose === "extension") {
-        const dispatched = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
+        const dispatched = await traced(c.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
           method: "POST", headers: {
             "content-type": "application/json", "x-naelao-tenant-id": identity.tenant_id,
             "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenant_id),
@@ -585,6 +597,8 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
             event: { id: sid, type: "message.received", payload: { caller: from, text: incomingText, media } } }),
         }), c.env.PLATFORM_SECRET));
         if (!dispatched.ok) {
+          // The event stays "received", so the queue's next try dispatches it again.
+          if (replay && (dispatched.status >= 500 || dispatched.status === 429)) return response("", 503);
           await c.env.PLATFORM_DB.prepare("UPDATE assistant_phone_events SET status='extension_failed' WHERE id=? AND binding_id=?").bind(sid, binding.id).run();
           return response("");
         }
@@ -629,5 +643,7 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
       return response("");
 
     });
+    // Another delivery of the same SMS holds the key. Keep the stored copy in case that one fails.
+    return replay && handled.status === 409 ? response("", 503) : handled;
   });
 }

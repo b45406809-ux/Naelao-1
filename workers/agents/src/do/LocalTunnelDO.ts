@@ -3,6 +3,7 @@ import { DurableObject } from "cloudflare:workers";
 import { mintInternalToken, readBoundedRequestText, RequestBodyTooLargeError, verifyInternalRequest, signInternalRequest } from "@naelao/http";
 import { assertMachineIdentity, machineSocketKey, tunnelHash, type NamedMachine, type MachineGrant, type MachineProof } from "@naelao/agent-sdk";
 import { TunnelRequestJournal, type TunnelRequestRecord } from "../tunnels/request-journal.js";
+import { traced, traceClass } from "@naelao/tracing";
 interface LocalTunnelEnv { PLATFORM_SECRET: string; SPACES_WORKER?: Fetcher; SCRIPTS_R2?: R2Bucket; TUNNEL_OUTPUT?: R2Bucket }
 /** Output chunks of up to 8 KB each, returned together when a long job's output is read. */
 const OUTPUT_PAGE_CHUNKS = 4;
@@ -52,7 +53,7 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
     assertMachineIdentity(identity);
     if (!this.env.SPACES_WORKER) throw new LocalTunnelError("tunnel_registry_unavailable");
     const token = await mintInternalToken(this.env.PLATFORM_SECRET, identity.tenantId);
-    const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request("http://spaces-worker/spaces/" + encodeURIComponent(identity.spaceId) + "/tunnel-authority", {
+    const response = await traced(this.env.SPACES_WORKER).fetch(await signInternalRequest(new Request("http://spaces-worker/spaces/" + encodeURIComponent(identity.spaceId) + "/tunnel-authority", {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId, "x-naelao-internal-token": token },
       body: JSON.stringify({ ...body, machineId: identity.machineId }),
     }), this.env.PLATFORM_SECRET));
@@ -195,6 +196,8 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
       }
       if (url.pathname === "/exec" && request.method === "POST") {
         const machine = await this.authority(identity, { action: "lookup", actorId: body.invocation.actorId }), op = body.op ?? "", params = body.params ?? {};
+        // Never the cached decision: this is the only live permission lookup for a command sent to a machine id.
+        if (machine.status !== "active") throw new Error("tunnel_named_machine_unavailable");
         const grant = this.allowed(machine, body.invocation, op, params);
         if (!grant) throw new Error("tunnel_machine_grant_denied");
         // The computer receives the roots in the matching, current host grant. It intersects them with its own local
@@ -368,3 +371,4 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
     return { ok: false, error: "named_machine_and_inference_grant_required" };
   }
 }
+traceClass(LocalTunnelDO);

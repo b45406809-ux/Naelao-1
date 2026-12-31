@@ -54,6 +54,14 @@ export function runEmailProviderContract(name: string, make: () => Promise<Email
       expect(new Set(seen)).toEqual(ids);
     });
 
+    it("searches a listing by subject", async () => {
+      const h = await make();
+      const wanted = await h.provider.sendMessage(h.inboxId, { to: [RECIPIENT], subject: "Quarterly invoice", text: "a" }, "contract-search-1");
+      await h.provider.sendMessage(h.inboxId, { to: [RECIPIENT], subject: "Lunch", text: "b" }, "contract-search-2");
+      const found = await h.provider.listMessages({ inboxId: h.inboxId, query: "invoice" });
+      expect(found.items.map(m => m.id)).toEqual([wanted.messageId]);
+    });
+
     it("refuses a listing for an inbox the tenant does not own", async () => {
       const h = await make();
       const error = await h.provider.listMessages({ inboxId: h.unknownInboxId }).catch((e: unknown) => e);

@@ -1,4 +1,5 @@
 /** Narrow foreground fixture for an already-existing, owner-private scratchpad chat. */
+import { traced } from "@naelao/tracing";
 export interface PrivateChatFixtureRequest {
   fetcher: Fetcher;
   headers: HeadersInit;
@@ -36,7 +37,7 @@ async function jsonObject(response: Response): Promise<Record<string, unknown> |
 }
 
 function request(fetcher: Fetcher, path: string, method: "GET" | "POST", headers: HeadersInit, body?: Record<string, unknown>) {
-  return fetcher.fetch(new Request(`http://spaces-qa.internal${path}`, {
+  return traced(fetcher).fetch(new Request(`http://spaces-qa.internal${path}`, {
     method,
     headers: { ...Object.fromEntries(new Headers(headers)), ...(body ? { "content-type": "application/json" } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),

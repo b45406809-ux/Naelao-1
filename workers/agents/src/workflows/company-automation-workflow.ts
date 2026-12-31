@@ -1,5 +1,6 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { readBoundedResponseText } from "../shared/bounded-response-text.js";
+import { traced, traceClass } from "@naelao/tracing";
 
 const MAX_AUTOMATION_RESULT_BYTES = 1024 * 1024;
 
@@ -24,15 +25,16 @@ export class CompanyAutomationWorkflow extends WorkflowEntrypoint<CompanyAutomat
       validateCompanyAutomationOperations(p.operations);
       for (const [index, operation] of p.operations.entries()) {
         await step.do(`operation-${index}-${operation.name}`, async () => {
-          const response = await this.env.AGENTS_WORKER.fetch("https://agents-worker/internal/automations/execute", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...p, operation, mode: operation.semantic ? "semantic_anomaly" : "deterministic" }) });
+          const response = await traced(this.env.AGENTS_WORKER).fetch("https://agents-worker/internal/automations/execute", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...p, operation, mode: operation.semantic ? "semantic_anomaly" : "deterministic" }) });
           if (!response.ok) throw new Error(`automation_operation_failed:${operation.name}:${response.status}`);
           try { return await readBoundedResponseText(response, MAX_AUTOMATION_RESULT_BYTES); }
           catch { throw new Error("automation_result_too_large"); }
         });
       }
     } catch (error) {
-      await this.env.NOTIFICATIONS_WORKER.fetch("https://notifications-worker/internal/executive-alert", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cabinetWorker: "comms_worker", tenantId: p.tenantId, spaceId: p.spaceId, automationId: p.automationId, channels: ["executive_channel", "founder_telegram"], severity: "critical", error: error instanceof Error ? error.message : String(error) }) });
+      await traced(this.env.NOTIFICATIONS_WORKER).fetch("https://notifications-worker/internal/executive-alert", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cabinetWorker: "comms_worker", tenantId: p.tenantId, spaceId: p.spaceId, automationId: p.automationId, channels: ["executive_channel", "founder_telegram"], severity: "critical", error: error instanceof Error ? error.message : String(error) }) });
       throw error;
     }
   }
 }
+traceClass(CompanyAutomationWorkflow);

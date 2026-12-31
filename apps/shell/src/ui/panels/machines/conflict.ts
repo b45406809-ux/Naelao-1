@@ -1,5 +1,6 @@
 // Two bots changed the same file. This works out what the person's choice for each file means for the server.
 
+import { t } from "@/lib/i18n/screens/machines";
 import type { WorkerWorkspaceConflictPreview, WorkerWorkspaceConflictPreviewVersion, WorkerWorkspaceConflictResolutionChange } from "@/lib/api";
 
 export type Pick = "target" | "worker" | "own" | "delete";
@@ -11,9 +12,9 @@ const usable = (version: WorkerWorkspaceConflictPreviewVersion) => version.hash 
 export function readPreview(preview: WorkerWorkspaceConflictPreview, path: string, other: string | undefined): { versions: Versions[]; blocked: string | null } {
   const versions: Versions[] = [{ path: preview.path, target: preview.target, worker: preview.worker }, ...(preview.paired ? [preview.paired] : [])];
   const pairFound = !other || (preview.paired?.path === other && Boolean(preview.paired.target.hash || preview.paired.worker.hash));
-  const blocked = preview.stale || preview.path !== path ? "These files changed again since. Ask the bot to try once more."
-    : !pairFound || versions.length !== (other ? 2 : 1) ? "The other file was not found."
-      : versions.every((item) => usable(item.target) && usable(item.worker)) ? null : "One of these files is too big or cannot be read, so it cannot be settled here.";
+  const blocked = preview.stale || preview.path !== path ? t("machines.filesChangedAgain")
+    : !pairFound || versions.length !== (other ? 2 : 1) ? t("machines.otherNotFound")
+      : versions.every((item) => usable(item.target) && usable(item.worker)) ? null : t("machines.tooBig");
   return { versions, blocked };
 }
 export const mayPick = (item: Versions, side: "target" | "worker") => item[side].hash !== null && (item[side].content !== null || item[side].copyAllowed === true);
@@ -58,5 +59,5 @@ export function lineDiff(before: string, after: string): DiffLine[] {
   return lines.flatMap((line, index): DiffLine[] => near[index] ? [line] : index === 0 || near[index - 1] ? [{ kind: "skip", text: "" }] : []);
 }
 
-const WHY: Record<string, string> = { delete_edit_or_path_collision: "One side deleted or renamed it, the other changed it", rename_edit_candidate: "It looks renamed on one side and changed on the other" };
-export const whyConflict = (reason: string) => WHY[reason] ?? "Both changed it";
+const WHY: Record<string, Parameters<typeof t>[0]> = { delete_edit_or_path_collision: "machines.whyDeleteEdit", rename_edit_candidate: "machines.whyRename" };
+export const whyConflict = (reason: string) => t(WHY[reason] ?? "machines.whyBoth");

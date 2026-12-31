@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/screens/bots";
 import * as React from "react";
 import type { Project } from "@/lib/api";
 import { Button, Empty, Failed, Loading, SearchField, Segment, Select } from "../../../kit";
@@ -16,15 +17,15 @@ export function useMessages({ spaceId, session, projectId }: Where, only?: strin
   const { bots, spaceBot } = useShell();
   const [who, setWho] = React.useState("");
   const [query, setQuery] = React.useState("");
-  const people: Array<{ id: string | undefined; name: string }> = projectId ? [{ id: projectId, name: bots.find((bot) => bot.id === projectId)?.name ?? "This bot" }] : [{ id: undefined, name: spaceBot?.name ?? "Space bot" }, ...bots.filter((bot: Project) => bot.role !== "space").map((bot) => ({ id: bot.id, name: bot.name }))];
+  const people: Array<{ id: string | undefined; name: string }> = projectId ? [{ id: projectId, name: bots.find((bot) => bot.id === projectId)?.name ?? t("bots.thisBot") }] : [{ id: undefined, name: spaceBot?.name ?? t("bots.spaceBot") }, ...bots.filter((bot: Project) => bot.role !== "space").map((bot) => ({ id: bot.id, name: bot.name }))];
   const inbox = useInbox(spaceId, session, { bots: who ? people.filter((one) => (one.id ?? "space") === who).map((one) => one.id) : people.map((one) => one.id), only, query });
-  return { ...inbox, people, who, setWho, query, setQuery, nameOf: (id: string | undefined) => people.find((one) => one.id === id)?.name ?? "Space bot" };
+  return { ...inbox, people, who, setWho, query, setQuery, nameOf: (id: string | undefined) => people.find((one) => one.id === id)?.name ?? t("bots.spaceBot") };
 }
 type Messages = ReturnType<typeof useMessages>;
 const KIND: Record<string, string> = { telegram: "#2f7fb8", whatsapp: "#2b8a57", email: "#7a4fb0", slack: "#6b3f72", discord: "#5865c2", phone: "#8a5a2b", website: "#3f6f7a" };
 
 export function Line({ item, box, on, onOpen }: { item: Item; box: Messages; on: boolean; onOpen: () => void }) {
-  return <Pick lead={<Letter name={channelName(item.channel)} color={KIND[item.channel]} />} title={item.title.length > 60 ? `${item.title.slice(0, 60).trimEnd()}...` : item.title} sub={[item.sub, box.people.length > 1 && box.nameOf(item.botId), moment(item.at || null)].filter(Boolean).join(", ")} on={on} onOpen={onOpen}>{item.waiting && <span role="img" aria-label="Waits for you" style={{ flex: "none", width: 9, height: 9, borderRadius: 9, background: "rgb(var(--c-orange))" }} />}</Pick>;
+  return <Pick lead={<Letter name={channelName(item.channel)} color={KIND[item.channel]} />} title={item.title.length > 60 ? `${item.title.slice(0, 60).trimEnd()}...` : item.title} sub={[item.sub, box.people.length > 1 && box.nameOf(item.botId), moment(item.at || null)].filter(Boolean).join(", ")} on={on} onOpen={onOpen}>{item.waiting && <span role="img" aria-label={t("bots.waitsYou")} style={{ flex: "none", width: 9, height: 9, borderRadius: 9, background: "rgb(var(--c-orange))" }} />}</Pick>;
 }
 
 export function InboxView({ box, only, empty, ...where }: Where & { box: Messages; only?: string; empty: React.ReactNode }) {
@@ -42,14 +43,14 @@ export function InboxView({ box, only, empty, ...where }: Where & { box: Message
   const top = (
     <>
       <div className="n-line">
-        <Segment<Show> label="Which messages" value={show} onChange={setShow} options={[{ value: "all", label: "All" }, { value: "you", label: "Need you" }, { value: "bots", label: "Handled" }]} />
-        {!only && <Button tone="line" icon="plus" onClick={() => setWriting({ to: "", subject: "", from: projectId })}>New email</Button>}
+        <Segment<Show> label={t("bots.whichMsgs")} value={show} onChange={setShow} options={[{ value: "all", label: t("bots.all") }, { value: "you", label: t("bots.needYou") }, { value: "bots", label: t("bots.handled") }]} />
+        {!only && <Button tone="line" icon="plus" onClick={() => setWriting({ to: "", subject: "", from: projectId })}>{t("bots.newEmail")}</Button>}
       </div>
       <div className="n-line">
-        <div style={{ flex: "2 1 200px" }}><SearchField placeholder="Search messages" value={text} onChange={setText} /></div>
-        {!only && <Select aria-label="Channel" style={{ flex: "1 1 130px", width: "auto" }} value={channel} onChange={(event) => setChannel(event.target.value)}><option value="">Every channel</option>{CHANNELS.filter((item) => item.id !== "voice").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select>}
-        {box.people.length > 1 && <Select aria-label="Whose messages" style={{ flex: "1 1 130px", width: "auto" }} value={box.who} onChange={(event) => { setOpen(null); box.setWho(event.target.value); }}>
-          <option value="">Every bot</option>{box.people.map((bot) => <option key={bot.id ?? "space"} value={bot.id ?? "space"}>{bot.name}</option>)}
+        <div style={{ flex: "2 1 200px" }}><SearchField placeholder={t("bots.searchMsgs")} value={text} onChange={setText} /></div>
+        {!only && <Select aria-label={t("bots.channel")} style={{ flex: "1 1 130px", width: "auto" }} value={channel} onChange={(event) => setChannel(event.target.value)}><option value="">{t("bots.everyChannel")}</option>{CHANNELS.filter((item) => item.id !== "voice").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select>}
+        {box.people.length > 1 && <Select aria-label={t("bots.whoseMsgs")} style={{ flex: "1 1 130px", width: "auto" }} value={box.who} onChange={(event) => { setOpen(null); box.setWho(event.target.value); }}>
+          <option value="">{t("bots.everyBotOpt")}</option>{box.people.map((bot) => <option key={bot.id ?? "space"} value={bot.id ?? "space"}>{bot.name}</option>)}
         </Select>}
       </div>
       {!only && <MailedWork {...where} onRead={() => void reload()} />}
@@ -61,14 +62,14 @@ export function InboxView({ box, only, empty, ...where }: Where & { box: Message
         <ListAndOne top={top} onBack={() => setOpen(null)}
           list={<div className="n-stack" style={{ gap: 2 }}>
             {items.map((item) => <Line key={item.key} item={item} box={box} on={item.key === open} onOpen={() => setOpen(item.key)} />)}
-            {items.length === 0 && (box.items.length > 0 || text ? <Empty title="Nothing found">Try other words or filters.</Empty> : empty)}
-            {box.partly && <Failed onRetry={() => void reload()}>Some messages couldn&apos;t be loaded.</Failed>}
-            {box.more && <Button tone="line" busy={box.busy} style={{ alignSelf: "flex-start", marginTop: 8 }} onClick={() => void box.more?.()}>Show older</Button>}
+            {items.length === 0 && (box.items.length > 0 || text ? <Empty title={t("bots.nothingFound")}>{t("bots.otherWords")}</Empty> : empty)}
+            {box.partly && <Failed onRetry={() => void reload()}>{t("bots.someFailed")}</Failed>}
+            {box.more && <Button tone="line" busy={box.busy} style={{ alignSelf: "flex-start", marginTop: 8 }} onClick={() => void box.more?.()}>{t("bots.older")}</Button>}
           </div>}
           one={one && (one.kind === "client" ? <ClientMessage key={one.key} spaceId={spaceId} session={session} item={one} botName={box.nameOf(one.botId)} onChange={reload} onGone={() => setOpen(null)} />
             : <MailMessage key={one.key} spaceId={spaceId} session={session} item={one} onChange={reload} onReply={(to, subject) => setWriting({ to, subject, from: one.botId })} />)} />
       )}
-      {box.addons.length > 0 && <Later title="How fast clients hear back"><ReplyTimes spaceId={spaceId} session={session} addons={box.addons} botName={(id) => box.nameOf(id)} /></Later>}
+      {box.addons.length > 0 && <Later title={t("bots.howFast")}><ReplyTimes spaceId={spaceId} session={session} addons={box.addons} botName={(id) => box.nameOf(id)} /></Later>}
       {writing && <NewEmail spaceId={spaceId} session={session} bots={box.people} first={writing.from} to={writing.to} subject={writing.subject} onClose={() => setWriting(null)} onDone={async () => { setWriting(null); await reload(); }} />}
     </>
   );

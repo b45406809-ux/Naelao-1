@@ -5,7 +5,7 @@ export {
   scanRequestBody,
   wafMiddleware,
 } from "./waf.js";
-export { writeAudit, readAuditLog } from "./audit.js";
+export { writeAudit, recordAudit, readAuditLog } from "./audit.js";
 export type { AuditEntry } from "./audit.js";
 export {
   generateApiKey,

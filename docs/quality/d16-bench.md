@@ -71,12 +71,44 @@ and the hub never answered the close, so the program waited 10 s before trying a
 per command. Each one does two permission lookups in the database before it is sent; their share was not measured.
 The cloudflared/ngrok comparison was not run.
 
-## B19
+### Re-measure (2026-12-31, staging `6ca6ab2`, $0)
 
-The benchmark (10 tasks, 5 tries each) is not run. **It can be run now:** this Linux container works as the connected
-computer. 2026-12-30 on staging (`b5093f8d1`), `scripts/staging-screen-check.mjs`, one task (click CONFIRM, then
-look again): passed, button clicked, 3 approvals, 165 s. One try only, not a success rate.
+Same flow, 10 batches of 100 `echo hello` through the temporary route: **1,000 of 1,000 succeeded, p50 233 ms, p95
+327 ms** (before: 425 / 558). Server-timed round trip. p95 is now under 400 ms; p50 is still over 150 ms. Reconnect was
+not re-measured. The container needs `bubblewrap` installed: without it every command fails with
+`bridge_bubblewrap_unavailable`.
 
-Three faults found on the way, fixed: the safety check withheld the screen (our own note in the result and the
-picture's base64 read as an attack); a second look was served the first picture; the browser helper offered itself
-for the screen.
+## B19 computer use on staging (2026-12-31, $1.19)
+
+`scripts/staging-b19-bench.mjs`, 10 tasks x 5 tries, this Linux container as the connected computer, default model GLM
+5.3 Flash, staging at `8f0a15b`. Success is read from the page. No try was lost to infrastructure.
+
+**33 of 50 passed (66%).** Median 142 s and 6 approved screen actions a try; $1.19 at credit price (includes margin).
+
+| Task | click | dropdown | wizard | type | checkbox | read | tabs | sum | table | scroll |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Passed of 5 | 5 | 5 | 5 | 3 | 3 | 3 | 3 | 3 | 2 | 1 |
+
+16 of the 17 failures never touched the page. Main cause: the computer's environment card lists only
+`storage:folder` even with screen control granted (`prebuilt/environments.ts` copies `machine.hardware.capabilities`),
+so helpers report that screen use is not permitted. Also seen: the browser helper is sent, which lacks
+`environment.list`; 3 tries hit the 7-minute limit. This is a small home-made task set, not OSWorld, and is not
+comparable with published scores.
+
+### After the card fix (2026-12-31, staging `973be92` and `6ca6ab2`, about $0.35)
+
+Two more tries of each of the seven tasks that had failed: **11 of 14 passed** (type 2/2, read 2/2, tabs 2/2, sum 2/2,
+checkbox 1/2, table 1/2, scroll 1/2). This does not replace the 33 of 50 baseline: it is a different, smaller sample of
+only the harder tasks. One of the three failures (a scroll try) ran while staging was redeploying. Two further tries
+were cut off by the check's own time limit and rerun; they are not counted. Two failures ended with the browser helper
+asking the person for consent before touching the screen.
+
+### After the helper fix (2026-12-31, staging `cfa9449`, $0.51)
+
+Five tries of each task that still failed in the last retry: **checkbox 5/5, table 0/5, scroll 0/5.** No deploy ran
+during it. Not comparable with the 33 of 50 baseline (three tasks only), which stands.
+
+In 7 of the 10 table and scroll failures the bot reached the right button and clicked it 2 to 8 times: the page shows
+no change after a click, so the bot tries again, and the check asks for exactly one click. The other three never
+clicked. These pages give no feedback (the click task's check, unlike these, accepts repeats), so the two tasks
+measure "does not repeat a click that seems to do nothing" as much as screen control. The check is unchanged.

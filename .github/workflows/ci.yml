@@ -96,6 +96,12 @@ jobs:
       - name: Test QA lab tenant migration
         run: python3 -I infra/scripts/test_qa_lab_migration.py
 
+      # D21-03, D21-04, D21-07: stale-lock reconcile, wrangler TOML rules, migration lint and schema hash.
+      - name: Run D21 release checks
+        run: |
+          python3 infra/scripts/migration_lint.py
+          python3 -m unittest discover -s infra/scripts -p "test_d21_*.py"
+
       - uses: pnpm/action-setup@v4
 
       - uses: actions/setup-node@v4
@@ -112,6 +118,11 @@ jobs:
       - name: Run repository unit and integration tests
         run: pnpm exec vitest run --config tests/vitest.config.ts
 
+      # D19.8.7: recorded traces replayed through the release gate.
+      - name: Eval release gate (recorded traces)
+        if: always()
+        run: node scripts/qa/eval-gate.mjs
+
       # NQA05: cross-layer contract tests (both sides of each boundary imported/scanned, so a path or
       # field rename fails here). Also part of the full run above; this step names the failing layer.
       - name: Run cross-layer contract tests
@@ -122,17 +133,28 @@ jobs:
         if: always()
         run: pnpm exec vitest run --config vitest.workspace.ts
 
-      - name: Run Shell runtime profile recovery test
+      - name: Router coverage floor (D21-05)
         if: always()
-        run: pnpm --dir apps/shell exec vitest run --config vitest.config.ts src/lib/template-runtime-recovery.test.ts
+        run: pnpm exec vitest run --config workers/router/vitest.config.ts --coverage.enabled
+        env:
+          ROUTER_COVERAGE: "1"
+
+      - name: Run Shell tests
+        if: always()
+        run: pnpm --dir apps/shell exec vitest run --config vitest.config.ts
 
       - name: Run native Node test projects
         if: always()
-        run: node --test infra/scripts/*.test.mjs scripts/qa/*.test.mjs scripts/qa/seed/*.test.mjs tests/unit/local-agent-client.node.test.mjs packages/bridge/test/*.test.mjs
+        run: node --test infra/scripts/*.test.mjs scripts/qa/*.test.mjs scripts/qa/seed/*.test.mjs scripts/qa/browser/*.test.mjs tests/unit/local-agent-client.node.test.mjs packages/bridge/test/*.test.mjs
 
       - name: Validate quality registers
         if: always()
         run: node infra/scripts/quality-validate.mjs
+
+      # D22.M3.1: every apps/*/src/app page is listed in docs/quality/inventory/ui-routes.json with a smoke test.
+      - name: Check every page has a smoke test
+        if: always()
+        run: node infra/scripts/d22-ui-routes.mjs
 
       - name: Run conformance checks
         if: always()

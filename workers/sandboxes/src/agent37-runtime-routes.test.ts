@@ -423,6 +423,14 @@ describe("Agent37 runtime caller",()=>{
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it("D19.8.8: publishing an artifact transfer records who asked", async () => {
+    const f = await setup({ state: "running" });
+    f.db.transfers.set("transfer-a", { id: "transfer-a", tenant_id: "tenant-a", owner_id: "user-a", computer_id: "computer-a", status: "published" });
+    const write = vi.spyOn(f.db, "run");
+    expect((await f.send("/computers/computer-a/artifact-transfers/transfer-a/publish", "POST", "{}")).status).toBe(200);
+    expect(write).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO audit_log"), expect.arrayContaining(["user-a", "transfer-a", "publish", "tenant-a"]));
+  });
+
   it("journals an allocation, verifies both credential planes and deduplicates create",async()=>{
     const f=await setup(),requests:string[]=[];
     const fetcher=vi.fn(async(input:URL|RequestInfo,init?:RequestInit)=>{

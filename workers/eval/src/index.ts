@@ -26,6 +26,7 @@ import {
   type TraceCheck,
   type TraceStepLike,
 } from "./trace-checks.js";
+import { traced, traceHandlers } from "../../../packages/tracing/src/index.js";
 
 interface Env {
   ENVIRONMENT: string;
@@ -81,7 +82,7 @@ async function fetchRunTrace(
   if (!env.AGENTS_WORKER) return { trace: [], error: "AGENTS_WORKER binding not configured" };
   try {
     const token = await mintInternalToken(env.PLATFORM_SECRET, tenantId);
-    const resp = await env.AGENTS_WORKER.fetch(
+    const resp = await traced(env.AGENTS_WORKER).fetch(
       await signInternalRequest(new Request(
         `http://agents-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/agent/runs/${encodeURIComponent(runId)}/trace`,
         { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token }, signal: AbortSignal.timeout(10_000) }
@@ -315,7 +316,7 @@ async function runAgentForCase(
   // that emits a long reasoning preamble exceeded the timeout and the run returned an opaque 500
   // with no results at all, which reads as "the harness is broken" rather than "this model is slow".
   try {
-    const resp = await env.AGENTS_WORKER.fetch(
+    const resp = await traced(env.AGENTS_WORKER).fetch(
       await signInternalRequest(new Request(`http://agents-worker/spaces/${spaceId}/sessions/${sessionId}/agent/run`, {
         method: "POST",
         headers: {
@@ -838,4 +839,4 @@ app.get("/evals/:id/gate", async (c) => {
 app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));
 export { app };
 export type { Env, EvalCase };
-export default { fetch: app.fetch } satisfies ExportedHandler<Env>;
+export default traceHandlers({ fetch: app.fetch }) satisfies ExportedHandler<Env>;

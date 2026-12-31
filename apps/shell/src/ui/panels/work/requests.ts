@@ -1,5 +1,7 @@
 // What a paused action asks for, in words and lines a person can check.
 
+import { t as st } from "@/lib/i18n/screens/people";
+import { t } from "@/lib/i18n/translator";
 import type { PendingApproval, PendingApprovalWithSpace, ScheduledJob } from "@/lib/api";
 import { toRunPendingQuestion } from "@/lib/approval-question";
 import { describeCron } from "@/lib/cron-label";
@@ -13,8 +15,8 @@ const words = (name: string) => cap(name.replace(/[._-]+/g, " ").replace(/([a-z]
 
 function plain(value: unknown): string {
   if (typeof value === "string") return value;
-  if (value === null || value === undefined) return "None";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (value === null || value === undefined) return st("people.req.none");
+  if (typeof value === "boolean") return st(value ? "people.yes" : "people.no");
   if (Array.isArray(value)) return value.every((item) => typeof item !== "object") ? value.join(", ") : value.map(plain).join("\n");
   if (typeof value === "object") return Object.entries(value).map(([key, item]) => `${words(key)}: ${plain(item)}`).join("\n");
   return String(value);
@@ -26,7 +28,7 @@ export function details(raw: string): Array<{ key: string; label: string; value:
     const parsed: unknown = JSON.parse(raw);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return Object.entries(parsed).map(([key, value]) => ({ key, label: words(key), value: plain(value) }));
   } catch { /* Not JSON: show it as it is. */ }
-  return raw ? [{ key: "input", label: "Details", value: raw }] : [];
+  return raw ? [{ key: "input", label: st("people.req.details"), value: raw }] : [];
 }
 
 const MONEY = ["total", "amount", "amount_usd", "price", "cost", "sum", "value_usd"];
@@ -50,9 +52,9 @@ export function actionSource(tool: string): string {
 
 /** One line for a list. */
 export function askTitle(item: PendingApproval): string {
-  if (isQuestion(item)) return toRunPendingQuestion(item as PendingApprovalWithSpace).questions?.[0]?.question ?? item.question?.trim() ?? "It has a question";
+  if (isQuestion(item)) return toRunPendingQuestion(item as PendingApprovalWithSpace).questions?.[0]?.question ?? item.question?.trim() ?? t("appr.hasQuestion");
   const text = item.action_description?.trim();
-  return text && text !== item.tool_name ? text : `Wants to ${humanAction(item.tool_name)}`;
+  return text && text !== item.tool_name ? text : t("appr.wantsShort", { action: humanAction(item.tool_name) });
 }
 /** Who or what it is about, so a yes from the list is an informed one. */
 export function askHint(item: PendingApproval): string {
@@ -62,7 +64,7 @@ export function askHint(item: PendingApproval): string {
   const hints = [money && !text.includes(money.replace(/[^\d.,]/g, "")) ? money : "", about && !text.toLowerCase().includes(about.toLowerCase()) ? about.length > 60 ? `${about.slice(0, 59)}…` : about : ""];
   return hints.filter(Boolean).join(", ");
 }
-export const askKind = (item: PendingApproval) => isQuestion(item) ? "Question" : isPayment(item.tool_name) ? "Payment" : actionTitle(item.tool_name);
+export function askKind(item: PendingApproval) { return isQuestion(item) ? t("appr.question") : isPayment(item.tool_name) ? t("appr.payment") : actionTitle(item.tool_name); }
 
 /** A question with one or two short answers can be answered from the list, without opening it. */
 export function quickAnswers(item: PendingApproval): string[] {
@@ -78,15 +80,15 @@ export const newestFirst = (a: Ask, b: Ask) => (timeOf(b.resolved_at ?? b.create
 
 export function outcomeOf(item: Ask): { label: string; tone: "green" | "red" | undefined } {
   const status: string = item.status;
-  if (status === "approved") return { label: "Approved", tone: "green" };
-  if (status === "answered") return { label: "Answered", tone: "green" };
-  if (status === "rejected") return { label: "Skipped", tone: "red" };
-  return { label: "Expired", tone: undefined };
+  if (status === "approved") return { label: t("appr.approved"), tone: "green" };
+  if (status === "answered") return { label: t("appr.answered"), tone: "green" };
+  if (status === "rejected") return { label: t("appr.skippedLabel"), tone: "red" };
+  return { label: t("appr.expiredLabel"), tone: undefined };
 }
 
 export function changeText(job: ScheduledJob): string {
   const next = job.pending_change;
   if (!next) return "";
-  const parts = [next.cron_expression && next.cron_expression !== job.cron_expression ? `run ${describeCron(next.cron_expression).toLowerCase()}` : "", next.goal && next.goal !== job.goal ? `do this: ${next.goal}` : ""].filter(Boolean);
-  return parts.length ? `Wants to ${parts.join(", and ")}` : "Wants to change this schedule";
+  const parts = [next.cron_expression && next.cron_expression !== job.cron_expression ? st("people.req.run", { schedule: describeCron(next.cron_expression).toLowerCase() }) : "", next.goal && next.goal !== job.goal ? st("people.req.doThis", { goal: next.goal }) : ""].filter(Boolean);
+  return parts.length ? st("people.req.wantsTo", { changes: parts.join(st("people.req.andSep")) }) : st("people.req.wantsChange");
 }

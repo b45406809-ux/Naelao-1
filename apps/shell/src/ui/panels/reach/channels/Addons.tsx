@@ -1,5 +1,7 @@
 "use client";
 
+import { t as st } from "@/lib/i18n/screens/bots";
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { clearChannelExtensionSessionState, connectExtensionTelegram, connectExtensionWhatsApp, disconnectExtensionProvider, getChannelExtensionSessionSummary, getExtensionProviderConnection, installProjectChannelExtension, listChannelExtensionInstallations, listExtensionProviderRevocations, listExtensionSlackRoutes, listProjectExtensionReleases, removeChannelExtension, retryExtensionProviderRevocation, reviewProjectExtensionUpdate, rollbackProjectExtension, saveExtensionSlackRoutes, setProjectExtensionEnabled, startExtensionSlackOAuth, type ChannelExtensionInstallation, type ProjectExtensionUpdateReview } from "@/lib/api";
 import { projectExtensionRollbackReview } from "@/lib/extension-rollback-review";
@@ -21,20 +23,20 @@ export function Addons({ spaceId, session, projectId, onChange }: BotWhere & { o
   const left = data.cleanups.filter((item) => item.status !== "complete");
   return (
     <>
-      <p className="n-grey">An add-on answers clients on a channel. Without one, their messages wait for you in the inbox.</p>
+      <p className="n-grey">{st("bots.ad.lead")}</p>
       {data.items.length > 0 && <Rows>{data.items.map((item) => (
         <React.Fragment key={item.instance_id}>
-          <Row title={item.name} sub={[item.status === "active" ? "On" : "Paused", item.scope === "PROJECT_SHARED" && "for the people here too", item.version && `version ${item.version}`].filter(Boolean).join(", ")} onOpen={() => setOpen(open === item.instance_id ? null : item.instance_id)}>
-            <Switch on={item.status === "active"} disabled={busy !== null} label={`${item.name} is on`} onChange={(on) => void act("switch", async () => { await setProjectExtensionEnabled(spaceId, projectId, item.instance_id, session, on); await refresh(); }, on ? `${item.name} is on` : `${item.name} is paused`)} />
-            <Menu label={`More for ${item.name}`} items={[{ label: "Remove", icon: "trash", bad: true, onSelect: () => confirm({ title: `Remove ${item.name}?`, text: "It stops answering clients, and its accounts are disconnected.", yes: "Remove", red: true, run: async () => { await removeChannelExtension(spaceId, projectId, item.instance_id, session); await refresh(); say(`${item.name} is removed`); } }) }]} />
+          <Row title={item.name} sub={[item.status === "active" ? st("bots.on") : st("bots.paused"), item.scope === "PROJECT_SHARED" && st("bots.ad.forPeople"), item.version && st("bots.ad.version", { version: item.version })].filter(Boolean).join(", ")} onOpen={() => setOpen(open === item.instance_id ? null : item.instance_id)}>
+            <Switch on={item.status === "active"} disabled={busy !== null} label={st("bots.ad.isOn", { name: item.name })} onChange={(on) => void act("switch", async () => { await setProjectExtensionEnabled(spaceId, projectId, item.instance_id, session, on); await refresh(); }, on ? st("bots.ad.isOn", { name: item.name }) : st("bots.isPaused", { name: item.name }))} />
+            <Menu label={st("bots.moreFor", { name: item.name })} items={[{ label: st("bots.remove"), icon: "trash", bad: true, onSelect: () => confirm({ title: st("bots.removeQ", { name: item.name }), text: st("bots.ad.removeText"), yes: st("bots.remove"), red: true, run: async () => { await removeChannelExtension(spaceId, projectId, item.instance_id, session); await refresh(); say(t("t.isRemoved", { name: item.name })); } }) }]} />
           </Row>
           {open === item.instance_id && item.status === "active" && <Addon where={{ spaceId, session, projectId }} item={item} onChange={refresh} />}
         </React.Fragment>
       ))}</Rows>}
-      {left.length > 0 && <Rows label="Still to clean up">{left.map((item) => <Row key={item.operation_id} title={channelName(item.provider)} sub={item.status === "pending" ? "Removed here. The other company hasn't confirmed yet." : "Removed here. Also remove the access in your account there."}>{item.status === "pending" && <Button size="small" tone="line" busy={busy === item.operation_id} onClick={() => void act(item.operation_id, async () => { await retryExtensionProviderRevocation(spaceId, projectId, item.operation_id, session); await reload(); }, "Tried again")}>Try again</Button>}</Row>)}</Rows>}
+      {left.length > 0 && <Rows label={st("bots.ad.cleanup")}>{left.map((item) => <Row key={item.operation_id} title={channelName(item.provider)} sub={item.status === "pending" ? st("bots.ad.cleanPending") : st("bots.ad.cleanManual")}>{item.status === "pending" && <Button size="small" tone="line" busy={busy === item.operation_id} onClick={() => void act(item.operation_id, async () => { await retryExtensionProviderRevocation(spaceId, projectId, item.operation_id, session); await reload(); }, st("bots.tried"))}>{st("bots.tryAgain")}</Button>}</Row>)}</Rows>}
       <Problem>{problem}</Problem>
-      <Button tone="line" icon="plus" style={{ alignSelf: "flex-start" }} onClick={() => setAdding(true)}>Add one</Button>
-      {adding && <Install where={{ spaceId, session, projectId }} items={data.items} onClose={() => setAdding(false)} onDone={async () => { setAdding(false); await refresh(); say("Add-on installed"); }} />}
+      <Button tone="line" icon="plus" style={{ alignSelf: "flex-start" }} onClick={() => setAdding(true)}>{st("bots.ad.add")}</Button>
+      {adding && <Install where={{ spaceId, session, projectId }} items={data.items} onClose={() => setAdding(false)} onDone={async () => { setAdding(false); await refresh(); say(t("t.addonInstalled")); }} />}
     </>
   );
 }
@@ -46,18 +48,18 @@ function Addon({ where, item, onChange }: { where: BotWhere; item: ChannelExtens
   const { data: kept, reload } = useLoad(async () => keeps ? getChannelExtensionSessionSummary(spaceId, projectId, item.instance_id, session) : null, [keeps, item.instance_id]);
   return (
     <div className="n-stack" style={{ padding: "4px 0 14px" }}>
-      {item.channels.some((channel) => channel.attachment_access?.mode === "read_text") && <p className="n-small n-grey">It may read the text in files clients send.</p>}
-      {item.channels.some((channel) => channel.attachment_access?.mode === "read_image") && <p className="n-small n-grey">It may look at pictures clients send.</p>}
+      {item.channels.some((channel) => channel.attachment_access?.mode === "read_text") && <p className="n-small n-grey">{st("bots.ad.readText")}</p>}
+      {item.channels.some((channel) => channel.attachment_access?.mode === "read_image") && <p className="n-small n-grey">{st("bots.ad.readImage")}</p>}
       {(item.connections ?? []).map((connection) => <Account key={connection.id} where={where} item={item} connection={connection} onChange={onChange} />)}
-      {kept && <Row title="What it remembers" sub={kept.activeConversations ? `${kept.activeConversations} conversations${kept.nextExpiryAt ? `, the first is forgotten ${moment(kept.nextExpiryAt)}` : ""}` : "Nothing yet"}>{kept.activeConversations > 0 && <Button size="small" onClick={() => confirm({ title: "Forget everything?", text: "It starts fresh with every client. The messages themselves stay.", yes: "Forget", red: true, run: async () => { await clearChannelExtensionSessionState(spaceId, projectId, item.instance_id, session); await reload(); say("Forgotten"); } })}>Forget</Button>}</Row>}
+      {kept && <Row title={st("bots.ad.remembers")} sub={kept.activeConversations ? kept.nextExpiryAt ? st("bots.ad.forgets", { conversations: st("bots.ad.convs", { count: kept.activeConversations, n: kept.activeConversations }), when: moment(kept.nextExpiryAt) }) : st("bots.ad.convs", { count: kept.activeConversations, n: kept.activeConversations }) : st("bots.nothingYet")}>{kept.activeConversations > 0 && <Button size="small" onClick={() => confirm({ title: st("bots.ad.forgetQ"), text: st("bots.ad.forgetText"), yes: st("bots.forget"), red: true, run: async () => { await clearChannelExtensionSessionState(spaceId, projectId, item.instance_id, session); await reload(); say(t("t.forgotten")); } })}>{st("bots.forget")}</Button>}</Row>}
       <Versions where={where} item={item} onChange={onChange} />
     </div>
   );
 }
 
 const GONE: Record<string, string> = {
-  slack_token_revoked: "Slack is disconnected", telegram_webhook_deleted: "Disconnected. Also remove the token in BotFather if you won't use it again.", shared_telegram_webhook_retained: "Disconnected here. Another add-on still uses this Telegram bot.",
-  whatsapp_subscription_removed: "Disconnected. Also remove the token in Meta if you won't use it again.", shared_whatsapp_subscription_retained: "Disconnected here. Another add-on still uses this WhatsApp number.",
+  get slack_token_revoked() { return st("bots.g.slack"); }, get telegram_webhook_deleted() { return st("bots.g.tg"); }, get shared_telegram_webhook_retained() { return st("bots.g.tgShared"); },
+  get whatsapp_subscription_removed() { return st("bots.g.wa"); }, get shared_whatsapp_subscription_retained() { return st("bots.g.waShared"); },
 };
 function Account({ where, item, connection, onChange }: { where: BotWhere; item: ChannelExtensionInstallation; connection: { id: string; provider: string; purpose: string }; onChange: () => Promise<void> }) {
   const { spaceId, session, projectId } = where;
@@ -73,7 +75,7 @@ function Account({ where, item, connection, onChange }: { where: BotWhere; item:
   React.useEffect(() => {
     const query = new URLSearchParams(window.location.search);
     if (connection.provider !== "slack") return;
-    if (query.has("extension_connection_error")) setError("Slack wasn't connected. Try again.");
+    if (query.has("extension_connection_error")) setError(st("bots.slackFail"));
   }, [connection.provider, setError]);
   const name = channelName(connection.provider), live = data?.status === "active";
   const connect = () => act("connect", async () => {
@@ -85,22 +87,22 @@ function Account({ where, item, connection, onChange }: { where: BotWhere; item:
   const known = ["slack", "telegram", "whatsapp"].includes(connection.provider);
   return (
     <div className="n-stack" style={{ gap: 8 }}>
-      <Row title={name} sub={error ?? (loading ? "Checking" : live ? `Connected to ${data.account_label ?? data.account_id}` : data?.status === "error" || data?.status === "expired" ? "The sign-in stopped working" : connection.purpose)}>
-        {live ? known && <Button size="small" onClick={() => confirm({ title: `Disconnect ${name} from ${item.name}?`, text: "It stops answering there.", yes: "Disconnect", red: true, run: async () => { const result = await disconnectExtensionProvider(spaceId, projectId, item.instance_id, connection.id, session); await Promise.all([reload(), onChange()]); say(GONE[result.providerRevocation?.action_code ?? ""] ?? `${name} is disconnected`); } })}>Disconnect</Button>
-          : connection.provider === "slack" && <Button size="small" tone="line" busy={busy === "connect"} onClick={() => void connect()}>Connect</Button>}
+      <Row title={name} sub={error ?? (loading ? st("bots.checking") : live ? st("bots.connectedTo", { account: String(data.account_label ?? data.account_id) }) : data?.status === "error" || data?.status === "expired" ? st("bots.signinStopped") : connection.purpose)}>
+        {live ? known && <Button size="small" onClick={() => confirm({ title: st("bots.disconnectFromQ", { provider: name, name: item.name }), text: st("bots.stopsThere"), yes: st("bots.disconnect"), red: true, run: async () => { const result = await disconnectExtensionProvider(spaceId, projectId, item.instance_id, connection.id, session); await Promise.all([reload(), onChange()]); say(GONE[result.providerRevocation?.action_code ?? ""] ?? t("t.isDisconnected", { name })); } })}>{st("bots.disconnect")}</Button>
+          : connection.provider === "slack" && <Button size="small" tone="line" busy={busy === "connect"} onClick={() => void connect()}>{st("bots.connect")}</Button>}
       </Row>
       {!live && !loading && (connection.provider === "telegram" || connection.provider === "whatsapp") && (
         <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
-          <Field label={connection.provider === "telegram" ? "Token from BotFather" : "Meta access token"}><Input type="password" autoComplete="new-password" value={token} onChange={(event) => setToken(event.target.value)} /></Field>
-          {connection.provider === "whatsapp" && <Field label="Phone number ID" hint="Only digits. Meta shows it next to the number."><Input inputMode="numeric" value={phoneId} onChange={(event) => setPhoneId(event.target.value)} /></Field>}
-          <Button tone="line" type="submit" busy={busy === "connect"} disabled={!token.trim() || (connection.provider === "whatsapp" && !isPhoneNumberId(phoneId))} style={{ alignSelf: "flex-start" }}>Connect</Button>
+          <Field label={connection.provider === "telegram" ? st("bots.tokenBF") : st("bots.tokenMeta")}><Input type="password" autoComplete="new-password" value={token} onChange={(event) => setToken(event.target.value)} /></Field>
+          {connection.provider === "whatsapp" && <Field label={st("bots.phoneId")} hint={st("bots.phoneId.h")}><Input inputMode="numeric" value={phoneId} onChange={(event) => setPhoneId(event.target.value)} /></Field>}
+          <Button tone="line" type="submit" busy={busy === "connect"} disabled={!token.trim() || (connection.provider === "whatsapp" && !isPhoneNumberId(phoneId))} style={{ alignSelf: "flex-start" }}>{st("bots.connect")}</Button>
         </form>
       )}
-      {hook && <Note tone="warn">One more step. In your Meta app, set this as the webhook address.<CopyText text={hook} label="Copy the address" /></Note>}
-      {live && connection.provider === "slack" && (!rooms ? <Button size="small" tone="line" busy={busy === "rooms"} style={{ alignSelf: "flex-start" }} onClick={() => void act("rooms", async () => setRooms(await listExtensionSlackRoutes(spaceId, projectId, item.instance_id, connection.id, session)))}>Choose where it answers</Button>
-        : rooms.length === 0 ? <p className="n-small n-grey">Add the bot to a Slack channel first.</p>
-          : <><div className="n-stack" style={{ gap: 6 }}>{rooms.map((room) => <label key={room.id} className="n-line"><input type="checkbox" checked={picked.includes(room.id)} onChange={(event) => setPicked((now) => event.target.checked ? [...now, room.id] : now.filter((id) => id !== room.id))} />{room.name}{room.private ? " (private)" : ""}</label>)}</div>
-            <Button size="small" tone="line" busy={busy === "save"} disabled={picked.length === 0} style={{ alignSelf: "flex-start" }} onClick={() => void act("save", async () => { await saveExtensionSlackRoutes(spaceId, projectId, item.instance_id, connection.id, picked, session); await reload(); }, "Saved")}>Save</Button></>)}
+      {hook && <Note tone="warn">{st("bots.metaHook")}<CopyText text={hook} label={st("bots.copyAddr")} /></Note>}
+      {live && connection.provider === "slack" && (!rooms ? <Button size="small" tone="line" busy={busy === "rooms"} style={{ alignSelf: "flex-start" }} onClick={() => void act("rooms", async () => setRooms(await listExtensionSlackRoutes(spaceId, projectId, item.instance_id, connection.id, session)))}>{st("bots.chooseWhere")}</Button>
+        : rooms.length === 0 ? <p className="n-small n-grey">{st("bots.slackAdd")}</p>
+          : <><div className="n-stack" style={{ gap: 6 }}>{rooms.map((room) => <label key={room.id} className="n-line"><input type="checkbox" checked={picked.includes(room.id)} onChange={(event) => setPicked((now) => event.target.checked ? [...now, room.id] : now.filter((id) => id !== room.id))} />{room.private ? st("bots.privateRoom", { name: room.name }) : room.name}</label>)}</div>
+            <Button size="small" tone="line" busy={busy === "save"} disabled={picked.length === 0} style={{ alignSelf: "flex-start" }} onClick={() => void act("save", async () => { await saveExtensionSlackRoutes(spaceId, projectId, item.instance_id, connection.id, picked, session); await reload(); }, st("bots.saved"))}>{st("bots.save")}</Button></>)}
       <Problem>{problem}</Problem>
     </div>
   );
@@ -108,7 +110,7 @@ function Account({ where, item, connection, onChange }: { where: BotWhere; item:
 
 const changes = (review: ProjectExtensionUpdateReview): string => {
   const added = [...review.permissions.added, ...review.capabilities.added], removed = [...review.permissions.removed, ...review.capabilities.removed];
-  return [added.length ? `It may newly: ${added.map(words).join(", ")}.` : "", removed.length ? `It may no longer: ${removed.map(words).join(", ")}.` : "", !added.length && !removed.length ? "It may do the same as now." : ""].filter(Boolean).join(" ");
+  return [added.length ? st("bots.mayNewly", { list: added.map(words).join(", ") }) : "", removed.length ? st("bots.mayNoLonger", { list: removed.map(words).join(", ") }) : "", !added.length && !removed.length ? st("bots.maySame") : ""].filter(Boolean).join(" ");
 };
 type Versioned = Parameters<typeof projectExtensionRollbackReview>[1] & Pick<ChannelExtensionInstallation, "instance_id" | "extension_id" | "version" | "release_version"> & { generation?: number | undefined; manifest_sha256?: string | null | undefined };
 export function Versions({ where, item, onChange }: { where: BotWhere; item: Versioned; onChange: () => Promise<void> }) {
@@ -123,13 +125,13 @@ export function Versions({ where, item, onChange }: { where: BotWhere; item: Ver
   const target = projectExtensionRollbackReview(others.find((release) => release.version === version), item);
   const added = [...(target?.addedPermissions ?? []), ...(target?.addedCapabilities ?? [])];
   return (
-    <More title="Other versions">
-      <Select aria-label="Version" value={version} onChange={(event) => { setVersion(event.target.value); setReview(null); }}><option value="">Choose a version</option>{others.map((release) => <option key={release.version} value={release.version}>{release.version}</option>)}</Select>
-      {version && (!target || target.publisherRevoked) && <Note tone="warn">{target ? "Its maker is no longer trusted here, so you can't use this version." : "This version can't be checked, so you can't use it."}</Note>}
-      {review && <Note>{changes(review)}{review.apply_block_reason ? ` ${review.apply_block_reason}` : ""}<More title="All details"><pre className="n-pre" style={{ maxHeight: 220 }}>{JSON.stringify({ maker: review.candidate.publisher_id, permissions: review.permissions, capabilities: review.capabilities, resources: review.resource_requirements, dependencies: review.dependencies }, null, 2)}</pre></More></Note>}
+    <More title={st("bots.otherVersions")}>
+      <Select aria-label={st("bots.version")} value={version} onChange={(event) => { setVersion(event.target.value); setReview(null); }}><option value="">{st("bots.chooseVersion")}</option>{others.map((release) => <option key={release.version} value={release.version}>{release.version}</option>)}</Select>
+      {version && (!target || target.publisherRevoked) && <Note tone="warn">{target ? st("bots.untrusted") : st("bots.uncheckable")}</Note>}
+      {review && <Note>{changes(review)}{review.apply_block_reason ? ` ${review.apply_block_reason}` : ""}<More title={st("bots.allDetails")}><pre className="n-pre" style={{ maxHeight: 220 }}>{JSON.stringify({ maker: review.candidate.publisher_id, permissions: review.permissions, capabilities: review.capabilities, resources: review.resource_requirements, dependencies: review.dependencies }, null, 2)}</pre></More></Note>}
       <div className="n-line">
-        <Button size="small" tone="line" busy={busy === "review"} disabled={!version || !item.generation || !item.manifest_sha256 || !item.release_version} onClick={() => void act("review", async () => setReview(await reviewProjectExtensionUpdate(spaceId, projectId, item.instance_id, { candidateVersion: version, expectedGeneration: item.generation!, expectedCurrentVersion: item.release_version!, expectedManifestSha256: item.manifest_sha256! }, session)))}>See what changes</Button>
-        <Button size="small" tone="line" disabled={!target || target.publisherRevoked} onClick={() => confirm({ title: `Use version ${version}?`, text: added.length ? `It gets to do more than now: ${added.map(words).join(", ")}.` : "Clients talk to this version from now on.", yes: "Use it", run: async () => { await rollbackProjectExtension(spaceId, projectId, item.extension_id, item.instance_id, item.release_version ?? null, version, added.length > 0, session); setVersion(""); await onChange(); say(`Version ${version} is on`); } })}>Use it</Button>
+        <Button size="small" tone="line" busy={busy === "review"} disabled={!version || !item.generation || !item.manifest_sha256 || !item.release_version} onClick={() => void act("review", async () => setReview(await reviewProjectExtensionUpdate(spaceId, projectId, item.instance_id, { candidateVersion: version, expectedGeneration: item.generation!, expectedCurrentVersion: item.release_version!, expectedManifestSha256: item.manifest_sha256! }, session)))}>{st("bots.seeChanges")}</Button>
+        <Button size="small" tone="line" disabled={!target || target.publisherRevoked} onClick={() => confirm({ title: st("bots.useVersionQ", { version }), text: added.length ? st("bots.getsMore", { list: added.map(words).join(", ") }) : st("bots.talkTo"), yes: st("bots.useIt"), run: async () => { await rollbackProjectExtension(spaceId, projectId, item.extension_id, item.instance_id, item.release_version ?? null, version, added.length > 0, session); setVersion(""); await onChange(); say(t("t.versionOn", { version })); } })}>{st("bots.useIt")}</Button>
       </div>
       <Problem>{error}</Problem>
     </More>
@@ -145,27 +147,27 @@ function Install({ where, items, onClose, onDone }: { where: BotWhere; items: Ch
   const install = () => act("install", async () => {
     let manifest: { id?: string; declaredPermissions?: string[]; capabilityRequirements?: string[] }, files: Record<string, string> | undefined;
     try { manifest = JSON.parse(form.manifest) as typeof manifest; files = form.files.trim() ? JSON.parse(form.files) as Record<string, string> : undefined; }
-    catch { throw new Error("That text isn't complete. Copy the whole package again."); }
+    catch { throw new Error(st("bots.incomplete")); }
     const now = items.find((item) => item.extension_id === manifest?.id && item.scope === scope && (item.instance_key ?? "default") === "default");
     const added = now ? [...(manifest.declaredPermissions ?? []).filter((one) => !now.permissions?.includes(one)), ...(manifest.capabilityRequirements ?? []).filter((one) => !now.capabilities?.includes(one))] : [];
     // More rights than the installed version: say so first, install on the second press.
     if (added.length && form.more !== added.join()) { set({ more: added.join() }); return; }
     const result = await installProjectChannelExtension(where.spaceId, where.projectId, where.session, manifest, scope, files, form.upgrade, added.length > 0, form.reads);
-    if (!result.installed) throw new Error(result.message ?? "It couldn't be installed. Ask its maker for help.");
+    if (!result.installed) throw new Error(result.message ?? st("bots.installFail"));
     await onDone();
   });
   return (
-    <Dialog wide title="Add an add-on" onClose={onClose}>
+    <Dialog wide title={st("bots.ad.dialog")} onClose={onClose}>
       <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void install(); }}>
-        <p className="n-lead">Paste the package its maker gave you.</p>
-        <Segment label="Who can use it" value={scope} onChange={setScope} options={[{ value: "PROJECT_BOUND", label: "Only this bot" }, { value: "PROJECT_SHARED", label: "Everyone who uses this bot" }]} />
-        <Field label="Package"><TextArea spellCheck={false} rows={5} value={form.manifest} onChange={(event) => set({ manifest: event.target.value, reads: false, more: "" })} /></Field>
-        <Field label="Its files (optional)"><TextArea spellCheck={false} rows={3} value={form.files} onChange={(event) => set({ files: event.target.value })} /></Field>
-        {reads.size > 0 && <label className="n-line"><input type="checkbox" checked={form.reads} onChange={(event) => set({ reads: event.target.checked })} />{reads.has("read_image") ? "It may look at pictures clients send" : "It may read the text in files clients send"}</label>}
-        <label className="n-line"><input type="checkbox" checked={form.upgrade} onChange={(event) => set({ upgrade: event.target.checked })} />Replace an older version</label>
-        {form.more && <Note tone="warn">This version may do more than the one you have: {form.more.split(",").map(words).join(", ")}. Press Install again if that's fine.</Note>}
+        <p className="n-lead">{st("bots.ad.paste")}</p>
+        <Segment label={st("bots.whoUse")} value={scope} onChange={setScope} options={[{ value: "PROJECT_BOUND", label: st("bots.onlyThisBot") }, { value: "PROJECT_SHARED", label: st("bots.everyoneBot") }]} />
+        <Field label={st("bots.package")}><TextArea spellCheck={false} rows={5} value={form.manifest} onChange={(event) => set({ manifest: event.target.value, reads: false, more: "" })} /></Field>
+        <Field label={st("bots.itsFiles")}><TextArea spellCheck={false} rows={3} value={form.files} onChange={(event) => set({ files: event.target.value })} /></Field>
+        {reads.size > 0 && <label className="n-line"><input type="checkbox" checked={form.reads} onChange={(event) => set({ reads: event.target.checked })} />{reads.has("read_image") ? st("bots.mayPictures") : st("bots.mayText")}</label>}
+        <label className="n-line"><input type="checkbox" checked={form.upgrade} onChange={(event) => set({ upgrade: event.target.checked })} />{st("bots.replaceOld")}</label>
+        {form.more && <Note tone="warn">{st("bots.moreRights", { list: form.more.split(",").map(words).join(", ") })}</Note>}
         <Problem>{error}</Problem>
-        <div className="n-dialog-end"><Button size="big" onClick={onClose}>Not now</Button><Button size="big" tone="dark" type="submit" busy={busy !== null} disabled={!form.manifest.trim() || (reads.size > 0 && !form.reads)}>Install</Button></div>
+        <div className="n-dialog-end"><Button size="big" onClick={onClose}>{st("bots.notNow")}</Button><Button size="big" tone="dark" type="submit" busy={busy !== null} disabled={!form.manifest.trim() || (reads.size > 0 && !form.reads)}>{st("bots.install")}</Button></div>
       </form>
     </Dialog>
   );

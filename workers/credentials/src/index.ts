@@ -21,6 +21,7 @@ import { decryptAuthenticated, encryptAuthenticated, generateDek, unwrapDek, wra
 import { Hono } from "hono";
 import { authorizeEgressRedirect, authorizeEgressUrl, isSpaceNetworkEgressDenied, readSpaceEgressPolicy, scanAndScrubEgress } from "@naelao/security";
 import { credentialHostAllowed, normalizeAllowedHosts, parseAllowedHostsJson } from "./credential-host-binding.js";
+import { traced, traceHandlers } from "../../../packages/tracing/src/index.js";
 
 const OPENROUTER_MODEL_ENDPOINTS = new Set([
   "/api/v1/chat/completions",
@@ -87,7 +88,7 @@ async function fireCredentialFallbackEvent(
 ): Promise<void> {
   if (!env.SPACES_WORKER) return;
   try {
-    await env.SPACES_WORKER.fetch(
+    await traced(env.SPACES_WORKER).fetch(
       await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(params.spaceId)}/events/fire`, {
         method: "POST",
         headers: {
@@ -136,7 +137,7 @@ async function recordOutboundReceipt(
 ): Promise<{ replayed: boolean; outcome: string }> {
   if (!env.SPACES_WORKER) throw new Error("action_receipt_store_unavailable");
   const phaseKey = `${context.idempotencyKey}:${phase === "pending" ? "pending" : "final"}`;
-  const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
+  const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
     `http://spaces-worker/internal/spaces/${encodeURIComponent(context.spaceId)}/action-receipts`,
     {
       method: "POST",
@@ -1438,7 +1439,7 @@ app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));
 // ── Export ────────────────────────────────────────────────────────────────────
 const MAX_CREDENTIALS_REQUEST_BYTES = 1024 * 1024;
 
-export default {
+export default traceHandlers({
   async fetch(request: Request, env: CredentialsEnv, ctx: ExecutionContext): Promise<Response> {
     if (!request.body || request.method === "GET" || request.method === "HEAD") return app.fetch(request, env, ctx);
     try {
@@ -1450,4 +1451,4 @@ export default {
       return errorResponse(error, "unknown");
     }
   },
-} satisfies ExportedHandler<CredentialsEnv>;
+}) satisfies ExportedHandler<CredentialsEnv>;

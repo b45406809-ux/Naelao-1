@@ -5,6 +5,7 @@ import { mintInternalToken, readBoundedRequestText, verifyInternalRequest, signI
 import { checkSsrf } from "@naelao/security";
 import type { BrowserRuntimeScope } from "@naelao/agent-sdk";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
+import { traced } from "@naelao/tracing";
 type C = Context<{ Bindings: Env }>;
 interface Connection {
   id: string;
@@ -62,7 +63,7 @@ async function workspaceAccess(
   );
   const role = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, space, user);
   if (!role) {
-    const response = await stub.fetch(
+    const response = await traced(stub).fetch(
       new Request("http://space/members?space_id=" + encodeURIComponent(space))
     );
     const roster = response.ok
@@ -80,7 +81,7 @@ async function workspaceAccess(
       return false;
   } else if (role === "viewer") return false;
   if (project) {
-    const response = await stub.fetch(
+    const response = await traced(stub).fetch(
       new Request(
         "http://space/projects/" +
           encodeURIComponent(project) +
@@ -116,7 +117,7 @@ async function browser(c: C, tenant: string, path: string, body: unknown) {
     return new Response(JSON.stringify({ error_code: "browser_unavailable" }), {
       status: 503,
     });
-  const res = await c.env.BROWSER_WORKER.fetch(
+  const res = await traced(c.env.BROWSER_WORKER).fetch(
     await signInternalRequest(new Request("http://browser/v1/" + path, {
       method: "POST",
       headers: {
@@ -331,7 +332,7 @@ export function registerWebsiteConnectionRoutes(app: Hono<{ Bindings: Env }>) {
     )
       .bind(row.id, caller.tenant, row.space_id, caller.user)
       .run();
-    const knowledgeRevocation = await c.env.KNOWLEDGE_WORKER.fetch(await signInternalRequest(new Request(
+    const knowledgeRevocation = await traced(c.env.KNOWLEDGE_WORKER).fetch(await signInternalRequest(new Request(
       `http://knowledge-worker/internal/spaces/${encodeURIComponent(row.space_id)}/kb/sources/website/revoke`,
       { method: "POST", headers: {
         "content-type": "application/json",

@@ -3,10 +3,8 @@
 // (chatSession.ts's scope) — a model choice is a durable preference a user expects to persist
 // across tabs and reloads, not per-tab transient state like an in-flight run id.
 //
-// This is NOT the same thing as updateModelConfig (api.ts) — that PATCHes the business's own
-// stored default model (a builder/business-admin setting everyone gets by default). This is a
-// purely client-side override for what THIS signed-in user's own messages run on, same relationship
-// Claude Code's own per-session model picker has to an org-wide default.
+// This is NOT the Space default (updateModelConfig in api.ts), and it is not used in a bot's chats:
+// a bot's model is kept on the server (lib/bot-model.ts), set by its owner, and used by every run.
 
 function modelStorageKey(spaceId: string): string {
   return `naelao_preferred_model:${spaceId}`;

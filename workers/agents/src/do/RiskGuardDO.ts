@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
 import { auditGateFor } from "../shared/audit-gate.js";
 import { deterministicNoul, SystemOneDecisionClient, type FastDecisionGateway, type ScoreDecision } from "@naelao/agent-sdk";
+import { traceClass } from "@naelao/tracing";
 
 export interface RiskLimits { stopLossBps: number; maxDrawdownBps: number; peakEquityMinor: number }
 export interface OrderRequest { id: string; side: "buy" | "sell"; quantity: number; priceMinor: number; currentEquityMinor: number; projectedLossMinor: number }
@@ -152,3 +153,4 @@ export class RiskGuardDO extends DurableObject<RiskGuardEnv> {
     return Response.json({ error:"not_found" }, { status:404 });
   }
 }
+traceClass(RiskGuardDO);

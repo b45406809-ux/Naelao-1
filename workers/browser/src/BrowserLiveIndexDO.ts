@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { removeLiveEntry, upsertLiveEntry, visibleLiveEntries, type LiveSessionEntry } from "./browser-live.js";
+import { traceClass } from "../../../packages/tracing/src/index.js";
 
 /** One instance per person per Space (`liveIndexName`): the browser sessions they can watch. */
 export class BrowserLiveIndexDO extends DurableObject {
@@ -26,3 +27,4 @@ export class BrowserLiveIndexDO extends DurableObject {
     });
   }
 }
+traceClass(BrowserLiveIndexDO);

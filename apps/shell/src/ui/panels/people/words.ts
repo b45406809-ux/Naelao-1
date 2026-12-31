@@ -1,20 +1,26 @@
 // What the server's short codes and access levels mean, in words.
 
+import { t } from "@/lib/i18n/screens/people";
 import type { SharedMember, SharedPreset } from "@/lib/api/shared-projects";
 
+const access = (value: SharedPreset, label: "people.access.readOnly" | "people.access.addFiles" | "people.access.full", means: "people.access.readOnlyMeans" | "people.access.addFilesMeans" | "people.access.fullMeans") =>
+  ({ value, get label() { return t(label); }, get means() { return t(means); } });
 export const ACCESS: ReadonlyArray<{ value: SharedPreset; label: string; means: string }> = [
-  { value: "read_only", label: "Read only", means: "Reads the files and answers in the chat." },
-  { value: "shared_files", label: "Add files", means: "Reads, and can add new files." },
-  { value: "full", label: "Full access", means: "Reads, adds and changes files." },
+  access("read_only", "people.access.readOnly", "people.access.readOnlyMeans"),
+  access("shared_files", "people.access.addFiles", "people.access.addFilesMeans"),
+  access("full", "people.access.full", "people.access.fullMeans"),
 ];
-export const accessName = (preset: SharedPreset | null | undefined): string => preset === "edit_named_target" ? "One file" : ACCESS.find((item) => item.value === preset)?.label ?? "No access yet";
-export const accessMeans = (preset: SharedPreset | null | undefined): string => preset === "edit_named_target" ? "Changes one file only." : ACCESS.find((item) => item.value === preset)?.means ?? "";
+export const accessName = (preset: SharedPreset | null | undefined): string => preset === "edit_named_target" ? t("people.access.oneFile") : ACCESS.find((item) => item.value === preset)?.label ?? t("people.access.none");
+export const accessMeans = (preset: SharedPreset | null | undefined): string => preset === "edit_named_target" ? t("people.access.oneFileMeans") : ACCESS.find((item) => item.value === preset)?.means ?? "";
 
 /** An active bot can be asked for more than its owner agreed to. */
 export const waitsForOwner = (member: Pick<SharedMember, "principal_type" | "status" | "requested_preset" | "accepted_preset">): boolean =>
   member.status === "pending" || (member.principal_type === "bot" && member.requested_preset !== member.accepted_preset);
 
-export const PROJECT_ROLE: Record<SharedMember["role"], string> = { owner: "Owner", admin: "Admin", member: "Member", lead: "Lead bot", participant: "Bot" };
+export const PROJECT_ROLE: Record<SharedMember["role"], string> = {
+  get owner() { return t("people.role.owner"); }, get admin() { return t("people.role.admin"); }, get member() { return t("people.role.member"); },
+  get lead() { return t("people.role.lead"); }, get participant() { return t("people.role.bot"); },
+};
 
 /** The owner first, then people, then the lead bot and the others; invited ones last in each half. */
 export function sortMembers(members: readonly SharedMember[]): SharedMember[] {
@@ -22,58 +28,59 @@ export function sortMembers(members: readonly SharedMember[]): SharedMember[] {
   return [...members].sort((a, b) => rank(a) - rank(b));
 }
 
-const STAYS: Record<string, string> = {
-  no_accepted_host: "it has no main bot", several_hosts: "it has more than one main bot", stale_host_ownership: "its main bot has a new owner",
-  owner_not_in_space: "its owner has left this Space", stale_guest_ownership: "an invited bot has a new owner",
-  guest_without_accepted_access: "an invited bot was never given access", shared_funding_needs_review: "bots in it share one budget, which needs a check first",
-};
-export const staysReason = (reason: string | null): string => STAYS[reason ?? ""] ?? "it needs a check first";
+const STAYS = {
+  no_accepted_host: "people.stays.noHost", several_hosts: "people.stays.severalHosts", stale_host_ownership: "people.stays.hostOwner",
+  owner_not_in_space: "people.stays.ownerLeft", stale_guest_ownership: "people.stays.guestOwner",
+  guest_without_accepted_access: "people.stays.guestAccess", shared_funding_needs_review: "people.stays.funding",
+} as const;
+export const staysReason = (reason: string | null): string => t(STAYS[reason as keyof typeof STAYS] ?? "people.stays.other");
 
-const CODES: Record<string, string> = {
-  stale_revision: "Someone changed this a moment ago. Look at it again, then retry.",
-  not_pending: "This invite was already answered.",
-  project_archived: "This project is put away. Restore it first.",
-  already_member_or_invited: "They are already in this project, or already invited.",
-  bot_not_found: "That bot is no longer here.",
-  owner_cannot_leave: "The owner can't leave. Offer the project to someone else first.",
-  no_ownership_offer: "That offer is no longer open.",
-  lead_bot_of_yours_required: "This only works when the lead bot is yours.",
-  bot_daily_limit_required: "Give the lead bot a daily limit first, in its settings.",
-  not_archived: "Put the project away before you delete it.",
-  too_many_tasks: "This list is full. A project holds 200 tasks.",
-  invalid_title: "Give it a name of up to 160 characters.",
-  coordination_member_facts_disabled: "Notes for everyone are switched off here. Turn them on under Note rules first.",
-  coordination_member_facts_must_be_unpublished_first: "Take down the notes that everyone can see first. Nothing is ever hidden without you knowing.",
-  coordination_policy_revision_conflict: "Someone else changed this rule a moment ago. Look again, then retry.",
-  coordination_singleton_policy_revision_conflict: "Someone else changed this rule a moment ago. Look again, then retry.",
-  coordination_singleton_active_duplicates: "There are already several notes of this kind. Take the extra ones down first.",
-  coordination_singleton_reserved: "Only one note of this kind is allowed, and there is one already.",
-  coordination_proposal_revision_conflict: "Someone else looked at this suggestion a moment ago. Look again, then retry.",
-  coordination_proposal_limit_reached: "Too many suggestions are waiting. Ask an admin to look at them first.",
-  coordination_request_limit_reached: "Too many questions are waiting. Ask an admin to answer them first.",
-  project_manager_required: "Only the bot's owner can suggest a note for it.",
-  decision_workspace_revision_stale: "The bot's files changed after it wrote this. You can say no, and it can ask again.",
-  decision_workspace_revision_unavailable: "We couldn't check the bot's files, so this can't be approved now. Try again later.",
-  active_decision_requires_explicit_supersession: "There is already a decision about this. Choose the one it replaces.",
-  decision_revision_conflict: "This changed while you were looking. Look again, then retry.",
-  project_decision_write_conflict: "This changed while you were looking. Look again, then retry.",
-  lead_must_be_member: "The lead has to be someone in this Space.",
-  forbidden: "Your role here doesn't allow that.",
-  not_found: "That is no longer here, or it isn't open to you.",
-  already_a_member: "They are already in this Space.",
-  invitation_already_pending: "They already have an open invite. Cancel that one first to send another.",
-  pending_invitation_limit: "There are 100 open invites already. Cancel some first.",
-  owner_required_for_admin_invite: "Only the owner can invite an admin.",
-  invitation_email_unavailable: "Invite emails can't be sent right now. Try again later.",
-  invitation_authority_changed: "Your role changed a moment ago. Reload the page and try again.",
-  invalid_invitation: "Check the email address.",
-  invitation_not_pending: "That invite was already used or cancelled.",
-  provisioning_intent_unavailable: "What you chose for this Space is no longer saved, so it can't be set up again. Contact support to get it back.",
-  owner_or_admin_required: "Only an owner or admin of the Space can do that.",
-};
+const CODES = {
+  stale_revision: "people.code.stale_revision",
+  not_pending: "people.code.not_pending",
+  project_archived: "people.code.project_archived",
+  already_member_or_invited: "people.code.already_member_or_invited",
+  bot_not_found: "people.code.bot_not_found",
+  owner_cannot_leave: "people.code.owner_cannot_leave",
+  no_ownership_offer: "people.code.no_ownership_offer",
+  lead_bot_of_yours_required: "people.code.lead_bot_of_yours_required",
+  bot_daily_limit_required: "people.code.bot_daily_limit_required",
+  not_archived: "people.code.not_archived",
+  too_many_tasks: "people.code.too_many_tasks",
+  invalid_title: "people.code.invalid_title",
+  coordination_member_facts_disabled: "people.code.coordination_member_facts_disabled",
+  coordination_member_facts_must_be_unpublished_first: "people.code.coordination_member_facts_must_be_unpublished_first",
+  coordination_policy_revision_conflict: "people.code.ruleRevision",
+  coordination_singleton_policy_revision_conflict: "people.code.ruleRevision",
+  coordination_singleton_active_duplicates: "people.code.coordination_singleton_active_duplicates",
+  coordination_singleton_reserved: "people.code.coordination_singleton_reserved",
+  coordination_proposal_revision_conflict: "people.code.coordination_proposal_revision_conflict",
+  coordination_proposal_limit_reached: "people.code.coordination_proposal_limit_reached",
+  coordination_request_limit_reached: "people.code.coordination_request_limit_reached",
+  project_manager_required: "people.code.project_manager_required",
+  decision_workspace_revision_stale: "people.code.decision_workspace_revision_stale",
+  decision_workspace_revision_unavailable: "people.code.decision_workspace_revision_unavailable",
+  active_decision_requires_explicit_supersession: "people.code.active_decision_requires_explicit_supersession",
+  decision_revision_conflict: "people.code.changedWhileLooking",
+  project_decision_write_conflict: "people.code.changedWhileLooking",
+  lead_must_be_member: "people.code.lead_must_be_member",
+  forbidden: "people.code.forbidden",
+  not_found: "people.code.not_found",
+  already_a_member: "people.code.already_a_member",
+  invitation_already_pending: "people.code.invitation_already_pending",
+  pending_invitation_limit: "people.code.pending_invitation_limit",
+  owner_required_for_admin_invite: "people.code.owner_required_for_admin_invite",
+  invitation_email_unavailable: "people.code.invitation_email_unavailable",
+  invitation_authority_changed: "people.code.invitation_authority_changed",
+  invalid_invitation: "people.code.invalid_invitation",
+  invitation_not_pending: "people.code.invitation_not_pending",
+  provisioning_intent_unavailable: "people.code.provisioning_intent_unavailable",
+  owner_or_admin_required: "people.code.owner_or_admin_required",
+} as const;
 export function codeText(cause: unknown): string | undefined {
   const code = typeof cause === "object" && cause && "errorCode" in cause ? String(cause.errorCode) : "";
-  return CODES[code] ?? Object.entries(CODES).find(([known]) => known.includes("_") && known.length > 16 && code.includes(known))?.[1];
+  const key = CODES[code as keyof typeof CODES] ?? Object.entries(CODES).find(([known]) => known.includes("_") && known.length > 16 && code.includes(known))?.[1];
+  return key ? t(key) : undefined;
 }
 
 /** A text the template wrote in several languages: English, or the first there is. */

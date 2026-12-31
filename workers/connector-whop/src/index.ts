@@ -21,6 +21,7 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { requireInternalHmac, readBoundedRequestText, readBoundedResponseText } from "@naelao/http";
+import { traceHandlers } from "../../../packages/tracing/src/index.js";
 
 interface Env {
   ENVIRONMENT: string;
@@ -193,4 +194,4 @@ app.post("/mcp", handleMcp);
 app.post("/connectors/whop/mcp", handleMcp);
 app.get("/health", (c) => c.json({ ok: true, service: "connector-whop", tools: Object.keys(TOOLS) }));
 
-export default { fetch: app.fetch } satisfies ExportedHandler<Env>;
+export default traceHandlers({ fetch: app.fetch }) satisfies ExportedHandler<Env>;

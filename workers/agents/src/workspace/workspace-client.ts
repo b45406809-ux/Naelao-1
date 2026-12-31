@@ -2,6 +2,7 @@ import { getDOName } from "@naelao/crypto";
 import { mintInternalToken, upgradeInternalRequest } from "@naelao/http";
 import type { WorkspaceScope } from "./workspace-contract.js";
 import { restoreWorkspaceErasureTombstone } from "./phase6-erasure.js";
+import { traced } from "@naelao/tracing";
 
 export interface WorkspaceCoordinatorBindings {
   WORKSPACE_COORDINATOR?: DurableObjectNamespace;
@@ -46,7 +47,7 @@ export async function workspaceCoordinatorRequest(
   });
   if (options.body !== undefined) headers.set("content-type", "application/json");
   if (options.bytes) headers.set("content-type", "application/octet-stream");
-  const response = await stub.fetch(await upgradeInternalRequest(new Request(`https://workspace-coordinator${path}`, {
+  const response = await traced(stub).fetch(await upgradeInternalRequest(new Request(`https://workspace-coordinator${path}`, {
     method: options.method ?? (options.body === undefined && !options.bytes ? "GET" : "POST"),
     headers,
     ...(options.signal ? { signal: options.signal } : {}),

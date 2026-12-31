@@ -1,4 +1,5 @@
 import { isDunningEventMessage, type DunningEventMessage } from "@naelao/types";
+import { tracedQueue } from "../../../packages/tracing/src/index.js";
 
 export interface DunningOutboxEnv {
   PLATFORM_DB: D1Database;
@@ -42,7 +43,7 @@ export async function dispatchDunningOutbox(env: DunningOutboxEnv, now = new Dat
     try {
       const payload: unknown = JSON.parse(row.payload_json);
       if (!await validDunningPayload(env.PLATFORM_DB, payload, row)) throw new Error("billing_dunning_payload_invalid");
-      await env.DUNNING_EVENTS.send(payload);
+      await tracedQueue(env.DUNNING_EVENTS).send(payload);
       await env.PLATFORM_DB.prepare(`UPDATE billing_dunning_outbox SET status='sent',lease_until=NULL,sent_at=?,
         last_error=NULL,updated_at=? WHERE workflow_id=? AND status='leased' AND lease_until=?`)
         .bind(at, at, row.workflow_id, leaseUntil).run();

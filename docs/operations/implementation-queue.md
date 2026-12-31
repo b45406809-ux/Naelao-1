@@ -1,5 +1,13 @@
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
+**W6 checkpoint 2026-12-31 00:30 UTC (c4509fc):** mail tools through `EmailProvider` with a send ledger, SMS queue, one
+permission lookup per computer command, widget failure advice. Passed: typecheck, unit and workspace tests except two
+`BrowserSessionDO` admission tests (this session's network blocks the address they resolve), quality checks. Owner: "Why
+not just deploy to staging", so deploys do not wait for their Gmail run. Next: staging deploy, then the live-checks thread
+runs B19, B8 and the sharded-chat check; then re-measure B18 with a temporary route. No PR.
+Ruling: the send ledger is one row per message and idempotency key in `assistant_email_send_ledger` — the spec names no
+shape — cost if wrong: an additive table to rework.
+
 **Handoff, 2026-12-30 18:15 UTC:** the exact next actions for W6 are under *Current task* in `CLAUDE.md`.
 
 
@@ -4709,3 +4717,39 @@ Ruling: 2FA recovery is by single-use backup codes, with no email bypass — the
 - D15-12, D01.W10 (2026-12-22): closed. D15-03 (needs a separately owned preview domain, a purchase) and D15-04 (needs a connected phone channel) blocked. W2 now 39 of 49. `STAGING_SEED_TOKEN` was generated and set on naelao-auth-staging and naelao-spaces-staging only; rotate it and add it to GitHub secrets when CI needs to seed.
 Ruling: product personas are written directly to D1, including one `staging-persona` business Space per run — the accept text asks for personas, not for the signup flows — a persona may lack side rows the real flows create.
 
+
+## W8 rulings (2026-12-31, D21-08 and D21-09)
+
+- Ruling: `naelao-admin` stays undeployed and its HTTP API unrouted until R-D21-2 (staff auth, MFA, audit tests) is met — an unreviewed admin surface is one route away.
+- Ruling: do not add `naelao-sweeper` to the deploy yet; keep its staging cron off until someone has looked at what it would delete — it deletes user data — nothing is swept until then.
+- Finding: the active pipeline (`deploy.yml` with `deploy-all-workers.sh`) does not deploy `admin`, `sweeper`, `assistant` or the connector shims; `deploy-staging.yml` lists them but only runs on `main`. So unless one was deployed by hand, `naelao-dlq` has no consumer. Resume: deploy `admin` once R-D21-2 is met, or move the consumer into a deployed worker.
+- Ruling: deploy `naelao-synthetics` (D19.8.6).
+- Ruling: keep `modal-host` undeployed with its gates off — no cost receipt or acceptance work yet.
+- Ruling: keep the `connector-gumroad` shim; do not count the connector as working until its catalogue route (`mcp.naelao.com/connectors/gumroad`) is routed and checked.
+- Owner decision wanted: delete `naelao-assistant` (no route or caller found) and `connector-whop` (the catalogue no longer points at it; check saved MCP servers first). Nothing is deleted meanwhile.
+- Ruling R-D21-9: cost tooling bundles no price table and no budget; the owner supplies both — list prices are not verified in the repo — estimates are off by the price error.
+
+### 2026-12-31 — W7 checkpoint
+
+17 of 27 W7 leaves closed, 8 partial, 2 blocked (row notes in the leaf ledger). Deployed to staging in 75cd8da.
+Ruling: D24-08 is met without `OPENROUTER_CHEAPEST_PROVIDER_ROUTING` in the decisions body — that field is for chat completions — cost if wrong: decisions may use a dearer endpoint.
+Ruling: the SDK keeps `spaces` (not an alias of `bots`) — cost if wrong: one deprecation tag.
+Ruling: the bundle check accepts the unbound `VOICE_CALLS` service in env.production (intended, see workers/agents/wrangler.toml) — cost if wrong: a missing binding named VOICE_CALLS goes unnoticed.
+Needs the owner: D22.W4 keyboard pass; D22.W5 screen-reader check; D23-02 reviewers on the `sites-production` environment; D23-05 contact form (Turnstile hostname and production bot); D23-06 privacy and terms text.
+Next without the owner: D22.W2 staging actions, W8 J3.2 journey, W10/W12 browser tests, W13 signed-in Lighthouse.
+- Ruling R-D21-9 (updated 2026-12-31): no budget is bundled; the owner supplies it. Cloudflare list prices read from the public pricing pages on 2026-12-31 are in `infra/release/cloudflare-prices.json`, passed with `--prices` — prices change — estimates are off by the price error.
+- Ruling (2026-12-31): on staging `naelao-workflows` drains `naelao-dlq-staging` (the queue had no consumer) — `admin` stays undeployed until R-D21-2 — to undo, remove the consumer block and run `wrangler queues consumer remove naelao-dlq-staging naelao-workflows-staging`. Production is unchanged.
+
+### 2026-12-31 — W7 final
+
+19 of 27 closed, 6 partial (D22.W2, W4, W5, W10, W13, D23-02), 2 blocked (D23-05, D23-06). Browser plan and page sweep green on all four viewports (run 52920950875).
+
+### 2026-12-31 — W7 follow-ups
+
+"Try again" now asks first. Screen and sign-in text moved to `apps/shell/src/lib/i18n/screens/` (ten languages, machine-made, unreviewed). Local: 716 shell tests, tsc and budgets pass (main route 189,933 B gz of 204,800).
+
+Ruling: screen strings load with their screens (one table per area, `screen()` in `lib/i18n/screen.ts`) — a single table would break the first-load budget — cost if wrong: merge the tables back into `system.ts`.
+
+Ruling: the server words its HTML in the request's language through a render-time variable set by `Messages` — client pages are server-rendered without a `document` — cost if wrong: two requests streaming at once could mix languages in the first paint; the browser then corrects it.
+
+Not done: D22.W10 (help articles and shared-helper words stay English), D22.W2. From the staging run: J1.3 steps need updating to the new screens; J3.5 upload refusals are wrong (a `.exe` is accepted; a too-large file gets a generic message). Passwords: after repeated wrong tries the right one is refused with "Incorrect email or password" (deliberate generic text).

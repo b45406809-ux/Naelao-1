@@ -10,6 +10,7 @@
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { mintInternalToken, readBoundedResponseJson, readBoundedResponseText, upgradeInternalRequest } from "@naelao/http";
 import { wrapContextChunk } from "@naelao/rag";
+import { traced } from "@naelao/tracing";
 
 const MAX_KNOWLEDGE_QUERY_CHARS = 1_000;
 const MAX_KNOWLEDGE_CONTENT_CHARS = 1_048_576;
@@ -99,7 +100,7 @@ export const knowledgeBase: PrebuiltScript = {
       const topK = typeof args["top_k"] === "number" ? (args["top_k"] as number) : 5;
       if (!Number.isSafeInteger(topK) || topK < 1 || topK > 50)
         throw new Error("knowledge.search top_k must be 1..50");
-      const resp = await reqWorker(ctx).fetch(
+      const resp = await traced(reqWorker(ctx)).fetch(
         await upgradeInternalRequest(new Request(
           `http://knowledge-worker/spaces/${ctx.env.spaceId}/kb/search?q=${encodeURIComponent(query)}&top_k=${topK}${(ctx.env.knowledgeProjectId ?? ctx.env.projectId) ? `&project_id=${encodeURIComponent((ctx.env.knowledgeProjectId ?? ctx.env.projectId)!)}` : ""}`,
           { headers: await internalHeaders(ctx) }
@@ -121,7 +122,7 @@ export const knowledgeBase: PrebuiltScript = {
         throw new Error("knowledge.index content_type is invalid");
       if (args["source_url"] !== undefined && (typeof args["source_url"] !== "string" || args["source_url"].length > 2_048))
         throw new Error("knowledge.index source_url is invalid");
-      const resp = await reqWorker(ctx).fetch(
+      const resp = await traced(reqWorker(ctx)).fetch(
         await upgradeInternalRequest(new Request(`http://knowledge-worker/spaces/${ctx.env.spaceId}/kb/documents`, {
           method: "POST",
           headers: await internalHeaders(ctx, { "content-type": "application/json" }),
@@ -147,7 +148,7 @@ export const knowledgeBase: PrebuiltScript = {
       requireWorkerKnowledgeScope(ctx, true);
       const id = String(args["id"] ?? "");
       if (!id) throw new Error("knowledge.delete requires 'id'");
-      const resp = await reqWorker(ctx).fetch(
+      const resp = await traced(reqWorker(ctx)).fetch(
         await upgradeInternalRequest(new Request(`http://knowledge-worker/spaces/${ctx.env.spaceId}/kb/documents/${encodeURIComponent(id)}`, {
           method: "DELETE",
           headers: await internalHeaders(ctx),
@@ -169,7 +170,7 @@ export const knowledgeBase: PrebuiltScript = {
       requireWorkerKnowledgeScope(ctx);
       const id = String(args["id"] ?? "");
       if (!id) throw new Error("knowledge.deletion_status requires 'id'");
-      const resp = await reqWorker(ctx).fetch(
+      const resp = await traced(reqWorker(ctx)).fetch(
         await upgradeInternalRequest(new Request(`http://knowledge-worker/spaces/${ctx.env.spaceId}/kb/documents/${encodeURIComponent(id)}/deletion`, {
           headers: await internalHeaders(ctx),
         }), ctx.env.platformSecret)
@@ -187,7 +188,7 @@ export const knowledgeBase: PrebuiltScript = {
       const sourceSpaceId = String(args["source_space_id"] ?? "").trim();
       const documentId = String(args["document_id"] ?? "").trim();
       if (!sourceSpaceId || sourceSpaceId.length > 160 || !documentId || documentId.length > 160) throw new Error("source_space_id and document_id are required");
-      const response = await ctx.env.spacesWorker.fetch(await upgradeInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/foundry/shared-document`, {
+      const response = await traced(ctx.env.spacesWorker).fetch(await upgradeInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/foundry/shared-document`, {
         method: "POST",
         headers: await internalHeaders(ctx, { "content-type": "application/json", "x-naelao-agent-id": ctx.env.agentId, "x-naelao-run-id": ctx.env.runId }),
         body: JSON.stringify({ source_space_id: sourceSpaceId, document_id: documentId }),

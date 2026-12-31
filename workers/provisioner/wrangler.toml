@@ -1,6 +1,6 @@
 name = "naelao-provisioner"
 main = "src/index.ts"
-compatibility_date = "2024-12-01"
+compatibility_date = "2026-09-29"
 compatibility_flags = ["nodejs_compat"]
 
 # B1 fix: this worker must never be reachable directly — naelao-router is the only public
@@ -54,6 +54,10 @@ ENVIRONMENT = "development"
 
 [env.staging]
 vars = { ENVIRONMENT = "staging" }
+
+# Redelivers failed rollback cleanup from provisioner_cleanup_outbox (D21.M2.2).
+[env.staging.triggers]
+crons = ["*/5 * * * *"]
 
 [[env.staging.services]]
 binding = "SPACES_WORKER"

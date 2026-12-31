@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0370_environment_jobs",
+  "requiredSchemaVersion": "0379_space_default_languages",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1483,6 +1483,42 @@
     {
       "filename": "0370_environment_jobs.sql",
       "sha256": "1c65d131fd0a08535e8a36aa8c086187eb6282f43f07481b66c91500eca6426f"
+    },
+    {
+      "filename": "0371_assistant_email_send_ledger.sql",
+      "sha256": "da8f7f789a859ffa626531876c997703c581fab5aeccc1119518bd4753557f20"
+      },
+      {
+      "filename": "0372_provisioner_cleanup_outbox.sql",
+      "sha256": "a50e650f4bc56b0f650b8ec8226ae084eb5055262075615ecf39d56d851436c7"
+    },
+    {
+      "filename": "0373_bot_models.sql",
+      "sha256": "fa76f462cfb83839a11fc97e2bd57e0dc2d656393bee398dc2fde698f4b82a69"
+    },
+    {
+      "filename": "0374_space_credit_alerts.sql",
+      "sha256": "17f6d569c4d4c2f938baa7a13c3239ae6d7f7782b18860d0dee300250fa6308d"
+    },
+    {
+      "filename": "0375_data_export_account_deletion.sql",
+      "sha256": "c6677b2214172efe8f4d5cdf080a3951a337eefe7b7f32b0702bc90c3b8bb4c7"
+    },
+    {
+      "filename": "0376_public_api_key_spaces.sql",
+      "sha256": "a0d714850010f067c81a9ec1a38f3f07e27bdd442532ccdbe88434d23d9d136c"
+    },
+    {
+      "filename": "0377_notification_mention_alert.sql",
+      "sha256": "4cc429d177f6dd4cecb069237bd82ec107d9d083d1a6c50aaa18080154b6438c"
+    },
+    {
+      "filename": "0378_status_page.sql",
+      "sha256": "cd4e39cd62c171e6c6d5907aa04167ff794aa9faf65a59376052dd5b27583ab6"
+    },
+    {
+      "filename": "0379_space_default_languages.sql",
+      "sha256": "f9f2ca325f8f1256c65677f331aaa2839389d1b904d778b4bc62bcbbf5d1ba4c"
     }
   ]
 }

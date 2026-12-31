@@ -5,6 +5,7 @@
  * server and the client re-initializes once (mcp-client.ts), so the store only has to be a hint.
  */
 
+import { traced, traceClass } from "../../../packages/tracing/src/index.js";
 export interface McpSessionHandle {
   get(): Promise<string | null>;
   set(sessionId: string): Promise<void>;
@@ -44,22 +45,23 @@ export class McpSessionDO {
     return new Response("method not allowed", { status: 405 });
   }
 }
+traceClass(McpSessionDO);
 
 /** Binds a handle to the Durable Object named by the store key. */
 export function durableMcpSessionHandle(namespace: DurableObjectNamespace, key: string): McpSessionHandle {
   const stub = () => namespace.get(namespace.idFromName(key));
   return {
     async get() {
-      const response = await stub().fetch(SESSION_PATH);
+      const response = await traced(stub()).fetch(SESSION_PATH);
       if (!response.ok) return null;
       const body = await response.json<{ sessionId?: string | null }>();
       return typeof body.sessionId === "string" ? body.sessionId : null;
     },
     async set(sessionId: string) {
-      await stub().fetch(SESSION_PATH, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionId }) });
+      await traced(stub()).fetch(SESSION_PATH, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionId }) });
     },
     async clear() {
-      await stub().fetch(SESSION_PATH, { method: "DELETE" });
+      await traced(stub()).fetch(SESSION_PATH, { method: "DELETE" });
     },
   };
 }

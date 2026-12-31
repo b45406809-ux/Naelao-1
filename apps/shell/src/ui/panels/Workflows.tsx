@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/screens/panels-b";
 import * as React from "react";
 import { listScheduledJobRuns, type ScheduledJob } from "@/lib/api";
 import { Icon } from "../icons";
@@ -28,22 +29,22 @@ export default function Workflows({ spaceId, session, bot, small, rest }: PanelP
   const [builderBot, setBuilderBot] = React.useState("");
   const job = data?.find((item) => item.id === openId) ?? data?.find((item) => item.enabled) ?? data?.[0];
   const show = (id: string) => { setOpenId(id); setTab("steps"); setEditing(false); };
-  if (small) return <><PanelHead title="Workflows" />{error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading /> : <SoftLines>
-    {data.length === 0 ? <span className="n-grey">Work that runs in steps shows up here.</span> : data.slice(0, 4).map((item) => <SoftLine key={item.id} end={item.enabled ? "On" : "Paused"} onOpen={() => openPanel("workflows")}>{item.name}</SoftLine>)}</SoftLines>}</>;
-  if (error) return <div className="n-stack"><PanelHead title="Workflows" /><Failed onRetry={() => void reload()}>{error}</Failed></div>;
-  if (!data) return <div className="n-stack"><PanelHead title="Workflows" /><Loading rows={4} /></div>;
+  if (small) return <><PanelHead title={t("panelsB.wf.title")} />{error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading /> : <SoftLines>
+    {data.length === 0 ? <span className="n-grey">{t("panelsB.wf.smallEmpty")}</span> : data.slice(0, 4).map((item) => <SoftLine key={item.id} end={item.enabled ? t("panelsB.wf.on") : t("panelsB.wf.paused")} onOpen={() => openPanel("workflows")}>{item.name}</SoftLine>)}</SoftLines>}</>;
+  if (error) return <div className="n-stack"><PanelHead title={t("panelsB.wf.title")} /><Failed onRetry={() => void reload()}>{error}</Failed></div>;
+  if (!data) return <div className="n-stack"><PanelHead title={t("panelsB.wf.title")} /><Loading rows={4} /></div>;
   const making = tab === "new" || !job;
   const builderId = own?.id ?? (builderBot || bots[0]?.id);
   return (
     <div className="n-stack">
-      <PanelHead title={making ? "New workflow" : job.name}>
-        {job && <Segment label="Show" value={tab} options={[{ value: "steps", label: "Steps" }, { value: "runs", label: "Runs" }, { value: "new", label: "New" }]} onChange={(next) => { setTab(next); setEditing(false); }} />}
+      <PanelHead title={making ? t("panelsB.wf.new") : job.name}>
+        {job && <Segment label={t("panelsB.wf.show")} value={tab} options={[{ value: "steps", label: t("panelsB.wf.steps") }, { value: "runs", label: t("panelsB.wf.runs") }, { value: "new", label: t("panelsB.wf.newTab") }]} onChange={(next) => { setTab(next); setEditing(false); }} />}
       </PanelHead>
-      {making ? (bots.length === 0 && !own ? <Empty title="Hire a bot first"><span>Each workflow runs on a bot, with its own files and rules.</span><Button tone="dark" onClick={() => go("agents/new")}>Hire a bot</Button></Empty> : <>
-        <p className="n-lead">One sentence is enough. It only reads and asks you before it acts, until you allow more.</p>
+      {making ? (bots.length === 0 && !own ? <Empty title={t("panelsB.wf.hireFirst")}><span>{t("panelsB.wf.hireText")}</span><Button tone="dark" onClick={() => go("agents/new")}>{t("panelsB.wf.hire")}</Button></Empty> : <>
+        <p className="n-lead">{t("panelsB.wf.oneSentence")}</p>
         <JobForm spaceId={spaceId} session={session} own={own} onSaved={(id) => void reload().then(() => show(id))} />
-        <More title="Build it from exact steps">
-          {!own && bots.length > 1 && <Select aria-label="Which bot" value={builderId} onChange={(event) => setBuilderBot(event.target.value)}>{bots.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</Select>}
+        <More title={t("panelsB.wf.exact")}>
+          {!own && bots.length > 1 && <Select aria-label={t("panelsB.wf.whichBot")} value={builderId} onChange={(event) => setBuilderBot(event.target.value)}>{bots.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</Select>}
           {builderId && <React.Suspense fallback={<Loading />}><StepBuilder key={builderId} spaceId={spaceId} session={session} projectId={builderId} /></React.Suspense>}
         </More>
       </>)
@@ -53,33 +54,33 @@ export default function Workflows({ spaceId, session, bot, small, rest }: PanelP
               <StepMap key={job.id} spaceId={spaceId} session={session} job={job} />
               <div className="n-line">
                 <JobSwitch job={job} jobs={jobs} spaceId={spaceId} session={session} />
-                <Button icon="edit" onClick={() => setEditing(true)}>Change</Button>
-                <Button onClick={() => { draft(`About the workflow "${job.name}": `); showChat(); }}>Ask about it</Button>
-                {!own && botOf(job) && <Button className="n-push" onClick={() => go(`bots/${botOf(job)!.id}`)}>Open {nameOf(botOf(job)!)}</Button>}
+                <Button icon="edit" onClick={() => setEditing(true)}>{t("panelsB.wf.change")}</Button>
+                <Button onClick={() => { draft(`About the workflow "${job.name}": `); showChat(); }}>{t("panelsB.wf.askAbout")}</Button>
+                {!own && botOf(job) && <Button className="n-push" onClick={() => go(`bots/${botOf(job)!.id}`)}>{t("panelsB.wf.open", { name: nameOf(botOf(job)!) })}</Button>}
               </div>
-              {job.pending_change && <Note tone="warn">A change is waiting for an OK. Open Runs to see it.</Note>}
+              {job.pending_change && <Note tone="warn">{t("panelsB.wf.pending")}</Note>}
             </>}
-      {data.length > 0 && <Rows label="All workflows">{data.map((item) => <JobRow key={item.id} job={item} jobs={jobs} spaceId={spaceId} session={session} showBot={!own} onOpen={() => show(item.id)} />)}</Rows>}
+      {data.length > 0 && <Rows label={t("panelsB.wf.all")}>{data.map((item) => <JobRow key={item.id} job={item} jobs={jobs} spaceId={spaceId} session={session} showBot={!own} onOpen={() => show(item.id)} />)}</Rows>}
     </div>
   );
 }
 
 /** Drawn from the planned work itself, and marked with how its latest run went. */
 function StepMap({ spaceId, session, job }: Pick<PanelProps, "spaceId" | "session"> & { job: ScheduledJob }) {
-  const bot = useJobBot()(job), who = bot ? nameOf(bot) : "The bot";
+  const bot = useJobBot()(job), who = bot ? nameOf(bot) : t("panelsB.wf.theBot");
   const { data: runs } = useLoad(() => listScheduledJobRuns(spaceId, job.id, session, 20), [spaceId, job.id, job.last_run_at]);
   const last = runs?.find((run) => run.outcome_status !== "skipped"), word = last && runWord(last);
   const counted = runs?.filter((run) => run.outcome_status !== "skipped") ?? [];
   const actions = job.approved_actions ?? [];
   return (
     <div style={{ padding: "26px 16px", borderRadius: 18, background: "radial-gradient(var(--rule) 1px, transparent 1.2px) 0 0 / 18px 18px, var(--soft)", display: "flex", flexDirection: "column", alignItems: "center" }}>
-      <ol aria-label={`Steps of ${job.name}`} style={{ listStyle: "none", margin: 0, padding: 0, width: "100%", maxWidth: 380 }}>
-        <Node lead={<Icon name="clock" />} title={cap(whenWords(job.cron_expression))} sub={!job.enabled ? "Paused" : job.next_run_at ? `Next: ${whenNext(job.next_run_at)}` : undefined} first />
-        <Node lead={<Face bot={bot} name={job.name} size={26} />} title={job.goal?.trim() || "Does its usual work"} sub={<>{who}{word && <span style={{ color: word.color }}>, {word.text.toLowerCase()} {ago(last!.fired_at)}</span>}</>} />
-        {actions.map((action) => <Node key={action} lead={<Icon name="check" />} title={action} sub="Without asking you" />)}
-        <Node lead={<Icon name="shield" />} title={actions.length ? "Asks before anything else" : "Asks before it acts"} sub={job.max_run_credits ? `Up to ${job.max_run_credits} credits a run` : undefined} />
+      <ol aria-label={t("panelsB.wf.stepsOf", { name: job.name })} style={{ listStyle: "none", margin: 0, padding: 0, width: "100%", maxWidth: 380 }}>
+        <Node lead={<Icon name="clock" />} title={cap(whenWords(job.cron_expression))} sub={!job.enabled ? t("panelsB.wf.paused") : job.next_run_at ? t("panelsB.wf.next", { when: whenNext(job.next_run_at) }) : undefined} first />
+        <Node lead={<Face bot={bot} name={job.name} size={26} />} title={job.goal?.trim() || t("panelsB.wf.usual")} sub={<>{who}{word && <span style={{ color: word.color }}>, {word.text.toLowerCase()} {ago(last!.fired_at)}</span>}</>} />
+        {actions.map((action) => <Node key={action} lead={<Icon name="check" />} title={action} sub={t("panelsB.wf.without")} />)}
+        <Node lead={<Icon name="shield" />} title={actions.length ? t("panelsB.wf.asksElse") : t("panelsB.wf.asksActs")} sub={job.max_run_credits ? t("panelsB.wf.upTo", { credits: job.max_run_credits }) : undefined} />
       </ol>
-      {counted.length > 0 && <span className="n-grey n-small" style={{ marginTop: 14 }}>{counted.filter(runGood).length} of the last {counted.length} runs went well{bot?.daily_spend_cap_credits ? `. ${who} may use ${bot.daily_spend_cap_credits} credits a day` : ""}</span>}
+      {counted.length > 0 && <span className="n-grey n-small" style={{ marginTop: 14 }}>{t("panelsB.wf.went", { good: counted.filter(runGood).length, total: counted.length })}{bot?.daily_spend_cap_credits ? `. ${t("panelsB.wf.cap", { who, credits: bot.daily_spend_cap_credits })}` : ""}</span>}
     </div>
   );
 }

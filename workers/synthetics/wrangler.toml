@@ -1,6 +1,6 @@
 name = "naelao-synthetics"
 main = "src/index.ts"
-compatibility_date = "2024-12-01"
+compatibility_date = "2026-09-29"
 compatibility_flags = ["nodejs_compat"]
 
 # B1 fix: this worker must never be reachable directly — naelao-router is the only public
@@ -21,10 +21,20 @@ ENVIRONMENT = "development"
 PLATFORM_API_URL = "https://api.naelao.com"
 
 [env.staging]
-vars = { ENVIRONMENT = "staging", PLATFORM_API_URL = "https://api.staging.naelao.com" }
+# The hosts staging really runs on (D19.M6). The router is reached over the ROUTER binding below, because a
+# same-account workers.dev fetch can fail with error 1042.
+vars = { ENVIRONMENT = "staging", PLATFORM_API_URL = "https://naelao-router-staging.crzzphillip.workers.dev", SHELL_URL = "https://naelao-shell-staging.pages.dev", SIGN_IN_PROBE = "true", SCHEDULER_PROBE = "true" }
 
 [env.staging.triggers]
-crons = []
+crons = ["*/5 * * * *"]
+
+[[env.staging.services]]
+binding = "ROUTER"
+service = "naelao-router-staging"
+
+[[env.staging.services]]
+binding = "AGENTS_WORKER"
+service = "naelao-agents-staging"
 
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"

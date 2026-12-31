@@ -1,5 +1,6 @@
 import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 import type { OwnerVoiceTicket } from "./voice-ticket.js";
+import { traced } from "@naelao/tracing";
 export interface VoiceTurnJournal {
   get<T>(key: string): Promise<T | undefined>;
   put<T>(key: string, value: T): Promise<unknown>;
@@ -38,9 +39,9 @@ export class DurableVoiceTurns {
             ) {
               const headers = new Headers(request.headers);
               headers.set("x-naelao-voice-followup", "1");
-              return worker.fetch(new Request(request, { headers }));
+              return traced(worker).fetch(new Request(request, { headers }));
             }
-            return worker.fetch(request);
+            return traced(worker).fetch(request);
           },
         } as Fetcher,
         this.secret,
@@ -144,7 +145,7 @@ export class DurableVoiceTurns {
         pending = { state: "dispatching", text, at: Date.now() };
         await this.journal.put("voice:pending", pending);
         if (this.spacesWorker) {
-          const saved = await this.spacesWorker.fetch(
+          const saved = await traced(this.spacesWorker).fetch(
             await upgradeInternalRequest(new Request(
               `http://spaces/spaces/${encodeURIComponent(ticket.spaceId)}/sessions/${encodeURIComponent(ticket.sessionId)}/messages`,
               {
@@ -162,7 +163,7 @@ export class DurableVoiceTurns {
           if (!saved.ok) throw new Error("voice_transcript_save_unconfirmed");
         }
         // Deliberately do not abort dispatch when the caller interrupts: it may have committed.
-        const launched = await this.worker.fetch(
+        const launched = await traced(this.worker).fetch(
           await upgradeInternalRequest(new Request(base + "/run", {
             method: "POST",
             headers: {
@@ -202,7 +203,7 @@ export class DurableVoiceTurns {
           pending_question?: unknown;
         };
         if (pending.approvalId) {
-          const response = await this.worker.fetch(
+          const response = await traced(this.worker).fetch(
             await upgradeInternalRequest(new Request(
               base.replace(/\/agent$/, "/approvals/") +
                 encodeURIComponent(pending.approvalId),
@@ -235,7 +236,7 @@ export class DurableVoiceTurns {
             return "The task is waiting for authorized input or its saved continuation. You can keep talking while it waits.";
           run = approval.resumed_run;
         } else {
-          const response = await this.worker.fetch(
+          const response = await traced(this.worker).fetch(
             await upgradeInternalRequest(new Request(base + "/runs/" + encodeURIComponent(pending.runId!), {
               headers,
               signal: signal

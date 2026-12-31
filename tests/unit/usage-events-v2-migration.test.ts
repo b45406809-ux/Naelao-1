@@ -11,7 +11,7 @@ const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as Execut
 describe("usage events v2 migration", () => {
   it("preserves legacy rows while adding scoped reconciliation dimensions and constraints", () => {
     const db = createFakeD1([
-      `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      `CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
       readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
@@ -31,7 +31,7 @@ describe("usage events v2 migration", () => {
 
   it("writes a project wallet event through the real route without duplicating subscription metering", async () => {
     const db = createFakeD1([
-      `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      `CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
       readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
@@ -63,7 +63,7 @@ describe("usage events v2 migration", () => {
 
   it("stores connector attempts with an opaque customer subject and leaves provider cost unassigned", async () => {
     const db = createFakeD1([
-      `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      `CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
       readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
@@ -96,7 +96,7 @@ describe("usage events v2 migration", () => {
 
   it("stores measured Knowledge R2 bytes as usage while leaving storage cost unpriced", async () => {
     const db = createFakeD1([
-      `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      `CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
       readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
@@ -126,7 +126,7 @@ describe("usage events v2 migration", () => {
 
   it("MS-48: persists priced_in_settlement and price_version in metadata_json (migration 0309) and leaves other rows unchanged", async () => {
     const db = createFakeD1([
-      `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      `CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
       readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
@@ -157,7 +157,7 @@ describe("usage events v2 migration", () => {
 
   it("MS-48: without migration 0309 a row with no metadata is still written exactly as before", async () => {
     const db = createFakeD1([
-      `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      `CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
       readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
@@ -179,7 +179,7 @@ describe("usage events v2 migration", () => {
 
   it("scopes caller-supplied idempotency keys to the verified tenant", async () => {
     const db = createFakeD1([
-      `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      `CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
       readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
@@ -207,7 +207,7 @@ describe("usage events v2 migration", () => {
 
   it("returns an admin-facing project usage summary scoped to its tenant, space, and project", async () => {
     const db = createFakeD1([
-      `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      `CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
       readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
@@ -248,7 +248,7 @@ describe("usage events v2 migration", () => {
 
   it("BYOK OpenRouter tokens are stored ledger-only (not_billable) and never reach subscription metering", async () => {
     const db = createFakeD1([
-      `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      `CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
       readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),

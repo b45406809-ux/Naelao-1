@@ -1,4 +1,5 @@
 import { readBoundedResponseJson, signInternalRequest } from "@naelao/http";
+import { traced } from "@naelao/tracing";
 
 export type WorkspaceCompatEntry = {
   path: string;
@@ -50,7 +51,7 @@ export async function readWorkspaceCompat(input: {
 }): Promise<WorkspaceCompatRead> {
   if (!input.enabled && !input.verificationOnly && !input.enforcePolicy) return { kind: "legacy" };
   if (!input.agentsWorker) return input.enabled || input.verificationOnly || input.enforcePolicy ? { kind: "error", response: Response.json({ error_code: "workspace_coordinator_unavailable" }, { status: 503 }) } : { kind: "legacy" };
-  const response = await input.agentsWorker.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/compat-read", {
+  const response = await traced(input.agentsWorker).fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/compat-read", {
     method: "POST",
     headers: {
       "content-type": "application/json",

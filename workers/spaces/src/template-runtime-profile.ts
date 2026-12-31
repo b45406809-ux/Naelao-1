@@ -6,6 +6,7 @@
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { admitTemplateRuntimeSize, isExecutionProfileName, EXECUTION_PROFILE_NAMES, executionProfileCreditsPerHour, minimumPlanForExecutionProfile, type ExecutionProfileName } from "@naelao/entitlements";
 import { validateTemplateProjectRuntime, type SpaceBlueprint, type TemplateProjectRuntime } from "@naelao/agent-sdk";
+import { traced } from "@naelao/tracing";
 
 export interface TemplateRuntimeEnv {
   PLATFORM_SECRET: string;
@@ -21,7 +22,7 @@ export interface ApprovedImageProfile { id: string; capabilities: string[]; mini
 export async function loadApprovedImageProfiles(env: TemplateRuntimeEnv): Promise<ApprovedImageProfile[] | null> {
   if (!env.AGENTS_WORKER) return null;
   try {
-    const response = await env.AGENTS_WORKER.fetch(new Request("http://agents-worker/container-images"));
+    const response = await traced(env.AGENTS_WORKER).fetch(new Request("http://agents-worker/container-images"));
     if (!response.ok) return null;
     const body = await response.json<{ project_runtime_profiles?: unknown }>();
     if (!Array.isArray(body.project_runtime_profiles) || body.project_runtime_profiles.length > 100) return null;
@@ -111,7 +112,7 @@ export async function applyTemplateRuntimeProfiles(env: TemplateRuntimeEnv, call
     const result = { project_id: selection.projectId, project_label: selection.label, image_profile: selection.imageProfile, size_profile: selection.sizeProfile };
     if (!env.AGENTS_WORKER) { results.push({ ...result, status: "retry_required", error_code: "runtime_profile_unavailable" }); continue; }
     try {
-      const response = await env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(`http://agents/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(selection.projectId)}/main-runtime-profile`, {
+      const response = await traced(env.AGENTS_WORKER).fetch(await signInternalRequest(new Request(`http://agents/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(selection.projectId)}/main-runtime-profile`, {
         method: "PUT",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": caller.tenantId, "x-naelao-user-id": caller.userId, "x-naelao-role": caller.role,
           "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, caller.tenantId) },
