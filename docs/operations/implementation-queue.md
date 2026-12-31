@@ -32,6 +32,13 @@ and an approval each. A shell command now gets the whole answer; what it prints 
 On the session branch with the repeated-click fix, not on staging. Next: deploy after the wave 6 slot, rerun the 100
 searches and the table task once.
 
+**Token use, 2026-12-31 (de89f51 on staging).** Table task: one refused run (the write guard denied the delegate that
+said to click Delete twice, and the bot asked the owner; nothing clicked), then a pass with one click on Charlie's row,
+96,185 tokens, 112 s. 100 searches, two runs: the helper wrote its own loops and did not use `params_list`, so each ran
+about 10 minutes or more in chunks of 10. The first finished 100 of 100; the second did not finish and was stopped.
+Next: make the batched call take without relying on tips, for example by saying so in the shell's output when one
+command or run repeats the same lookup more than a few times.
+
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 **Canvas refresh, 2026-12-31** (owner: canvas tabs only updated after a page reload). Every `useLoad` under a canvas
