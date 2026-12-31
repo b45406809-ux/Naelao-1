@@ -23,10 +23,6 @@
       "sha256": "0e238e8f55a8ad6903fad01ddd06e3e8ffb2a007c65687b7f410cc7d0cf90bfa"
     },
     {
-      "path": "workers/assistant/wrangler.toml",
-      "sha256": "a2da655558997798a928611f57df13a8b7c1a6e59ee5d7d0401b1e66f417b0ee"
-    },
-    {
       "path": "workers/auth/wrangler.toml",
       "sha256": "7c80759fee3bef57b1eb5ef00d81334ab84ee454c059246d72d2b05c6417853e"
     },
@@ -41,10 +37,6 @@
     {
       "path": "workers/connector-gumroad/wrangler.toml",
       "sha256": "3636584a621f805ddc51d9e36b2fff77ca9b42332cfd281b947422006cc4bff7"
-    },
-    {
-      "path": "workers/connector-whop/wrangler.toml",
-      "sha256": "e7f046969b364ec9b8b092523084bec289031794cba91450a5233744675bdf73"
     },
     {
       "path": "workers/credentials/wrangler.toml",
@@ -125,7 +117,6 @@
               "workers/agents/wrangler.toml",
               "workers/analytics/wrangler.toml",
               "workers/artifact/wrangler.toml",
-              "workers/assistant/wrangler.toml",
               "workers/auth/wrangler.toml",
               "workers/billing/wrangler.toml",
               "workers/browser/wrangler.toml",
@@ -156,7 +147,6 @@
               "workers/agents/wrangler.toml",
               "workers/analytics/wrangler.toml",
               "workers/artifact/wrangler.toml",
-              "workers/assistant/wrangler.toml",
               "workers/auth/wrangler.toml",
               "workers/billing/wrangler.toml",
               "workers/browser/wrangler.toml",
@@ -418,7 +408,6 @@
               "workers/billing/wrangler.toml",
               "workers/browser/wrangler.toml",
               "workers/connector-gumroad/wrangler.toml",
-              "workers/connector-whop/wrangler.toml",
               "workers/credentials/wrangler.toml",
               "workers/email/wrangler.toml",
               "workers/eval/wrangler.toml",
@@ -916,7 +905,6 @@
               "workers/billing/wrangler.toml",
               "workers/browser/wrangler.toml",
               "workers/connector-gumroad/wrangler.toml",
-              "workers/connector-whop/wrangler.toml",
               "workers/credentials/wrangler.toml",
               "workers/email/wrangler.toml",
               "workers/eval/wrangler.toml",
@@ -2416,22 +2404,8 @@
       "kind": "vectorize",
       "binding": "PLATFORM_DOCS_INDEX",
       "environments": {
-        "staging": [
-          {
-            "id_or_name": "naelao-platform-docs-staging",
-            "workers": [
-              "workers/assistant/wrangler.toml"
-            ]
-          }
-        ],
-        "production": [
-          {
-            "id_or_name": "naelao-platform-docs-production",
-            "workers": [
-              "workers/assistant/wrangler.toml"
-            ]
-          }
-        ]
+        "staging": [],
+        "production": []
       }
     },
     {
@@ -3114,62 +3088,6 @@
       "provider_callbacks_verified": false
     },
     {
-      "worker": "naelao-assistant",
-      "environment": "production",
-      "worker_target": "naelao-assistant-production",
-      "source": "workers/assistant/wrangler.toml",
-      "routes": [],
-      "variable_names": [
-        "ENVIRONMENT",
-        "LLM_GATEWAY_URL"
-      ],
-      "endpoint_variables": [
-        {
-          "name": "LLM_GATEWAY_URL",
-          "hostnames": [
-            "llm.naelao.com"
-          ]
-        }
-      ],
-      "jurisdiction": null,
-      "d1_jurisdictions": [
-        {
-          "binding": "PLATFORM_DB",
-          "jurisdiction": null
-        }
-      ],
-      "external_secret_values_included": false,
-      "provider_callbacks_verified": false
-    },
-    {
-      "worker": "naelao-assistant",
-      "environment": "staging",
-      "worker_target": "naelao-assistant-staging",
-      "source": "workers/assistant/wrangler.toml",
-      "routes": [],
-      "variable_names": [
-        "ENVIRONMENT",
-        "LLM_GATEWAY_URL"
-      ],
-      "endpoint_variables": [
-        {
-          "name": "LLM_GATEWAY_URL",
-          "hostnames": [
-            "llm.naelao.com"
-          ]
-        }
-      ],
-      "jurisdiction": null,
-      "d1_jurisdictions": [
-        {
-          "binding": "PLATFORM_DB",
-          "jurisdiction": null
-        }
-      ],
-      "external_secret_values_included": false,
-      "provider_callbacks_verified": false
-    },
-    {
       "worker": "naelao-auth",
       "environment": "production",
       "worker_target": "naelao-auth-production",
@@ -3350,39 +3268,6 @@
       "environment": "staging",
       "worker_target": "naelao-connector-gumroad-staging",
       "source": "workers/connector-gumroad/wrangler.toml",
-      "routes": [],
-      "variable_names": [
-        "ENVIRONMENT",
-        "INTERNAL_RECEIVER",
-        "INTERNAL_TOKEN_REPLAY",
-        "INTERNAL_TOKEN_V1"
-      ],
-      "endpoint_variables": [],
-      "jurisdiction": null,
-      "d1_jurisdictions": [],
-      "external_secret_values_included": false,
-      "provider_callbacks_verified": false
-    },
-    {
-      "worker": "naelao-connector-whop",
-      "environment": "production",
-      "worker_target": "naelao-connector-whop-production",
-      "source": "workers/connector-whop/wrangler.toml",
-      "routes": [],
-      "variable_names": [
-        "ENVIRONMENT"
-      ],
-      "endpoint_variables": [],
-      "jurisdiction": null,
-      "d1_jurisdictions": [],
-      "external_secret_values_included": false,
-      "provider_callbacks_verified": false
-    },
-    {
-      "worker": "naelao-connector-whop",
-      "environment": "staging",
-      "worker_target": "naelao-connector-whop-staging",
-      "source": "workers/connector-whop/wrangler.toml",
       "routes": [],
       "variable_names": [
         "ENVIRONMENT",

@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 495,
+    "rows": 481,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -187,13 +187,6 @@
     {"worker":"artifact","scope":"top-level","kind":"var","name":"QA_SEED_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"artifact","scope":"top-level","kind":"var","name":"UNIFIED_WORKSPACE_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"artifact","scope":"top-level","kind":"var","name":"WORKSPACE_DUAL_READ_ENABLED","class":"public","flag":true,"value":"false"},
-    {"worker":"assistant","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":false,"source":"Env interface (heuristic): workers/assistant/src/index.ts:14"},
-    {"worker":"assistant","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
-    {"worker":"assistant","scope":"production","kind":"var","name":"LLM_GATEWAY_URL","class":"url","value":"https://llm.naelao.com"},
-    {"worker":"assistant","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
-    {"worker":"assistant","scope":"staging","kind":"var","name":"LLM_GATEWAY_URL","class":"url","value":"https://llm.naelao.com"},
-    {"worker":"assistant","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
-    {"worker":"assistant","scope":"top-level","kind":"var","name":"LLM_GATEWAY_URL","class":"url","value":"http://localhost:8788"},
     {"worker":"auth","scope":"production","kind":"var","name":"BUILDER_DASHBOARD_URL","class":"url","value":"https://dash.naelao.com"},
     {"worker":"auth","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
     {"worker":"auth","scope":"production","kind":"var","name":"JWT_EXPIRY_SECONDS","class":"public","value":"3600"},
@@ -246,13 +239,6 @@
     {"worker":"connector-gumroad","scope":"staging","kind":"var","name":"INTERNAL_TOKEN_REPLAY","class":"public","value":"log"},
     {"worker":"connector-gumroad","scope":"staging","kind":"var","name":"INTERNAL_TOKEN_V1","class":"public","value":"reject"},
     {"worker":"connector-gumroad","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
-    {"worker":"connector-whop","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":false,"source":"Env interface (heuristic): workers/connector-whop/src/index.ts:26"},
-    {"worker":"connector-whop","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
-    {"worker":"connector-whop","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
-    {"worker":"connector-whop","scope":"staging","kind":"var","name":"INTERNAL_RECEIVER","class":"public","value":"connector-whop"},
-    {"worker":"connector-whop","scope":"staging","kind":"var","name":"INTERNAL_TOKEN_REPLAY","class":"public","value":"log"},
-    {"worker":"connector-whop","scope":"staging","kind":"var","name":"INTERNAL_TOKEN_V1","class":"public","value":"reject"},
-    {"worker":"connector-whop","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
     {"worker":"credentials","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
     {"worker":"credentials","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
     {"worker":"credentials","scope":"staging","kind":"var","name":"INTERNAL_RECEIVER","class":"public","value":"credentials"},

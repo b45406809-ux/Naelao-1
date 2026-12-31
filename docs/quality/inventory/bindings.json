@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 657,
+    "rows": 650,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -392,12 +392,6 @@
     {"worker":"artifact","scope":"top-level","kind":"r2","binding":"ARTIFACT_BUCKET","target":"naelao-artifacts"},
     {"worker":"artifact","scope":"top-level","kind":"r2","binding":"REPOSITORY_OBJECTS","target":"naelao-repository-objects"},
     {"worker":"artifact","scope":"top-level","kind":"r2","binding":"WORKSPACE_R2","target":"naelao-agent-scripts"},
-    {"worker":"assistant","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
-    {"worker":"assistant","scope":"production","kind":"vectorize","binding":"PLATFORM_DOCS_INDEX","target":"naelao-platform-docs-production"},
-    {"worker":"assistant","scope":"staging","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-staging","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
-    {"worker":"assistant","scope":"staging","kind":"vectorize","binding":"PLATFORM_DOCS_INDEX","target":"naelao-platform-docs-staging"},
-    {"worker":"assistant","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
-    {"worker":"assistant","scope":"top-level","kind":"vectorize","binding":"PLATFORM_DOCS_INDEX","target":"naelao-platform-docs"},
     {"worker":"auth","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
     {"worker":"auth","scope":"production","kind":"service","binding":"AGENTPORT_WORKER","target":"agentport-api-production"},
     {"worker":"auth","scope":"production","kind":"service","binding":"NOTIFICATIONS_WORKER","target":"naelao-notifications-production"},
@@ -460,7 +454,6 @@
     {"worker":"browser","scope":"top-level","kind":"r2","binding":"BROWSER_ARTIFACTS","target":"naelao-browser-artifacts"},
     {"worker":"browser","scope":"top-level","kind":"service","binding":"SPACES_WORKER","target":"naelao-spaces"},
     {"worker":"connector-gumroad","scope":"staging","kind":"durable_object","binding":"INTERNAL_NONCES","target":"NonceStoreDO","detail":{"script_name":"naelao-analytics-staging"}},
-    {"worker":"connector-whop","scope":"staging","kind":"durable_object","binding":"INTERNAL_NONCES","target":"NonceStoreDO","detail":{"script_name":"naelao-analytics-staging"}},
     {"worker":"credentials","scope":"production","kind":"analytics_engine","binding":"ANALYTICS","target":"naelao_events"},
     {"worker":"credentials","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
     {"worker":"credentials","scope":"production","kind":"service","binding":"SPACES_WORKER","target":"naelao-spaces-production"},
