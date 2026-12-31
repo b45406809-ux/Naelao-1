@@ -164,6 +164,13 @@ Space-wide board with permissions, and several connected accounts per app. It wi
 says a Space has one Space bot. It adds no leaf to the wave counts; only its privacy fix (P28.13) is
 ordered to be built now.
 
+#### Private data and ways out (owner direction 2026-12-31)
+
+Part 29 records the rule that private data, text an outsider can write and a way out must not combine
+without a check, three fixes ordered now, and the gaps that stay open. It applies to every Bot, shared
+Spaces (Part 28) and extensions. It adds no leaf to the wave counts and authorizes no deploy or flag.
+Ordinary reading and searching stays free of approvals.
+
 #### Browser approval and delegated-worker resume (owner direction 2026-12-20)
 
 A delegated browser worker that needs a person's approval must put that approval where the person
@@ -11798,3 +11805,76 @@ then P28.03 to P28.08; then P28.09, P28.10, P28.15 and P28.16.
   chat, two bots claim one task, one person leaves.
 - *Metrics:* private items or personal accounts reached by another person (must be 0), duplicate
   outward actions (must be 0).
+
+## Part 29 — Keeping private data in: outside text and ways out
+
+**Owner direction · 2026-12-31 · ordered, not yet checked on staging.** The owner asked for this
+protection to be in the spec. It adds no leaf to the wave counts, does not change the Part 12 wave
+order and authorizes no deploy, flag, spend or outward message. No item below is done until it has
+been checked on staging.
+
+### 29.1 The rule
+
+A leak needs three things in one run: **private data** (connected apps, files, memory, the Space
+board), **outside text** (anything someone else can write, such as email, web pages, app results,
+website chat, incoming messages and shared extensions) and a **way out** (anything that sends bytes to
+an address or person the owner did not choose). Where all three can meet, a check enforced by code must
+stand between them. A prompt, or a model that judges text, is not that check.
+
+Ordinary reading and searching stays free of approvals. A fix narrows where data can go, not what a
+Bot may read.
+
+### 29.2 Fixes ordered now
+
+**P29.01 — Outside pictures do not load by themselves.** Everywhere Naelao shows text a Bot wrote
+(chat, canvas, website chat, previews, shared pages, notification email and channel messages), no
+picture or link preview is fetched from an outside address without a person's tap. The placeholder
+names the site. Pictures from Naelao's own storage, uploads and generated images load as before.
+Accept: showing such a reply makes no request to the outside host on any of those surfaces.
+
+**P29.02 — Addresses a Bot made up.** Once a run has read outside text, a web address the Bot put
+together itself asks before it is opened, by browser, page fetch or shell alike. An address a person
+typed, or one that came back unchanged from a search or a page, stays free unless it carries private
+data. A site's front page with nothing else in the address stays free. With nobody watching, the
+address is refused and the Bot says so. Helpers inherit the rule, and a parent's own text does not
+make an address trusted. Accept: each of the three routes asks in a watched run and refuses in an
+unwatched one; 20 searches of a connected mailbox and an ordinary web research task ask nothing.
+
+**P29.03 — "Never ask" is not for strangers.** A run started by a stranger's email or message, or by
+a connected app's event, and any helper it starts, waits for a person before sending, paying, changing
+or deleting, even in a Space set to never ask. Accept: in a never-ask Space such a run parks a send;
+the owner's own chat does not change.
+
+### 29.3 Shared Spaces and extensions
+
+**P29.04 — Part 28.** The rule holds for each person's Space bot. Text from another person or another
+person's bot, including Space board items, is outside text. A shared chat, assigned work and the lead
+bot's announcements give no way out that the reader's own run would not have. Accept: an address built
+after reading another person's board item asks or is refused.
+
+**P29.05 — Extensions.** An extension's pages, workers and workflows reach only hosts its installed
+manifest declares and its installer approved; what it returns to a Bot is outside text; its own
+screens follow P29.01. Accept: a call to an undeclared host is refused.
+
+### 29.4 Still open
+
+To be closed or accepted by the owner, one by one:
+
+1. Commands that run in a container, on a rented computer or on a person's own computer have their own
+   network and are not covered by P29.02.
+2. Browser actions on a page already open (typing, clicking, submitting) can send what the Bot types.
+3. Workflow steps, extension code and voice calls that reach out on their own.
+4. Connected-app actions marked read-only that take a web address or free text.
+5. Outside text saved earlier in memory, files or chat history is not remembered as outside later.
+6. Apps a Bot builds and shows in a live preview can make their own requests.
+7. A choice between ready-made links can still signal a little.
+8. Web search words go to the search provider.
+
+### 29.5 Tests
+
+- T0: the tests for P29.01 to P29.03 stay in the repository and run in CI; none may be removed or
+  relaxed to make a change pass.
+- T0: a new tool, channel or screen that can send data out, or show Bot text, adds its case.
+- T2 (staging, made-up data, never a real person's account): each Accept above.
+- *Metrics:* private data sent to an address nobody chose (must be 0); approvals asked for ordinary
+  reading and searching (must be 0).
