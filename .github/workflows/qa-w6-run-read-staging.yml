@@ -24,7 +24,8 @@ jobs:
         run: |
           set -euo pipefail
           q() { npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --config workers/agents/wrangler.toml --env staging --remote --command "$1"; }
-          since="julianday('2026-12-31T13:30:00Z')"
-          q "SELECT substr(space_id,1,8) AS space, event_type, COUNT(*) AS n, SUM(quantity) AS qty, MIN(recorded_at) AS first, MAX(recorded_at) AS last FROM usage_events WHERE julianday(recorded_at) > $since AND substr(space_id,1,8) = '441d7326' GROUP BY space_id, event_type ORDER BY first LIMIT 60"
-          q "SELECT COUNT(*) AS timeline_rows, MAX(started_at) AS newest FROM run_timeline_steps"
-          q "SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE '%usage%' OR name LIKE '%llm%') LIMIT 30"
+          q "SELECT substr(recorded_at,12,5) AS minute, event_type, COUNT(*) AS n, SUM(quantity) AS qty FROM usage_events WHERE substr(space_id,1,8)='441d7326' AND julianday(recorded_at) > julianday('2026-12-31T13:50:00Z') GROUP BY 1,2 ORDER BY 1"
+          q "SELECT substr(run_id,1,8) AS run, status, COUNT(*) AS n, MIN(created_at) AS first, MAX(updated_at) AS last FROM llm_token_reservations WHERE substr(space_id,1,8)='441d7326' AND julianday(created_at) > julianday('2026-12-31T13:50:00Z') GROUP BY 1,2 ORDER BY 4"
+          q "SELECT substr(run_id,1,8) AS run, status, COUNT(*) AS n, MIN(created_at) AS first, MAX(updated_at) AS last FROM decision_call_reservations WHERE substr(space_id,1,8)='441d7326' AND julianday(created_at) > julianday('2026-12-31T13:50:00Z') GROUP BY 1,2 ORDER BY 4"
+          q "SELECT connector_provider, enabled, COUNT(*) AS n, SUM(lower(name) LIKE '%gmail%') AS gmail FROM mcp_servers WHERE substr(space_id,1,8)='441d7326' GROUP BY 1,2"
+          q "SELECT event_type, action, COUNT(*) AS n, MAX(created_at) AS last FROM audit_log WHERE julianday(created_at) > julianday('2026-12-31T13:50:00Z') AND tenant_id IN (SELECT tenant_id FROM spaces WHERE substr(id,1,8)='441d7326') GROUP BY 1,2 ORDER BY 4 LIMIT 30"
