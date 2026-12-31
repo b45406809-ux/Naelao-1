@@ -1,0 +1,35 @@
+name: W6 B8 support benchmark (one-off, session branch only)
+
+# The OpenRouter key lives in Actions secrets, not in the session that runs the W6 live checks. Delete after the run.
+on:
+  push:
+    branches: [claude/project-thread-hmb6kf]
+    paths: [.github/workflows/w6-b8-once.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  b8:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch the ticket set
+        run: curl -fsSL -o "$RUNNER_TEMP/tickets.csv" https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset/resolve/main/Bitext_Sample_Customer_Support_Training_Dataset_27K_responses-v11.csv
+      - name: Run B8 (about $0.03)
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: node scripts/qa/support-resolution-bench.mjs "$RUNNER_TEMP/tickets.csv" "$RUNNER_TEMP/b8"
+      - name: Save the results on this branch
+        run: |
+          cp "$RUNNER_TEMP/b8/b8-spot-check.md" docs/quality/d12-b8-spot-check.md
+          mkdir -p docs/quality/evidence && cp "$RUNNER_TEMP/b8/b8.json" docs/quality/evidence/w6-b8-2026-12-31.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/quality/d12-b8-spot-check.md docs/quality/evidence/w6-b8-2026-12-31.json
+          git commit -m "docs: B8 rerun results and spot-check rows"
+          git push
