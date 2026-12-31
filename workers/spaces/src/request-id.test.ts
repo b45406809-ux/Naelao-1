@@ -10,7 +10,9 @@ describe("spaces error bodies carry request_id (NQA07)", () => {
     const body = await response.json() as { request_id?: string };
     expect(body.request_id).toBe("spaces-req-1");
     expect(response.headers.get("x-request-id")).toBe("spaces-req-1");
-    expect(log).toHaveBeenCalledWith(expect.objectContaining({ event: "unhandled_error", request_id: "spaces-req-1", code: "internal_error" }));
+    // @naelao/logger writes each record as one JSON line.
+    const records = log.mock.calls.map(([line]) => typeof line === "string" ? JSON.parse(line) : line);
+    expect(records).toContainEqual(expect.objectContaining({ event: "unhandled_error", request_id: "spaces-req-1", code: "internal_error" }));
     log.mockRestore();
   });
 
