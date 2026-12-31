@@ -537,7 +537,8 @@ async function runBash(
       resolve: async (words, stdin, execution) => {
         if (execution.signal.aborted) throw new Error("shell_cancelled");
         const dispatch = interceptPlatformWords(words);
-        if (dispatch?.operation === "lsp.command") return await runLspCommand(dispatch.params.argv as string[], ctx);
+        // Indexing sends workspace files to the project's code service, so a held script does not get it.
+        if (dispatch?.operation === "lsp.command" && !readsOnly) return await runLspCommand(dispatch.params.argv as string[], ctx);
         const registered = ctx.commands?.get(words[0] ?? "");
         if (readsOnly && !APP_LISTINGS.includes(dispatch?.operation ?? "")
           && !(dispatch?.operation === "mcp.call" && await isReadOnlyAppCall(ctx.env, dispatch.params))) throw refused();
@@ -576,7 +577,7 @@ async function runBash(
       result = await executeJustBash(command, fileCallbacks, {
         ...shellOptions,
         cwd: shellCwd,
-        ...(shellRunState ? { onState: state => {
+        ...(shellRunState && !readsOnly ? { onState: state => {
           shellRunState.cwd = resolveTierOneShellCwd(state.cwd, shellCwd, ctx.env.workspaceFileScope);
           shellRunState.environment = boundedTierOneEnvironment(state.environment);
         } } : {}),
