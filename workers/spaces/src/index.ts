@@ -102,7 +102,9 @@ import { eraseWebsiteConnections } from "./website-connection-erasure.js";
 import { eraseProductUsersForSpace } from "./product-user-erasure.js";
 import { eraseSpaceDomainProviders } from "./space-domain-erasure.js";
 import { cancelPendingErasure, createPendingErasureRequest, dispatchPendingErasureOutbox } from "./erasure-request-state.js";
-import { previewBlueprintActivation } from "./blueprint-activation.js";
+import { activateBlueprintStarter, previewBlueprintActivation, recordFirstSuccess } from "./blueprint-activation.js";
+import { registerSpaceAuditRoutes } from "./routes/audit.js";
+import { registerImportRoutes } from "./routes/imports.js";
 import { loadTemplateCostEstimate, selectedTemplateListingId, validateTemplateExpectedUsage } from "./template-cost-estimate.js";
 import { assertExecutionPlanResources, EntitlementsChecker, getExecutionLimits, isPlanTierAtLeast } from "@naelao/entitlements";
 import { findUnsafeProjectExtensionUpgrade } from "./extension-upgrade-guard.js";
@@ -611,6 +613,9 @@ registerDeskDropRoutes(app, {
   },
 });
 registerGraduationRoutes(app);
+registerImportRoutes(app, spaceDoStub);
+registerSpaceAuditRoutes(app, async (c, spaceId, tenantId, eventType) =>
+  forwardToSpaceDO(await spaceDoStub(c.env, spaceId, tenantId), `/agent-activity?event_type=${eventType}&limit=200`, "GET"));
 registerWebsiteConnectionRoutes(app);
 registerAssistantChannelRoutes(app);
 registerAssistantVoiceRoutes(app);
@@ -2153,6 +2158,7 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
       if (!seeded.ok) console.warn(JSON.stringify({ event: "template_seed_fact_failed", spaceId, projectId, status: seeded.status }));
     }
   }
+  await activateBlueprintStarter(c.env.PLATFORM_DB, { spaceId, tenantId, userId: identity.userId, blueprint, projectIds: activation.projectIds ?? [] });
   if (hasRuntimeRequirements) {
     const projectIds = activation.projectIds ?? [];
     for (const [index, project] of blueprint.projects.entries()) {
@@ -3021,6 +3027,14 @@ async function installReviewedSpaceExtension(env: Env, tenantId: string, spaceId
   return installedRoot.ok ? { ok: true, installationId: installedRoot.installationId, dependencyInstallations }
     : { ok: false, error: installedRoot.error, dependencyInstallations };
 }
+
+app.use("/spaces/:spaceId/first-success", requireSpaceMembership({ POST: "member" }));
+app.post("/spaces/:spaceId/first-success", async (c) => {
+  const spaceId = c.req.param("spaceId");
+  const owned = await loadOwnedSpace(c, spaceId);
+  if (!owned.ok) return c.json({ error_code: owned.error_code, message: owned.message }, owned.status);
+  return c.json(await recordFirstSuccess(c.env.PLATFORM_DB, { spaceId, tenantId: owned.tenantId }));
+});
 
 app.use("/spaces/:spaceId/shared-extensions/:extensionId/install", requireInternalHmac(c => c.env.PLATFORM_SECRET ?? ""));
 app.use("/spaces/:spaceId/shared-extensions/:extensionId/install", requireSpaceMembership({ POST: "admin" }));

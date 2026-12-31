@@ -9,6 +9,7 @@ import { humanAction } from "../chat/human-action";
 import { useDictation } from "../chat/voice";
 import { Icon } from "../icons";
 import { IconButton, useDismiss, useFeedback, useIsPhone } from "../kit";
+import { Starters } from "../panels/work/setup";
 import { ConfirmEmail } from "./NoSpace";
 import { opening, sessionName, threadPath } from "./Session";
 import { useShell } from "./ShellData";
@@ -47,6 +48,7 @@ export function NewSession() {
         {clock && <span className="n-pill plain"><Icon name="clock" size={13} />{clock.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })} · {clock.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>}
         <span className="n-pill plain"><i style={{ background: working ? "#3DAE6A" : "var(--faint)" }} />{working === 0 ? "No bots working" : working === 1 ? "1 bot working" : `${working} bots working`}</span></div>
       <ConfirmEmail className="n-new-verify" />
+      {bots.length === 0 && <Starters />}
       <h1>{hello}, {firstName}</h1>
       <p className="n-new-sub">{approvals.length ? `${approvals.length} ${approvals.length === 1 ? "thing needs" : "things need"} you.` : bots.length ? "Nothing needs you right now. What's next?" : "Say what you need. A bot can start on it right away."}</p>
       <form className="n-new-ask home-view" onSubmit={(event) => { event.preventDefault(); start(); }}>

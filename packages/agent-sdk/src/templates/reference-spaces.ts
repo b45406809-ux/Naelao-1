@@ -41,10 +41,16 @@ export const PERSONAL_ASSISTANT_SPACE_TEMPLATE: SpaceBlueprint = {
           content:
             "# Personal workspace\n\nKeep private information scoped to its owner. Record outcomes and resumable blockers. Connections and credentials are provided through host-managed setup, never embedded in files.\n",
         },
+        {
+          path: "sample/week.md",
+          content:
+            "# Sample week (made-up data, replace with your own)\n\n- Mon 09:00 Dentist, 30 minutes\n- Tue: send the quarterly expenses to Sam (not started)\n- Wed 14:00 Call with Priya about the lease\n- Fri: renew the car insurance, due this day\n- Waiting on: Alex to confirm the dinner on Saturday\n",
+        },
       ],
       configuration: {
         presentation_profile: "guided",
         reference_template: true,
+        firstTask: "Read sample/week.md and tell me the three things I should do first, and why.",
       },
       roles: [],
       capabilities: [],

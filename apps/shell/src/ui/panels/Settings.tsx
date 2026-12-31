@@ -10,6 +10,7 @@ import { Button, Failed, Input, Loading, More, Note, PanelHead, Pill, Row, Rows,
 import { Icon } from "../icons";
 import { useShell } from "../shell/ShellData";
 import { useThemeMode } from "../theme";
+import ImportChats from "./ImportChats";
 import { MyData } from "./people/MyData";
 import { OwnKeys } from "./people/OwnKeys";
 import { Problem, SpaceFace, errorText, statusOf, useAct, type Scope } from "./people/parts";
@@ -43,7 +44,7 @@ export default function Settings({ spaceId, session, small, rest }: PanelProps) 
       <div key={spaceId} className="n-stack" style={{ marginTop: 14 }}>
         {tab === "alerts" ? <Alerts {...scope} /> : tab === "ai" ? <Ai {...scope} edit={edit} />
           : tab === "safety" ? <><SpaceRules {...scope} /><More title="Limits for a day and a month"><Limits {...scope} canEdit={edit} /></More><Rows><Row title="Waiting for your yes" sub="Emails, payments and pages your bots asked about" onOpen={() => go("approvals")}><Icon name="chevronRight" size={16} /></Row><Row title="Rules for one bot" onOpen={() => go("rules")}><Icon name="chevronRight" size={16} /></Row></Rows></>
-            : tab === "data" ? <Data {...scope} edit={edit} /> : <You {...scope} />}
+            : tab === "data" ? <><Data {...scope} edit={edit} />{spaceId && <More title="Import from ChatGPT or Claude"><ImportChats {...scope} /></More>}</> : <You {...scope} />}
       </div>
     </>
   );

@@ -20,6 +20,7 @@ import { useAct, useRights } from "./bots/parts";
 import { Later } from "./machines/shared";
 import { skillName } from "./bots/logic";
 import { Face, SoftLine, SoftLines } from "./work/parts";
+import { Starters } from "./work/setup";
 import { cap, shortDate } from "./work/format";
 
 type Tab = "you" | "bots" | "addons" | "workflows" | "skills" | "spaces";
@@ -97,6 +98,7 @@ export default function Discover({ spaceId, session, small, rest }: PanelProps) 
       const mine = bots.filter((bot) => found(q, bot.name, bot.description));
       return <>
         <div className="n-line"><Button tone="dark" onClick={() => go("agents/new")}>Hire a bot</Button><Button tone="line" onClick={() => openPanel("skills")}>See helpers and skills</Button></div>
+        {!q && <Starters more />}
         {mine.length ? <Rows label="Your bots">{mine.map((bot) => <Row key={bot.id} lead={<Face bot={bot} />} title={bot.name} sub={bot.description ?? undefined} onOpen={() => go(`bots/${bot.id}`)} />)}</Rows> : none("No bots yet", "A bot takes one job off your hands and keeps its own chats, files and memory.")}
       </>;
     }
