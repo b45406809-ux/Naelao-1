@@ -24,18 +24,33 @@ jobs:
           import json, os, re, collections, datetime, urllib.request
           url = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CF_ACCOUNT']}/workers/observability/telemetry/query"
           phrase = re.compile(r"reasoner gateway (?:network )?error(?: \d{3})?|gateway network error|network error|timed out|model_[a-z_]+|provider_[a-z_]+|status[\"': ]+5\d\d|Key limit|exceededMemory|exceededCpu|Durable Object reset|code was updated|overloaded", re.I)
-          for needle in ["reasoner gateway", "network error", "timed out", "model_", "reset because its code was updated", "exceeded"]:
-              body = {"queryId": "model-errors", "timeframe": {"from": 1798728900000, "to": 1798730400000}, "view": "events", "limit": 2000, "dry": True,
-                      "parameters": {"datasets": ["cloudflare-workers"], "filters": [], "needle": {"value": needle, "isRegex": False}}}
+          def ask(start, end):
+              body = {"queryId": "model-errors", "timeframe": {"from": start, "to": end}, "view": "events", "limit": 2000, "dry": True,
+                      "parameters": {"datasets": ["cloudflare-workers"], "filters": []}}
               request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"authorization": "Bearer " + os.environ["CF_TOKEN"], "content-type": "application/json"})
-              found = (json.load(urllib.request.urlopen(request, timeout=60))["result"].get("events") or {}).get("events") or []
-              seen = collections.Counter()
-              for event in found:
-                  at = datetime.datetime.fromtimestamp(event.get("timestamp", 0) / 1000, datetime.UTC).strftime("%H:%M:%S")
-                  meta = event.get("$workers") or {}
-                  for hit in set(phrase.findall(json.dumps(event))):
-                      seen[(at[:5], str(meta.get("scriptName", "")), str(meta.get("outcome", "")), hit.lower())] += 1
-              print("==", needle, len(found))
-              for key, count in sorted(seen.items())[:80]: print(*key, count)
+              return (json.load(urllib.request.urlopen(request, timeout=60))["result"].get("events") or {}).get("events") or []
+          code = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,59}$")
+          seen = collections.Counter()
+          total = 0
+          # 15:11 to 15:15 in 20-second windows, so no window is cut at the row limit.
+          for at in range(1798729860000, 1798730100000, 20000):
+              for event in ask(at, at + 20000):
+                  total += 1
+                  source = event.get("source")
+                  if isinstance(source, str):
+                      try: source = json.loads(source)
+                      except ValueError: source = {}
+                  source = source if isinstance(source, dict) else {}
+                  meta, worker = event.get("$metadata") or {}, event.get("$workers") or {}
+                  level, outcome = str(meta.get("level") or source.get("level") or ""), str(worker.get("outcome") or "")
+                  name = str(source.get("event") or "")
+                  hits = sorted({hit.lower() for hit in phrase.findall(json.dumps(event))})
+                  status = ((worker.get("event") or {}).get("response") or {}).get("status")
+                  if level in ("error", "warn") or outcome not in ("", "ok") or hits or (isinstance(status, int) and status >= 500):
+                      stamp = datetime.datetime.fromtimestamp(event.get("timestamp", 0) / 1000, datetime.UTC).strftime("%H:%M")
+                      error = str(source.get("error_code") or source.get("code") or "")
+                      seen[(stamp, str(worker.get("scriptName", "")), level, outcome, str(status or ""), name if code.match(name) else "", error if code.match(error) else "", ",".join(hits))] += 1
+          print("== events", total)
+          for key, count in sorted(seen.items())[:100]: print(" | ".join(key), count)
           PY
           python3 -I /tmp/read.py
