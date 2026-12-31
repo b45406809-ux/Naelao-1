@@ -7,6 +7,13 @@ import { traced } from "@naelao/tracing";
 
 interface PrivateRunEnv { SPACES_WORKER?: { fetch(request: Request): Promise<Response> } | undefined; PLATFORM_DB?: D1Database | undefined; PLATFORM_SECRET: string }
 
+/** The one test of "only this person can see the chat", used for connected accounts and for approvals. A row is
+ *  a thread as the spaces worker lists it to them. No thread at all is a plain one-person session. */
+export function onlyTheyCanSee(rows: ReadonlyArray<Record<string, unknown>>, userId: string | undefined): boolean {
+  return rows.every((row) => Boolean(userId) && row["thread_tier"] === "tier_4_scratchpad" && row["created_by"] === userId
+    && row["chat_kind"] !== "customer" && !row["group_host_bot_id"] && !row["group_project_ids"]);
+}
+
 export async function isPrivateChatOf(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; sessionId: string; userId: string }): Promise<boolean> {
   if (!env.SPACES_WORKER || !input.tenantId || !input.sessionId || !input.userId) return false;
   try {
@@ -16,10 +23,8 @@ export async function isPrivateChatOf(env: PrivateRunEnv, input: { tenantId: str
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId) } },
     ), env.PLATFORM_SECRET));
     if (!response.ok) return false;
-    const body = await readBoundedResponseJson<{ data?: Array<{ thread_tier?: string; created_by?: string | null; group_project_ids?: string | null }> }>(response, 2 * 1024 * 1024);
-    // No chat of its own is a plain one-person session.
-    return Array.isArray(body.data) && body.data.every((thread) =>
-      thread.thread_tier === "tier_4_scratchpad" && thread.created_by === input.userId && !thread.group_project_ids);
+    const body = await readBoundedResponseJson<{ data?: Array<Record<string, unknown>> }>(response, 2 * 1024 * 1024);
+    return Array.isArray(body.data) && onlyTheyCanSee(body.data, input.userId);
   } catch {
     return false;
   }

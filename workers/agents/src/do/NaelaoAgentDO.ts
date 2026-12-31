@@ -14,7 +14,7 @@ import { clipChannelText, handoffFollowUp, runChannelHandoff } from "../communic
 import { JUDGE_INSTRUCTIONS } from "../script-engine/tool-result-classifier.js";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
-import { isPrivateChatOf, scheduleCreator } from "../connectors/private-run.js";
+import { isPrivateChatOf, onlyTheyCanSee, scheduleCreator } from "../connectors/private-run.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
 import type { SharedRunScope } from "../communications/shared-reply.js";
@@ -12864,10 +12864,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   /** §A1 connector default-vs-personal switch: this session's stored mode per connector id. Any
    *  failure (unbound worker, network error, not-yet-migrated deployment) degrades to an empty
    *  map — identical to "nobody ever switched away from business", never a run-blocking error. */
-  /** Whether this chat session belongs to a group chat (any thread that is not one person's
-   *  private chat). The spaces worker lists private chats only to their owner, so a viewer-less
-   *  lookup finds the thread exactly when it is shared. Unknown counts as shared: personal
-   *  accounts are never exposed to a chat other people might read. */
+  /** Whether other people can read this chat. Only a person's own private chat (or a session with no thread)
+   *  is not shared. The spaces worker lists a private chat to its owner, so being listed says nothing: the
+   *  row does. Unknown counts as shared, so personal accounts are never exposed to a chat others might read. */
   private async isSharedChatSession(spaceId: string, sessionId: string, tenantId: string, userId?: string): Promise<boolean> {
     if (!this.env.SPACES_WORKER || !tenantId || !sessionId) return true;
     try {
@@ -12876,10 +12875,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         { headers: await this.internalHeaders(tenantId, userId ? { "x-naelao-user-id": userId, "x-naelao-role": "product_end_user" } : undefined) },
       ), this.env.PLATFORM_SECRET));
       if (!response.ok) return true;
-      const body = await readBoundedResponseJson<{ data?: unknown[] }>(response, 2 * 1024 * 1024);
-      if ((body.data?.length ?? 0) > 0) return true;
-      // Not visible without a viewer: a private chat, or a legacy session with no thread (1:1).
-      return false;
+      const body = await readBoundedResponseJson<{ data?: Array<Record<string, unknown>> }>(response, 2 * 1024 * 1024);
+      // Without a viewer a private chat is not listed at all, so any row there is a shared one.
+      return !onlyTheyCanSee(body.data ?? [], userId);
     } catch {
       return true;
     }
