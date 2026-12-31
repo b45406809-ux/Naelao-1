@@ -366,7 +366,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 
 | Leaf | Domain | Spec line | Title | Depends | Status | Note |
 |---|---|---:|---|---|---|---|
-| 11.G1 | P11 | 6427 | Billing self-service: plans page, upgrade/downgrade, payment method, invoices, usage alerts at 50/80 |  | partial | Built: own-key use marked, plan alerts at 50/80/100%, portal and invoices. Cannot move without the owner: live payments, Space plan checkout and credit top-ups need the store, product ids, keys and approval. |
+| 11.G1 | P11 | 6427 | Billing self-service: plans page, upgrade/downgrade, payment method, invoices, usage alerts at 50/80 |  | partial | Built: plan alerts, portal, invoices, Whop v1 API with sandbox on staging (86283fb; refusals checked there without keys). Needs the owner: four Whop sandbox secrets, then a test-card run. Left: Space plan levels have no checkout; no credit top-ups. |
 | 11.G2 | P11 | 6428 | Data export (everything a user/Space owns) and account deletion |  | partial | Built: export and deletion, including agent transcripts, shared app data and attributed shared runs. Left: runs saved before this change and shared goal journals name no person. Not checked on staging. |
 | 11.G3 | P11 | 6429 | Onboarding that reaches a useful bot in < 3 minutes |  | partial | Built: starter bots and onboarding. Left: time the under-3-minutes path on staging. |
 | 11.G4 | P11 | 6430 | Help and docs in-app (searchable), plus "ask the Naelao helper" bot |  | closed | Searchable in-app help, public /docs and the Naelao helper; T0 tests; on staging since cfa9449, not checked there by hand. |

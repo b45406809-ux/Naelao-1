@@ -250,4 +250,33 @@ describe("useChatEngine transport", () => {
     expect(api.getMessages).toHaveBeenCalledWith("s1", "chat9", session);
     expect(hook.result.current.visibleMessages.map((m) => m.content)).toEqual(["earlier"]);
   });
+
+  // Android keeps a page you leave but freezes it: the stream dies without a word and nothing mounts again.
+  const comeBack = async () => { await act(async () => { document.dispatchEvent(new Event("visibilitychange")); }); };
+
+  it("follows the run again after coming back to a page whose stream went quiet", async () => {
+    const hook = start(); await ready(hook);
+    await submit(hook, "search 100 times");
+    const old = await stream();
+    api.getActiveRun.mockResolvedValue({ active: true, run_id: "run1", partial_answer: "40 so far" });
+    await comeBack();
+    expect(hook.result.current.streamingContent).toBe("40 so far");
+    const fresh = await stream(2);
+    expect(old.closed).toBe(true);
+    fresh.frame({ type: "done", run_id: "run1", status: "completed", final_answer: "100 worked" });
+    expect(answers(hook)).toEqual(["100 worked"]);
+    expect(hook.result.current.isLoading).toBe(false);
+  });
+
+  it("shows the saved answer on return when the run ended while away", async () => {
+    const hook = start(); await ready(hook);
+    await submit(hook, "search 100 times");
+    const old = await stream();
+    api.getMessages.mockResolvedValue([{ id: "m", role: "user", content: "search 100 times" }, { id: "a", role: "assistant", content: "100 worked" }]);
+    api.pollRun.mockResolvedValue({ id: "run1", status: "completed", final_answer: "100 worked" });
+    await comeBack();
+    expect(answers(hook)).toEqual(["100 worked"]);
+    expect(hook.result.current.isLoading).toBe(false);
+    expect(old.closed).toBe(true);
+  });
 });

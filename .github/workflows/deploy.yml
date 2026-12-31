@@ -162,6 +162,16 @@ jobs:
             | npx wrangler secret bulk --name naelao-notifications-staging > /dev/null
           echo "web push keys created"
 
+      # 11.G1: the owner's Whop sandbox keys (no real money). Values go to wrangler on stdin, never printed.
+      - name: Load Whop sandbox keys into staging billing
+        if: env.TARGET == 'staging'
+        env:
+          WHOP_API_KEY: ${{ secrets.WHOP_API_KEY }}
+          WHOP_PLATFORM_PLAN_WEBHOOK_SECRET: ${{ secrets.WHOP_PLATFORM_PLAN_WEBHOOK_SECRET }}
+          WHOP_GROWTH_PLAN_ID: ${{ secrets.WHOP_GROWTH_PLAN_ID || vars.WHOP_GROWTH_PLAN_ID }}
+          WHOP_BUSINESS_PLAN_ID: ${{ secrets.WHOP_BUSINESS_PLAN_ID || vars.WHOP_BUSINESS_PLAN_ID }}
+        run: node infra/scripts/sync-whop-staging.mjs
+
       # Owner-approved (2026-12-02): staging Workers get their keys from this repository's GitHub
       # secrets, so nobody pastes them by hand. Values go to wrangler on stdin and are never printed.
       # A GitHub secret that is not set is skipped. Never runs for production.
@@ -189,10 +199,6 @@ jobs:
           WEB_PUSH_VAPID_PRIVATE_KEY: ${{ secrets.WEB_PUSH_VAPID_PRIVATE_KEY }}
           WEB_PUSH_VAPID_SUBJECT: ${{ secrets.WEB_PUSH_VAPID_SUBJECT || vars.WEB_PUSH_VAPID_SUBJECT }}
           # Whop sandbox values only: staging calls sandbox-api.whop.com (workers/billing/wrangler.toml).
-          WHOP_API_KEY: ${{ secrets.WHOP_API_KEY }}
-          WHOP_PLATFORM_PLAN_WEBHOOK_SECRET: ${{ secrets.WHOP_PLATFORM_PLAN_WEBHOOK_SECRET }}
-          WHOP_GROWTH_PLAN_ID: ${{ secrets.WHOP_GROWTH_PLAN_ID || vars.WHOP_GROWTH_PLAN_ID }}
-          WHOP_BUSINESS_PLAN_ID: ${{ secrets.WHOP_BUSINESS_PLAN_ID || vars.WHOP_BUSINESS_PLAN_ID }}
         run: |
           put() { # put <secret name> <value env var> <worker script>...
             local name="$1" var="$2"; shift 2
@@ -206,12 +212,6 @@ jobs:
           put CF_API_TOKEN CF_API_TOKEN_VALUE naelao-workflows-staging
           put CF_ANALYTICS_API_TOKEN CF_ANALYTICS_API_TOKEN_VALUE naelao-analytics-staging
           put RESEND_API_KEY RESEND_API_KEY naelao-notifications-staging
-          put WHOP_API_KEY WHOP_API_KEY naelao-billing-staging
-          put WHOP_PLATFORM_PLAN_WEBHOOK_SECRET WHOP_PLATFORM_PLAN_WEBHOOK_SECRET naelao-billing-staging
-          put WHOP_GROWTH_PLAN_ID WHOP_GROWTH_PLAN_ID naelao-billing-staging
-          put WHOP_BUSINESS_PLAN_ID WHOP_BUSINESS_PLAN_ID naelao-billing-staging
-          put WHOP_CUSTOMER_GROWTH_PLAN_ID WHOP_GROWTH_PLAN_ID naelao-billing-staging
-          put WHOP_CUSTOMER_BUSINESS_PLAN_ID WHOP_BUSINESS_PLAN_ID naelao-billing-staging
           put WEB_PUSH_VAPID_PUBLIC_KEY WEB_PUSH_VAPID_PUBLIC_KEY naelao-notifications-staging
           put WEB_PUSH_VAPID_PRIVATE_KEY WEB_PUSH_VAPID_PRIVATE_KEY naelao-notifications-staging
           put WEB_PUSH_VAPID_SUBJECT WEB_PUSH_VAPID_SUBJECT naelao-notifications-staging
