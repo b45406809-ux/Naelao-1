@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 493,
+    "rows": 494,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -365,7 +365,7 @@
     {"worker":"portal-router","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
     {"worker":"portal-router","scope":"top-level","kind":"var","name":"PORTAL_APEX","class":"public","value":"naelao.app"},
     {"worker":"portal-router","scope":"top-level","kind":"var","name":"PORTAL_ORIGIN","class":"url","value":"https://portal.naelao.app"},
-    {"worker":"provisioner","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":false,"source":"Env interface (heuristic): workers/provisioner/src/index.ts:56"},
+    {"worker":"provisioner","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":false,"source":"Env interface (heuristic): workers/provisioner/src/index.ts:57"},
     {"worker":"provisioner","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
     {"worker":"provisioner","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
     {"worker":"provisioner","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
@@ -477,7 +477,8 @@
     {"worker":"synthetics","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
     {"worker":"synthetics","scope":"production","kind":"var","name":"PLATFORM_API_URL","class":"url","value":"https://api.naelao.com"},
     {"worker":"synthetics","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
-    {"worker":"synthetics","scope":"staging","kind":"var","name":"PLATFORM_API_URL","class":"url","value":"https://api.staging.naelao.com"},
+    {"worker":"synthetics","scope":"staging","kind":"var","name":"PLATFORM_API_URL","class":"url","value":"https://naelao-router-staging.crzzphillip.workers.dev"},
+    {"worker":"synthetics","scope":"staging","kind":"var","name":"SHELL_URL","class":"url","value":"https://naelao-shell-staging.pages.dev"},
     {"worker":"synthetics","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
     {"worker":"synthetics","scope":"top-level","kind":"var","name":"PLATFORM_API_URL","class":"url","value":"https://api.naelao.com"},
     {"worker":"workflows","scope":"any","kind":"secret_candidate","name":"CF_API_TOKEN","optional":false,"source":"Env interface (heuristic): workers/workflows/src/env.ts:13"},
