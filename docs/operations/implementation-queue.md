@@ -4743,3 +4743,13 @@ Next without the owner: D22.W2 staging actions, W8 J3.2 journey, W10/W12 browser
 ### 2026-12-31 — W7 final
 
 19 of 27 closed, 6 partial (D22.W2, W4, W5, W10, W13, D23-02), 2 blocked (D23-05, D23-06). Browser plan and page sweep green on all four viewports (run 52920950875).
+
+### 2026-12-31 — W7 follow-ups
+
+"Try again" now asks first. Screen and sign-in text moved to `apps/shell/src/lib/i18n/screens/` (ten languages, machine-made, unreviewed). Local: 716 shell tests, tsc and budgets pass (main route 189,933 B gz of 204,800).
+
+Ruling: screen strings load with their screens (one table per area, `screen()` in `lib/i18n/screen.ts`) — a single table would break the first-load budget — cost if wrong: merge the tables back into `system.ts`.
+
+Ruling: the server words its HTML in the request's language through a render-time variable set by `Messages` — client pages are server-rendered without a `document` — cost if wrong: two requests streaming at once could mix languages in the first paint; the browser then corrects it.
+
+Not done: D22.W10 (help articles and shared-helper words stay English), D22.W2. From the staging run: J1.3 steps need updating to the new screens; J3.5 upload refusals are wrong (a `.exe` is accepted; a too-large file gets a generic message). Passwords: after repeated wrong tries the right one is refused with "Incorrect email or password" (deliberate generic text).

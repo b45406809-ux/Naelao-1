@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n/screens/bots";
 export interface Policy { allowWebsiteVerification?: boolean; allowSpeechInput?: boolean; allowTelnyxExtensionVoice?: boolean; extensionVoiceProfileId?: string; maxDailyActions: number; maxDailyInboundMessages: number; maxDailyInboundCalls: number; maxCallSeconds: number; greeting: string; voicemail: boolean; transferTo: string | null }
 export interface PhoneAction { id: string; kind: string; recipient?: string; sender?: string; status: string; managed_price_version?: string | null; managed_reserved_credits?: number | null; managed_charge_credits?: number | null }
 export interface Line { id: string; provider: "twilio" | "telnyx"; phone_number: string | null; installation_id: string | null; handler_sha256: string | null; handler_status: string | null; status: string; policy: Policy | null }
@@ -19,24 +20,24 @@ export interface PhoneState {
 
 export const dollars = (minor: number, currency = "USD"): string => new Intl.NumberFormat("en-US", { style: "currency", currency }).format(minor / 100);
 export const hasNumber = (state: PhoneState): boolean => Boolean(state.phone && !["released", "detached"].includes(state.phone.status));
-export const ACTION: Record<string, string> = { draft: "Waits for your OK", approved: "Ready to go out", sending: "Going out", sent: "Sent", indeterminate: "Not sure it went out", failed: "Didn't go out", cancelled: "Cancelled" };
+export const ACTION: Record<string, string> = { get draft() { return t("bots.pw.draft"); }, get approved() { return t("bots.pw.approved"); }, get sending() { return t("bots.goingOut"); }, get sent() { return t("bots.pw.sent"); }, get indeterminate() { return t("bots.pw.unsure"); }, get failed() { return t("bots.pw.failed"); }, get cancelled() { return t("bots.pw.cancelled"); } };
 
 /** Why a client line can or can't answer. */
 export function lineNote(line: Line, handlers: Handler[]): { ready: boolean; text: string } {
-  if (line.status !== "active") return { ready: false, text: "This number isn't working yet" };
-  if (line.handler_status !== "active") return { ready: false, text: "Nobody answers yet. Choose who does." };
+  if (line.status !== "active") return { ready: false, text: t("bots.ln.notWorking") };
+  if (line.handler_status !== "active") return { ready: false, text: t("bots.ln.nobody") };
   const known = /^[a-f0-9]{64}$/.test(line.handler_sha256 ?? "") && handlers.some((item) => item.installation_id === line.installation_id && item.handler_sha256 === line.handler_sha256);
-  return known ? { ready: true, text: "Answers callers" } : { ready: false, text: "Who answers has changed. Choose it again." };
+  return known ? { ready: true, text: t("bots.ln.ok") } : { ready: false, text: t("bots.ln.changed") };
 }
 
 /** What a test call would say and do, in words. */
 export function testWords(result: unknown): string {
   const box = result as { response?: { actions?: unknown }; stream_response?: { actions?: unknown } } | null;
   const actions = (box?.response ?? box?.stream_response)?.actions;
-  const said = (Array.isArray(actions) ? actions as Array<{ type?: string; text?: string; input?: string }> : []).map((item) => item.type === "hangup" || item.type === "end" ? "Hangs up." : item.type === "listen" ? `Listens for ${item.input === "dtmf" || item.input === "digits" ? "key presses" : "an answer"}.` : item.type === "transfer" ? "Passes the call to a person." : item.text ?? "").filter(Boolean);
-  return said.join("\n") || "It says nothing.";
+  const said = (Array.isArray(actions) ? actions as Array<{ type?: string; text?: string; input?: string }> : []).map((item) => item.type === "hangup" || item.type === "end" ? t("bots.tw.hang") : item.type === "listen" ? item.input === "dtmf" || item.input === "digits" ? t("bots.tw.keys") : t("bots.tw.answer") : item.type === "transfer" ? t("bots.tw.transfer") : item.text ?? "").filter(Boolean);
+  return said.join("\n") || t("bots.tw.nothing");
 }
 export function callLine(call: LineCall): string {
   const cost = call.cost_report;
-  return [call.duration_seconds === null ? "" : `${Math.max(1, Math.round(call.duration_seconds / 60))} min`, call.state.replace(/_/g, " "), cost.status === "reported" && cost.provider_cost_micros !== null ? `${(cost.provider_cost_micros / 1_000_000).toFixed(4)} ${cost.currency ?? ""}`.trim() : "cost not known yet"].filter(Boolean).join(", ");
+  return [call.duration_seconds === null ? "" : t("bots.minShort", { count: Math.max(1, Math.round(call.duration_seconds / 60)) }), call.state.replace(/_/g, " "), cost.status === "reported" && cost.provider_cost_micros !== null ? `${(cost.provider_cost_micros / 1_000_000).toFixed(4)} ${cost.currency ?? ""}`.trim() : t("bots.costUnknownYet")].filter(Boolean).join(", ");
 }

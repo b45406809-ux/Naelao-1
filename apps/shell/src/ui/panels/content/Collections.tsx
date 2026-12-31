@@ -13,8 +13,9 @@ import { Button, Dialog, Failed, Field, Input, Loading, Menu, More, Note, Row, R
 import { shortTime } from "../bots/logic";
 import { useAct, type Scope } from "../bots/parts";
 import { cleanPassage, collectionId, isCollectionId } from "./knowledge";
+import { t as st } from "@/lib/i18n/screens/content";
 
-const EVENT: Record<ExternalKnowledgePublicationEvent["action"], string> = { published: "Shared", updated: "Changed", archived: "Put away", restored_as_draft: "Brought back, empty", deleted: "Deleted" };
+const EVENT = { published: "content.event.published", updated: "content.changed", archived: "content.event.archived", restored_as_draft: "content.event.restored", deleted: "content.event.deleted" } as const satisfies Record<ExternalKnowledgePublicationEvent["action"], string>;
 interface Draft { id: string; name: string; documents: string[]; revision: number; fixed: boolean }
 
 export function Collections({ spaceId, session, projectId, documents }: Scope & { projectId: string; documents: KbDocument[] }) {
@@ -38,45 +39,45 @@ export function Collections({ spaceId, session, projectId, documents }: Scope & 
   const ready = documents.filter((doc) => doc.status === "indexed");
   const edit = (item: ExternalKnowledgePublication) => void act(item.id, async () => {
     const sources = await getExternalKnowledgePublicationSources(spaceId, projectId, item.id, session);
-    if (sources.revision !== item.revision) { await reload(); throw new Error("Someone just changed this. Open it again."); }
+    if (sources.revision !== item.revision) { await reload(); throw new Error(st("content.sets.justChanged")); }
     setDraft({ id: item.id, name: item.name, documents: sources.document_ids, revision: item.revision, fixed: true });
   });
   const putAway = async (item: ExternalKnowledgePublication, archived: boolean) => { try { await setExternalKnowledgePublicationArchived(spaceId, projectId, item.id, session, item.revision, archived); } finally { await reload(); } };
   const save = (next: Draft) => confirm({
-    title: next.documents.length ? `Share ${next.name}?` : `Stop sharing everything in ${next.name}?`, yes: next.documents.length ? "Share" : "Stop sharing",
-    text: next.documents.length ? "Channel add-ons you allow can quote these documents to the people who write to them." : "Add-ons that use it find nothing any more.",
+    title: st(next.documents.length ? "content.sets.shareTitle" : "content.sets.stopTitle", { name: next.name }), yes: st(next.documents.length ? "content.sets.share" : "content.sets.stopShare"),
+    text: st(next.documents.length ? "content.sets.shareText" : "content.sets.stopText"),
     run: async () => { try { await publishExternalKnowledge(spaceId, projectId, next.id, session, { name: next.name.trim(), document_ids: next.documents, expected_revision: next.revision }); } finally { await reload(); } setDraft(null); say(t("t.saved")); },
   });
   const make = (id = "") => setDraft({ id, name: id ? id.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase()) : "", documents: [], revision: 0, fixed: Boolean(id) });
   return (
     <div className="n-stack">
-      <p className="n-lead">Pick documents a channel add-on may answer from. Nothing here is shared until you say so.</p>
-      {data.collections.length > 0 && <Rows label="Sets you share">{data.collections.map((item) => (
-        <Row key={item.id} title={item.name} sub={item.archived ? "Put away" : `${item.document_count} ${item.document_count === 1 ? "document" : "documents"}, changed ${shortTime(item.updated_at)}`}>
-          {!item.archived && <Button size="small" tone="line" busy={busy === item.id} onClick={() => edit(item)}>Change</Button>}
-          <Menu label={`More for ${item.name}`} items={[
-            !item.archived && { label: "Try a question", icon: "search", onSelect: () => setTrying(item) },
-            { label: "History", icon: "clock", onSelect: () => void act(item.id, async () => setHistory({ name: item.name, events: await listExternalKnowledgePublicationEvents(spaceId, projectId, item.id, session) })) },
-            item.archived ? { label: "Bring back, empty", icon: "refresh", onSelect: () => void act(item.id, () => putAway(item, false), "Back. Pick its documents again.") }
-              : { label: "Put away", icon: "folder", onSelect: () => confirm({ title: `Put ${item.name} away?`, text: "Add-ons lose it now. If you bring it back you pick its documents again.", yes: "Put away", run: () => putAway(item, true) }) },
-            !item.archived && { label: "Delete", icon: "trash", bad: true, onSelect: () => confirm({ title: `Delete ${item.name}?`, text: "Add-ons lose it now. Your documents stay.", yes: "Delete", red: true, run: async () => { try { await unpublishExternalKnowledge(spaceId, projectId, item.id, session, item.revision); } finally { await reload(); } } }) },
+      <p className="n-lead">{st("content.sets.intro")}</p>
+      {data.collections.length > 0 && <Rows label={st("content.sets.yours")}>{data.collections.map((item) => (
+        <Row key={item.id} title={item.name} sub={item.archived ? st("content.event.archived") : st("content.sets.documents", { count: item.document_count, time: shortTime(item.updated_at) })}>
+          {!item.archived && <Button size="small" tone="line" busy={busy === item.id} onClick={() => edit(item)}>{st("content.change")}</Button>}
+          <Menu label={st("content.moreFor", { name: item.name })} items={[
+            !item.archived && { label: st("content.sets.try"), icon: "search", onSelect: () => setTrying(item) },
+            { label: st("content.sets.history"), icon: "clock", onSelect: () => void act(item.id, async () => setHistory({ name: item.name, events: await listExternalKnowledgePublicationEvents(spaceId, projectId, item.id, session) })) },
+            item.archived ? { label: st("content.sets.bringBack"), icon: "refresh", onSelect: () => void act(item.id, () => putAway(item, false), st("content.sets.back")) }
+              : { label: st("content.sets.putAway"), icon: "folder", onSelect: () => confirm({ title: st("content.sets.putAwayTitle", { name: item.name }), text: st("content.sets.putAwayText"), yes: st("content.sets.putAway"), run: () => putAway(item, true) }) },
+            !item.archived && { label: st("content.delete"), icon: "trash", bad: true, onSelect: () => confirm({ title: st("content.deleteNamed", { name: item.name }), text: st("content.sets.deleteText"), yes: st("content.delete"), red: true, run: async () => { try { await unpublishExternalKnowledge(spaceId, projectId, item.id, session, item.revision); } finally { await reload(); } } }) },
           ]} />
         </Row>))}</Rows>}
-      {data.channels.length > 0 && <Rows label="Channel add-ons that can use them">{data.channels.map((item) => <ChannelAccess key={`${item.instance_id}:${item.revision}`} item={item} collections={data.collections} onMake={make}
+      {data.channels.length > 0 && <Rows label={st("content.sets.channels")}>{data.channels.map((item) => <ChannelAccess key={`${item.instance_id}:${item.revision}`} item={item} collections={data.collections} onMake={make}
         onSave={async (ids) => { try { await setSpaceSharedChannelKnowledge(spaceId, projectId, item.instance_id, session, item.revision, ids); } finally { await reload(); } }} />)}</Rows>}
-      <div><Button tone="line" icon="plus" disabled={ready.length === 0} onClick={() => make()}>New set</Button>{ready.length === 0 && <span className="n-grey n-small"> Add a document first.</span>}</div>
+      <div><Button tone="line" icon="plus" disabled={ready.length === 0} onClick={() => make()}>{st("content.sets.new")}</Button>{ready.length === 0 && <span className="n-grey n-small">{" "}{st("content.sets.addFirst")}</span>}</div>
       {failed && <Note tone="bad">{failed}</Note>}
-      {draft && <Dialog title={draft.revision ? `Change ${draft.name}` : "New set"} onClose={() => setDraft(null)}>
+      {draft && <Dialog title={draft.revision ? st("content.sets.changeTitle", { name: draft.name }) : st("content.sets.new")} onClose={() => setDraft(null)}>
         <form className="n-stack" onSubmit={(event) => { event.preventDefault(); save(draft); }}>
-          <Field label="Name"><Input value={draft.name} placeholder="Price list" onChange={(event) => setDraft({ ...draft, name: event.target.value, ...(draft.fixed ? {} : { id: collectionId(event.target.value) }) })} /></Field>
-          <div role="group" aria-label="Documents">{ready.map((doc) => <label key={doc.id} className="n-line" style={{ flexWrap: "nowrap", padding: "6px 0" }}><input type="checkbox" checked={draft.documents.includes(doc.id)} onChange={(event) => setDraft({ ...draft, documents: event.target.checked ? [...draft.documents, doc.id] : draft.documents.filter((id) => id !== doc.id) })} /><span>{doc.title}</span></label>)}</div>
-          {!draft.revision && <More title="For add-on makers"><Field label="Fixed name" hint="An add-on asks for this exact name. Small letters, numbers and _."><Input value={draft.id} onChange={(event) => setDraft({ ...draft, id: event.target.value, fixed: true })} /></Field></More>}
-          <div className="n-dialog-end"><Button onClick={() => setDraft(null)}>Cancel</Button><Button type="submit" tone="dark" disabled={!draft.name.trim() || !isCollectionId(draft.id) || (!draft.revision && draft.documents.length === 0)}>Save</Button></div>
+          <Field label={st("content.name")}><Input value={draft.name} placeholder={st("content.sets.namePlaceholder")} onChange={(event) => setDraft({ ...draft, name: event.target.value, ...(draft.fixed ? {} : { id: collectionId(event.target.value) }) })} /></Field>
+          <div role="group" aria-label={st("content.sets.documentsLabel")}>{ready.map((doc) => <label key={doc.id} className="n-line" style={{ flexWrap: "nowrap", padding: "6px 0" }}><input type="checkbox" checked={draft.documents.includes(doc.id)} onChange={(event) => setDraft({ ...draft, documents: event.target.checked ? [...draft.documents, doc.id] : draft.documents.filter((id) => id !== doc.id) })} /><span>{doc.title}</span></label>)}</div>
+          {!draft.revision && <More title={st("content.sets.forMakers")}><Field label={st("content.sets.fixedName")} hint={st("content.sets.fixedHint")}><Input value={draft.id} onChange={(event) => setDraft({ ...draft, id: event.target.value, fixed: true })} /></Field></More>}
+          <div className="n-dialog-end"><Button onClick={() => setDraft(null)}>{st("content.cancel")}</Button><Button type="submit" tone="dark" disabled={!draft.name.trim() || !isCollectionId(draft.id) || (!draft.revision && draft.documents.length === 0)}>{st("content.save")}</Button></div>
         </form>
       </Dialog>}
-      {history && <Dialog title={`History of ${history.name}`} onClose={() => setHistory(null)}>
-        {history.events.length ? <Rows>{history.events.map((event) => <Row key={event.event_id} title={EVENT[event.action]} sub={new Date(event.created_at).toLocaleString(dateLocale(), { dateStyle: "medium", timeStyle: "short" })} />)}</Rows> : <p className="n-lead">Nothing recorded yet.</p>}
-        <div className="n-dialog-end"><Button tone="dark" onClick={() => setHistory(null)}>Close</Button></div>
+      {history && <Dialog title={st("content.sets.historyOf", { name: history.name })} onClose={() => setHistory(null)}>
+        {history.events.length ? <Rows>{history.events.map((event) => <Row key={event.event_id} title={st(EVENT[event.action])} sub={new Date(event.created_at).toLocaleString(dateLocale(), { dateStyle: "medium", timeStyle: "short" })} />)}</Rows> : <p className="n-lead">{st("content.sets.noHistory")}</p>}
+        <div className="n-dialog-end"><Button tone="dark" onClick={() => setHistory(null)}>{st("content.close")}</Button></div>
       </Dialog>}
       {trying && <TryIt spaceId={spaceId} session={session} projectId={projectId} item={trying} onClose={() => setTrying(null)} />}
     </div>
@@ -88,13 +89,13 @@ function TryIt({ spaceId, session, projectId, item, onClose }: Scope & { project
   const [query, setQuery] = React.useState("");
   const [found, setFound] = React.useState<ExternalKnowledgeSearchPreviewResult["data"] | null>(null);
   return (
-    <Dialog title={`Try ${item.name}`} onClose={onClose}>
+    <Dialog title={st("content.sets.tryTitle", { name: item.name })} onClose={onClose}>
       <form className="n-line" style={{ flexWrap: "nowrap" }} onSubmit={(event) => { event.preventDefault(); void act("try", async () => setFound((await searchExternalKnowledgePublication(spaceId, projectId, item.id, session, { expected_revision: item.revision, query: query.trim() })).data)); }}>
-        <Input aria-label="Question" placeholder="What does a deep clean cost?" value={query} onChange={(event) => setQuery(event.target.value)} /><Button type="submit" tone="dark" busy={busy === "try"} disabled={!query.trim()}>Look</Button>
+        <Input aria-label={st("content.sets.question")} placeholder={st("content.sets.questionPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} /><Button type="submit" tone="dark" busy={busy === "try"} disabled={!query.trim()}>{st("content.sets.look")}</Button>
       </form>
       {error && <Note tone="bad">{error}</Note>}
-      {found && (found.length ? <Rows>{found.map((one) => <Row key={one.chunk_id} title={one.title} sub={cleanPassage(one.content)} />)}</Rows> : <p className="n-lead">Nothing in this set answers that.</p>)}
-      <div className="n-dialog-end"><Button onClick={onClose}>Close</Button></div>
+      {found && (found.length ? <Rows>{found.map((one) => <Row key={one.chunk_id} title={one.title} sub={cleanPassage(one.content)} />)}</Rows> : <p className="n-lead">{st("content.sets.noAnswer")}</p>)}
+      <div className="n-dialog-end"><Button onClick={onClose}>{st("content.close")}</Button></div>
     </Dialog>
   );
 }
@@ -111,11 +112,11 @@ function ChannelAccess({ item, collections, onSave, onMake }: { item: SpaceShare
       <strong>{item.name}</strong>
       <div className="n-stack" style={{ gap: 8, marginTop: 6 }}>
         {usable.map((one) => <label key={one.id} className="n-line"><input type="checkbox" checked={ids.includes(one.id)} onChange={(event) => setIds((now) => event.target.checked ? [...now, one.id] : now.filter((id) => id !== one.id))} /><span>{one.name}</span></label>)}
-        {missing.map((id) => <span key={id} className="n-line n-small n-grey">Asks for a set called {id}<Button size="small" tone="line" onClick={() => onMake(id)}>Make it</Button></span>)}
-        {changed.length > 0 && <Note tone="warn">{changed.map((one) => one.name).join(", ")} changed since you allowed it, so access is paused. Save to allow it again.</Note>}
-        {!item.configured && usable.length > 0 && <span className="n-grey n-small">It cannot read anything until you save.</span>}
-        {usable.length + item.granted_publication_ids.length > 0 && <div><Button size="small" tone="line" busy={busy === "save"} onClick={() => void act("save", () => onSave(ids), ids.length ? "Allowed" : "Access removed")}>Save</Button></div>}
-        {(item.grant_history?.length ?? 0) > 0 && <More title="Earlier choices">{item.grant_history!.map((event) => <span key={event.revision} className="n-small n-grey">{shortTime(event.created_at)}: {event.publication_ids.length ? event.publication_ids.map((id) => collections.find((one) => one.id === id)?.name ?? id).join(", ") : "nothing"}</span>)}</More>}
+        {missing.map((id) => <span key={id} className="n-line n-small n-grey">{st("content.sets.asksFor", { id })}<Button size="small" tone="line" onClick={() => onMake(id)}>{st("content.sets.make")}</Button></span>)}
+        {changed.length > 0 && <Note tone="warn">{st("content.sets.paused", { names: changed.map((one) => one.name).join(", ") })}</Note>}
+        {!item.configured && usable.length > 0 && <span className="n-grey n-small">{st("content.sets.unsaved")}</span>}
+        {usable.length + item.granted_publication_ids.length > 0 && <div><Button size="small" tone="line" busy={busy === "save"} onClick={() => void act("save", () => onSave(ids), ids.length ? st("content.sets.allowedDone") : st("content.sets.removed"))}>{st("content.save")}</Button></div>}
+        {(item.grant_history?.length ?? 0) > 0 && <More title={st("content.sets.earlier")}>{item.grant_history!.map((event) => <span key={event.revision} className="n-small n-grey">{shortTime(event.created_at)}: {event.publication_ids.length ? event.publication_ids.map((id) => collections.find((one) => one.id === id)?.name ?? id).join(", ") : st("content.sets.nothing")}</span>)}</More>}
         {error && <Note tone="bad">{error}</Note>}
       </div>
     </div>

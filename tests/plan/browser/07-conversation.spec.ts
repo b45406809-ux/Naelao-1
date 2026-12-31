@@ -502,6 +502,7 @@ test("J3.1: new session, send, stream, regenerate, stop, then edit and send agai
 
   await page.getByText("Answer number 1", { exact: true }).click();
   await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await page.getByRole("dialog", { name: "Try again?" }).getByRole("button", { name: "Try again", exact: true }).click();
   await expect(page.getByText("Answer number 2", { exact: true })).toBeVisible();
   await expect(page.getByText("Answer number 1", { exact: true })).toHaveCount(0);
   await expect(page.locator(".n-said")).toHaveText(["First question"]);

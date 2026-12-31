@@ -1,6 +1,7 @@
 "use client";
 
 import { t } from "@/lib/i18n/translator";
+import { t as st } from "@/lib/i18n/screens/machines";
 import * as React from "react";
 import { createLocalGrant, deleteLocalGrant, listLocalGrants, type LocalGrant, type SessionCredentials } from "@/lib/api";
 import { Icon } from "../../icons";
@@ -9,7 +10,7 @@ import { useShell } from "../../shell/ShellData";
 import { useCanManage } from "./shared";
 
 type Kind = LocalGrant["grant_type"];
-const KIND: Record<Kind, string> = { read: "Look only", write: "Save files", readwrite: "Look and change", exec: "Run commands" };
+const KIND = { read: "machines.kindRead", write: "machines.kindWrite", readwrite: "machines.kindReadwrite", exec: "machines.kindExec" } as const satisfies Record<Kind, string>;
 
 /** What bots may read, change or run on a connected computer. Nothing is allowed until it is added. */
 export function FolderRules({ spaceId, session, botId, short }: { spaceId: string; session: SessionCredentials; botId?: string | undefined; short?: boolean }) {
@@ -28,12 +29,12 @@ export function FolderRules({ spaceId, session, botId, short }: { spaceId: strin
   };
   return (
     <div className="n-stack">
-      {data.length === 0 ? <p className="n-grey">Nothing is allowed yet. Add a folder bots may use, or commands they may run.</p>
+      {data.length === 0 ? <p className="n-grey">{st("machines.nothingAllowed")}</p>
         : <Rows>{(short ? data.slice(0, 4) : data).map((grant) => (
-          <Row key={grant.id} lead={<Icon name={grant.grant_type === "exec" ? "terminal" : "folder"} size={18} />} title={grant.grant_type === "exec" ? grant.commands.join(", ") : grant.directory ?? "Folder"} sub={`${KIND[grant.grant_type]}. ${grant.project_id ? botById(grant.project_id)?.name ?? "One bot" : "All bots"}`}>
-            {canManage && !short && <IconButton icon="trash" label={`Stop allowing ${grant.grant_type === "exec" ? grant.commands.join(", ") : grant.directory ?? "this folder"}`} onClick={() => void remove(grant)} />}
+          <Row key={grant.id} lead={<Icon name={grant.grant_type === "exec" ? "terminal" : "folder"} size={18} />} title={grant.grant_type === "exec" ? grant.commands.join(", ") : grant.directory ?? st("machines.folder")} sub={`${st(KIND[grant.grant_type])}. ${grant.project_id ? botById(grant.project_id)?.name ?? st("machines.oneBot") : st("machines.allBots")}`}>
+            {canManage && !short && <IconButton icon="trash" label={st("machines.stopAllowing", { what: grant.grant_type === "exec" ? grant.commands.join(", ") : grant.directory ?? st("machines.thisFolder") })} onClick={() => void remove(grant)} />}
           </Row>))}</Rows>}
-      {canManage ? <span><Button size="small" tone="line" icon="plus" onClick={() => setAdding(true)}>Allow something</Button></span> : <span className="n-small n-grey">Owners and admins can change this.</span>}
+      {canManage ? <span><Button size="small" tone="line" icon="plus" onClick={() => setAdding(true)}>{st("machines.allowSomething")}</Button></span> : <span className="n-small n-grey">{st("machines.ownersChange")}</span>}
       {adding && <AddRule spaceId={spaceId} session={session} botId={botId} onClose={() => setAdding(false)} onAdded={async () => { setAdding(false); await reload(); say(t("t.allowed")); }} />}
     </div>
   );
@@ -56,14 +57,14 @@ function AddRule({ spaceId, session, botId, onClose, onAdded }: { spaceId: strin
     } catch (cause) { setError(plainError(cause)); setBusy(false); }
   };
   return (
-    <Dialog title="What may bots do there?" onClose={onClose}>
+    <Dialog title={st("machines.whatMayBots")} onClose={onClose}>
       <form className="n-stack" onSubmit={(event) => void add(event)}>
-        <Field label="Allow"><Select value={kind} onChange={(event) => { setKind(event.target.value as Kind); setValue(""); }}>{(Object.keys(KIND) as Kind[]).map((item) => <option key={item} value={item}>{KIND[item]}</option>)}</Select></Field>
-        {kind === "exec" ? <Field label="Commands" hint="Exactly as typed, with commas between them"><Input value={value} placeholder="npm test, git status" onChange={(event) => setValue(event.target.value)} /></Field>
-          : <Field label="Folder"><Input value={value} placeholder="/Users/jo/Quotes" onChange={(event) => setValue(event.target.value)} /></Field>}
-        {botId && <Field label="For"><Select value={everyone ? "all" : "one"} onChange={(event) => setEveryone(event.target.value === "all")}><option value="one">{botById(botId)?.name ?? "This bot"}</option><option value="all">All bots</option></Select></Field>}
+        <Field label={st("machines.allow")}><Select value={kind} onChange={(event) => { setKind(event.target.value as Kind); setValue(""); }}>{(Object.keys(KIND) as Kind[]).map((item) => <option key={item} value={item}>{st(KIND[item])}</option>)}</Select></Field>
+        {kind === "exec" ? <Field label={st("machines.commands")} hint={st("machines.commandsHint")}><Input value={value} placeholder="npm test, git status" onChange={(event) => setValue(event.target.value)} /></Field>
+          : <Field label={st("machines.folder")}><Input value={value} placeholder="/Users/jo/Quotes" onChange={(event) => setValue(event.target.value)} /></Field>}
+        {botId && <Field label={st("machines.for")}><Select value={everyone ? "all" : "one"} onChange={(event) => setEveryone(event.target.value === "all")}><option value="one">{botById(botId)?.name ?? st("machines.thisBotTitle")}</option><option value="all">{st("machines.allBots")}</option></Select></Field>}
         {error && <Note tone="bad">{error}</Note>}
-        <div className="n-dialog-end"><Button size="big" onClick={onClose}>Not now</Button><Button size="big" type="submit" tone="dark" busy={busy} disabled={kind === "exec" ? !commands.length : !value.trim()}>Allow</Button></div>
+        <div className="n-dialog-end"><Button size="big" onClick={onClose}>{st("machines.notNow")}</Button><Button size="big" type="submit" tone="dark" busy={busy} disabled={kind === "exec" ? !commands.length : !value.trim()}>{st("machines.allow")}</Button></div>
       </form>
     </Dialog>
   );

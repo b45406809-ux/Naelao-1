@@ -114,6 +114,12 @@ describe("ChatPanel message list", () => {
     const buttons = screen.getAllByRole("button", { name: "Try again" });
     expect(buttons).toHaveLength(1);
     fireEvent.click(buttons[0]!);
+    const dialog = () => screen.getByRole("dialog", { name: "Try again?" });
+    expect(dialog().textContent).toContain("it may happen again");
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Not now" }));
+    expect(regenerate).not.toHaveBeenCalled();
+    fireEvent.click(buttons[0]!);
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Try again" }));
     expect(regenerate).toHaveBeenCalledTimes(1);
     for (const [overrides, props] of [[{ isLoading: true }, {}], [{}, { shared: true }], [{ visibleMessages: visibleMessages.slice(0, 3) }, {}], [{ visibleMessages: [msg("1", "user", "q"), msg("2", "assistant", "first", { deferredApprovals: [{ approval_id: "a" }] })], resolvedApprovalIds: new Set(["a"]) }, {}]] as const) {
       cleanup();

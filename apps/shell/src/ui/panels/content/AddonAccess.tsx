@@ -9,18 +9,19 @@ import {
 import { Bar, Button, Dialog, Failed, Field, Input, Loading, More, Note, Row, Rows, useFeedback, useLoad } from "../../kit";
 import { useAct, type Scope } from "../bots/parts";
 import { words } from "../reach/common";
-import { ago, count } from "../work/format";
+import { ago } from "../work/format";
 import { capWords, costWords, dollars, limitLine, operationWord, readBudget, spent, wantedTargets, wantedTitle, type Wanted } from "./addon-access";
 import { niceName } from "./addons";
 import { fileSize } from "./files";
+import { t as st } from "@/lib/i18n/screens/content";
 
 type Here = Scope & { botId: string; installId: string; name: string };
 const status = (cause: unknown) => (cause as { status?: number } | null)?.status;
 /** The server answers with bare codes here; say what they mean. */
 const explain = async <T,>(run: Promise<T>): Promise<T> => run.catch((cause: unknown) => {
   const code = status(cause);
-  throw code === 403 ? new Error("Only the owner of this bot can see and change this.") : code === 404 ? new Error("This version can't be checked, so nothing can be allowed for it.")
-    : code === 409 ? new Error("It changed in the meantime, or it is still on. Pause it, then try again.") : cause;
+  throw code === 403 ? new Error(st("content.access.ownerOnly")) : code === 404 ? new Error(st("content.access.cantCheck"))
+    : code === 409 ? new Error(st("content.access.conflict")) : cause;
 });
 
 /** What one add-on may use, what it may spend, and what it did. Nothing is allowed until the owner says so. */
@@ -35,15 +36,15 @@ export function AddonAccess({ spaceId, session, botId, installId, name, requirem
   const grantOf = (item: Wanted) => data.grants.find((grant) => grant.requirement_id === item.requirement_id);
   const refresh = async () => { await Promise.all([load.reload(), usage.reload()]); };
   return <>
-    <Rows label="What it may use">{data.requirements.map((item) => {
+    <Rows label={st("content.access.mayUse")}>{data.requirements.map((item) => {
       const grant = grantOf(item), ok = grant?.status === "approved", targets = wantedTargets(item);
-      return <Row key={item.requirement_id} title={wantedTitle(item)} sub={ok ? `Allowed: ${[...grant.operations.map(operationWord), ...grant.tables.map((one) => niceName(one))].join(", ").toLowerCase()}` : `Not allowed yet${targets.length ? `. It asks for ${targets.join(", ")}` : ""}`}>
-        {!on && <Button size="small" tone="line" onClick={() => setAsking(item)}>{ok ? "Change" : "Allow"}</Button>}
-        {ok && <Button size="small" onClick={() => confirm({ title: `Take this away from ${name}?`, text: `It can no longer: ${wantedTitle(item).toLowerCase()}. What it already kept stays.`, yes: "Take away", red: true,
-          run: async () => { await explain(revokeProjectExtensionResourceGrant(spaceId, botId, installId, session, { requirement_id: item.requirement_id, expected_revision: grant.revision })); await refresh(); say(t("t.takenAway")); } })}>Take away</Button>}
+      return <Row key={item.requirement_id} title={wantedTitle(item)} sub={ok ? st("content.access.allowed", { list: [...grant.operations.map(operationWord), ...grant.tables.map((one) => niceName(one))].join(", ").toLowerCase() }) : targets.length ? st("content.access.notYetAsks", { list: targets.join(", ") }) : st("content.access.notYet")}>
+        {!on && <Button size="small" tone="line" onClick={() => setAsking(item)}>{ok ? st("content.change") : st("content.access.allow")}</Button>}
+        {ok && <Button size="small" onClick={() => confirm({ title: st("content.access.takeAwayTitle", { name }), text: st("content.access.takeAwayText", { what: wantedTitle(item).toLowerCase() }), yes: st("content.access.takeAway"), red: true,
+          run: async () => { await explain(revokeProjectExtensionResourceGrant(spaceId, botId, installId, session, { requirement_id: item.requirement_id, expected_revision: grant.revision })); await refresh(); say(t("t.takenAway")); } })}>{st("content.access.takeAway")}</Button>}
       </Row>;
     })}</Rows>
-    {on && <p className="n-small n-grey">To allow more, pause it first.</p>}
+    {on && <p className="n-small n-grey">{st("content.access.pauseFirst")}</p>}
     <Budget {...{ spaceId, session, botId, installId, name }} budget={data.budget} cost={cost} onSaved={refresh} />
     {usage.error ? <Failed onRetry={() => void usage.reload()}>{usage.error}</Failed> : usage.data ? <Spent usage={usage.data} stored={data.object_usage} /> : <Loading rows={1} />}
     {asking && <Allow {...{ spaceId, session, botId, installId, name }} item={asking} grant={grantOf(asking)} limits={limitLine(requirements, asking.requirement_id)} onClose={() => setAsking(null)} onDone={async () => { setAsking(null); await refresh(); say(t("t.allowed")); }} />}
@@ -62,16 +63,16 @@ function Allow({ spaceId, session, botId, installId, name, item, grant, limits, 
   return (
     <Dialog title={`${wantedTitle(item)}?`} onClose={onClose}>
       <div className="n-stack">
-        <p className="n-lead">Tick what {name} may do. It can do nothing else.</p>
-        {ticks("It may", item.requested_operations.map((one) => one.id), doing, setDoing, operationWord)}
-        {needsTables && ticks("In these tables", item.requested_tables, tables, setTables, niceName)}
-        {others.length > 0 && <p className="n-small n-grey">Only for: {others.map((id) => niceName(id).toLowerCase()).join(", ")}.</p>}
+        <p className="n-lead">{st("content.access.tick", { name })}</p>
+        {ticks(st("content.access.itMay"), item.requested_operations.map((one) => one.id), doing, setDoing, operationWord)}
+        {needsTables && ticks(st("content.access.inTables"), item.requested_tables, tables, setTables, niceName)}
+        {others.length > 0 && <p className="n-small n-grey">{st("content.access.onlyFor", { list: others.map((id) => niceName(id).toLowerCase()).join(", ") })}</p>}
         {limits && <p className="n-small n-grey">{limits}</p>}
         {error && <Note tone="bad">{error}</Note>}
-        <div className="n-dialog-end"><Button size="big" onClick={onClose}>Not now</Button><Button size="big" tone="dark" busy={busy === "allow"} disabled={!doing.length || (needsTables && !tables.length)} onClick={() => void act("allow", async () => {
+        <div className="n-dialog-end"><Button size="big" onClick={onClose}>{st("content.notNow")}</Button><Button size="big" tone="dark" busy={busy === "allow"} disabled={!doing.length || (needsTables && !tables.length)} onClick={() => void act("allow", async () => {
           await explain(approveProjectExtensionResourceGrant(spaceId, botId, installId, session, { requirement_id: item.requirement_id, expected_revision: grant?.revision ?? 0, operations: doing, tables }));
           await onDone();
-        })}>Allow</Button></div>
+        })}>{st("content.access.allow")}</Button></div>
       </div>
     </Dialog>
   );
@@ -87,19 +88,19 @@ function Budget({ spaceId, session, botId, installId, name, budget, cost, onSave
     const next = readBudget(run, month);
     if ("problem" in next) { setProblem(next.problem); return; }
     setProblem("");
-    confirm({ title: `Let ${name} spend up to ${next.month.toLocaleString(dateLocale())} credits a month?`, text: `That is ${dollars(next.month)}, and at most ${dollars(next.run)} in one run. It stops by itself at the limit.`, yes: "Set the limit",
+    confirm({ title: st("content.budget.title", { name, credits: next.month.toLocaleString(dateLocale()) }), text: st("content.budget.text", { month: dollars(next.month), run: dollars(next.run) }), yes: st("content.budget.set"),
       run: async () => { await explain(setProjectExtensionResourceBudget(spaceId, botId, installId, session, { expected_revision: budget?.revision ?? 0, max_run_credits: next.run, monthly_credits: next.month })); await onSaved(); say(t("t.limitSet")); } });
   };
   return (
     <form className="n-stack" onSubmit={(event) => { event.preventDefault(); save(); }}>
-      <span className="n-label">What it may spend</span>
+      <span className="n-label">{st("content.budget.maySpend")}</span>
       {cost && <p className="n-small n-grey">{cost}</p>}
       <div className="n-line" style={{ alignItems: "flex-end" }}>
-        <Field label="Credits in one run"><Input type="number" inputMode="numeric" min={1} step={1} value={run} onChange={(event) => setRun(event.target.value)} /></Field>
-        <Field label="Credits in a month"><Input type="number" inputMode="numeric" min={1} step={1} value={month} onChange={(event) => setMonth(event.target.value)} /></Field>
-        <Button type="submit" tone="line" disabled={!run || !month || Boolean(same)}>{budget ? "Change the limit" : "Set the limit"}</Button>
+        <Field label={st("content.budget.perRun")}><Input type="number" inputMode="numeric" min={1} step={1} value={run} onChange={(event) => setRun(event.target.value)} /></Field>
+        <Field label={st("content.budget.perMonth")}><Input type="number" inputMode="numeric" min={1} step={1} value={month} onChange={(event) => setMonth(event.target.value)} /></Field>
+        <Button type="submit" tone="line" disabled={!run || !month || Boolean(same)}>{budget ? st("content.budget.change") : st("content.budget.set")}</Button>
       </div>
-      <span className="n-small n-grey">One credit is one US cent.</span>
+      <span className="n-small n-grey">{st("content.budget.oneCredit")}</span>
       {problem && <Note tone="bad">{problem}</Note>}
     </form>
   );
@@ -110,20 +111,20 @@ function Spent({ usage, stored }: { usage: ProjectExtensionResourceUsageSnapshot
   const now = spent(usage), cap = capWords(usage.cap_status), units = usage.resource_units, parts = usage.dependency_inventory, accounts = usage.provider_dependencies;
   return <>
     <span className="n-small">{now.line}</span>
-    {now.percent !== null && <Bar thin value={now.percent} label="Part of this month's limit that is used" />}
+    {now.percent !== null && <Bar thin value={now.percent} label={st("content.usage.bar")} />}
     {cap.tone && <Note tone={cap.tone}>{cap.text}</Note>}
-    <More title="What it did and needs">
+    <More title={st("content.usage.more")}>
       <Rows>
-        <Row title="Files it keeps" sub={stored.object_count ? `${count(stored.object_count, "file")}, ${fileSize(stored.bytes)}` : "None"} />
-        <Row title="Work this month" sub={line(count(units.invocations, "call"), count(units.job_units, "job"), `${fileSize(units.request_response_bytes)} moved`)} />
-        <Row title="Estimate" sub={`About ${count(usage.estimated_unit_credits.credits, "credit")} for that work. This is a guess and is not charged.`} />
-        {parts.declared.map((item) => <Row key={`${item.extensionId}@${item.version}`} title={`Needs ${niceName(item.extensionId)}`} sub={line(`version ${item.version}`, parts.active.some((one) => one.extensionId === item.extensionId && one.version === item.version && one.manifestSha256 === item.manifestSha256) ? "on" : "not on in that version")} />)}
-        {accounts.declared.map((item) => { const mine = accounts.configured.find((one) => one.connection_id === item.connection_id && one.provider === item.provider); return <Row key={item.connection_id} title={`${niceName(item.provider)} account`} sub={line(item.purpose, mine ? mine.status === "active" ? "connected" : "the sign-in stopped working" : item.required ? "not connected yet" : "not connected, you can leave it out")} />; })}
+        <Row title={st("content.usage.files")} sub={stored.object_count ? st("content.usage.fileCount", { count: stored.object_count, shown: stored.object_count.toLocaleString(dateLocale()), size: fileSize(stored.bytes) }) : st("content.usage.none")} />
+        <Row title={st("content.usage.work")} sub={line(st("content.usage.calls", { count: units.invocations, shown: units.invocations.toLocaleString(dateLocale()) }), st("content.usage.jobs", { count: units.job_units, shown: units.job_units.toLocaleString(dateLocale()) }), st("content.usage.moved", { size: fileSize(units.request_response_bytes) }))} />
+        <Row title={st("content.usage.estimate")} sub={st("content.usage.about", { count: usage.estimated_unit_credits.credits, shown: usage.estimated_unit_credits.credits.toLocaleString(dateLocale()) })} />
+        {parts.declared.map((item) => <Row key={`${item.extensionId}@${item.version}`} title={st("content.usage.needs", { name: niceName(item.extensionId) })} sub={line(st("content.versionLower", { version: item.version }), parts.active.some((one) => one.extensionId === item.extensionId && one.version === item.version && one.manifestSha256 === item.manifestSha256) ? st("content.usage.depOn") : st("content.usage.depOff"))} />)}
+        {accounts.declared.map((item) => { const mine = accounts.configured.find((one) => one.connection_id === item.connection_id && one.provider === item.provider); return <Row key={item.connection_id} title={st("content.usage.account", { name: niceName(item.provider) })} sub={line(item.purpose, mine ? mine.status === "active" ? st("content.usage.connected") : st("content.usage.signInStopped") : item.required ? st("content.usage.notConnected") : st("content.usage.optional"))} />; })}
       </Rows>
-      {usage.provider_cleanup.length > 0 && <Rows label="Connecting and cleaning up">{usage.provider_cleanup.map((item, index) => <Row key={index} title={line(niceName(item.provider), item.operation === "setup" ? "connecting" : "cleaning up")} sub={line(item.status === "complete" ? "Done" : item.status === "pending" ? "Not confirmed yet" : "Do this in your account there", ago(item.updated_at))} />)}</Rows>}
-      {usage.receipts.length > 0 && <Rows label="Its last jobs">{usage.receipts.map((item) => <Row key={item.job_id} title={niceName(item.requirement_id)} sub={line(words(item.status), item.dispatch_attempts > 1 && `${item.dispatch_attempts} tries`, fileSize(item.payload_bytes), ago(item.created_at))} />)}</Rows>}
-      {usage.operations.length > 0 && <Rows label="When it used something">{usage.operations.map((item) => <Row key={item.lease_id} title={line(operationWord(item.operation_id), item.table_name && niceName(item.table_name))} sub={line(words(item.status), ago(item.created_at))} />)}</Rows>}
-      {!usage.receipts.length && !usage.operations.length && <span className="n-small n-grey">It has not used anything yet.</span>}
+      {usage.provider_cleanup.length > 0 && <Rows label={st("content.usage.cleanupTitle")}>{usage.provider_cleanup.map((item, index) => <Row key={index} title={line(niceName(item.provider), item.operation === "setup" ? st("content.usage.connecting") : st("content.usage.cleaning"))} sub={line(item.status === "complete" ? st("content.done") : item.status === "pending" ? st("content.usage.notConfirmed") : st("content.usage.doItThere"), ago(item.updated_at))} />)}</Rows>}
+      {usage.receipts.length > 0 && <Rows label={st("content.usage.lastJobs")}>{usage.receipts.map((item) => <Row key={item.job_id} title={niceName(item.requirement_id)} sub={line(words(item.status), item.dispatch_attempts > 1 && st("content.usage.tries", { count: item.dispatch_attempts }), fileSize(item.payload_bytes), ago(item.created_at))} />)}</Rows>}
+      {usage.operations.length > 0 && <Rows label={st("content.usage.usedWhen")}>{usage.operations.map((item) => <Row key={item.lease_id} title={line(operationWord(item.operation_id), item.table_name && niceName(item.table_name))} sub={line(words(item.status), ago(item.created_at))} />)}</Rows>}
+      {!usage.receipts.length && !usage.operations.length && <span className="n-small n-grey">{st("content.usage.nothing")}</span>}
     </More>
   </>;
 }

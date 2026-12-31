@@ -1,4 +1,5 @@
 import type { Message } from "@/lib/api";
+import { t } from "@/lib/i18n/screens/chat";
 
 /** `[reply_to:12]` and `[handled:12]` tell a chat app which message to tag; people never need to see them. */
 export function hideReplyMarks(text: string): string {
@@ -26,7 +27,7 @@ export function authorLabel(m: Message, names?: Record<string, string>): string 
 }
 
 export function agentDisplayName(id?: string | null): string {
-  if (!id) return "a bot agent";
+  if (!id) return t("chat.agent.unnamed");
   return id
     .replace(/^launchpad-/, "")
     .replace(/-v\d+$/, "")
@@ -80,8 +81,8 @@ export function groupDelegations(messages: Message[]): RenderItem[] {
  */
 export function liveStepStatus(labels: readonly string[]): string {
   const current = labels.at(-1)?.trim();
-  if (!current) return "is thinking";
-  return `· ${current} · step ${labels.length}`;
+  if (!current) return t("chat.live.thinking");
+  return t("chat.live.step", { label: current, number: labels.length });
 }
 
 /** The words of a message and the pictures sent with it from a chat app (each arrives as its own line). */

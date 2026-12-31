@@ -3,6 +3,7 @@
 // The chat side of every session. The engine does the work; this draws it.
 
 import { t, dateLocale } from "@/lib/i18n/translator";
+import { t as st } from "@/lib/i18n/screens/chat";
 import { LiveStatus, ProblemNote, SendNotices } from "./SystemNotices";
 import * as React from "react";
 import { createPortal } from "react-dom";
@@ -60,7 +61,7 @@ function Said({ text, mentions }: { text: string; mentions: MentionTarget[] }) {
   const { words, pictures } = splitSentPictures(text);
   return <>
     {words && <div className="n-said" dir="auto">{splitMentionText(words, mentions).map((part, index) => part.target ? <strong key={index} style={{ color: part.target.color.hex }}>{part.text}</strong> : part.text)}</div>}
-    {pictures.map((path) => <UiImage key={path} props={{ path, alt: "Picture sent in the chat" }} />)}
+    {pictures.map((path) => <UiImage key={path} props={{ path, alt: st("chat.picture.sent") }} />)}
   </>;
 }
 
@@ -70,6 +71,9 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
   const last = messages[messages.length - 1];
   const rowsWindow = useRowWindow(list, last?.id ?? "");
   const copy = useCopy();
+  const { confirm } = useFeedback();
+  // The first run may have sent or changed things, so asking again needs a yes. Not awaited: the reply streams behind.
+  const tryAgain = () => confirm({ title: st("chat.retry.title"), text: st("chat.retry.text"), yes: st("chat.retry.yes"), run: () => { void engine.regenerate(); } });
   const call = useVoiceCall({ spaceId, session, projectId, sessionId: engine.chatSessionId });
   const files = React.useMemo(() => ({ spaceId, projectId, session }), [spaceId, projectId, session]);
   const pairs = React.useMemo(() => new Map(engine.delegationItems.flatMap((item) => item.kind === "delegation" ? [[item.request.id, item] as const] : [])), [engine.delegationItems]);
@@ -118,7 +122,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
       <>
         {open.map((request) => <RequestCard key={request.question_id ?? request.approval_id} spaceId={spaceId} session={session} request={request} who={who} onDone={(resume) => engine.approvalAnswered(request.question_id ?? request.approval_id, resume, message.id)} />)}
         {meta?.needs_connector && meta.connector_id && <ConnectCard spaceId={spaceId} session={session} id={meta.connector_id} name={meta.connector_name ?? meta.connector_id} onContinue={message.id === last?.id && !engine.isLoading ? () => engine.send(`${meta.connector_name ?? meta.connector_id} is connected now. Please carry on.`) : undefined} />}
-        {meta?.consulted_threads?.map((thread) => <HandoffCard key={thread.thread_id} spaceId={spaceId} session={session} title={`${who} asked another bot: ${thread.title}`} sessionId={thread.session_id} />)}
+        {meta?.consulted_threads?.map((thread) => <HandoffCard key={thread.thread_id} spaceId={spaceId} session={session} title={st("chat.handoff.asked", { who, title: thread.title })} sessionId={thread.session_id} />)}
         {projectId && review?.card && <ReviewCard spaceId={spaceId} session={session} projectId={projectId} review={review} />}
         {meta?.widget_deliveries?.map((delivery, index) => <AppCard key={`${delivery.event_id}:${index}`} view={delivery.view as AppCardView} />)}
         {made.map((file) => <FileCard key={file.id} spaceId={spaceId} session={session} artifactId={file.id} name={file.name} type={file.type} />)}
@@ -137,28 +141,28 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
     if (swallowed.has(message.id)) continue;
     const day = message.created_at ? new Date(message.created_at).toDateString() : "";
     if (day && day !== lastDay) {
-      if (lastDay || day !== today) rows.push(<div key={`day:${day}`} className="n-day">{day === today ? "Today" : new Date(message.created_at).toLocaleDateString(dateLocale(), { weekday: "short", day: "numeric", month: "short" })}</div>);
+      if (lastDay || day !== today) rows.push(<div key={`day:${day}`} className="n-day">{day === today ? st("chat.day.today") : new Date(message.created_at).toLocaleDateString(dateLocale(), { weekday: "short", day: "numeric", month: "short" })}</div>);
       lastDay = day;
     }
     const rowId = `message-point-${message.id}`;
     const pair = pairs.get(message.id);
-    if (pair) { rows.push(<div key={message.id} id={rowId}><HandoffCard spaceId={spaceId} session={session} title={`Space bot asked ${lead.name} for you`} request={message} reply={pair.reply} /></div>); continue; }
+    if (pair) { rows.push(<div key={message.id} id={rowId}><HandoffCard spaceId={spaceId} session={session} title={st("chat.handoff.spaceAsked", { name: lead.name })} request={message} reply={pair.reply} /></div>); continue; }
     if (message.role === "user") {
       const mine = !message.author_id || message.author_id === session.endUserId;
-      const name = mine ? myName : personFor?.(message.author_id!) ?? "Member";
+      const name = mine ? myName : personFor?.(message.author_id!) ?? st("chat.member");
       rows.push(
         <MessageRow key={message.id} id={rowId} face={<LetterAvatar name={name} size={30} />} name={name} time={clock(message.created_at)}
-          actions={engine.editingId === message.id ? undefined : <><IconButton small icon="copy" label="Copy" onClick={() => copy(message.content)} />{message.id === engine.lastUserMessageId && !engine.isLoading && !shared && <IconButton small icon="edit" label="Edit and send again" onClick={() => { engine.setEditingId(message.id); engine.setEditDraft(message.content); }} />}</>}>
+          actions={engine.editingId === message.id ? undefined : <><IconButton small icon="copy" label={st("chat.copy")} onClick={() => copy(message.content)} />{message.id === engine.lastUserMessageId && !engine.isLoading && !shared && <IconButton small icon="edit" label={st("chat.edit.again")} onClick={() => { engine.setEditingId(message.id); engine.setEditDraft(message.content); }} />}</>}>
           {engine.editingId === message.id
-            ? <><TextArea autoFocus rows={2} value={engine.editDraft} onChange={(event) => engine.setEditDraft(event.target.value)} aria-label="Edit your message" onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !composing(event) && !touchKeyboard()) { event.preventDefault(); void engine.submitEdit(message.id); } if (event.key === "Escape") engine.setEditingId(null); }} />
-              <span className="n-card-end"><Button size="small" tone="dark" disabled={!engine.editDraft.trim()} onClick={() => void engine.submitEdit(message.id)}>Send</Button><Button size="small" onClick={() => engine.setEditingId(null)}>Cancel</Button></span></>
+            ? <><TextArea autoFocus rows={2} value={engine.editDraft} onChange={(event) => engine.setEditDraft(event.target.value)} aria-label={st("chat.edit.label")} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !composing(event) && !touchKeyboard()) { event.preventDefault(); void engine.submitEdit(message.id); } if (event.key === "Escape") engine.setEditingId(null); }} />
+              <span className="n-card-end"><Button size="small" tone="dark" disabled={!engine.editDraft.trim()} onClick={() => void engine.submitEdit(message.id)}>{st("chat.send")}</Button><Button size="small" onClick={() => engine.setEditingId(null)}>{st("chat.cancel")}</Button></span></>
             : <Said text={message.content} mentions={mentions} />}
         </MessageRow>);
       continue;
     }
     const who = speaker(message);
     rows.push(
-      <MessageRow key={message.id} id={rowId} face={who.face} name={who.name} time={clock(message.created_at)} actions={<><IconButton small icon="copy" label="Copy" onClick={() => copy(message.content)} />{message.id === retryable && <IconButton small icon="refresh" label="Try again" onClick={() => void engine.regenerate()} />}</>}>
+      <MessageRow key={message.id} id={rowId} face={who.face} name={who.name} time={clock(message.created_at)} actions={<><IconButton small icon="copy" label={st("chat.copy")} onClick={() => copy(message.content)} />{message.id === retryable && <IconButton small icon="refresh" label={st("chat.retry.yes")} onClick={tryAgain} />}</>}>
         {message.content ? <div className="n-bubble" dir="auto"><RevealText text={message.content} animate={message.justArrived} revealFrom={message.revealedPrefix} markdown onAction={engine.handleWidgetAction} /></div> : null}
         <SavedSteps steps={message.activity} spaceId={spaceId} sessionId={engine.chatSessionId} runId={message.metadata?.run_id} session={session} />
         {cardsFor(message, who.name)}
@@ -166,8 +170,8 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
   }
   const shown = rowsWindow.slice(rows);
 
-  const headItems = <>{engine.temporary && <span>Not remembered</span>}{messages[0] && new Date(messages[0].created_at).toDateString() === today && !engine.temporary && <span>Today</span>}
-    {head}{engine.chatSessionId && <IconButton small icon="phone" label={call.on ? "End the call" : `Call ${lead.name}`} aria-pressed={call.on} onClick={call.on ? call.end : call.start} />}</>;
+  const headItems = <>{engine.temporary && <span>{st("chat.notRemembered")}</span>}{messages[0] && new Date(messages[0].created_at).toDateString() === today && !engine.temporary && <span>{st("chat.day.today")}</span>}
+    {head}{engine.chatSessionId && <IconButton small icon="phone" label={call.on ? st("chat.call.endIt") : st("chat.call.start", { name: lead.name })} aria-pressed={call.on} onClick={call.on ? call.end : call.start} />}</>;
   // 11.G6: recent chats stay readable offline.
   React.useEffect(() => {
     if (!engine.initializing && !engine.temporary && engine.chatSessionId) rememberOfflineChat(`${spaceId}:${session.endUserId}`, { id: engine.chatSessionId, title: lead.name, messages });
@@ -180,11 +184,11 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
     <ChatFilesContext.Provider value={files}>
       <div className="n-panel-body n-chat">
         <div role="status" aria-live="polite" className="n-sr" data-testid="chat-reply-announcer">{announcement}</div>
-        {slot ? createPortal(headItems, slot) : <div className="n-chat-head"><strong>Chat</strong>{headItems}</div>}
-        {call.on && <div className="n-card" style={{ marginBottom: 12 }}><span className="n-line"><Ring state="running" /><strong>{call.error ? "The call didn't start" : call.status === "idle" ? "Calling…" : call.status === "speaking" ? `${lead.name} is talking` : call.status === "thinking" ? `${lead.name} is thinking` : "Listening"}</strong><Button size="small" tone="line" className="n-push" onClick={call.end}>End</Button></span>
+        {slot ? createPortal(headItems, slot) : <div className="n-chat-head"><strong>{st("chat.title")}</strong>{headItems}</div>}
+        {call.on && <div className="n-card" style={{ marginBottom: 12 }}><span className="n-line"><Ring state="running" /><strong>{call.error ? st("chat.call.failed") : call.status === "idle" ? st("chat.call.calling") : call.status === "speaking" ? st("chat.call.talking", { name: lead.name }) : call.status === "thinking" ? st("chat.call.thinking", { name: lead.name }) : st("chat.call.listening")}</strong><Button size="small" tone="line" className="n-push" onClick={call.end}>{st("chat.call.end")}</Button></span>
           {call.error ? <span>{call.error}</span> : call.lines.map((line, index) => <span key={index} className="n-small"><strong>{line.role === "user" ? myName : lead.name}</strong> {line.text}</span>)}</div>}
-        <div className="n-msgs" ref={list} tabIndex={0} role="log" aria-live="off" aria-label={`Chat with ${lead.name}`}>
-          {shown.atStart && engine.hasEarlier && <Button size="small" tone="line" busy={engine.loadingEarlier} onClick={() => void engine.loadEarlier()}>Show earlier messages</Button>}
+        <div className="n-msgs" ref={list} tabIndex={0} role="log" aria-live="off" aria-label={st("chat.log.label", { name: lead.name })}>
+          {shown.atStart && engine.hasEarlier && <Button size="small" tone="line" busy={engine.loadingEarlier} onClick={() => void engine.loadEarlier()}>{st("chat.log.earlier")}</Button>}
           {projectId && !shared && <OpenReviews spaceId={spaceId} session={session} projectId={projectId} />}
           {messages.length === 0 && !engine.isLoading && !engine.initializing && <MessageRow face={lead.face} name={lead.name}><div className="n-bubble" dir="auto">{hello}</div></MessageRow>}
           {shown.rows}
@@ -202,7 +206,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
           <SendNotices engine={engine} bot={lead.name} />
           {engine.backgroundNotice && <span className="n-status">{engine.backgroundNotice}</span>}
           <Composer engine={engine} spaceId={spaceId} session={session} projectId={projectId} placeholder={placeholder} mentions={mentions}
-            menu={[!shared && messages.length === 0 && { label: engine.temporary ? "Remember this chat" : "Don't remember this chat", icon: "memory", onSelect: () => engine.setTemporary(!engine.temporary) }, ...menu]} />
+            menu={[!shared && messages.length === 0 && { label: engine.temporary ? st("chat.temp.remember") : st("chat.temp.forget"), icon: "memory", onSelect: () => engine.setTemporary(!engine.temporary) }, ...menu]} />
         </div>
         {engine.billingWall && <LimitDialog code={engine.billingWall.code} message={engine.billingWall.message} support={supportContact} onPlan={onPlan} onClose={() => engine.setBillingWall(null)} />}
       </div>
@@ -225,7 +229,7 @@ function useReplyAnnouncement(engine: ChatEngine, lastReply: string | undefined)
     const run = turn.current;
     turn.current = null;
     seen.current = lastReply;
-    if (run && !run.stopped && !engine.error && !engine.interrupted && lastReply !== run.before) setAnnouncement("Reply ready.");
+    if (run && !run.stopped && !engine.error && !engine.interrupted && lastReply !== run.before) setAnnouncement(st("chat.reply.ready"));
   }, [engine.isLoading, engine.stopping, engine.error, engine.interrupted, lastReply]);
   return announcement;
 }
@@ -247,7 +251,7 @@ function ContextStrip({ spaceId, session, sessionId, model, turn }: { spaceId: s
     return () => { stale = true; };
   }, [read, turn, spaceId, sessionId, session]);
   if (full < 40) return null;
-  return <span className="n-status"><span style={{ width: 60 }}><Bar thin value={full} label="How full this chat is" /></span>This chat is {full}% full<button type="button" className="n-link" disabled={busy} onClick={() => { setBusy(true); compactSession(spaceId, sessionId, session).then(read).then(() => say(t("t.shortened"))).catch((cause) => say(plainError(cause, t("t.notShortened")))).finally(() => setBusy(false)); }}>{busy ? "Shortening…" : "Shorten it"}</button></span>;
+  return <span className="n-status"><span style={{ width: 60 }}><Bar thin value={full} label={st("chat.context.label")} /></span>{st("chat.context.full", { percent: full })}<button type="button" className="n-link" disabled={busy} onClick={() => { setBusy(true); compactSession(spaceId, sessionId, session).then(read).then(() => say(t("t.shortened"))).catch((cause) => say(plainError(cause, t("t.notShortened")))).finally(() => setBusy(false)); }}>{busy ? st("chat.context.shortening") : st("chat.context.shorten")}</button></span>;
 }
 
 /** Facts that were not there before the reply. Only ones the person can take back. */
@@ -270,5 +274,5 @@ function Remembered({ spaceId, session, running }: { spaceId: string; session: S
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a reply starting or ending is what matters.
   }, [running, spaceId]);
   const undo = (fact: MemoryFact & { id: string }) => deleteAssistantMemory(spaceId, fact.category, fact.id, session).then(() => { before.current = before.current?.then((ids) => ids && new Set([...ids, fact.id])) ?? null; setFacts((now) => now.filter((item) => item.id !== fact.id)); setError(""); }).catch((cause) => setError(plainError(cause)));
-  return <>{facts.map((fact) => <span key={fact.id} className="n-status" role="status">Remembered: {fact.key}: {typeof fact.value === "string" ? fact.value : JSON.stringify(fact.value)}<button type="button" className="n-link" onClick={() => void undo(fact)}>Undo</button></span>)}{error && <span className="n-status">{error}</span>}</>;
+  return <>{facts.map((fact) => <span key={fact.id} className="n-status" role="status">{st("chat.memory.kept", { key: fact.key, value: typeof fact.value === "string" ? fact.value : JSON.stringify(fact.value) })}<button type="button" className="n-link" onClick={() => void undo(fact)}>{st("chat.memory.undo")}</button></span>)}{error && <span className="n-status">{error}</span>}</>;
 }

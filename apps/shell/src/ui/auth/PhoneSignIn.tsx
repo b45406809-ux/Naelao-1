@@ -3,6 +3,7 @@
 // Sign in by saying yes in a Telegram or WhatsApp chat that is already linked to Naelao.
 
 import * as React from "react";
+import { t } from "@/lib/i18n/screens/shell";
 import { Button, Note, Ring, Segment } from "../kit";
 import { QrCode } from "./QrCode";
 
@@ -51,17 +52,17 @@ export function PhoneSignIn({ productId }: { productId: string }) {
   }, [state, challenge]);
   React.useEffect(() => { if (state === "ready") redeem.current?.submit(); }, [state]);
 
-  if (state === "failed") return <><Note tone="bad">Signing in from your phone isn&apos;t working right now.</Note><Button tone="dark" size="big" onClick={() => void start()}>Try again</Button></>;
-  if (state === "expired") return <><Note><strong>That code ran out.</strong> Codes last 90 seconds, so nobody can use an old one.</Note><Button tone="dark" size="big" onClick={() => void start()}>Get a new code</Button></>;
-  if (state === "ready") return <form ref={redeem} method="POST" action={`${API}/redeem`} className="n-stack"><p role="status" className="n-line"><Ring state="done" />You said yes. Signing you in.</p><Button type="submit" tone="dark" size="big">Open Naelao</Button></form>;
-  if (state === "starting" || !challenge) return <div className="n-skel" style={{ height: 260 }} role="status" aria-label="Making your code" />;
+  if (state === "failed") return <><Note tone="bad">{t("shell.phone.broken")}</Note><Button tone="dark" size="big" onClick={() => void start()}>{t("shell.tryAgain")}</Button></>;
+  if (state === "expired") return <><Note><strong>{t("shell.phone.ranOut")}</strong> {t("shell.phone.lasts")}</Note><Button tone="dark" size="big" onClick={() => void start()}>{t("shell.phone.newCode")}</Button></>;
+  if (state === "ready") return <form ref={redeem} method="POST" action={`${API}/redeem`} className="n-stack"><p role="status" className="n-line"><Ring state="done" />{t("shell.phone.yes")}</p><Button type="submit" tone="dark" size="big">{t("shell.phone.open")}</Button></form>;
+  if (state === "starting" || !challenge) return <div className="n-skel" style={{ height: 260 }} role="status" aria-label={t("shell.phone.making")} />;
   const link = challenge.links.find((item) => item.channel === channel);
   return (
     <>
-      {challenge.links.length > 1 && <Segment label="Chat app" value={channel} onChange={setChannel} options={challenge.links.map((item) => ({ value: item.channel, label: channelName(item.channel) }))} />}
-      {link && <><QrCode value={link.url} label={`Code to scan for ${channelName(link.channel)}`} /><a className="n-btn line big" href={link.url} target="_blank" rel="noreferrer">Open {channelName(link.channel)} on this device</a></>}
-      <p className="n-lead">{link ? "Or send" : "Send"} this to your linked Naelao chat:</p>
+      {challenge.links.length > 1 && <Segment label={t("shell.phone.chatApp")} value={channel} onChange={setChannel} options={challenge.links.map((item) => ({ value: item.channel, label: channelName(item.channel) }))} />}
+      {link && <><QrCode value={link.url} label={t("shell.phone.scan", { channel: channelName(link.channel) })} /><a className="n-btn line big" href={link.url} target="_blank" rel="noreferrer">{t("shell.phone.openOn", { channel: channelName(link.channel) })}</a></>}
+      <p className="n-lead">{t(link ? "shell.phone.orSend" : "shell.phone.send")}</p>
       <code className="n-pre">{challenge.command}</code>
-      <div className="n-line"><Ring state="running" size={20} /><span role="status"><strong>Waiting for your yes</strong></span><span className="n-grey">The code works for {clock(left)}</span></div>
+      <div className="n-line"><Ring state="running" size={20} /><span role="status"><strong>{t("shell.phone.waiting")}</strong></span><span className="n-grey">{t("shell.phone.works", { time: clock(left) })}</span></div>
     </>);
 }

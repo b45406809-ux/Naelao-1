@@ -12,9 +12,10 @@ import { useSession } from "../../shell/SessionContext";
 import { useAct, type Scope } from "../bots/parts";
 import { extension, parseTable } from "./files";
 import { isPlainText, limitWords, needsReading, newDocument, titleOf, titleOfPage, type Source } from "./knowledge";
+import { t } from "@/lib/i18n/screens/content";
 
 type Way = "text" | "file" | "page";
-const WAYS: ReadonlyArray<{ value: Way; label: string }> = [{ value: "text", label: "Write it" }, { value: "file", label: "File" }, { value: "page", label: "Web page" }];
+const ways = (): ReadonlyArray<{ value: Way; label: string }> => [{ value: "text", label: t("content.way.write") }, { value: "file", label: t("content.way.file") }, { value: "page", label: t("content.way.page") }];
 
 /** Adds text, a file or a web page. The person always sees the text before it is kept. */
 export function AddKnowledge({ spaceId, session, projectId, bots, onAdded, onCancel }: Scope & {
@@ -42,10 +43,10 @@ export function AddKnowledge({ spaceId, session, projectId, bots, onAdded, onCan
       const preview = await previewKnowledgeFile(spaceId, session, { content: bytes, source_file_name: file.name, ...(place ? { project_id: place } : {}) });
       setSource({ kind: "file", bytes, preview }); setText(preview.content);
     } else {
-      if (!isPlainText(file)) throw new Error("That kind of file cannot be read here. Use a PDF, Word, Excel, PowerPoint, picture or text file.");
-      if (file.size > knowledgeContentLimitBytes(place)) throw new Error(`That file is too large. The limit is ${limitWords(place)}.`);
+      if (!isPlainText(file)) throw new Error(t("content.add.badFile"));
+      if (file.size > knowledgeContentLimitBytes(place)) throw new Error(t("content.add.fileTooLarge", { limit: limitWords(place) }));
       const content = await file.text();
-      if (!content.trim()) throw new Error("There is no text in that file.");
+      if (!content.trim()) throw new Error(t("content.add.noText"));
       setText(content);
     }
     setTitle((now) => now || titleOf(file.name)); setFileName(file.name);
@@ -54,36 +55,36 @@ export function AddKnowledge({ spaceId, session, projectId, bots, onAdded, onCan
     key.current ??= crypto.randomUUID();
     const made = await createKbDocument(spaceId, session, newDocument(source, title.trim(), text.trim(), place, key.current));
     key.current = null;
-    if (made.status === "failed") throw new Error("That did not work. Press Add to try again.");
+    if (made.status === "failed") throw new Error(t("content.add.failed"));
     await onAdded();
-  }, "Added. Bots can use it once it has been read.");
+  }, t("content.add.added"));
   const warnings = source.kind === "file" ? source.preview.extraction_warnings : source.kind === "page" ? source.preview.warnings : [];
   const table = /^(csv|xlsx)$/.test(extension(fileName));
 
   return (
     <div className="n-stack">
-      <Segment label="What to add" value={way} options={WAYS} onChange={start} />
-      {!projectId && <Field label="Who can use it">
-        <Select value={owner} onChange={(event) => { start(way); setOwner(event.target.value); }}><option value="">Every bot</option>{bots.map((bot) => <option key={bot.id} value={bot.id}>Only {bot.name}</option>)}</Select>
+      <Segment label={t("content.add.what")} value={way} options={ways()} onChange={start} />
+      {!projectId && <Field label={t("content.add.who")}>
+        <Select value={owner} onChange={(event) => { start(way); setOwner(event.target.value); }}><option value="">{t("content.add.everyBot")}</option>{bots.map((bot) => <option key={bot.id} value={bot.id}>{t("content.add.onlyBot", { name: bot.name })}</option>)}</Select>
       </Field>}
       {way === "file" && <>
-        <input ref={input} type="file" hidden aria-label="File to add" accept=".pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.txt,.md,.csv,.json,.html,.xml,.log,.yaml,.yml,text/*" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void pick(file); }} />
-        <div className="n-line"><Button tone="line" icon="upload" busy={busy === "read"} onClick={() => input.current?.click()}>{fileName ? "Choose another" : "Choose a file"}</Button><span className="n-grey n-small">{fileName || `PDF, Word, Excel, PowerPoint, text or a picture, up to ${limitWords(place)}`}</span></div>
+        <input ref={input} type="file" hidden aria-label={t("content.add.fileLabel")} accept=".pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.txt,.md,.csv,.json,.html,.xml,.log,.yaml,.yml,text/*" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void pick(file); }} />
+        <div className="n-line"><Button tone="line" icon="upload" busy={busy === "read"} onClick={() => input.current?.click()}>{fileName ? t("content.add.chooseAnother") : t("content.add.chooseFile")}</Button><span className="n-grey n-small">{fileName || t("content.add.fileKinds", { limit: limitWords(place) })}</span></div>
       </>}
       {way === "page" && (place ? <PagePicker key={place} spaceId={spaceId} session={session} projectId={place} picked={source.kind === "page"} onPicked={(next) => { key.current = null; setSource(next); if (next.kind === "page") { setText(next.preview.content); setTitle((now) => now || titleOfPage(next.preview.final_url)); } else setText(""); }} />
-        : <Note>Choose which bot reads the page first.</Note>)}
+        : <Note>{t("content.add.chooseBot")}</Note>)}
       {(way === "text" || source.kind !== "text" || fileName) && (
         <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-          <Field label="Name"><Input value={title} placeholder="2026 rate sheet" onChange={(event) => { key.current = null; setTitle(event.target.value); }} /></Field>
-          <Field label={way === "text" ? "What bots should know" : "Check the text, and fix what was read wrong"}>
-            <TextArea rows={8} value={text} placeholder={way === "text" ? "We only take jobs within 15 km of the depot." : ""} onChange={(event) => { key.current = null; setText(event.target.value); }} />
+          <Field label={t("content.name")}><Input value={title} placeholder={t("content.add.titlePlaceholder")} onChange={(event) => { key.current = null; setTitle(event.target.value); }} /></Field>
+          <Field label={way === "text" ? t("content.add.known") : t("content.add.checkText")}>
+            <TextArea rows={8} value={text} placeholder={way === "text" ? t("content.add.textPlaceholder") : ""} onChange={(event) => { key.current = null; setText(event.target.value); }} />
           </Field>
           {table && <TablePreview text={text} separator={extension(fileName) === "csv" ? "," : "\t"} />}
-          {source.kind === "page" && <a className="n-link n-small" href={source.preview.final_url} target="_blank" rel="noreferrer">Open the page</a>}
+          {source.kind === "page" && <a className="n-link n-small" href={source.preview.final_url} target="_blank" rel="noreferrer">{t("content.add.openPage")}</a>}
           {warnings.length > 0 && <Note tone="warn">{warnings.join(" ")}</Note>}
-          {source.kind !== "text" && <p className="n-grey n-small">Add it within 15 minutes, or it has to be read again.</p>}
-          {large && <Note tone="warn">This is too long. The limit is {limitWords(place)}.{!place && " One bot on its own can keep up to 5 MB."}</Note>}
-          <div className="n-line"><Button type="submit" tone="dark" busy={busy === "save"} disabled={!title.trim() || !text.trim() || large || Boolean(busy)}>Add</Button><Button onClick={onCancel}>Cancel</Button></div>
+          {source.kind !== "text" && <p className="n-grey n-small">{t("content.add.within")}</p>}
+          {large && <Note tone="warn">{t("content.add.tooLong", { limit: limitWords(place) })}{!place && ` ${t("content.add.oneBotLimit")}`}</Note>}
+          <div className="n-line"><Button type="submit" tone="dark" busy={busy === "save"} disabled={!title.trim() || !text.trim() || large || Boolean(busy)}>{t("content.add")}</Button><Button onClick={onCancel}>{t("content.cancel")}</Button></div>
         </form>
       )}
       {error && <Note tone="bad">{error}</Note>}
@@ -95,11 +96,11 @@ function TablePreview({ text, separator }: { text: string; separator: "," | "\t"
   const rows = React.useMemo(() => parseTable(text, separator).slice(0, 20).map((row) => row.slice(0, 12)), [text, separator]);
   if (rows.length < 2) return null;
   return (
-    <More title="See it as a table">
+    <More title={t("content.add.asTable")}>
       <div style={{ overflow: "auto", maxHeight: 260 }}>
         <table className="n-table"><thead><tr>{rows[0]!.map((cell, x) => <th key={x} scope="col">{cell}</th>)}</tr></thead><tbody>{rows.slice(1).map((row, y) => <tr key={y}>{row.map((cell, x) => <td key={x}>{cell}</td>)}</tr>)}</tbody></table>
       </div>
-      <p className="n-grey n-small">The first rows only. All of the text above is kept.</p>
+      <p className="n-grey n-small">{t("content.add.firstRows")}</p>
     </More>
   );
 }
@@ -118,19 +119,20 @@ function PagePicker({ spaceId, session, projectId, picked, onPicked }: Scope & {
   const url = address || chosen?.start_url || "";
   if (broken) return <Failed onRetry={() => void reload()}>{broken}</Failed>;
   if (!data) return <Loading rows={2} />;
-  if (!chosen) return <Empty title="No website connected yet"><span>Connect the website first, then its pages can be read here.</span><Button tone="line" onClick={() => openPanel("apps")}>Open Apps</Button></Empty>;
+  if (!chosen) return <Empty title={t("content.site.none")}><span>{t("content.site.connectFirst")}</span><Button tone="line" onClick={() => openPanel("apps")}>{t("content.site.openApps")}</Button></Empty>;
   return (
     <div className="n-stack">
-      {data.sites.length > 1 && <Field label="Website"><Select value={chosen.id} onChange={(event) => { setSite(data.sites.find((item) => item.id === event.target.value) ?? null); setAddress(""); onPicked({ kind: "text" }); }}>{data.sites.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>}
-      <Field label="Page address" hint={`A page on ${chosen.origins.join(", ") || chosen.name}`}><Input type="url" value={url} onChange={(event) => { setAddress(event.target.value); onPicked({ kind: "text" }); }} /></Field>
-      <div><Button tone={picked ? "quiet" : "line"} busy={busy === "read"} disabled={!url.trim()} onClick={() => void act("read", async () => { const preview = await previewWebsiteKnowledgeSource(spaceId, projectId, session, { connection_id: chosen.id, url: url.trim() }); setAddress(preview.requested_url); onPicked({ kind: "page", connectionId: chosen.id, preview }); })}>{picked ? "Read it again" : "Read the page"}</Button></div>
+      {data.sites.length > 1 && <Field label={t("content.site.website")}><Select value={chosen.id} onChange={(event) => { setSite(data.sites.find((item) => item.id === event.target.value) ?? null); setAddress(""); onPicked({ kind: "text" }); }}>{data.sites.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>}
+      <Field label={t("content.site.address")} hint={t("content.site.addressHint", { sites: chosen.origins.join(", ") || chosen.name })}><Input type="url" value={url} onChange={(event) => { setAddress(event.target.value); onPicked({ kind: "text" }); }} /></Field>
+      <div><Button tone={picked ? "quiet" : "line"} busy={busy === "read"} disabled={!url.trim()} onClick={() => void act("read", async () => { const preview = await previewWebsiteKnowledgeSource(spaceId, projectId, session, { connection_id: chosen.id, url: url.trim() }); setAddress(preview.requested_url); onPicked({ kind: "page", connectionId: chosen.id, preview }); })}>{picked ? t("content.site.readAgain") : t("content.site.read")}</Button></div>
       {error && <Note tone="bad">{error}</Note>}
       {data.canFind && <FindPages key={chosen.id} spaceId={spaceId} session={session} projectId={projectId} connectionId={chosen.id} url={url} onChoose={(next) => { setAddress(next); onPicked({ kind: "text" }); }} />}
     </div>
   );
 }
 
-const PAGE_STATE: Record<string, string> = { preview_ready: "Can be added", failed: "Could not be read", queued: "Not looked at yet", blocked: "The site does not allow it", retryable: "Try again later" };
+const PAGE_STATE = { preview_ready: "content.crawl.ready", failed: "content.crawl.failed", queued: "content.crawl.queued", blocked: "content.crawl.blocked", retryable: "content.crawl.later" } as const;
+const pageState = (status: string) => { const key = (PAGE_STATE as Record<string, (typeof PAGE_STATE)[keyof typeof PAGE_STATE] | undefined>)[status]; return key ? t(key) : status.replaceAll("_", " "); };
 
 /** Looks for linked pages on the same site. A search that is under way survives a reload. */
 function FindPages({ spaceId, session, projectId, connectionId, url, onChoose }: Scope & { projectId: string; connectionId: string; url: string; onChoose: (url: string) => void }) {
@@ -158,14 +160,14 @@ function FindPages({ spaceId, session, projectId, connectionId, url, onChoose }:
     if (!next.continuation_available) key.current = null;
   });
   return (
-    <More title="Find more pages on this site" open={Boolean(found)}>
-      <label className="n-line n-small" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}><input type="checkbox" checked={allowed} onChange={(event) => setAllowed(event.target.checked)} /><span>I may read this site, and its terms allow it.</span></label>
+    <More title={t("content.crawl.more")} open={Boolean(found)}>
+      <label className="n-line n-small" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}><input type="checkbox" checked={allowed} onChange={(event) => setAllowed(event.target.checked)} /><span>{t("content.crawl.consent")}</span></label>
       <div className="n-line">
-        <Button tone="line" busy={busy === "look"} disabled={!allowed || !url.trim()} onClick={() => void look()}>{found?.continuation_available ? "Keep looking" : "Look for pages"}</Button>
-        {found && (found.continuation_available || found.status === "running" ? <Button busy={busy === "stop"} onClick={() => void act("stop", async () => { await cancelWebsiteKnowledgeCrawl(spaceId, projectId, found.operation_id, session); forget(); }, "Stopped. Nothing was added.")}>Stop</Button> : <Button onClick={forget}>Clear</Button>)}
-        <span className="n-grey n-small">Up to 8 pages. You choose which to add.</span>
+        <Button tone="line" busy={busy === "look"} disabled={!allowed || !url.trim()} onClick={() => void look()}>{found?.continuation_available ? t("content.crawl.keep") : t("content.crawl.look")}</Button>
+        {found && (found.continuation_available || found.status === "running" ? <Button busy={busy === "stop"} onClick={() => void act("stop", async () => { await cancelWebsiteKnowledgeCrawl(spaceId, projectId, found.operation_id, session); forget(); }, t("content.crawl.stopped"))}>{t("content.crawl.stop")}</Button> : <Button onClick={forget}>{t("content.crawl.clear")}</Button>)}
+        <span className="n-grey n-small">{t("content.crawl.upTo")}</span>
       </div>
-      {found && <Rows>{found.pages.map((page) => <Row key={page.requested_url} title={<span style={{ overflowWrap: "anywhere" }}>{page.requested_url.replace(/^https?:\/\//, "")}</span>} sub={PAGE_STATE[page.status] ?? page.status.replaceAll("_", " ")}>{page.status === "preview_ready" && <Button size="small" tone="line" onClick={() => onChoose(page.requested_url)}>Choose</Button>}</Row>)}</Rows>}
+      {found && <Rows>{found.pages.map((page) => <Row key={page.requested_url} title={<span style={{ overflowWrap: "anywhere" }}>{page.requested_url.replace(/^https?:\/\//, "")}</span>} sub={pageState(page.status)}>{page.status === "preview_ready" && <Button size="small" tone="line" onClick={() => onChoose(page.requested_url)}>{t("content.crawl.choose")}</Button>}</Row>)}</Rows>}
       {error && <Note tone="bad">{error}</Note>}
     </More>
   );

@@ -4,6 +4,7 @@
 // self-heal, approvals and questions, uploads, model and effort) with no markup. ChatPanel draws it.
 
 import { currentLocale, t } from "@/lib/i18n/translator";
+import { t as st } from "@/lib/i18n/screens/chat";
 import * as React from "react";
 import { watchGroupChat } from "@/lib/realtime";
 import { mergeNewest } from "@/lib/group-refresh";
@@ -96,7 +97,7 @@ export function useChatEngine({
   const [replyAnnouncement, setReplyAnnouncement] = React.useState("");
   const wasLoadingRef = React.useRef(false);
   React.useEffect(() => {
-    if (wasLoadingRef.current && !isLoading) setReplyAnnouncement("Reply ready.");
+    if (wasLoadingRef.current && !isLoading) setReplyAnnouncement(st("chat.reply.ready"));
     wasLoadingRef.current = isLoading;
   }, [isLoading]);
   const [stopping, setStopping] = React.useState(false);
@@ -256,7 +257,7 @@ export function useChatEngine({
     ]);
     const allowedIds = project.allowed_agent_ids?.length ? project.allowed_agent_ids : (project.default_agent_id ? [project.default_agent_id] : []);
     if (allowedIds.length === 0) {
-      setAgentOptions([{ id: "", name: "Space Assistant (default)" }]);
+      setAgentOptions([{ id: "", name: st("chat.run.spaceAssistant") }]);
       setSelectedAgentId(null);
       return;
     }

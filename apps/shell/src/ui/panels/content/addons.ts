@@ -2,15 +2,19 @@
 import type {
   ContainerInstallation, PublicDynamicPageDraft, SharedFilesystemGrant, SpaceSharedExtensionApp, SpaceSharedExtensionCatalogEntry, SpaceSharedExtensionInstallReviewPackage, SpaceSharedExtensionUpdateReview, SpaceTemplateListing,
 } from "@/lib/api";
+import { t } from "@/lib/i18n/screens/content";
 
-const KNOWN: Record<string, string> = {
-  "extension.settings.read": "read its own settings", "extension.settings.configure": "change its own settings",
-  "blueprint.dependencies": "see which add-ons a template needs", "blueprint.export": "save this Space as a template", "blueprint.status": "see how a template export goes",
-  "marketplace.graduate": "offer a template to others", "blackboard.read": "read the notes bots share", "blackboard.policy": "change when shared notes wake a bot", "blackboard.sharing": "change which bots work together",
-};
+const KNOWN = {
+  "extension.settings.read": "content.ask.settingsRead", "extension.settings.configure": "content.ask.settingsConfigure",
+  "blueprint.dependencies": "content.ask.dependencies", "blueprint.export": "content.ask.export", "blueprint.status": "content.ask.exportStatus",
+  "marketplace.graduate": "content.ask.graduate", "blackboard.read": "content.ask.boardRead", "blackboard.policy": "content.ask.boardPolicy", "blackboard.sharing": "content.ask.boardSharing",
+} as const;
 /** "contacts:read" reads as "contacts, read"; names we know get a sentence. */
-export const askWord = (raw: string): string => KNOWN[raw] ?? (raw.replace(/[:.]+/g, ", ").replace(/[_-]+/g, " ").trim() || raw);
-export const folderWord = (grant: SharedFilesystemGrant): string => `${grant.access === "READ" ? "read" : "read and change"} ${grant.path}`;
+export const askWord = (raw: string): string => {
+  const key = (KNOWN as Record<string, (typeof KNOWN)[keyof typeof KNOWN] | undefined>)[raw];
+  return key ? t(key) : raw.replace(/[:.]+/g, ", ").replace(/[_-]+/g, " ").trim() || raw;
+};
+export const folderWord = (grant: SharedFilesystemGrant): string => t(grant.access === "READ" ? "content.folder.read" : "content.folder.readChange", { path: grant.path });
 /** Everything a package asks for, once each. */
 export const asksFor = (pack: Pick<SpaceSharedExtensionInstallReviewPackage, "permissions" | "capabilities">): string[] =>
   [...new Set([...pack.permissions, ...pack.capabilities].map(askWord))];
@@ -28,26 +32,26 @@ export const needsReview = (entry: Pick<SpaceSharedExtensionCatalogEntry, "versi
 export const addonState = (app: Pick<SpaceSharedExtensionApp, "status" | "publisher_trusted">): "on" | "paused" | "blocked" =>
   app.publisher_trusted === false ? "blocked" : app.status === "active" ? "on" : "paused";
 
-const BLOCKED: ReadonlyArray<[RegExp, string]> = [
-  [/disabled|paused|active_install|not_paused/, "Pause the add-on first, then check again."],
-  [/drain|active_work|running/, "It is still finishing some work. Wait a moment, then check again."],
-  [/publisher/, "This version comes from another maker. Remove the add-on and add it again if you trust the new maker."],
-  [/migration|schema/, "This version changes how data is kept in a way that can't be done here."],
-  [/dependenc/, "It needs another add-on that isn't ready in this Space."],
-  [/authority|permission|capabilit/, "It asks for access that can't be added in an update."],
-];
+const BLOCKED = [
+  [/disabled|paused|active_install|not_paused/, "content.block.pause"],
+  [/drain|active_work|running/, "content.block.draining"],
+  [/publisher/, "content.block.publisher"],
+  [/migration|schema/, "content.block.schema"],
+  [/dependenc/, "content.block.dependency"],
+  [/authority|permission|capabilit/, "content.block.access"],
+] as const;
 export const blockWords = (reason: string | null | undefined): string =>
-  BLOCKED.find(([pattern]) => pattern.test((reason ?? "").toLowerCase()))?.[1] ?? "This version can't be used here. Pick another version.";
+  t(BLOCKED.find(([pattern]) => pattern.test((reason ?? "").toLowerCase()))?.[1] ?? "content.block.other");
 
 /** What an update changes, in short lines. An empty list means it asks for nothing new. */
 export function updateAsks(review: Pick<SpaceSharedExtensionUpdateReview, "authority_expansion" | "dependency_expansion" | "shared_filesystem" | "schema_migrations_retained" | "dependencies">): string[] {
   const added = [...review.authority_expansion.permissions, ...review.authority_expansion.capabilities].map(askWord);
   return [
-    ...added.length ? [`New access: ${added.join("; ")}`] : [],
-    ...review.shared_filesystem.added.length ? [`New folders asked for: ${review.shared_filesystem.added.join(", ")}`] : [],
-    ...review.dependency_expansion.length ? [`Also uses: ${review.dependency_expansion.map((item) => niceName(item.extensionId)).join(", ")}`] : [],
-    ...review.dependencies.provider_connections.added.length ? [`New accounts to connect: ${review.dependencies.provider_connections.added.join(", ")}`] : [],
-    ...review.schema_migrations_retained.length ? ["The data stays the way the newer version keeps it"] : [],
+    ...added.length ? [t("content.asks.access", { list: added.join("; ") })] : [],
+    ...review.shared_filesystem.added.length ? [t("content.asks.folders", { list: review.shared_filesystem.added.join(", ") })] : [],
+    ...review.dependency_expansion.length ? [t("content.asks.uses", { list: review.dependency_expansion.map((item) => niceName(item.extensionId)).join(", ") })] : [],
+    ...review.dependencies.provider_connections.added.length ? [t("content.asks.accounts", { list: review.dependencies.provider_connections.added.join(", ") })] : [],
+    ...review.schema_migrations_retained.length ? [t("content.asks.data")] : [],
   ];
 }
 
@@ -61,9 +65,9 @@ export function readStorage(value: unknown, appId: string): StorageUse {
   const limit = LIMITS[Number(body.tier)];
   const data = body.structuredDataUsage as { tableCount?: unknown; rowCount?: unknown } | null | undefined;
   if (body.appId !== appId || !limit || body.limitBytes !== limit * MB || !whole(body.allocatedBytes) || typeof body.utilizationPercent !== "number" || !(body.utilizationPercent >= 0)
-    || (data && !(whole(data.tableCount) && whole(data.rowCount)))) throw new Error("The storage answer could not be read.");
+    || (data && !(whole(data.tableCount) && whole(data.rowCount)))) throw new Error(t("content.storage.unreadable"));
   const used = body.allocatedBytes / MB;
-  return { kept: `${used < 10 ? used.toFixed(1) : Math.round(used)} of ${limit} MB`, used: body.allocatedBytes, limit: limit * MB, percent: Math.min(100, body.utilizationPercent),
+  return { kept: t("content.storage.kept", { used: used < 10 ? used.toFixed(1) : Math.round(used), limit }), used: body.allocatedBytes, limit: limit * MB, percent: Math.min(100, body.utilizationPercent),
     tables: data ? Number(data.tableCount) : null, rows: data ? Number(data.rowCount) : null, fades: body.tier === 1 };
 }
 
@@ -89,7 +93,7 @@ export const pagePreview = (html: string): string =>
   `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><body>${html.replace(/\{\{NAELAO_ACTION_TOKEN:[a-z0-9_-]+\}\}/g, "")}</body>`;
 
 export const templatePrice = (item: Pick<SpaceTemplateListing, "price_cents">): string =>
-  item.price_cents > 0 ? `$${(item.price_cents / 100).toFixed(item.price_cents % 100 ? 2 : 0)}` : "Free";
+  item.price_cents > 0 ? `$${(item.price_cents / 100).toFixed(item.price_cents % 100 ? 2 : 0)}` : t("content.price.free");
 
 /** Mixes the kinds so the first screen shows a bit of everything. */
 export function interleave<T>(...lists: ReadonlyArray<readonly T[]>): T[] {

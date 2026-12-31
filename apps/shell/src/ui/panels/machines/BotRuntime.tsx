@@ -1,6 +1,7 @@
 "use client";
 
 import { t, dateLocale } from "@/lib/i18n/translator";
+import { t as st } from "@/lib/i18n/screens/machines";
 import * as React from "react";
 import {
   ApiError, cancelProjectComputeAdmission, captureProjectMainPrivateState, getManagedRuntimeProfile, getModalSandboxOperationStatus, getProjectMainPrivateState, getProjectMainRestartRecipes, getProjectMainRuntimeProfile,
@@ -10,7 +11,7 @@ import {
 } from "@/lib/api";
 import { Button, Failed, Field, Input, Loading, More, Note, Pill, Row, Rows, Select, Switch, TextArea, plainError, useFeedback, useLoad } from "../../kit";
 import { useAct } from "../bots/parts";
-import { containersOf, isProfile, localTime, pathsIn, plural, retentionProblem, runtimeLabel, sizeName, transferState, when, words, type BotContainer } from "./machines";
+import { containersOf, isProfile, localTime, pathsIn, counted, retentionProblem, runtimeLabel, sizeName, transferState, when, words, type BotContainer } from "./machines";
 import { Later } from "./shared";
 
 interface Scope { spaceId: string; botId: string; session: SessionCredentials }
@@ -19,14 +20,14 @@ interface Scope { spaceId: string; botId: string; session: SessionCredentials }
 export function BotRuntime(scope: Scope) {
   return (
     <div className="n-stack" style={{ gap: 0 }}>
-      <Later title="Size and state"><Main {...scope} /></Later>
-      <Later title="Waiting for a free place"><Queue {...scope} /></Later>
-      <Later title="Credits set aside"><Holds {...scope} /></Later>
-      <Later title="Private files backup"><PrivateFiles {...scope} /></Later>
-      <Later title="Restart notes"><Restart {...scope} /></Later>
-      <Later title="How long files are kept"><Retention {...scope} /></Later>
-      <Later title="Add-on programs"><Containers {...scope} /></Later>
-      <Later title="Graphics computer history"><Graphics {...scope} /></Later>
+      <Later title={st("machines.sizeAndState")}><Main {...scope} /></Later>
+      <Later title={st("machines.waitingPlace")}><Queue {...scope} /></Later>
+      <Later title={st("machines.creditsAside")}><Holds {...scope} /></Later>
+      <Later title={st("machines.privateBackup")}><PrivateFiles {...scope} /></Later>
+      <Later title={st("machines.restartNotes")}><Restart {...scope} /></Later>
+      <Later title={st("machines.howLongKept")}><Retention {...scope} /></Later>
+      <Later title={st("machines.addonPrograms")}><Containers {...scope} /></Later>
+      <Later title={st("machines.graphicsHistory")}><Graphics {...scope} /></Later>
     </div>
   );
 }
@@ -36,7 +37,7 @@ function useSection<T>(load: () => Promise<T>, deps: React.DependencyList): { da
   const state = useLoad(async () => {
     try { return { value: await load(), denied: false as const }; } catch (cause) { if (cause instanceof ApiError && cause.status === 403) return { value: null, denied: true as const }; throw cause; }
   }, deps);
-  const shown = state.data ? state.data.denied ? <span className="n-grey">Owners and admins can see this.</span> : null : state.error ? <Failed onRetry={() => void state.reload()}>{state.error}</Failed> : <Loading rows={2} />;
+  const shown = state.data ? state.data.denied ? <span className="n-grey">{st("machines.ownersSee")}</span> : null : state.error ? <Failed onRetry={() => void state.reload()}>{state.error}</Failed> : <Loading rows={2} />;
   return { data: state.data?.value ?? null, reload: state.reload, shown };
 }
 
@@ -49,13 +50,13 @@ function Main({ spaceId, botId, session }: Scope) {
   return (
     <>
       <Rows>
-        <Row title="Size" sub={`${data.runtimeEnabled ? "A change counts from the next start" : "Computers are off here for now. Your choice is kept"}${over ? ". This size is more than your plan allows" : ""}`}>
-          <Select aria-label="Size of this bot's computer" value={data.profile} disabled={Boolean(busy)} onChange={(event) => { const profile = event.target.value; if (isProfile(profile)) void act("size", async () => { await saveProjectMainRuntimeProfile(spaceId, botId, session, { profile, expected_version: data.version }); await reload(); }, "Saved"); }}>
+        <Row title={st("machines.size")} sub={over ? st("machines.overPlan", { text: data.runtimeEnabled ? st("machines.nextStart") : st("machines.computersOff") }) : data.runtimeEnabled ? st("machines.nextStart") : st("machines.computersOff")}>
+          <Select aria-label={st("machines.botComputerSize")} value={data.profile} disabled={Boolean(busy)} onChange={(event) => { const profile = event.target.value; if (isProfile(profile)) void act("size", async () => { await saveProjectMainRuntimeProfile(spaceId, botId, session, { profile, expected_version: data.version }); await reload(); }, st("machines.saved")); }}>
             {over && <option value={data.profile}>{sizeName(data.profile)}</option>}{data.allowedProfiles.map((item) => <option key={item} value={item}>{sizeName(item)}</option>)}
           </Select></Row>
-        <Row title="State" sub={[status?.lastSeenAt ? `Last seen ${when(status.lastSeenAt)}` : "", status ? `Start number ${status.allocationGeneration}` : "", status && !status.liveHealthVerified ? "As last recorded, not checked right now" : ""].filter(Boolean).join(". ")}><Pill tone={status?.state === "active" ? "green" : undefined}>{runtimeLabel(status?.state)}</Pill></Row>
-        {hold && <Row title="Credits set aside" sub={hold.expiresAt ? `Until ${when(hold.expiresAt)}` : undefined}><span>{words(hold.status)}</span></Row>}
-        {copy && <Row title="Saved copy of the computer" sub={copy.state === "ttl_elapsed_unverified" ? `Its time ran out ${when(copy.expiresAt)}. Naelao cannot confirm that it is deleted` : `${copy.state === "erasure_notified" ? "Deletion was asked for. " : copy.state === "reference_dropped" ? "No longer used. " : ""}Kept until ${when(copy.expiresAt)}`} />}
+        <Row title={st("machines.state")} sub={[status?.lastSeenAt ? st("machines.lastSeen", { time: when(status.lastSeenAt) }) : "", status ? st("machines.startNumber", { number: status.allocationGeneration }) : "", status && !status.liveHealthVerified ? st("machines.asRecorded") : ""].filter(Boolean).join(". ")}><Pill tone={status?.state === "active" ? "green" : undefined}>{runtimeLabel(status?.state)}</Pill></Row>
+        {hold && <Row title={st("machines.creditsAside")} sub={hold.expiresAt ? st("machines.until", { time: when(hold.expiresAt) }) : undefined}><span>{words(hold.status)}</span></Row>}
+        {copy && <Row title={st("machines.savedCopy")} sub={copy.state === "ttl_elapsed_unverified" ? st("machines.copyExpired", { time: when(copy.expiresAt) }) : copy.state === "erasure_notified" ? st("machines.deletionAsked", { time: when(copy.expiresAt) }) : copy.state === "reference_dropped" ? st("machines.noLongerUsed", { time: when(copy.expiresAt) }) : st("machines.keptUntil", { time: when(copy.expiresAt) })} />}
       </Rows>
       {error && <Note tone="bad">{error}</Note>}
     </>
@@ -70,15 +71,15 @@ function Queue({ spaceId, botId, session }: Scope) {
   const short = (id: string) => id.slice(0, 12);
   return (
     <>
-      {data.admissions.length + data.expired.length + rejected.length === 0 ? <span className="n-grey">Nothing is waiting.</span> : <Rows>
+      {data.admissions.length + data.expired.length + rejected.length === 0 ? <span className="n-grey">{st("machines.nothingWaiting")}</span> : <Rows>
         {data.admissions.map((item) => { const waits = item.status === "waiting_for_capacity"; return (
-          <Row key={item.execution_id} title={waits ? `Waiting${item.queue_position !== undefined ? `, number ${item.queue_position} in line` : ""}` : "Has a place"} sub={`Asked ${when(item.requested_at)}. Job ${short(item.execution_id)}, for ${short(item.actor_id)}`}>
-            {waits && <Button size="small" tone="line" onClick={() => confirm({ title: "Cancel this job?", text: "It has not started yet.", yes: "Cancel it", no: "Let it wait", red: true, run: async () => { const result = await cancelProjectComputeAdmission(spaceId, botId, item.execution_id, session); await reload(); say(result.already_finished ? t("t.alreadyFinished") : t("t.cancelled")); } })}>Cancel</Button>}
+          <Row key={item.execution_id} title={waits ? item.queue_position !== undefined ? st("machines.waitingNumber", { number: item.queue_position }) : st("machines.waiting") : st("machines.hasPlace")} sub={st("machines.askedJob", { time: when(item.requested_at), job: short(item.execution_id), actor: short(item.actor_id) })}>
+            {waits && <Button size="small" tone="line" onClick={() => confirm({ title: st("machines.cancelJobTitle"), text: st("machines.notStarted"), yes: st("machines.cancelIt"), no: st("machines.letWait"), red: true, run: async () => { const result = await cancelProjectComputeAdmission(spaceId, botId, item.execution_id, session); await reload(); say(result.already_finished ? t("t.alreadyFinished") : t("t.cancelled")); } })}>{st("machines.cancel")}</Button>}
           </Row>); })}
-        {data.expired.map((item) => <Row key={`old:${item.execution_id}`} title="Waited too long" sub={`Gave up ${when(item.expired_at)}. Job ${short(item.execution_id)}, for ${short(item.actor_id)}`} />)}
-        {rejected.map((item) => <Row key={`full:${item.execution_id}`} title="The line was full" sub={`${when(item.requested_at)}. Ask the bot to try again. Job ${short(item.execution_id)}, for ${short(item.actor_id)}`} />)}
+        {data.expired.map((item) => <Row key={`old:${item.execution_id}`} title={st("machines.waitedTooLong")} sub={st("machines.gaveUp", { time: when(item.expired_at), job: short(item.execution_id), actor: short(item.actor_id) })} />)}
+        {rejected.map((item) => <Row key={`full:${item.execution_id}`} title={st("machines.lineFull")} sub={st("machines.askAgain", { time: when(item.requested_at), job: short(item.execution_id), actor: short(item.actor_id) })} />)}
       </Rows>}
-      <span><Button size="small" icon="refresh" onClick={() => void reload()}>Look again</Button></span>
+      <span><Button size="small" icon="refresh" onClick={() => void reload()}>{st("machines.lookAgain")}</Button></span>
     </>
   );
 }
@@ -88,10 +89,10 @@ function Holds({ spaceId, botId, session }: Scope) {
   if (!data) return shown;
   return (
     <>
-      {data.length === 0 ? <span className="n-grey">No credits are set aside for this bot's computer.</span> : <Rows>{data.map((item) => (
-        <Row key={item.reservationId} title={`${item.runtimeKind === "project_main" ? "Its computer" : `Add-on ${item.installationId?.slice(0, 12) ?? ""}`}, ${plural(item.reservedCredits, "credit")}`} sub={`${item.chargedCredits === null ? "Nothing charged yet" : `${plural(item.chargedCredits, "credit")} charged`}. From ${when(item.createdAt)} until ${when(item.expiresAt)}`}><span>{words(item.status)}</span></Row>))}</Rows>}
-      <span><Button size="small" icon="refresh" onClick={() => void reload()}>Look again</Button></span>
-      <span className="n-small n-grey">Programs that people installed only for themselves are not in this list.</span>
+      {data.length === 0 ? <span className="n-grey">{st("machines.noCreditsAside")}</span> : <Rows>{data.map((item) => (
+        <Row key={item.reservationId} title={st("machines.holdTitle", { name: item.runtimeKind === "project_main" ? st("machines.itsComputer") : st("machines.addonId", { id: item.installationId?.slice(0, 12) ?? "" }), count: item.reservedCredits, n: item.reservedCredits.toLocaleString(dateLocale()) })} sub={st("machines.chargedFromUntil", { charged: item.chargedCredits === null ? st("machines.nothingCharged") : counted("machines.creditsCharged", item.chargedCredits), from: when(item.createdAt), to: when(item.expiresAt) })}><span>{words(item.status)}</span></Row>))}</Rows>}
+      <span><Button size="small" icon="refresh" onClick={() => void reload()}>{st("machines.lookAgain")}</Button></span>
+      <span className="n-small n-grey">{st("machines.selfInstalled")}</span>
     </>
   );
 }
@@ -108,21 +109,21 @@ function PrivateFiles({ spaceId, botId, session }: Scope) {
   const backup = data.backupAvailability, ready = backup.enabled && data.runtimeEnabled;
   return (
     <>
-      <Field label="Files to back up" hint={`One per line, inside ${data.privatePath}. Up to 20. Leave out passwords and sign-ins.`}><TextArea rows={3} maxLength={8192} placeholder="settings/preferences.json" value={text ?? data.paths.join("\n")} disabled={Boolean(busy) || request !== null} onChange={(event) => setText(event.target.value)} /></Field>
-      {request && !busy && <Note tone="warn">The last backup gave no answer. Try it again before you change the list.</Note>}
+      <Field label={st("machines.filesToBackUp")} hint={st("machines.filesHint", { path: data.privatePath })}><TextArea rows={3} maxLength={8192} placeholder="settings/preferences.json" value={text ?? data.paths.join("\n")} disabled={Boolean(busy) || request !== null} onChange={(event) => setText(event.target.value)} /></Field>
+      {request && !busy && <Note tone="warn">{st("machines.backupNoAnswer")}</Note>}
       {error && <Note tone="bad">{error}</Note>}
       <span className="n-line">
-        <Button tone={changed ? "dark" : "line"} busy={busy === "save"} disabled={!changed || request !== null} onClick={() => void act("save", async () => { await saveProjectMainPrivateState(spaceId, botId, session, { paths, expected_version: data.version }); setText(null); await reload(); }, "Saved")}>Save list</Button>
-        {data.paths.length > 0 && <Button tone="line" disabled={!ready || changed} onClick={() => confirm({ title: "Back up these files?", text: `${plural(data.paths.length, "file")}, locked with a key${backup.enabled ? ` and kept for ${plural(backup.retentionDays, "day")}` : ""}. Together at most 512 KB.`, yes: "Back up", run: async () => {
+        <Button tone={changed ? "dark" : "line"} busy={busy === "save"} disabled={!changed || request !== null} onClick={() => void act("save", async () => { await saveProjectMainPrivateState(spaceId, botId, session, { paths, expected_version: data.version }); setText(null); await reload(); }, st("machines.saved"))}>{st("machines.saveList")}</Button>
+        {data.paths.length > 0 && <Button tone="line" disabled={!ready || changed} onClick={() => confirm({ title: st("machines.backupTitle"), text: backup.enabled ? st("machines.backupTextKept", { files: counted("machines.fileCount", data.paths.length), days: counted("machines.dayCount", backup.retentionDays) }) : st("machines.backupText", { files: counted("machines.fileCount", data.paths.length) }), yes: st("machines.backUp"), run: async () => {
           const id = request ?? crypto.randomUUID(); setRequest(id);
           await captureProjectMainPrivateState(spaceId, botId, session, { request_id: id, expected_version: data.version });
           setRequest(null); await reload(); say(t("t.backedUp"));
-        } })}>Back up now</Button>}
+        } })}>{st("machines.backUpNow")}</Button>}
       </span>
-      <span className="n-small n-grey">{backup.enabled ? `Kept for ${plural(backup.retentionDays, "day")}, up to ${Math.round(backup.quotaBytes / 1_048_576)} MB for this bot.${data.runtimeEnabled ? "" : " Computers are off here for now, so backups wait."}` : "Backups are off on this Naelao for now. Your list is kept."}</span>
-      {data.backups.length > 0 && <Rows label="Backups">{data.backups.map((item) => (
-        <Row key={item.backupId} title={when(item.createdAt)} sub={`${plural(item.fileCount, "file")}, ${Math.ceil(item.ciphertextBytes / 1024)} KB. Kept until ${when(item.expiresAt)}${item.state !== "available" ? `. ${words(item.state)}` : ""}`}>
-          <Button size="small" tone="line" disabled={item.state !== "available" || !ready} onClick={() => confirm({ title: "Put missing files back?", text: "Only files that are gone come back. Files that are there stay as they are.", yes: "Put back", run: async () => { const result = await restoreProjectMainPrivateState(spaceId, botId, item.backupId, session); await reload(); say(t("t.filesBack", { count: result.restoredPaths.length, kept: result.preservedPaths.length })); } })}>Put back</Button>
+      <span className="n-small n-grey">{backup.enabled ? `${st("machines.keptForUpTo", { days: counted("machines.dayCount", backup.retentionDays), size: Math.round(backup.quotaBytes / 1_048_576) })}${data.runtimeEnabled ? "" : ` ${st("machines.backupsWait")}`}` : st("machines.backupsOff")}</span>
+      {data.backups.length > 0 && <Rows label={st("machines.backups")}>{data.backups.map((item) => (
+        <Row key={item.backupId} title={when(item.createdAt)} sub={`${st("machines.backupRow", { files: counted("machines.fileCount", item.fileCount), size: Math.ceil(item.ciphertextBytes / 1024), time: when(item.expiresAt) })}${item.state !== "available" ? `. ${words(item.state)}` : ""}`}>
+          <Button size="small" tone="line" disabled={item.state !== "available" || !ready} onClick={() => confirm({ title: st("machines.putBackTitle"), text: st("machines.putBackText"), yes: st("machines.putBack"), run: async () => { const result = await restoreProjectMainPrivateState(spaceId, botId, item.backupId, session); await reload(); say(t("t.filesBack", { count: result.restoredPaths.length, kept: result.preservedPaths.length })); } })}>{st("machines.putBack")}</Button>
         </Row>))}</Rows>}
     </>
   );
@@ -137,23 +138,23 @@ function Restart({ spaceId, botId, session }: Scope) {
   const change = (index: number, patch: Partial<ProjectMainRestartRecipe>) => setDraft(recipes.map((item, place) => place === index ? { ...item, ...patch } : item));
   const add = () => { let number = recipes.length + 1; while (recipes.some((item) => item.id === `service-${number}`)) number++; setDraft([...recipes, { id: `service-${number}`, label: "Web service", workingDirectory: ".", argv: ["npm", "run", "start"], manualVerification: "Open the service and see that it answers." }]); };
   const save = () => act("save", async () => {
-    try { await saveProjectMainRestartRecipes(spaceId, botId, session, { recipes, expected_version: data.version }); } catch (cause) { throw cause instanceof ApiError && cause.status === 409 ? new Error("Somebody else changed these notes. Load them again, then make your change.") : cause; }
+    try { await saveProjectMainRestartRecipes(spaceId, botId, session, { recipes, expected_version: data.version }); } catch (cause) { throw cause instanceof ApiError && cause.status === 409 ? new Error(st("machines.notesChanged")) : cause; }
     setDraft(null); await reload();
-  }, "Saved");
+  }, st("machines.saved"));
   return (
     <>
-      <span className="n-grey">How to start this bot's services again. These are notes for people: Naelao does not run them. Do not write passwords here.</span>
+      <span className="n-grey">{st("machines.restartIntro")}</span>
       {recipes.map((item, index) => (
-        <More key={index} title={item.label || `Service ${index + 1}`} open={draft !== null && index >= data.recipes.length}>
-          <Field label="Name"><Input value={item.label} maxLength={80} onChange={(event) => change(index, { label: event.target.value })} /></Field>
-          <Field label="Short id"><Input value={item.id} maxLength={64} onChange={(event) => change(index, { id: event.target.value })} /></Field>
-          <Field label="Folder" hint="Inside the bot's files"><Input value={item.workingDirectory} maxLength={160} onChange={(event) => change(index, { workingDirectory: event.target.value })} /></Field>
-          <Field label="Command" hint="One word per line"><TextArea rows={4} maxLength={2048} value={item.argv.join("\n")} onChange={(event) => change(index, { argv: event.target.value.split("\n") })} /></Field>
-          <Field label="How to check that it works"><TextArea rows={2} maxLength={240} value={item.manualVerification} onChange={(event) => change(index, { manualVerification: event.target.value })} /></Field>
-          <span><Button size="small" tone="line" onClick={() => setDraft(recipes.filter((_, place) => place !== index))}>Take out</Button></span>
+        <More key={index} title={item.label || st("machines.serviceNumber", { number: index + 1 })} open={draft !== null && index >= data.recipes.length}>
+          <Field label={st("machines.name")}><Input value={item.label} maxLength={80} onChange={(event) => change(index, { label: event.target.value })} /></Field>
+          <Field label={st("machines.shortId")}><Input value={item.id} maxLength={64} onChange={(event) => change(index, { id: event.target.value })} /></Field>
+          <Field label={st("machines.folder")} hint={st("machines.insideFiles")}><Input value={item.workingDirectory} maxLength={160} onChange={(event) => change(index, { workingDirectory: event.target.value })} /></Field>
+          <Field label={st("machines.command")} hint={st("machines.oneWordLine")}><TextArea rows={4} maxLength={2048} value={item.argv.join("\n")} onChange={(event) => change(index, { argv: event.target.value.split("\n") })} /></Field>
+          <Field label={st("machines.howCheck")}><TextArea rows={2} maxLength={240} value={item.manualVerification} onChange={(event) => change(index, { manualVerification: event.target.value })} /></Field>
+          <span><Button size="small" tone="line" onClick={() => setDraft(recipes.filter((_, place) => place !== index))}>{st("machines.takeOut")}</Button></span>
         </More>))}
-      {error && <Note tone="bad"><span className="n-line">{error}<Button size="small" tone="line" onClick={() => { setDraft(null); setError(""); void reload(); }}>Load again</Button></span></Note>}
-      <span className="n-line"><Button tone="line" icon="plus" disabled={recipes.length >= 10} onClick={add}>Add a service</Button>{draft && <><Button tone="dark" busy={busy === "save"} onClick={() => void save()}>Save</Button><Button onClick={() => setDraft(null)}>Undo changes</Button></>}</span>
+      {error && <Note tone="bad"><span className="n-line">{error}<Button size="small" tone="line" onClick={() => { setDraft(null); setError(""); void reload(); }}>{st("machines.loadAgain")}</Button></span></Note>}
+      <span className="n-line"><Button tone="line" icon="plus" disabled={recipes.length >= 10} onClick={add}>{st("machines.addService")}</Button>{draft && <><Button tone="dark" busy={busy === "save"} onClick={() => void save()}>{st("machines.save")}</Button><Button onClick={() => setDraft(null)}>{st("machines.undoChanges")}</Button></>}</span>
     </>
   );
 }
@@ -177,20 +178,20 @@ function Retention({ spaceId, botId, session }: Scope) {
     const wrong = retentionProblem(now.days, now.reason, now.hold ? now.until : "");
     setError(wrong ?? "");
     if (wrong) return;
-    if (held && !now.hold) return confirm({ title: "Stop keeping everything?", text: "Old files can be cleaned up again, and the bot can be deleted.", yes: "Stop keeping", red: true, run: save });
+    if (held && !now.hold) return confirm({ title: st("machines.stopKeepingTitle"), text: st("machines.stopKeepingText"), yes: st("machines.stopKeeping"), red: true, run: save });
     setBusy(true);
     try { await save(); } catch (cause) { setError(plainError(cause)); } finally { setBusy(false); }
   };
   return (
     <form className="n-stack" onSubmit={(event) => void submit(event)}>
-      <Field label="Days to keep files that are not in use yet" hint="From 7 to 3650"><Input type="number" min={7} max={3650} step={1} value={now.days} onChange={(event) => set({ days: event.target.value })} /></Field>
-      <Row title="Keep everything for legal reasons" sub="Nothing is cleaned up and the bot cannot be deleted while this is on"><Switch label="Keep everything for legal reasons" on={now.hold} onChange={(hold) => set({ hold })} /></Row>
-      {now.hold && <Field label="Until" hint="Leave empty for no end"><Input type="datetime-local" value={now.until} onChange={(event) => set({ until: event.target.value })} /></Field>}
-      {data.legalHold && <span className="n-small n-grey">{held ? "On" : "Ended"}{data.legalHold.expiresAt ? `, until ${when(data.legalHold.expiresAt)}` : ""}. Reason: {data.legalHold.reason}</span>}
-      {form && <Field label="Why do you change this?" hint="It is kept in the record. At least 10 letters"><TextArea rows={2} maxLength={500} value={now.reason} onChange={(event) => set({ reason: event.target.value })} /></Field>}
+      <Field label={st("machines.daysLabel")} hint={st("machines.daysRange")}><Input type="number" min={7} max={3650} step={1} value={now.days} onChange={(event) => set({ days: event.target.value })} /></Field>
+      <Row title={st("machines.keepLegal")} sub={st("machines.keepLegalSub")}><Switch label={st("machines.keepLegal")} on={now.hold} onChange={(hold) => set({ hold })} /></Row>
+      {now.hold && <Field label={st("machines.untilLabel")} hint={st("machines.noEnd")}><Input type="datetime-local" value={now.until} onChange={(event) => set({ until: event.target.value })} /></Field>}
+      {data.legalHold && <span className="n-small n-grey">{data.legalHold.expiresAt ? held ? st("machines.heldOnUntil", { time: when(data.legalHold.expiresAt), reason: data.legalHold.reason }) : st("machines.heldEndedUntil", { time: when(data.legalHold.expiresAt), reason: data.legalHold.reason }) : held ? st("machines.heldOn", { reason: data.legalHold.reason }) : st("machines.heldEnded", { reason: data.legalHold.reason })}</span>}
+      {form && <Field label={st("machines.whyChange")} hint={st("machines.whyHint")}><TextArea rows={2} maxLength={500} value={now.reason} onChange={(event) => set({ reason: event.target.value })} /></Field>}
       {error && <Note tone="bad">{error}</Note>}
-      {form && <span className="n-line"><Button type="submit" tone="dark" busy={busy} disabled={!now.reason.trim()}>Save</Button><Button onClick={() => { setForm(null); setError(""); }}>Undo changes</Button></span>}
-      <span className="n-small n-grey">This does not cover saved copies of a computer or backups at other companies.</span>
+      {form && <span className="n-line"><Button type="submit" tone="dark" busy={busy} disabled={!now.reason.trim()}>{st("machines.save")}</Button><Button onClick={() => { setForm(null); setError(""); }}>{st("machines.undoChanges")}</Button></span>}
+      <span className="n-small n-grey">{st("machines.notCover")}</span>
     </form>
   );
 }
@@ -198,8 +199,8 @@ function Retention({ spaceId, botId, session }: Scope) {
 function Graphics({ spaceId, botId, session }: Scope) {
   const { data, shown } = useSection(async () => (await getModalSandboxOperationStatus(spaceId, botId, session)).operations, [spaceId, botId, session]);
   if (!data) return shown;
-  return data.length === 0 ? <span className="n-grey">This bot has not used a graphics computer.</span> : <Rows>{data.map((item) => (
-    <Row key={item.operationId} title={`${when(item.createdAt)}, ${item.region}`} sub={`${plural(item.reservedCredits, "credit")} set aside, ${item.actualCredits === null ? "use not reported" : `${plural(item.actualCredits, "credit")} used`}${item.overrunCredits !== null ? `, ${item.overrunCredits.toLocaleString(dateLocale())} over` : ""}${item.errorCode ? `. ${words(item.errorCode)}` : ""}. Changed ${when(item.updatedAt)}`}><span>{words(item.state)}</span></Row>))}</Rows>;
+  return data.length === 0 ? <span className="n-grey">{st("machines.noGraphics")}</span> : <Rows>{data.map((item) => (
+    <Row key={item.operationId} title={`${when(item.createdAt)}, ${item.region}`} sub={`${st("machines.amountAside", { credits: counted("machines.creditCount", item.reservedCredits) })}, ${item.actualCredits === null ? st("machines.useNotReported") : st("machines.amountUsed", { credits: counted("machines.creditCount", item.actualCredits) })}${item.overrunCredits !== null ? `, ${st("machines.amountOver", { number: item.overrunCredits.toLocaleString(dateLocale()) })}` : ""}${item.errorCode ? `. ${words(item.errorCode)}` : ""}. ${st("machines.changedAt", { time: when(item.updatedAt) })}`}><span>{words(item.state)}</span></Row>))}</Rows>;
 }
 
 function Containers(scope: Scope) {
@@ -208,16 +209,16 @@ function Containers(scope: Scope) {
   const [branch, setBranch] = React.useState("");
   const { data, shown } = useSection(async () => containersOf((await listContainerInstallations(spaceId, session, botId)).installations, botId), [spaceId, botId, session]);
   if (!data) return shown;
-  if (data.length === 0) return <span className="n-grey">No add-on runs its own program for this bot.</span>;
+  if (data.length === 0) return <span className="n-grey">{st("machines.noAddonProgram")}</span>;
   return (
     <>
-      <form className="n-line" onSubmit={(event) => { event.preventDefault(); setBranch(typed.trim()); }}><span style={{ flex: "1 1 200px" }}><Input aria-label="Working copy" placeholder="Working copy (empty: the main one)" maxLength={160} value={typed} onChange={(event) => setTyped(event.target.value)} /></span><Button type="submit" tone="line">Show</Button></form>
+      <form className="n-line" onSubmit={(event) => { event.preventDefault(); setBranch(typed.trim()); }}><span style={{ flex: "1 1 200px" }}><Input aria-label={st("machines.workingCopy")} placeholder={st("machines.workingCopyHint")} maxLength={160} value={typed} onChange={(event) => setTyped(event.target.value)} /></span><Button type="submit" tone="line">{st("machines.show")}</Button></form>
       {data.map((item) => <Container key={`${item.installId}:${item.containerId}:${branch}`} {...scope} item={item} branch={branch || undefined} />)}
     </>
   );
 }
 
-const TRANSFER = { review: "Needs a look", pending: "No answer yet", done: "Done", failed: "Failed" } as const;
+const TRANSFER = { review: "machines.transferReview", pending: "machines.noAnswerYet", done: "machines.done", failed: "machines.failed" } as const;
 function Container({ spaceId, botId, session, item, branch }: Scope & { item: BotContainer; branch: string | undefined }) {
   const { confirm, say } = useFeedback();
   const { busy, error, act } = useAct();
@@ -233,25 +234,25 @@ function Container({ spaceId, botId, session, item, branch }: Scope & { item: Bo
   return (
     <div>
       <Rows label={`${item.name}, ${item.containerId}`}>
-        <Row title="Saved state" sub={state ? `${state.checkpoint_created_at ? `Saved ${when(state.checkpoint_created_at)}` : "Nothing saved"}${state.enabled ? "" : ". Saving is off here"}` : "Not known right now"}>
-          {state && <><span>{state.state === "active" ? "On" : state.state === "checkpointed" ? "Saved" : "Empty"}</span>
-            <Button size="small" tone="line" onClick={() => confirm({ title: `Start ${item.name} fresh?`, text: "It stops, and what it saved inside itself is gone. The bot's own files stay.", yes: "Start fresh", red: true, run: async () => { await resetManagedRuntimeProfile(spaceId, botId, item.installId, item.containerId, session, branch); await reload(); say(t("t.startedFresh")); } })}>Start fresh</Button></>}
+        <Row title={st("machines.savedState")} sub={state ? state.enabled ? state.checkpoint_created_at ? st("machines.savedAt", { time: when(state.checkpoint_created_at) }) : st("machines.nothingSaved") : st("machines.savingOff", { text: state.checkpoint_created_at ? st("machines.savedAt", { time: when(state.checkpoint_created_at) }) : st("machines.nothingSaved") }) : st("machines.notKnownNow")}>
+          {state && <><span>{state.state === "active" ? st("machines.on") : state.state === "checkpointed" ? st("machines.isSaved") : st("machines.empty")}</span>
+            <Button size="small" tone="line" onClick={() => confirm({ title: st("machines.startFreshTitle", { name: item.name }), text: st("machines.startFreshText"), yes: st("machines.startFresh"), red: true, run: async () => { await resetManagedRuntimeProfile(spaceId, botId, item.installId, item.containerId, session, branch); await reload(); say(t("t.startedFresh")); } })}>{st("machines.startFresh")}</Button></>}
         </Row>
-        <Row title="Longest run" sub={limit ? `Up to ${plural(limit.maximumSeconds, "second")}. Counts for new runs` : "Not known right now"}>
-          {limit && <Select aria-label="Longest run" disabled={Boolean(busy)} value={limit.maxExecutionSeconds} onChange={(event) => void act("limit", async () => { await saveSidecarRuntimeExecutionProfile(spaceId, botId, item.installId, item.containerId, session, { max_execution_seconds: Number(event.target.value), expected_version: limit.version }); await reload(); }, "Saved")}>{seconds.map((value) => <option key={value} value={value}>{plural(value, "second")}</option>)}</Select>}
+        <Row title={st("machines.longestRun")} sub={limit ? st("machines.upToNewRuns", { seconds: counted("machines.secondCount", limit.maximumSeconds) }) : st("machines.notKnownNow")}>
+          {limit && <Select aria-label={st("machines.longestRun")} disabled={Boolean(busy)} value={limit.maxExecutionSeconds} onChange={(event) => void act("limit", async () => { await saveSidecarRuntimeExecutionProfile(spaceId, botId, item.installId, item.containerId, session, { max_execution_seconds: Number(event.target.value), expected_version: limit.version }); await reload(); }, st("machines.saved"))}>{seconds.map((value) => <option key={value} value={value}>{counted("machines.secondCount", value)}</option>)}</Select>}
         </Row>
       </Rows>
       {error && <Note tone="bad">{error}</Note>}
-      <More title={moves ? `Files moved (${moves.length})` : "Files moved"}>{!moves ? <span className="n-grey">Owners and admins can see this.</span> : moves.length === 0 ? <span className="n-grey">No files moved lately.</span> : <Rows>{moves.map((move) => <Move key={move.requestId} move={move} />)}</Rows>}</More>
+      <More title={moves ? st("machines.filesMovedCount", { count: moves.length }) : st("machines.filesMoved")}>{!moves ? <span className="n-grey">{st("machines.ownersSee")}</span> : moves.length === 0 ? <span className="n-grey">{st("machines.noFilesMoved")}</span> : <Rows>{moves.map((move) => <Move key={move.requestId} move={move} />)}</Rows>}</More>
     </div>
   );
 }
 
 function Move({ move }: { move: SidecarArtifactTransferReceipt }) {
   const state = transferState(move);
-  const hash = (value: string | null | undefined) => value === null ? "no file" : value?.slice(0, 12);
-  return <Row title={`${move.path}${move.workspacePath ? ` to ${move.workspacePath}` : ""}`} sub={[
-    state === "review" ? move.direction === "export" ? "The bot's file changed in the meantime, so it was not replaced. Look at both, then try again" : "The program's file changed in the meantime, so it was kept. Look at both, then try again" : state === "pending" ? "Look at the file before you try again" : "",
-    `${move.direction === "export" ? "Out of" : "Into"} the program, ${when(move.updatedAt)}`, move.result ? `${plural(move.result.bytes, "byte")}, mark ${move.result.digest.slice(0, 12)}` : "", move.expectedHash !== undefined ? `Expected ${hash(move.expectedHash)}` : "", move.currentHash !== undefined ? `found ${hash(move.currentHash)}` : "", move.errorCode ? words(move.errorCode) : "", `Number ${move.requestId.slice(0, 12)}`,
-  ].filter(Boolean).join(". ")}><Pill tone={state === "done" ? "green" : state === "pending" ? undefined : "orange"}>{TRANSFER[state]}</Pill></Row>;
+  const hash = (value: string | null | undefined) => value === null ? st("machines.noFile") : value?.slice(0, 12) ?? "";
+  return <Row title={move.workspacePath ? st("machines.pathTo", { path: move.path, target: move.workspacePath }) : move.path} sub={[
+    state === "review" ? move.direction === "export" ? st("machines.botFileChanged") : st("machines.programFileChanged") : state === "pending" ? st("machines.lookFirst") : "",
+    move.direction === "export" ? st("machines.outOfProgram", { time: when(move.updatedAt) }) : st("machines.intoProgram", { time: when(move.updatedAt) }), move.result ? st("machines.bytesMark", { bytes: counted("machines.byteCount", move.result.bytes), digest: move.result.digest.slice(0, 12) }) : "", move.expectedHash !== undefined ? st("machines.expectedHash", { hash: hash(move.expectedHash) }) : "", move.currentHash !== undefined ? st("machines.foundHash", { hash: hash(move.currentHash) }) : "", move.errorCode ? words(move.errorCode) : "", st("machines.numberId", { id: move.requestId.slice(0, 12) }),
+  ].filter(Boolean).join(". ")}><Pill tone={state === "done" ? "green" : state === "pending" ? undefined : "orange"}>{st(TRANSFER[state])}</Pill></Row>;
 }
