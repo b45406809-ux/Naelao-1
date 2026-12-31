@@ -444,6 +444,8 @@ workers_dev = false
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
 # entirely, so repeat any plain var an environment needs.
 [env.staging.vars]
+# Limit AI use by the plan's monthly credits (money) instead of tokens. Staging only.
+CREDIT_LIMITS_ENABLED = "true"
 # D12.M3.3: customer chats spread over 16 objects. Staging only until the owner asks for it in production.
 CUSTOMER_CHAT_SHARDS = "16"
 # D12.M1.2: verified channel webhooks are acknowledged once stored and queued. Staging only.

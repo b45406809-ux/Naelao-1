@@ -87,17 +87,17 @@ describe("decision settlement micro-USD recording", () => {
     const response = await worker.fetch!(request(), env, {} as never);
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({ settled: true, charge_micros: 5_750, provider_cost_micros: 5_000 });
+    await expect(response.json()).resolves.toMatchObject({ settled: true, charge_micros: 6_500, provider_cost_micros: 5_000 });
     await expect(db.prepare("SELECT cost_credits,charge_micros,provider_cost_micros FROM decision_call_reservations WHERE id='res-1'").first()).resolves.toEqual({
-      cost_credits: 50, charge_micros: 5_750, provider_cost_micros: 5_000,
+      cost_credits: 50, charge_micros: 6_500, provider_cost_micros: 5_000,
     });
     await expect(db.prepare("SELECT cost_credits,charge_micros,provider_cost_micros,payer_id,originator_user_id FROM usage_events WHERE id='decision:org-a:res-1'").first()).resolves.toEqual({
-      cost_credits: null, charge_micros: 5_750, provider_cost_micros: 5_000, payer_id: tenant, originator_user_id: "user-a",
+      cost_credits: null, charge_micros: 6_500, provider_cost_micros: 5_000, payer_id: tenant, originator_user_id: "user-a",
     });
     await expect(db.prepare("SELECT usage_event_id,payer_kind,payer_id,charge_micros,provider_cost_micros FROM credit_wallet_usage_ledger").first()).resolves.toEqual({
-      usage_event_id: "decision:org-a:res-1", payer_kind: "space_wallet", payer_id: tenant, charge_micros: 5_750, provider_cost_micros: 5_000,
+      usage_event_id: "decision:org-a:res-1", payer_kind: "space_wallet", payer_id: tenant, charge_micros: 6_500, provider_cost_micros: 5_000,
     });
     const repeated = await worker.fetch!(request(), env, {} as never);
-    await expect(repeated.json()).resolves.toMatchObject({ settled: true, deduplicated: true, charge_micros: 5_750, provider_cost_micros: 5_000 });
+    await expect(repeated.json()).resolves.toMatchObject({ settled: true, deduplicated: true, charge_micros: 6_500, provider_cost_micros: 5_000 });
   });
 });

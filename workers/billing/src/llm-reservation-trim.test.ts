@@ -212,23 +212,23 @@ describe("llm reservation trim", () => {
 
     const events: Record<string, unknown>[] = [];
     const receipt = { run_id: "released-micros", actual_tokens: 37, input_tokens: 30, output_tokens: 7,
-      model_id: "openrouter/example/model", charge_micros: 5_750, rate_card_version: "test-card" };
+      model_id: "openrouter/example/model", charge_micros: 6_500, rate_card_version: "test-card" };
     const settled = await post(db, "/internal/usage/llm-tokens/reservations/settle", receipt, events);
-    expect(settled).toMatchObject({ status: 200, body: { settled: true, charge_micros: 5_750,
+    expect(settled).toMatchObject({ status: 200, body: { settled: true, charge_micros: 6_500,
       price_status: "priced", max_charge_micros: 10_000, deduplicated: false } });
     expect(db.db.prepare("SELECT status FROM llm_token_reservations WHERE id='released-micros:1'").get())
       .toEqual({ status: "settled" });
     expect(db.db.prepare(`SELECT project_id,chat_id,payer_id,originator_user_id,quantity,unit,rate_card_version,cost_credits,
       charge_micros,provider_cost_micros,price_status,decision FROM usage_events WHERE run_id='released-micros'`).get())
       .toEqual({ project_id: "project-late", chat_id: "chat-late", payer_id: "org-a", originator_user_id: "user-late",
-        quantity: 37, unit: "tokens", rate_card_version: "test-card", cost_credits: null, charge_micros: 5_750,
+        quantity: 37, unit: "tokens", rate_card_version: "test-card", cost_credits: null, charge_micros: 6_500,
         provider_cost_micros: null, price_status: "priced", decision: "charged_after_release" });
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ type: "meter", event_id: "llm-run:released-micros",
       project_id: "project-late", chat_id: "chat-late", payer_id: "org-a", originator_user_id: "user-late",
-      quantity: 37, unit: "tokens", charge_micros: 5_750, payer_kind: "plan_quota", decision: "charged_after_release" });
+      quantity: 37, unit: "tokens", charge_micros: 6_500, payer_kind: "plan_quota", decision: "charged_after_release" });
     expect(db.db.prepare("SELECT usage_event_id,payer_kind,payer_id,charge_micros FROM credit_wallet_usage_ledger").all())
-      .toEqual([{ usage_event_id: "llm-run:released-micros", payer_kind: "space_wallet", payer_id: "org-a", charge_micros: 5_750 }]);
+      .toEqual([{ usage_event_id: "llm-run:released-micros", payer_kind: "space_wallet", payer_id: "org-a", charge_micros: 6_500 }]);
 
     const replay = await post(db, "/internal/usage/llm-tokens/reservations/settle", receipt, events);
     expect(replay).toMatchObject({ status: 200, body: { settled: true, deduplicated: true,
@@ -358,10 +358,10 @@ describe("llm reservation trim", () => {
       provider_cost_usd: 0.005,
     })).status).toBe(200);
     expect(db.db.prepare("SELECT cost_credits,provider_cost_micros,charge_micros,rate_card_version FROM usage_events WHERE run_id='micros'").get())
-      .toEqual({ cost_credits: null, provider_cost_micros: 5_000, charge_micros: 5_750,
-        rate_card_version: "naelao-rate-ebe44805abb76ef8fc391a03f52237ccb642fe307c0cd8f8373d28986a358869" });
+      .toEqual({ cost_credits: null, provider_cost_micros: 5_000, charge_micros: 6_500,
+        rate_card_version: "naelao-rate-0d8055c2388bc911ebcdc6acff8ccfc220a68d75b42195deca35ba6e613ae502" });
     expect(db.db.prepare("SELECT usage_event_id,payer_kind,payer_id,charge_micros,provider_cost_micros FROM credit_wallet_usage_ledger").get())
-      .toEqual({ usage_event_id: "llm-run:micros", payer_kind: "space_wallet", payer_id: "org-a", charge_micros: 5_750, provider_cost_micros: 5_000 });
+      .toEqual({ usage_event_id: "llm-run:micros", payer_kind: "space_wallet", payer_id: "org-a", charge_micros: 6_500, provider_cost_micros: 5_000 });
     expect((await post(db, "/internal/usage/llm-tokens/reservations/settle", {
       run_id: "micros", actual_tokens: 100, model_id: "openrouter/example/model", provider_cost_usd: 0.005,
     })).body).toMatchObject({ settled: true, deduplicated: true });
@@ -429,17 +429,17 @@ describe("llm reservation trim", () => {
     expect(db.db.prepare("SELECT COUNT(*) AS n FROM credit_wallet_usage_ledger").get()).toEqual({ n: 0 });
     expect((await post(db, "/internal/usage/llm-tokens/reservations/reprice", {
       run_id: "deferred", provider_cost_usd: 0.001, charge_micros: 11_500, price_status: "priced",
-    })).body).toMatchObject({ repriced: true, deduplicated: false, charge_micros: 1_150 });
+    })).body).toMatchObject({ repriced: true, deduplicated: false, charge_micros: 1_300 });
     expect((await post(db, "/internal/usage/llm-tokens/reservations/reprice", {
       run_id: "deferred", provider_cost_usd: 0.001, charge_micros: 11_500, price_status: "priced",
-    })).body).toMatchObject({ repriced: true, deduplicated: true, charge_micros: 1_150 });
+    })).body).toMatchObject({ repriced: true, deduplicated: true, charge_micros: 1_300 });
     expect((await post(db, "/internal/usage/llm-tokens/reservations/reprice", {
       run_id: "deferred", charge_micros: 15_001, price_status: "estimated",
     })).status).toBe(409);
     expect(db.db.prepare("SELECT charge_micros,provider_cost_micros,price_status FROM usage_events WHERE run_id='deferred'").get())
-      .toEqual({ charge_micros: 1_150, provider_cost_micros: 1_000, price_status: "priced" });
+      .toEqual({ charge_micros: 1_300, provider_cost_micros: 1_000, price_status: "priced" });
     expect(db.db.prepare("SELECT usage_event_id,payer_kind,payer_id,charge_micros FROM credit_wallet_usage_ledger").get())
-      .toEqual({ usage_event_id: "llm-run:deferred", payer_kind: "space_wallet", payer_id: "org-a", charge_micros: 1_150 });
+      .toEqual({ usage_event_id: "llm-run:deferred", payer_kind: "space_wallet", payer_id: "org-a", charge_micros: 1_300 });
   });
 
   it("reprices a project service LLM row using its persisted event ceiling", async () => {
@@ -449,13 +449,13 @@ describe("llm reservation trim", () => {
       provider: "openrouter", model_id: "openrouter/example/model", rate_card_version: "test-card",
       price_missing: true, price_cap_micros: 2_000 })).status).toBe(201);
     expect((await post(db, "/internal/usage/llm-tokens/reservations/reprice", {
-      run_id: "project-run", provider_cost_usd: 0.001, charge_micros: 1_150, price_status: "priced",
-    })).body).toMatchObject({ repriced: true, charge_micros: 1_150 });
+      run_id: "project-run", provider_cost_usd: 0.001, charge_micros: 1_300, price_status: "priced",
+    })).body).toMatchObject({ repriced: true, charge_micros: 1_300 });
     expect((await post(db, "/internal/usage/llm-tokens/reservations/reprice", {
       run_id: "project-run", provider_cost_usd: 0.003, charge_micros: 3_450, price_status: "priced",
     })).status).toBe(409);
     expect(db.db.prepare("SELECT event_type,charge_micros,provider_cost_micros,price_status,metadata_json FROM usage_events WHERE run_id='project-run'").get())
-      .toEqual({ event_type: "project_llm_tokens", charge_micros: 1_150, provider_cost_micros: 1_000,
+      .toEqual({ event_type: "project_llm_tokens", charge_micros: 1_300, provider_cost_micros: 1_000,
         price_status: "priced", metadata_json: '{"price_missing":true,"price_cap_micros":2000,"price_reconciled":true,"price_capped":false}' });
   });
 

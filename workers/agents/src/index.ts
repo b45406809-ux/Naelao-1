@@ -436,6 +436,8 @@ export interface AgentsEnv extends Cloudflare.Env {
   GOAL_CREDIT_CEILING_ENABLED?: string;
   /** Context-cost routing WP11: speed by plan (free/growth fixed to Standard); off = any plan may pick any speed. */
   PLAN_PROVIDER_POLICY_ENABLED?: string;
+  /** "true": AI use is limited by the plan's credits in the billing worker, not by monthly tokens. */
+  CREDIT_LIMITS_ENABLED?: string;
   /** MS-25 / D10: apply Space/Project/user worker preferences at goal start; off = today's behavior. */
   WORKER_PREFERENCES_ENABLED?: string;
   /** MS-28 / V-spec MD-3: offering and agreement admin routes; off = not-found shape. */
@@ -2904,7 +2906,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     if (usageResult.status === "rejected") throw usageResult.reason;
     const tokenUsageRow = usageResult.value;
     const tokensUsed = tokenUsageRow?.total ?? 0;
-    if (tokensUsed >= limits.monthly_tokens && !(orgResult.status === "fulfilled" && orgResult.value?.allow_quota_overage === 1)) {
+    // Under credit limits the billing hold made before each model call is the limit, in money, not tokens.
+    if (c.env.CREDIT_LIMITS_ENABLED !== "true" && tokensUsed >= limits.monthly_tokens && !(orgResult.status === "fulfilled" && orgResult.value?.allow_quota_overage === 1)) {
       return c.json({
         error_code: "quota_exceeded",
         message: `Monthly token limit (${limits.monthly_tokens}) reached for ${tier} plan`,

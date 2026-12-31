@@ -8,7 +8,7 @@ import { buildModelCatalogPreview } from "./model-cost-preview.js";
 // checkout/portal (previously the last Stripe-backed path) now runs through the same LS store as
 // every other money path. stripe.ts is deleted; /webhooks/stripe removed.
 import { Hono } from "hono";
-import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, llmReservationAdmission, sttReservationAdmission, quotaScope, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE } from "./quota.js";
+import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, planQuotaLimits, getPlanCreditUse, llmReservationAdmission, sttReservationAdmission, quotaScope, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE } from "./quota.js";
 import { handleLemonSqueezyWebhook, recordPlatformPlanSubscription, recordProductUserPlanSubscription, webhookReceipt } from "./lemon-squeezy.js";
 import { withReceipt } from "@naelao/idempotency";
 import { normalizePlanTier, PLANS, BILLING_CORE_RATE_CARD_VERSION, RATE_CARD_VERSION, chargeMicrosFromProviderCost, providerCostMicrosFromUsd } from "@naelao/billing-core";
@@ -46,6 +46,8 @@ export interface BillingEnv {
   MANAGED_LIMITS_COMPOSED_ENABLED?: string;
   /** B8 wallet settlement gate. Keep false through B7 shadow measurement. */
   CREDIT_WALLET_ENABLED?: string;
+  /** "true": AI use is limited by the plan's monthly credits (money) instead of token windows. */
+  CREDIT_LIMITS_ENABLED?: string;
   /** Shared inter-worker HMAC secret (mintInternalToken/requireInternalHmac, @naelao/http) —
    *  needed to call spaces worker's internal routes directly (bypassing naelao-router). */
   PLATFORM_SECRET: string;
@@ -1071,9 +1073,9 @@ app.post("/internal/decisions/reservations/reserve", async (c) => {
     return same && prior.status === "held" ? c.json({ reserved: true, reservation_id: body.reservation_id, status: prior.status, deduplicated: true }) : c.json({ error_code: prior.status === "uncertain" ? "reservation_outcome_uncertain" : "reservation_identity_conflict" }, 409);
   }
   const tier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
-  const limits = PLAN_LIMITS[tier] ?? PLAN_LIMITS.free!;
+  const limits = planQuotaLimits(tier, c.env.CREDIT_LIMITS_ENABLED === "true");
   const admission = llmReservationAdmission(orgId, body.max_tokens!, limits, await resolveAllowOverage(c.env.PLATFORM_DB, orgId), true,
-    await quotaScope(c.env.PLATFORM_DB, orgId, body.originator_user_id));
+    await quotaScope(c.env.PLATFORM_DB, orgId, body.originator_user_id), body.max_credits! * 100);
   const inserted = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO decision_call_reservations
     (id,org_id,space_id,project_id,run_id,model_id,price_snapshot,input_usd_per_token,output_usd_per_token,max_tokens,max_credits,status,payer_id,originator_user_id)
     SELECT ?,?,?,?,?,?,?,?,?,?,?,'held',?,? WHERE ${admission.predicate}`)
@@ -1234,8 +1236,9 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   }
   const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const allowOverage = await resolveAllowOverage(c.env.PLATFORM_DB, orgId);
-  const limits = PLAN_LIMITS[planTier] ?? PLAN_LIMITS.free!;
-  const admission = llmReservationAdmission(orgId, tokens, limits, allowOverage, true, await quotaScope(c.env.PLATFORM_DB, orgId, body?.originator_user_id));
+  const limits = planQuotaLimits(planTier, c.env.CREDIT_LIMITS_ENABLED === "true");
+  const scope = await quotaScope(c.env.PLATFORM_DB, orgId, body?.originator_user_id);
+  const admission = llmReservationAdmission(orgId, tokens, limits, allowOverage, true, scope, body?.max_charge_micros);
   const binds: unknown[] = [id, orgId, spaceId, runId, tokens, body?.max_charge_micros ?? null, body?.project_id ?? null, body?.chat_id ?? null, new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
     body?.service_identity_id ?? null, body?.service_authorization_revision ?? null,
     body?.payer_user_id ?? null, body?.bot_owner_id ?? null, body?.group_id ?? null, body?.payer_id ?? orgId, body?.originator_user_id ?? null, body?.chain_id ?? null];
@@ -1257,6 +1260,12 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
         && raced.payer_id === (body?.payer_id ?? orgId) && raced.originator_user_id === (body?.originator_user_id ?? null)
         && raced.chain_id === (body?.chain_id ?? null);
       return same ? c.json({ reserved: true, deduplicated: true, reservation_id: id }) : c.json({ error_code: "reservation_id_conflict" }, 409);
+    }
+    if (limits.monthlyCreditMicros !== undefined) {
+      const use = await getPlanCreditUse(c.env.PLATFORM_DB, orgId, scope);
+      return c.json({ error_code: "quota_exceeded", message: "This month's plan credits are used up",
+        window: "month", unit: "credits", used: Math.ceil((use.usedMicros + use.heldMicros) / 10_000), limit: limits.monthlyCreditMicros / 10_000,
+        resets_at: nextUtcMonthReset(), price_estimate: body?.max_charge_micros ?? null }, 402);
     }
     const windows = [
       { name: "day", start: "datetime('now','start of day')", limit: limits.maxDailyTokens ?? limits.maxMonthlyTokens, reset: nextUtcDayReset() },
@@ -2404,7 +2413,7 @@ app.get("/internal/usage/llm-tokens/check", async (c) => {
     resolveAllowOverage(c.env.PLATFORM_DB, orgId),
   ]);
 
-  const quota = await checkWindowedQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "llm_tokens", planTier, allowOverage);
+  const quota = await checkWindowedQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "llm_tokens", planTier, allowOverage, c.env.CREDIT_LIMITS_ENABLED === "true");
   return c.json({ ...quota, plan_tier: planTier });
 });
 
