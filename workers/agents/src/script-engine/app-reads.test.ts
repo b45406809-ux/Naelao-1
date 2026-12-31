@@ -1,26 +1,34 @@
 import { describe, expect, it, vi } from "vitest";
-import { isComposioRead, isReadOnlyAppCall } from "./app-reads.js";
+import { isReadOnlyAppCall, isReadOnlyTool } from "./app-reads.js";
 import { resolveAssistantApprovalPlan } from "./assistant-access.js";
 import { isGated, runScriptLoop } from "./loop.js";
 
+const TOOLS = [
+  { slug: "GMAIL_FETCH_EMAILS", tags: ["readOnlyHint", "openWorldHint"] },
+  { slug: "GMAIL_SEND_EMAIL", tags: ["createHint"] },
+];
 const hub = (provider: string) => ({ fetch: vi.fn(async (input: Request | string) => {
   const path = new URL((input as Request).url).pathname;
+  if (path.endsWith("/tools")) return Response.json({ tools: TOOLS });
   return Response.json(path.endsWith("/connector-aliases") ? { data: [] } : { data: [{ id: "srv1", name: "gmail", connector_provider: provider }] });
 }) });
 const env = (provider = "composio") => ({ spaceId: "s", tenantId: "t", agentId: "a", platformSecret: "secret", mcpHubWorker: hub(provider) }) as never;
 
 describe("which app calls ask", () => {
-  it.each(["GMAIL_FETCH_EMAILS", "GMAIL_LIST_THREADS", "GMAIL_SEARCH_PEOPLE", "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID", "GITHUB_GET_A_REPOSITORY"])("reads: %s", (slug) => {
-    expect(isComposioRead(slug)).toBe(true);
+  it.each(["GMAIL_FETCH_EMAILS", "GITHUB_GET_A_REPOSITORY"])("runs unasked when marked read-only: %s", (slug) => {
+    expect(isReadOnlyTool({ slug, tags: ["readOnlyHint"] })).toBe(true);
   });
-  it.each(["GMAIL_SEND_EMAIL", "GMAIL_DELETE_MESSAGE", "GMAIL_CREATE_EMAIL_DRAFT", "SLACK_FIND_OR_CREATE_CHANNEL", "TRELLO_CLOSE_LIST",
-    "X_GET_UPLOAD_URL", "NOTION_QUERY_AND_UPDATE", "get_thing", "GMAIL_REPLY_TO_THREAD"])("asks: %s", (slug) => {
-    expect(isComposioRead(slug)).toBe(false);
+  it.each(["SLACK_FIND_OR_CREATE_CHANNEL", "GMAIL_FETCH_AND_MARK_READ", "X_GET_UPLOAD_URL"])("asks when the name says otherwise: %s", (slug) => {
+    expect(isReadOnlyTool({ slug, tags: ["readOnlyHint"] })).toBe(false);
   });
-  it("believes a name only from Composio", async () => {
+  it.each([[undefined], [[]], [["createHint"]], [["readOnlyHint", "updateHint"]], [["readOnlyHint", "destructiveHint"]]])("asks when the marking is %j", (tags) => {
+    expect(isReadOnlyTool({ slug: "APP_GET_THING", tags })).toBe(false);
+  });
+  it("believes the marking only from Composio, for a tool it lists", async () => {
     const call = { server: "gmail", tool: "GMAIL_FETCH_EMAILS" };
     expect(await isReadOnlyAppCall(env(), call)).toBe(true);
     expect(await isReadOnlyAppCall(env("direct"), call)).toBe(false);
+    expect(await isReadOnlyAppCall(env(), { server: "gmail", tool: "GMAIL_GET_UNLISTED" })).toBe(false);
   });
   it("lets a person choose to be asked again, and leaves mcp.call itself asking", () => {
     const usual = resolveAssistantApprovalPlan(null, "owner");
