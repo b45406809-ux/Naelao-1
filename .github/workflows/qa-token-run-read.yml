@@ -1,0 +1,41 @@
+name: QA token run read (staging, read only, one-off)
+
+# Why a model call failed on staging. The repository is public: only fixed phrases, times and script names are printed.
+on:
+  push:
+    branches: [claude/project-thread-c6vss3]
+    paths: [.github/workflows/qa-token-run-read.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    steps:
+      - name: Error phrases 14:55 to 15:20 UTC
+        env:
+          CF_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+        run: |
+          cat > /tmp/read.py <<'PY'
+          import json, os, re, collections, datetime, urllib.request
+          url = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CF_ACCOUNT']}/workers/observability/telemetry/query"
+          phrase = re.compile(r"reasoner gateway (?:network )?error(?: \d{3})?|gateway network error|network error|timed out|model_[a-z_]+|provider_[a-z_]+|status[\"': ]+5\d\d|Key limit|exceededMemory|exceededCpu|Durable Object reset|code was updated|overloaded", re.I)
+          for needle in ["reasoner gateway", "network error", "timed out", "model_", "reset because its code was updated", "exceeded"]:
+              body = {"queryId": "model-errors", "timeframe": {"from": 1798728900000, "to": 1798730400000}, "view": "events", "limit": 2000, "dry": True,
+                      "parameters": {"datasets": ["cloudflare-workers"], "filters": [], "needle": {"value": needle, "isRegex": False}}}
+              request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"authorization": "Bearer " + os.environ["CF_TOKEN"], "content-type": "application/json"})
+              found = (json.load(urllib.request.urlopen(request, timeout=60))["result"].get("events") or {}).get("events") or []
+              seen = collections.Counter()
+              for event in found:
+                  at = datetime.datetime.fromtimestamp(event.get("timestamp", 0) / 1000, datetime.UTC).strftime("%H:%M:%S")
+                  meta = event.get("$workers") or {}
+                  for hit in set(phrase.findall(json.dumps(event))):
+                      seen[(at[:5], str(meta.get("scriptName", "")), str(meta.get("outcome", "")), hit.lower())] += 1
+              print("==", needle, len(found))
+              for key, count in sorted(seen.items())[:80]: print(*key, count)
+          PY
+          python3 -I /tmp/read.py
