@@ -23,4 +23,29 @@ describe("a scripted search of a connected app", () => {
     expect(result).toMatchObject({ ok: true, output: { stdout: "3\n" } });
     expect(sent).toEqual(Array.from({ length: 3 }, () => ({ tool_name: "GMAIL_FETCH_EMAILS", input: { max_results: 1 } })));
   });
+
+  // The line the coder's tips give for many lookups has to work in its shell as written.
+  it("runs many lookups from one line", async () => {
+    const sent: { input: { query: string } }[] = [];
+    const fetch = vi.fn(async (input: Request | string) => {
+      const request = input as Request;
+      const path = new URL(request.url).pathname.replace(/^\/v1\/spaces\/[^/]+/, "");
+      if (path === "/mcp-servers") return Response.json({ data: [{ id: "srv1", name: "gmail", connector_provider: "composio" }] });
+      if (path.endsWith("/tools")) return Response.json({ tools: [{ slug: "GMAIL_FETCH_EMAILS", tags: ["readOnlyHint"] }] });
+      if (path === "/connector-aliases") return Response.json({ data: [] });
+      sent.push(await request.json() as { input: { query: string } });
+      return Response.json({ result: { messages: [] } });
+    });
+    const env = { spaceId: "space", agentId: "agent", tenantId: "tenant", platformSecret: "secret", mcpHubWorker: { fetch }, justBashEnabled: true,
+      scriptsBucket: { get: async () => null, head: async () => null, list: async () => ({ objects: [], truncated: false }), put: async () => null, delete: async () => undefined },
+      withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation() } as unknown as ScriptEngineEnv;
+    const tools = new ScriptToolSurface(env, findRosterWorker("coder")!.prebuilts);
+    const line = findRosterWorker("coder")!.tips!.match(/`(naelao op mcp\.call [^`]+)`/)![1]!.replace("APP", "gmail").replace("TOOL", "GMAIL_FETCH_EMAILS");
+    // The counts alone are short; the whole answer would be put away, which this test has no store for.
+    const counted = await tools.run("Bash", { commands: `${line} | jq -c 'del(.results)'` });
+    expect(counted).toMatchObject({ ok: true, output: { stdout: '{"total":100,"succeeded":100,"failed":0,"failures":[]}\n' } });
+    expect(sent).toHaveLength(100);
+    expect(sent.at(-1)!.input.query).toMatch(/^newer_than:/);
+    expect(new Set(sent.map((body) => body.input.query)).size).toBe(100);
+  });
 });

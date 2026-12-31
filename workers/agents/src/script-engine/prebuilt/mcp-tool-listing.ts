@@ -32,12 +32,31 @@ function parameter(value: unknown, required: boolean): string {
   return `${type}${choices}${about ? `: ${about}` : ""}`;
 }
 
+function fields(schema: unknown, depth: number): string {
+  const node = record(schema);
+  const items = record(node?.["items"]);
+  if (items) return `[${fields(items, depth)}]`;
+  const properties = record(node?.["properties"]);
+  if (!properties || depth === 0) return "";
+  return `{${Object.entries(properties).map(([name, value]) => name + fields(value, depth - 1)).join(",")}}`;
+}
+
+/** Where to look in what `mcp.call` hands back, from the catalogue's declared output. A script that had to guess
+ *  counted no messages in a full answer, and the bot ran every search again. */
+function returned(tool: AppTool): string {
+  const output = record(tool.source["output_parameters"]);
+  const properties = record(output?.["properties"]);
+  const shape = fields(properties?.["data"] ?? output, 2);
+  return shape ? `result${shape}`.slice(0, 300) : "";
+}
+
 /** One action as it is shown. A server's own schema is left whole; a provider catalogue entry is cut down. */
 export function shownTool(tool: AppTool): unknown {
   if (!fromCatalogue(tool)) return tool.source;
   const properties = record(tool.schema?.["properties"]) ?? {};
   const required = Array.isArray(tool.schema?.["required"]) ? tool.schema["required"].map(String) : [];
-  return { name: tool.name, description: firstSentence(tool.description, 160), required,
+  const returns = returned(tool);
+  return { name: tool.name, description: firstSentence(tool.description, 160), required, ...(returns ? { returns } : {}),
     params: Object.fromEntries(Object.entries(properties).map(([name, value]) => [name, parameter(value, required.includes(name))])) };
 }
 

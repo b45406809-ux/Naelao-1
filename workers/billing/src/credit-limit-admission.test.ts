@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createDOStorage } from "../../../tests/unit/helpers/sqlite-do-shim";
-import { creditLimitsFor, getPlanCreditUse, llmReservationAdmission, planQuotaLimits } from "./quota.js";
+import { creditLimitsFor, getPlanCreditUse, llmReservationAdmission, overageFor, planQuotaLimits } from "./quota.js";
 
 function setup() {
   const storage = createDOStorage();
@@ -62,5 +62,20 @@ describe("plan credit limits (money, not tokens)", () => {
     await expect(credits("paid")).resolves.toBe(15_000_000);
     await expect(credits("ended")).resolves.toBe(3_000_000);
     await expect(credits("never")).resolves.toBe(3_000_000);
+  });
+
+  it("stops a used-up signed-up person even when their product's organisation may go over", () => {
+    const { storage } = setup();
+    storage.sql.exec("CREATE TABLE product_end_users(product_space_id TEXT,end_user_id TEXT); CREATE TABLE products(id TEXT,tenant_id TEXT)");
+    storage.sql.exec("INSERT INTO usage_events(org_id,event_type,quantity,recorded_at,payer_kind,charge_micros,originator_user_id) VALUES('org-a','llm_tokens',1,datetime('now'),'plan_quota',3000000,'sam')");
+    const admits = (person: string, listed: string) => {
+      const scope = { person };
+      const gate = llmReservationAdmission("org-a", 1, planQuotaLimits("free", true), overageFor(true, scope, true, listed), true, scope, 1);
+      return storage.sql.exec(`SELECT 1 WHERE ${gate.predicate}`, ...gate.bindings).toArray().length === 1;
+    };
+    expect(admits("sam", "")).toBe(false);
+    expect(admits("sam", "someone-else, sam")).toBe(true);
+    expect(overageFor(true, { others: true }, true)).toBe(true);
+    expect(overageFor(true, { person: "sam" }, false)).toBe(true);
   });
 });

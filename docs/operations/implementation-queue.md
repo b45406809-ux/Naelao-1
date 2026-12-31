@@ -5,6 +5,26 @@ the names a call needs. A catalogue app now answers with names only (about 200 t
 matches' parameters (about 500). A server's own tool list is unchanged. Unit tests pass; the staging run on a Gmail
 task and the table task is still to do.
 
+**Token use, 2026-12-31 (Gmail on a test account).** Staging bab3b62: three searches (ids only, at most 3 results each)
+took 141,118 tokens and 2.04 credits over 202 s; all three worked. The helper first parsed the answers as 0 results
+and ran the searches again. A catalogue action's search result now says where the data sits (`returns`); not yet on
+staging. Still open: after a click that changes something, the bot should check the result or ask before clicking
+again (table task, 2293a4c: clicked Charlie's Delete twice); rerun that task once after the fix.
+
+**Token use, 2026-12-31 (measured on the test account, c1f9401).** The same three Gmail searches: 141,118 to 74,457
+tokens, 2.04 to 1.39 credits, 202 to 116 s (one run each). 100 searches: 100 of 100 worked, but the shell loop ran past
+the command's time and was split, so the helper made 27 model calls (416,396 input tokens, 26 approvals or commands).
+Fix: `mcp.call` takes `params_list` (read-only tools only, up to 100, 8 at a time). Unit tests pass; not yet on staging.
+
+**Token use, 2026-12-31 (100 searches again, 9c83e60).** 100 of 100 worked: 285,134 tokens, 2.40 credits, 517 s, 17
+approvals. The helper still split the work because a shell command stops after 30 s. A command that calls a connected app
+now gets 120 s.
+
+**Token use, 2026-12-31 (100 searches, df5aebe).** 100 of 100: 157,424 tokens, 1.88 credits, 425 s, 7 approvals. The
+long answer was cut in the bot's view, so it ran the 100 twice; the coder's tips now say how to keep only the counts
+(tested locally, not measured on staging). Left: each shell command with an app call still asks approval; the
+repeated-click fix and one table-task rerun.
+
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 **Canvas refresh, 2026-12-31** (owner: canvas tabs only updated after a page reload). Every `useLoad` under a canvas

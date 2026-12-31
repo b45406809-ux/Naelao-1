@@ -8,7 +8,7 @@ import { buildModelCatalogPreview } from "./model-cost-preview.js";
 // checkout/portal (previously the last Stripe-backed path) now runs through the same LS store as
 // every other money path. stripe.ts is deleted; /webhooks/stripe removed.
 import { Hono } from "hono";
-import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, creditLimitsFor, getPlanCreditUse, llmReservationAdmission, sttReservationAdmission, quotaScope, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE } from "./quota.js";
+import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, creditLimitsFor, getPlanCreditUse, llmReservationAdmission, sttReservationAdmission, quotaScope, overageFor, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE } from "./quota.js";
 import { recordCreditTopup, TOPUP_PLAN_ENV } from "./credit-topups.js";
 import { handleLemonSqueezyWebhook, recordPlatformPlanSubscription, recordProductUserPlanSubscription, webhookReceipt } from "./lemon-squeezy.js";
 import { withReceipt } from "@naelao/idempotency";
@@ -49,6 +49,8 @@ export interface BillingEnv {
   CREDIT_WALLET_ENABLED?: string;
   /** "true": AI use is limited by the plan's monthly credits (money) instead of token windows. */
   CREDIT_LIMITS_ENABLED?: string;
+  /** Signed-up people (end user ids, comma-separated) who may go past their credits, for testing. */
+  QUOTA_OVERAGE_PEOPLE?: string;
   /** Naelao's one-time Whop plans for the credit top-up packs; a pack without one is not offered. */
   WHOP_TOPUP_1000_PLAN_ID?: string;
   WHOP_TOPUP_5000_PLAN_ID?: string;
@@ -1106,7 +1108,8 @@ app.post("/internal/decisions/reservations/reserve", async (c) => {
   const tier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const decisionScope = await quotaScope(c.env.PLATFORM_DB, orgId, body.originator_user_id);
   const limits = await creditLimitsFor(c.env.PLATFORM_DB, orgId, tier, c.env.CREDIT_LIMITS_ENABLED === "true", decisionScope);
-  const admission = llmReservationAdmission(orgId, body.max_tokens!, limits, await resolveAllowOverage(c.env.PLATFORM_DB, orgId), true,
+  const decisionOverage = overageFor(await resolveAllowOverage(c.env.PLATFORM_DB, orgId), decisionScope, c.env.CREDIT_LIMITS_ENABLED === "true", c.env.QUOTA_OVERAGE_PEOPLE);
+  const admission = llmReservationAdmission(orgId, body.max_tokens!, limits, decisionOverage, true,
     decisionScope, body.max_credits! * 100);
   const inserted = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO decision_call_reservations
     (id,org_id,space_id,project_id,run_id,model_id,price_snapshot,input_usd_per_token,output_usd_per_token,max_tokens,max_credits,status,payer_id,originator_user_id)
@@ -1270,7 +1273,7 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   const allowOverage = await resolveAllowOverage(c.env.PLATFORM_DB, orgId);
   const scope = await quotaScope(c.env.PLATFORM_DB, orgId, body?.originator_user_id);
   const limits = await creditLimitsFor(c.env.PLATFORM_DB, orgId, planTier, c.env.CREDIT_LIMITS_ENABLED === "true", scope);
-  const admission = llmReservationAdmission(orgId, tokens, limits, allowOverage, true, scope, body?.max_charge_micros);
+  const admission = llmReservationAdmission(orgId, tokens, limits, overageFor(allowOverage, scope, c.env.CREDIT_LIMITS_ENABLED === "true", c.env.QUOTA_OVERAGE_PEOPLE), true, scope, body?.max_charge_micros);
   const binds: unknown[] = [id, orgId, spaceId, runId, tokens, body?.max_charge_micros ?? null, body?.project_id ?? null, body?.chat_id ?? null, new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
     body?.service_identity_id ?? null, body?.service_authorization_revision ?? null,
     body?.payer_user_id ?? null, body?.bot_owner_id ?? null, body?.group_id ?? null, body?.payer_id ?? orgId, body?.originator_user_id ?? null, body?.chain_id ?? null];

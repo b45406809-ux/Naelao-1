@@ -75,6 +75,7 @@ describe("data erasure D1 records", () => {
     const retainedTenantScoped = new Set([
       "audit_log", "invoices", "llm_token_run_settlements", "marketplace_license_overpayments",
       "marketplace_license_purchases", "platform_provenance",
+      "credit_topups", "credit_plan_months", // what was bought and the allowance it was bought against
       "decision_call_reservations",
     ]);
     const { results: tables } = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>();

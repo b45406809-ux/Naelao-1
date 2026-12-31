@@ -52,7 +52,7 @@ describe("mcp.list_tools on a provider catalogue", () => {
     slug: index === 41 ? "GMAIL_FETCH_EMAILS" : `GMAIL_ACTION_${index}`, name: index === 41 ? "Fetch emails" : `Action ${index}`,
     description: "Lists messages. A long second paragraph of guidance.",
     input_parameters: { required: ["query"], properties: { query: { type: "string", description: "Search text. More words." }, max_results: { type: "integer" } } },
-    output_parameters: { properties: { messages: { type: "array", description: "x".repeat(2_000) } } },
+    output_parameters: { properties: { data: { properties: { messages: { type: "array", description: "x".repeat(2_000), items: { properties: { subject: { type: "string" }, messageId: { type: "string" } } } }, nextPageToken: { type: "string" } } }, error: { type: "string" } } },
   }));
   const hub = vi.fn(async (input: Request | string) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
@@ -70,8 +70,46 @@ describe("mcp.list_tools on a provider catalogue", () => {
 
   it("answers a search with the matches' parameters and nothing else", async () => {
     const found = await listTools({ server: "gmail", search: "fetch emails" }, ctx) as { tools: unknown[] };
-    expect(found.tools[0]).toEqual({ name: "GMAIL_FETCH_EMAILS", description: "Lists messages.", required: ["query"],
+    expect(found.tools[0]).toEqual({ name: "GMAIL_FETCH_EMAILS", description: "Lists messages.", required: ["query"], returns: "result{messages[{subject,messageId}],nextPageToken}",
       params: { query: "string: Search text.", max_results: "integer" } });
     expect(JSON.stringify(found).length).toBeLessThan(2_500);
+  });
+});
+
+// 100 searches from a shell loop cost a model call and an approval for each chunk of them.
+describe("mcp.call with params_list", () => {
+  const hub = (calls: unknown[]) => vi.fn(async (input: Request | string, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/mcp-servers")) return Response.json({ data: [{ id: "srv1", name: "gmail", connector_provider: "composio" }] });
+    if (path.endsWith("/tools")) return Response.json({ tools: [{ slug: "GMAIL_FETCH_EMAILS", tags: ["readOnlyHint"] }, { slug: "GMAIL_SEND_EMAIL", tags: ["createHint"] }] });
+    if (path.endsWith("/connector-aliases")) return Response.json({ data: [] });
+    const body = await request.json() as { input: { query: string } };
+    calls.push(body);
+    if (body.input.query === "bad") return Response.json({ message: "no" }, { status: 502 });
+    return Response.json({ result: { q: body.input.query } });
+  });
+  const context = (calls: unknown[]) => ({ env: { spaceId: "s1", tenantId: "t1", agentId: "a1", userId: "u1", platformSecret: "secret", mcpHubWorker: { fetch: hub(calls) } } }) as never;
+  const call = mcpConnector.operations["call"]!;
+
+  it("runs a lookup once for each entry and counts what failed", async () => {
+    const calls: unknown[] = [];
+    const out = await call({ server: "gmail", tool: "GMAIL_FETCH_EMAILS", params_list: [{ query: "a" }, { query: "bad" }, { query: "c" }] }, context(calls));
+    expect(out).toEqual({ total: 3, succeeded: 2, failed: 1, failures: [{ index: 1, error: "no" }],
+      results: [{ ok: true, result: { q: "a" } }, { ok: false, error: "no" }, { ok: true, result: { q: "c" } }] });
+    expect(calls).toHaveLength(3);
+  });
+
+  it("refuses to repeat a tool that changes something", async () => {
+    const calls: unknown[] = [];
+    await expect(call({ server: "gmail", tool: "GMAIL_SEND_EMAIL", params_list: [{ query: "a" }] }, context(calls))).rejects.toThrow("lookups only");
+    expect(calls).toHaveLength(0);
+  });
+
+  // Every entry is the input of the one tool that was checked; nothing in it can name another action.
+  it("sends every entry to the checked tool, whatever the entry says", async () => {
+    const calls: { tool_name?: string }[] = [];
+    await call({ server: "gmail", tool: "GMAIL_FETCH_EMAILS", params_list: [{ query: "a", tool: "GMAIL_SEND_EMAIL", tool_name: "GMAIL_SEND_EMAIL" }] }, context(calls));
+    expect(calls.map((body) => body.tool_name)).toEqual(["GMAIL_FETCH_EMAILS"]);
   });
 });
