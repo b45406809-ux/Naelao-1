@@ -28,10 +28,33 @@ jobs:
           set -uo pipefail
           q() { npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --config workers/agents/wrangler.toml --env staging --remote --command "$1"; }
           q "SELECT substr(run_id,1,8) AS run, step_index AS i, substr(started_at,12,8) AS t, kind, name, status, error_code, tokens_in, tokens_out, duration_ms AS ms FROM run_timeline_steps WHERE substr(space_id,1,8)='441d7326' AND julianday(started_at) > julianday('2026-12-31T14:40:00Z') ORDER BY started_at LIMIT 400"
-          from=$(date -u -d '2026-12-31T14:40:00Z' +%s000); to=$(date -u +%s000)
-          code=$(curl -sS -o /tmp/logs.json -w '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/observability/telemetry/query" \
-            -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' \
-            -d "{\"queryId\":\"token-run\",\"timeframe\":{\"from\":$from,\"to\":$to},\"view\":\"events\",\"limit\":1000,\"parameters\":{\"datasets\":[\"cloudflare-workers\"],\"filters\":[{\"key\":\"event\",\"operation\":\"eq\",\"type\":\"string\",\"value\":\"run_trace_steps\"}]}}")
-          echo "observability http=$code"
-          jq -r '[.errors[]?.message] | join("; ")' /tmp/logs.json
-          jq -c '.result.events.events[]? | .source | {run: (.runId // "" | .[0:8]), steps: [.steps[]? | [.seq, .phase, .name, .ok, .tokens, .ms]]}' /tmp/logs.json | head -300
+          cat > /tmp/read.py <<'PY'
+          import json, os, time, collections, urllib.request
+          url = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/workers/observability/telemetry/query"
+          start = 1798728000000  # 2026-12-31T14:40:00Z
+          def query(needle):
+              body = {"queryId": "token-run", "timeframe": {"from": start, "to": int(time.time() * 1000)}, "view": "events", "limit": 2000,
+                      "parameters": {"datasets": ["cloudflare-workers"], "filters": [], "needle": {"value": needle, "isRegex": False}}}
+              request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"], "content-type": "application/json"})
+              result = json.load(urllib.request.urlopen(request, timeout=60))["result"]
+              return (result.get("events") or {}).get("events") or []
+          def body(event):
+              source = event.get("source")
+              if isinstance(source, str):
+                  try: source = json.loads(source)
+                  except ValueError: return {}
+              return source if isinstance(source, dict) else {}
+          events = query("run_trace_steps")
+          print("run_trace_steps events", len(events))
+          for event in events:
+              data = body(event)
+              if not data.get("steps"): continue
+              for step in data["steps"]:
+                  print(str(data.get("runId", ""))[:8], step.get("seq"), step.get("phase"), step.get("name", ""), step.get("ok", ""), step.get("tokens", ""), step.get("ms", ""))
+          names = collections.Counter()
+          for event in query('"event"'):
+              data = body(event)
+              if data.get("event"): names[(data["event"], str(data.get("error_code") or data.get("code") or ""))[:2]] += 1
+          print("events seen", names.most_common(60))
+          PY
+          python3 -I /tmp/read.py
