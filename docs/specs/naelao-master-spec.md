@@ -11599,8 +11599,9 @@ accounts of one app and choose what each Bot, chat or workflow may use.
 
 This part wins over older text that says a Space has one Space bot. It adds no leaf to the wave counts
 and does not change the Part 12 wave order. It authorizes no deploy, flag, spend or outward message.
-The one change already ordered is the privacy fix in P28.13. Lines marked **(proposed)** are
-recommendations the owner has not confirmed; the list is in 28.9.
+The one change already ordered is the privacy fix in P28.13. The owner confirmed five
+choices on 2026-12-31 (28.9). Lines marked **(proposed)** are recommendations the owner has not
+confirmed.
 
 ### 28.1 Words
 
@@ -11648,7 +11649,7 @@ repeated join creates nothing; existing one-person Spaces are unchanged.
 4. set shared Space rules that other bots follow.
 
 It may not read another person's private chats, private board items, memory or personal Connections,
-and it cannot approve anything for them **(proposed)**. An assigned bot takes shared-Project work
+and it cannot approve anything for them (confirmed 2026-12-31). An assigned bot takes shared-Project work
 within its current grants and asks its own person before using a personal Connection or spending that
 person's credits **(proposed)**. Work started by an assignment is billed to the person who assigned it
 (§1.2, decision 5). Accept: each of the four works from the lead bot and is refused from any other
@@ -11719,8 +11720,8 @@ accounts stay personal. Accept: with three members, one incoming email gets one 
 ### 28.6 People and Projects
 
 **P28.10 — Private, invited and public Projects.** A new Project is visible to its members only, and
-others join by invitation (P24.05). An owner may make a Project public **(proposed: any member of the
-same Space can find and join it as a member; nothing is visible outside the Space)**. Public Projects
+others join by invitation (P24.05). An owner may make a Project public so that any member of the same Space can find
+and join it as a member; nothing is visible outside the Space (confirmed 2026-12-31). Public Projects
 do not make Bots public. A guest from outside the Space sees only the Projects they were invited to.
 Plan seat limits apply to people (`plan-classes.ts`). Accept: a non-member cannot list or read an
 invited Project; joining a public one is one action; making it private again removes nobody silently.
@@ -11729,8 +11730,8 @@ invited Project; joining a public one is one action; making it private again rem
 
 **P28.11 — Several accounts per app.** Each Connection records the app, the account it signs in as, the
 person who connected it, its place (Me, a Project or the Space) and its share grant. A second Gmail is a
-second Connection, not a replacement. Plan limits per person per app: **(proposed: 1 Free, 3 Growth,
-10 Business)**. A downgrade pauses extra Connections and deletes none. Reconnecting an expired account
+second Connection, not a replacement. Plan limits per person per app: 1 Free, 3 Growth,
+10 Business (confirmed 2026-12-31). A downgrade pauses extra Connections and deletes none. Reconnecting an expired account
 repairs that Connection.
 
 **P28.12 — Access per Bot.** Key `bot_app_grants` by Connection, not app name. Only the person who
@@ -11741,7 +11742,7 @@ Project as read, or read and change. Stopping sharing applies at the next call.
 connection is used only by the person who made it, or by runs they start in a chat only they can see,
 until they share it. A connection made before owners were recorded is usable by Space owners and admins
 until shared. A one-person Space is unchanged. A schedule runs for the person who created it.
-**(proposed: a personal account is never used in a chat others can see; to use it there, share it.)**
+A personal account is never used in a chat others can see; to use it there, share it (confirmed 2026-12-31).
 Accept: a second member cannot list its tools or call it by name or ID; sharing and stop-sharing take
 effect at once.
 
@@ -11752,8 +11753,8 @@ by telling the bot; a Pin cannot add access. If a pinned account is gone, the ru
 Accept: a chat pinned to one Gmail cannot read another the bot is allowed to use elsewhere.
 
 **P28.15 — Sending from a shared business account.** Sends and other changes go through the D14.M1
-action gate, naming the account. **(proposed: the person who shared the account, or a Space admin,
-approves; they may let named people approve their own requests.)**
+action gate, naming the account. The person who shared the account, or a Space admin, approves
+(confirmed 2026-12-31). **(proposed: they may also let named people approve their own requests.)**
 
 ### 28.8 Extensions choose a Connection at install
 
@@ -11768,17 +11769,23 @@ Found by the work on extension templates (code read, not live tested): extension
 installed across customers, and movable packages cannot hold workflows or connections. Both need
 separate work before a shared template can rely on this step.
 
-### 28.9 Proposed, not yet confirmed by the owner
+### 28.9 Owner choices
+
+Confirmed by the owner on 2026-12-31:
 
 1. Personal accounts are never used in shared chats (P28.13).
-2. Who approves sends from a business account (P28.15).
-3. Accounts per app by plan: 1 Free, 3 Growth, 10 Business (P28.11).
-4. The lead bot cannot read others' private chats or personal accounts, and cannot approve for them
-   (P28.02); assigned work asks before using personal accounts or credits.
-5. The lead bot is the Space owner's Space bot (28.1).
-6. A bot posts from a private chat only with its person's approval (P28.04).
-7. "Public" means public inside the Space (P28.10).
-8. A former member's Space bot is archived (P28.08).
+2. Whoever shared a business account, or a Space admin, approves sends from it (P28.15).
+3. Accounts per app for each person: 1 Free, 3 Growth, 10 Business (P28.11).
+4. The lead bot cannot read others' private chats or personal accounts, and cannot approve for them (P28.02).
+5. "Public" means public inside the Space, not on the internet (P28.10).
+
+Still proposed, not yet confirmed:
+
+1. Assigned work asks its person before using a personal account or their credits (P28.02).
+2. The lead bot is the Space owner's Space bot (28.1).
+3. A bot posts from a private chat only with its person's approval (P28.04).
+4. A former member's Space bot is archived (P28.08).
+5. The sharer of a business account may let named people approve their own requests (P28.15).
 
 ### 28.10 Order and tests
 
