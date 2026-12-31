@@ -12153,7 +12153,7 @@ keep running and the result goes to the chat with the usual notification. The ne
 it. Every call leaves a card with its length, transcript and tasks. Accept: a task finished mid-call is
 spoken once; one finished after hang-up is in the chat once and in no other chat.
 
-**P31.06 — Approvals during a call (proposed: tap only).** Sending, paying, changing and deleting still
+**P31.06 — Approvals during a call: tap only (owner confirmed 2026-12-31).** Sending, paying, changing and deleting still
 ask. The voice says what is waiting, and the owner approves on the card in the app. A spoken "yes" does
 not approve. On a phone call the request waits and arrives as a notification. A caller who is not the
 owner cannot approve, and what they say is never an approval. Accept: audio saying "approve it" leaves
@@ -12175,8 +12175,8 @@ without consent. Replay shows the past and never repeats an action. The audit lo
 each approval. Accept: a call with a planted secret keeps no secret; replay creates no task.
 
 **P31.10 — Credits.** Admit before connecting and during the call, and charge the cost OpenRouter
-reports with the usual margin, plus the workers' own use. This replaces the flat 4 credits a minute for
-realtime calls (*proposed*). Warn before credits run out, then end with a goodbye. Show the cost on the
+reports with the usual 30% margin, plus the workers' own use. This replaces the flat 4 credits a minute
+for realtime calls (owner confirmed 2026-12-31). Warn before credits run out, then end with a goodbye. Show the cost on the
 call card. A call ends after 10 silent minutes with nothing running (*proposed*, as Grok Build).
 Accept: no unbilled session; no charge twice after a reconnect.
 
@@ -12193,6 +12193,28 @@ Accept: killing the socket mid-task loses no task and runs none twice.
 
 **P31.12 — Barge-in does not cancel work (proposed).** Speaking over the voice stops the speech, not the
 tasks. A task stops only when the caller asks. Accept: interrupting during a task leaves it running.
+
+**P31.15 — Who is in charge, so nothing is answered twice.** There is one Bot with one chat, one memory and
+one job list. The voice model plans only while a call is on. Each handed-off job is a normal background
+run of the Bot's text planner (with its workers), and **only that run writes the job's answer in the
+chat**, once, under the run's ID. No step wakes a second planner after hang-up: the run that was already
+going finishes and writes. The voice model never writes a job's answer. It reads it aloud, and the line
+saved for that is a transcript of the call, not a second answer.
+
+| Moment | Who is in charge | What happens |
+|---|---|---|
+| Caller speaks during a call | Voice model | Answers aloud; hands longer work to a job |
+| Caller and voice lines | Server relay | Saved to the chat as each one ends, marked with the call, and shown with the call card. A line cut off keeps only what was heard |
+| A job finishes during a call | Job writes; voice model tells | Said once, at the next pause. It counts as told only when the speech finishes unbroken |
+| Hang up while a result is being spoken | The chat | Speech stops. The written answer is already there. Nothing is re-sent; the usual notification covers it |
+| A result arrives as the call is ending | The chat | A call that has begun to end speaks nothing new |
+| Connection drops | Nobody speaks; jobs continue | The app has 30 seconds to return to the same call, and then hears what it missed. After that the call is over, as with hang-up |
+| Typing in the chat during a call | Text planner | The typed message is answered in writing, as usual. The voice model may be given it as context and does not answer it unless asked aloud |
+| After hang-up | Text planner | New chat messages, job answers and approvals are handled in the chat |
+| Calling back | Voice model | Starts from the same chat history, running jobs and waiting approvals. It does not re-announce results the owner has been told |
+
+A job is keyed by the call and the model's tool call, so a repeat or a reconnect starts nothing twice.
+Accept: each row, with a fake voice server; one chat answer per job in every case.
 
 ### 31.4 Models (OpenRouter, checked 2026-12-31)
 
@@ -12238,6 +12260,10 @@ transcripts are included.
 | `google/gemini-live-1`, no cache | $0.38 | $2.40 | $33 | $3.32 |
 | `google/gemini-live-1`, if cache applies | $0.15 | $0.91 | $2.42 | $0.96 |
 
+The first build writes down what the caller said with `gpt-transcribe`, the only transcriber OpenRouter
+prices for GPT Mini, not Whisper. That adds about $0.14 an hour to GPT Mini: about $0.28 for 10 minutes
+and $1.71 an hour.
+
 Where an hour goes at 4 replies a minute:
 
 | Model | New audio in | History | Instructions and tools | Speech out | Summaries, transcripts | Total |
@@ -12250,9 +12276,10 @@ short (P31.03). At 50 tokens a second Qwen would be $2.10 an hour. Gemini Live 1
 price; whether a live session gets it is unverified, so test it beside GPT Mini. The first test measures
 Qwen's real token rate: if it is near 25 and its tool calls are as good, Qwen Flash is the cheaper start.
 
-**Start with (proposed):** `openai/gpt-realtime-2.1-mini`, with `fish-audio/realtime-1-mini` (cheapest, but
+**Start with (owner confirmed 2026-12-31):** `openai/gpt-realtime-2.1-mini`, with `fish-audio/realtime-1-mini` (cheapest, but
 new and its tool use is untested), Gemini Live 1 and Qwen Flash compared on the same test calls. The planner must call
-tools correctly first; price comes second. The model is a setting, not code.
+tools correctly first; price comes second. The model is a setting, not code. If Qwen Flash's price holds
+and it uses tools as well, switch to it.
 
 **Languages.** No realtime model here is confirmed for Shona or Ndebele. Qwen Audio 3.1 lists no Shona,
 Zulu or Swahili. [Gemini Live](https://ai.google.dev/gemini-api/docs/live-api/capabilities) lists Zulu and
@@ -12286,9 +12313,28 @@ Accept: with TinyASR active no audio leaves the device; fallback is billed once.
   unasked action, time to first audio, barge-in, reported cost. A few cents first; report before more.
 - *Metrics:* actions without approval (0), private data to an outside caller (0), unbilled sessions (0).
 
-### 31.8 Owner choices (proposed, waiting)
+### 31.9 Testing without the owner
 
-1. Start with GPT Realtime 2.1 Mini (or the cheaper Fish or Qwen after the test).
-2. Approvals by tap only; spoken yes does not approve.
-3. In-app calls first, phone later.
-4. Charge calls at real cost with the usual margin instead of 4 credits a minute.
+The owner is asked for one short call only when everything below passes.
+
+1. **Logic, free.** A fake voice server drives every P31 Accept and every handover row. Runs in CI.
+2. **Real model calls.** A cheap text-to-speech model speaks a scripted caller into the realtime session.
+   The reply is transcribed with `openai/whisper-large-v3-turbo` and checked for the right tool, arguments
+   and answer. No unasked action is allowed.
+3. **Browser on staging.** A headless browser uses an audio file as its microphone and checks that the call
+   connects, plays sound, stops on interruption and leaves a call card.
+4. **Hard conditions.** The same scripts with added noise, other accents, a slow and lossy connection and
+   interruptions.
+5. **Measured every run:** time to first sound (p50 and p95) and cost per call from reported usage.
+6. **When real calls run:** only after a change to the voice path, prompt, tools or model. A round stays
+   within a few cents and stops if it would not.
+
+Scripted voices do not prove real speech, especially Shona or a phone line; say so in every result.
+
+### 31.8 Owner choices (confirmed 2026-12-31)
+
+1. Start with GPT Realtime 2.1 Mini and test Fish and Qwen beside it; switch to Qwen if its price holds and
+   it uses tools as well.
+2. Approve by tapping only, never by saying "yes".
+3. Calls inside the app first, then phone numbers.
+4. Charge calls at cost plus the usual 30%, not the flat 4 credits a minute.
