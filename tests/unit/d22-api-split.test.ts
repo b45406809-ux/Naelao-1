@@ -8,7 +8,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const LIB = join(ROOT, "apps/shell/src/lib");
-const DOMAINS = ["core", "auth", "chats", "approvals", "projects", "threads", "spaces", "businesses", "knowledge", "runs", "billing", "shared-projects"];
+const DOMAINS = ["core", "auth", "chats", "approvals", "projects", "threads", "spaces", "businesses", "knowledge", "runs", "billing", "shared-projects", "audit", "import"];
 
 describe("D22.W7 shell API client split", () => {
   it("has one module per domain and no domain module above 1,500 lines", () => {
@@ -27,7 +27,7 @@ describe("D22.W7 shell API client split", () => {
   });
 
   it("no domain module is a directory-only leftover (every api/ file is listed)", () => {
-    const files = readdirSync(join(LIB, "api")).filter((f) => statSync(join(LIB, "api", f)).isFile());
+    const files = readdirSync(join(LIB, "api")).filter((f) => statSync(join(LIB, "api", f)).isFile() && !f.endsWith(".test.ts"));
     expect(files.sort()).toEqual(DOMAINS.map((d) => `${d}.ts`).sort());
   });
 

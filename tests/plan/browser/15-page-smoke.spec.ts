@@ -51,6 +51,7 @@ test.describe("shell", () => {
     ["/", "Naelao"],
     ["/auth/google/callback", "You're not signed in"],
     [`/p/${SLUG}/login`, "Your crew is waiting"],
+    [`/p/${SLUG}/docs`, "Naelao help"],
     [`/p/${SLUG}/signup`, "Hire your first bot"],
     [`/p/${SLUG}/forgot-password`, "Reset your password"],
     [`/p/${SLUG}/reset-password#token=smoke`, "Set a new password"],

@@ -12,3 +12,5 @@ export * from "./api/knowledge";
 export * from "./api/runs";
 export * from "./api/billing";
 export * from "./api/shared-projects";
+export * from "./api/audit";
+export * from "./api/import";

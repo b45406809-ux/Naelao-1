@@ -45,7 +45,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
   const key = (event: React.KeyboardEvent) => {
     if (composing(event)) return;
     if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
-    if (event.key === "Enter") { event.preventDefault(); flat[at]?.(); return; }
+    if (event.key === "Enter" && !composing(event)) { event.preventDefault(); flat[at]?.(); return; }
     const inGrid = at < hashes.length;
     const step = event.key === "ArrowDown" ? (inGrid ? 4 : 1) : event.key === "ArrowUp" ? (inGrid && at >= 4 ? -4 : -1) : inGrid && !query && event.key === "ArrowRight" ? 1 : inGrid && !query && event.key === "ArrowLeft" ? -1 : 0;
     if (!step || flat.length === 0) return;

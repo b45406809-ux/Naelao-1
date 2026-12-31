@@ -338,6 +338,16 @@
       "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
     },
     {
+      "id": "shell:/p/[slug]/docs",
+      "app": "shell",
+      "route": "/p/[slug]/docs",
+      "ownerDomain": "D01",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
       "id": "shell:/p/[slug]/login",
       "app": "shell",
       "route": "/p/[slug]/login",
