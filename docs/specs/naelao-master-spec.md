@@ -12207,11 +12207,39 @@ double. Worker and tool costs are extra.
 | `qwen/qwen-audio-3.1-realtime-plus` | $2.41 | $17 | $75 | |
 | `x-ai/grok-voice` | $0.80 | $4.80 | $4.80 | Flat $0.08 a minute |
 
-History therefore has a fixed cap: keep recent turns plus a short summary. A 10-minute call on GPT Mini
-is about 34 credits, and an hour about 213.
+A 10-minute call on GPT Mini is about 34 credits, and an hour about 213. The table above keeps a
+rolling window; P31.14 is cheaper.
+
+**P31.14 — Replace old audio with a short summary (proposed).** Every 3 minutes, at a pause, keep the last
+minute of audio and replace the rest with a text summary of about 500 tokens. The full transcript stays
+in the call record, so nothing is lost to the owner. Accept: after a compaction the Bot still knows the
+names, decisions and open task IDs, and the reported input tokens fall.
+
+| Model | How history is replaced through OpenRouter ([realtime guide](https://openrouter.ai/docs/guides/overview/multimodal/realtime)) |
+|---|---|
+| GPT Mini | `conversation.item.delete`, then a summary item |
+| Qwen Flash | `conversation.item.delete` ([Alibaba lists it](https://www.alibabacloud.com/help/en/model-studio/fun-audiochat-client-events)). Caller transcripts are refused, so Whisper supplies the text |
+| Qwen3.8 Omni Flash | Same protocol as Qwen Flash; delete is not confirmed by Alibaba for this model |
+| Gemini Live 1 | Delete is not supported. Open a new session with the summary (kept audio is lost) |
+
+Estimates below: audio tokens a second are GPT 10 in and 20 out ([OpenAI](https://developers.openai.com/api/docs/guides/realtime-costs)),
+Gemini 25 (Google's guidance) and Qwen 25 (**assumed, unpublished**). 4 replies a minute (15-second turns,
+half each), tool follow-ups included; 3,000 tokens of instructions; GPT history is cached except right after
+a compaction; summaries and transcripts are included.
+
+| Model | 10 min | 60 min | 60 min, no summaries | 60 min with summaries at 6 replies a minute |
+|---|---|---|---|---|
+| `openai/gpt-realtime-2.1-mini` | $0.27 | $1.63 | $3.23 | $1.75 |
+| `qwen/qwen-audio-3.1-realtime-flash` | $0.26 | $1.69 | $2.40 (keeps 20 turns) | $2.49 |
+| `qwen/qwen3.8-omni-flash-realtime` | $0.26 | $1.69 | $3.86 (keeps 600 s) | $2.49 |
+| `google/gemini-live-1`, no cache | $0.44 | $2.80 | $33 | $3.92 |
+| `google/gemini-live-1`, if cache applies | $0.16 | $0.96 | $2.44 | $1.02 |
+
+At 50 tokens a second Qwen would be $2.59 an hour. Gemini Live 1 lists a cached-audio price; whether a live
+session gets it is unverified, so test it beside GPT Mini. The start model does not change.
 
 **Start with (proposed):** `openai/gpt-realtime-2.1-mini`, with `fish-audio/realtime-1-mini` (cheapest, but
-new and its tool use is untested) and Qwen Flash compared on the same test calls. The planner must call
+new and its tool use is untested), Gemini Live 1 and Qwen Flash compared on the same test calls. The planner must call
 tools correctly first; price comes second. The model is a setting, not code.
 
 **Languages.** No realtime model here is confirmed for Shona or Ndebele. Qwen Audio 3.1 lists no Shona,
