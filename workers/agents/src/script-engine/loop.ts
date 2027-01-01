@@ -189,6 +189,22 @@ export function shellOnlyCallsApps(command: string, shellOperationNames?: Readon
   return approvalSubjectForAction("Bash", { commands: command.replace(appCall, "true") }, shellOperationNames).name === "Bash";
 }
 
+/**
+ * The browser operations a shell script uses, when opening and reading pages is all it does outside the sandbox.
+ * Each is then judged by its own approval setting, as the same call outside the shell is. Clicking, typing and
+ * downloading are not here, nor is anything that names a saved website login or builds its words at run time.
+ */
+export function shellPageReads(command: string, shellOperationNames?: ReadonlySet<string>): string[] | undefined {
+  if (/[$`]|\\u|connection[_-]?id/i.test(command) || /(?:^|[\s;&|(])(?:curl|wget)(?=\s|$)/.test(command)) return undefined;
+  const ops = new Set<string>();
+  const rest = command
+    .replace(/\b(?:naelao|avos)\s+(?:op\s+)?(browser\.(?:navigate|observe|scroll|extract|screenshot|see|close))(?=[\s;&|)]|$)/g,
+      (_match, op: string) => { ops.add(op); return "true"; })
+    .replace(/(^|[;&|(\n]\s*)browse(?=\s+["']?https?:\/\/)/g, (_match, before: string) => { ops.add("browser.navigate"); return `${before}true`; });
+  if (!ops.size || approvalSubjectForAction("Bash", { commands: rest }, shellOperationNames).name !== "Bash") return undefined;
+  return [...ops];
+}
+
 const SHELL_COMMAND_WRAPPERS = new Set(["xargs", "env", "timeout", "nohup", "nice", "time", "command", "exec", "sudo", "stdbuf", "watch", "coproc", "doas"]);
 // Tools that run another program from their arguments (interpreters, find -exec, awk system(), sed `e`, aliases).
 const SHELL_UNANALYZABLE = new Set(["sh", "bash", "zsh", "dash", "eval", "source", ".", "alias", "find", "awk", "gawk", "mawk", "busybox", "sed", "perl", "python", "python3", "ruby", "node", "php", "lua"]);
@@ -1183,13 +1199,19 @@ export async function runScriptLoop(
       && !alwaysGatedActions.has("Bash") && !isGated("Bash", gatedActions, approvalMode) && shellOnlyCallsApps(script, shellOperationNames)
       // A person who asked to approve a listing still is, piped or not.
       && !APP_LISTINGS.some((op) => script.includes(op) && (alwaysGatedActions.has(op) || isGated(op, gatedActions, approvalMode)));
+    // Reading public pages from a script asks no more than the same reads do one at a time.
+    const pageOps = approvalMode === "gate_unless_listed" && name === BASH_PLATFORM_COMMANDS_SUBJECT && !appGrantApproval && !overreach
+      && env.groupGuestOwnerApprovalRequired !== true && !env.webAddresses?.savedLogins.size
+      ? shellPageReads(script, shellOperationNames) : undefined;
+    const pageRead = Boolean(pageOps) && !alwaysGatedActions.has(name)
+      && !["Bash", ...pageOps!].some((op) => alwaysGatedActions.has(op) || isGated(op, gatedActions, approvalMode));
     if (shellRead) (env.readsOnlyShellCommands ??= new Set()).add(script);
     else env.readsOnlyShellCommands?.delete(script);
     // A made-up address, or anything with nobody to ask, is refused where it runs (runOnce) instead.
     const held = await heldByRule(name, params);
     const askAddress = asksPerson(held) && !env.webAddresses!.unattended;
     const outcome: GateOutcome = held.length && !askAddress ? { verdict:"proceed" }
-      : !askAddress && (standingAllowed || appRead || shellRead) ? { verdict:"proceed" }
+      : !askAddress && (standingAllowed || appRead || shellRead || pageRead) ? { verdict:"proceed" }
       : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason ?? (askAddress ? heldReason(held) : undefined));
     if (askAddress && outcome.verdict === "proceed") approveHeld(env.webAddresses!, held);
     if (overreach && outcome.verdict === "proceed") env.groupGuestApprovedPath = overreach.path;
