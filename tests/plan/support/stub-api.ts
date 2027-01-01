@@ -22,6 +22,8 @@ export async function stubApi(page: Page) {
     let body: unknown = { data: [] };
     if (path === "/health/dependencies") body = { ok: true, services: [] };
     else if (path === "/platform/plan-classes") body = { classes: [], can_edit: false };
+    else if (path === "/platform/partners") body = { partners: [] };
+    else if (path === "/platform/partner-releases") body = { releases: [], live: [] };
     else if (path === "/billing/subscription") body = { plan_tier: "free", status: "active", current_period_end: null };
     else if (path === "/auth/2fa/status") body = { enabled: false };
     else if (/^\/spaces\/[^/]+\/credentials$/.test(path)) body = { credentials: [] };

@@ -4,7 +4,7 @@ import type { SessionCredentials } from "./core";
 
 export interface PartnerLink { id: string; partner: string; linked_at: number; cap_credits?: number | null }
 
-const path = (spaceId: string, rest: string) => `/spaces/${encodeURIComponent(spaceId)}/${rest}`;
+const path = (spaceId: string, rest: string) => `/v1/spaces/${encodeURIComponent(spaceId)}/${rest}`;
 
 export interface PartnerAccount { name: string; status: "applied" | "approved" | "rejected" | "suspended" | "left" }
 export interface PartnerApplication { name: string; country: string; field: string; offering: string; experience: string }

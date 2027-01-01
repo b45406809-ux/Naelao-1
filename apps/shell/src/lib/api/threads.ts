@@ -401,7 +401,7 @@ export interface ContainerInstallation {
   instance: { instance_id?: string; extension_id: string; instance_key?: string; project_id: string | null; scope: string; status: string; installed_at: string; generation?: number; release_version?: string | null;
     pinned_artifact_sha256?: string | null; manifest_sha256?: string | null; publisher_payload_sha256?: string | null;
     publisher_attestation_valid?: boolean; publisher_key_id?: string | null; publisher_trusted?: boolean; publisher_revoked_at?: string | null };
-  manifest: { id?: string; name?: string; declaredPermissions?: string[]; capabilityRequirements?: string[]; resourceRequirements?: ProjectExtensionResourceRequirement[]; settingsSchema?: import("@naelao/agent-sdk").ExtensionSettingsSchema; settingsActivation?: "owner_publish"; containers?: Array<{ id?: string }>; bundle?: { id?: string; version?: string; primitives?: Array<{ kind?: string; id?: string; name?: string; scope?: string; gadgetReads?: Array<{ gadgetId: string; tables: string[] }>; businessActions?: Array<{ id: string }> }> } };
+  manifest: { id?: string; name?: string; declaredPermissions?: string[]; capabilityRequirements?: string[]; resourceRequirements?: ProjectExtensionResourceRequirement[]; settingsSchema?: import("@naelao/agent-sdk").ExtensionSettingsSchema; settingsActivation?: "owner_publish"; containers?: Array<{ id?: string }>; bundle?: { id?: string; version?: string; primitives?: Array<{ kind?: string; id?: string; name?: string; scope?: string; gadgetReads?: Array<{ gadgetId: string; tables: string[] }>; gadgetWrites?: Array<{ gadgetId: string; tables: string[]; operations: string[] }>; businessActions?: Array<{ id: string }> }> } };
 }
 export async function listContainerInstallations(spaceId: string, session: SessionCredentials, projectId?: string, includeDisabled = false) {
   const params = new URLSearchParams();
@@ -1056,6 +1056,40 @@ export function callProjectExtensionCanvasGadgetRead(spaceId: string, projectId:
   if (request.id !== undefined) query.set("id", request.id);
   if (request.limit !== undefined) query.set("limit", String(request.limit));
   return apiFetch<unknown>(`/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/extensions/${encodeURIComponent(installationId)}/canvases/${encodeURIComponent(canvasId)}/gadgets/${encodeURIComponent(gadgetId)}/records?${query}`, { session, cache: "no-store" });
+}
+
+export function callProjectExtensionCanvasGadgetSave(spaceId: string, projectId: string, installationId: string, canvasId: string, gadgetId: string, session: SessionCredentials, body: { operation: "insert" | "update" | "delete"; table: string; id?: string | number; record?: Record<string, unknown> }) {
+  return apiFetch<unknown>(`/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/extensions/${encodeURIComponent(installationId)}/canvases/${encodeURIComponent(canvasId)}/gadgets/${encodeURIComponent(gadgetId)}/records`, { method: "POST", session, body: JSON.stringify(body) });
+}
+
+export interface ExtensionDraft { draft_id: string; sha256: string; extension_id: string; name: string; created_at: string;
+  access: Array<{ kind: "screens" | "tables" | "screen_saves" | "stock_changes" | "workflow_tools" | "timer" | "channels" | "chat_saves" | "apps" | "events" | "public_forms"; values: string[] }>;
+  /** Accounts to pick before adding, when it reads connected apps. */
+  apps?: Array<{ id: string; app: string; purpose: string; required: boolean; options: Array<{ id: string; label: string }> }> }
+const draftsPath = (spaceId: string, projectId: string) => `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/extension-drafts`;
+/** Add-ons a bot wrote for this project that nobody has added yet. Empty where the host has the feature off. */
+export function listExtensionDrafts(spaceId: string, projectId: string, session: SessionCredentials) {
+  return apiFetch<{ drafts: ExtensionDraft[] }>(draftsPath(spaceId, projectId), { session, cache: "no-store" });
+}
+export function installExtensionDraft(spaceId: string, projectId: string, draft: ExtensionDraft, session: SessionCredentials, apps: Record<string, string> = {}) {
+  return apiFetch<unknown>(`${draftsPath(spaceId, projectId)}/${draft.draft_id}/install`, { method: "POST", session, body: JSON.stringify({ sha256: draft.sha256, apps }) });
+}
+export function discardExtensionDraft(spaceId: string, projectId: string, draftId: string, session: SessionCredentials) {
+  return apiFetch<unknown>(`${draftsPath(spaceId, projectId)}/${draftId}`, { method: "DELETE", session, body: "{}" });
+}
+
+export interface PublicForm { gadget_id: string; form_id: string; title: string; intro: string | null;
+  fields: Array<{ label: string; type: string; required: boolean }>; url: string | null; changed: boolean }
+const formsPath = (spaceId: string, projectId: string, installationId: string) =>
+  `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/extensions/${encodeURIComponent(installationId)}/forms`;
+export function listPublicForms(spaceId: string, projectId: string, installationId: string, session: SessionCredentials) {
+  return apiFetch<{ forms: PublicForm[]; ready: boolean }>(formsPath(spaceId, projectId, installationId), { session, cache: "no-store" });
+}
+export function publishPublicForm(spaceId: string, projectId: string, installationId: string, form: PublicForm, session: SessionCredentials) {
+  return apiFetch<{ url: string }>(`${formsPath(spaceId, projectId, installationId)}/${form.gadget_id}/${form.form_id}`, { method: "POST", session, body: "{}" });
+}
+export function removePublicForm(spaceId: string, projectId: string, installationId: string, form: PublicForm, session: SessionCredentials) {
+  return apiFetch<unknown>(`${formsPath(spaceId, projectId, installationId)}/${form.gadget_id}/${form.form_id}`, { method: "DELETE", session, body: "{}" });
 }
 
 /** AVOS plan step 5 — the capability-firewall archetype presets a custom agent can opt into. */

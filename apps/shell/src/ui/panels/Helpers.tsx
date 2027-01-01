@@ -111,7 +111,7 @@ function HelperDialog({ spaceId, session, helper, scope, used, onClose, reload }
   return (
     <Dialog wide title={helper.goal} onClose={onClose}>
       <span className="n-status"><Ring state={state.ring} />{used ? t("panelsA.helpers.used", { state: state.label, credits: used.toLocaleString(dateLocale()) }) : state.label}</span>
-      {helper.progress_note && <p className="n-lead">{helper.progress_note}</p>}
+      {helper.progress_note && canStop(helper.status) && <p className="n-lead">{helper.progress_note}</p>}
       {helper.error && <Note tone="bad">{helper.error}</Note>}
       {result && <Markdown text={result} />}
       {helper.status === "running" && <form className="n-line" style={{ flexWrap: "nowrap" }} onSubmit={(event) => { event.preventDefault(); if (text.trim()) void act("tell", async () => { await steerSubAgent(spaceId, session, helper.id, text.trim(), scope); setText(""); }, t("panelsA.helpers.toldThem")); }}>

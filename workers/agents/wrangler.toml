@@ -379,6 +379,9 @@ migrations_dir = "../../infra/migrations"
 # PIPEDREAM_ENVIRONMENT and an explicit PIPEDREAM_SUPPORTED_APPS comma-list as plain vars
 # only after verifying those app slugs are enabled in the project; unset disables overrides.
 [vars]
+EXTENSION_TIMERS_ENABLED = "false"
+EXTENSION_DRAFTS_ENABLED = "false"
+EXTENSION_APPS_ENABLED = "false"
 PLATFORM_APEX = "naelao.com"
 PORTAL_APEX = "naelao.app"
 KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false"
@@ -455,6 +458,9 @@ workers_dev = false
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
 # entirely, so repeat any plain var an environment needs.
 [env.staging.vars]
+EXTENSION_TIMERS_ENABLED = "true"
+EXTENSION_DRAFTS_ENABLED = "true"
+EXTENSION_APPS_ENABLED = "true"
 # Live speech-to-speech voice calls (spec Part 31). Staging only; production needs the owner.
 VOICE_REALTIME = "on"
 # Limit AI use by the plan's monthly credits (money) instead of tokens. Staging only.
@@ -560,6 +566,9 @@ service = "naelao-browser-staging"
 workers_dev = false
 # See [env.staging]'s comment above — same wrangler vars-replacement gotcha.
 [env.production.vars]
+EXTENSION_TIMERS_ENABLED = "false"
+EXTENSION_DRAFTS_ENABLED = "false"
+EXTENSION_APPS_ENABLED = "false"
 PLATFORM_APEX = "naelao.com"
 PORTAL_APEX = "naelao.app"
 KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false"
