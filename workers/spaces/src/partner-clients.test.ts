@@ -104,6 +104,21 @@ describe("partner clients (P33.04a)", () => {
     expect(await t.alerts(Date.now() + 2_000)).toHaveLength(1);
   });
 
+  it("lets the partner set a limit, warns both at 80% and at the limit, and shows it to the client", async () => {
+    const t = setup();
+    const { id } = await t.link();
+    expect((await t.call("PUT", "agency", `partner-clients/${id}/limit`, { credits: 0 })).status).toBe(400);
+    expect((await t.call("PUT", "agency", `partner-clients/${id}/limit`, { credits: 100 })).status).toBe(200);
+    expect((await t.call("GET", "bakery", "partner-links")).body.partners).toMatchObject([{ cap_credits: 100 }]);
+    const use = (credits: number) => t.db.prepare("INSERT INTO usage_events VALUES ('org-bakery','bakery',?,?,NULL)").run(new Date().toISOString(), credits * 10_000);
+    use(85);
+    expect((await t.alerts(Date.now())).map(a => a.to)).toEqual(["agency", "bakery"]);
+    use(15);
+    expect((await t.alerts(Date.now())).map(a => a.title)).toEqual(["Bakery: the monthly limit is used up", "This month's limit from your partner is used up"]);
+    expect((await t.call("GET", "agency", "partner-clients")).body.clients).toMatchObject([{ state: "stopped", cap_credits: 100, problems: [{ kind: "limit_reached" }] }]);
+    expect(await t.alerts(Date.now())).toEqual([]);
+  });
+
   it("stops when the client ends the link or the partner is suspended", async () => {
     const t = setup();
     const { id } = await t.link();

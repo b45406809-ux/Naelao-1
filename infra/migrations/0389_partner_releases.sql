@@ -55,7 +55,9 @@ CREATE TABLE IF NOT EXISTS partner_clients (
   created_by TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   linked_by TEXT,
-  linked_at INTEGER
+  linked_at INTEGER,
+  -- A monthly limit in credits the partner set on this client's model use.
+  cap_credits INTEGER CHECK (cap_credits > 0)
 );
 CREATE INDEX IF NOT EXISTS idx_partner_clients_partner ON partner_clients (partner_space_id, status);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_partner_clients_linked ON partner_clients (partner_space_id, client_space_id) WHERE status = 'linked';

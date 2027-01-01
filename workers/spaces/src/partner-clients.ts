@@ -7,7 +7,7 @@ import type { Context, Hono } from "hono";
  * problem kind, a time, a count and credits used. No chat, file, result, error text or name the client created.
  * Mounted by partner-releases, behind the same flag.
  */
-export type ProblemKind = "run_failed" | "run_missed" | "schedule_stopped";
+export type ProblemKind = "run_failed" | "run_missed" | "schedule_stopped" | "limit_near" | "limit_reached";
 export interface Problem { kind: ProblemKind; at: number; key: string }
 export interface ClientHealth { state: "working" | "needs_attention" | "stopped"; last_good_run: number | null; problems: Problem[] }
 
@@ -18,7 +18,7 @@ export const MISSED_AFTER_MS = 3_600_000;
 const BROKEN_AFTER = 3;
 const MAX_CLIENTS = 100;
 const INVITE_LIFE_MS = 14 * DAY;
-export const SHARED_WITH_PARTNER = ["whether scheduled work ran, failed or is late, and when", "credits used this month"];
+export const SHARED_WITH_PARTNER = ["whether scheduled work ran, failed or is late, and when", "credits used this month", "they can set a monthly limit on your usage"];
 
 export async function clientHealth(db: D1Database, tenantId: string, spaceId: string, linkedAt: number, now: number): Promise<ClientHealth> {
   const active = await db.prepare("SELECT 1 AS ok FROM spaces WHERE id=? AND tenant_id=? AND status='active'").bind(spaceId, tenantId).first();
@@ -67,23 +67,32 @@ export async function clientCredits(db: D1Database, tenantId: string, spaceId: s
 
 const ALERT_TITLE: Record<ProblemKind, string> = {
   run_failed: "a scheduled run failed", run_missed: "a scheduled run did not happen", schedule_stopped: "a schedule stopped after repeated failures",
+  limit_near: "80% of the monthly limit is used", limit_reached: "the monthly limit is used up",
 };
+
+/** Where this month's use stands against the partner's limit, as a problem to show and tell, or null below 80%. */
+export function limitProblem(used: number, cap: number | null, now: number): Problem | null {
+  if (!cap || used < cap * 0.8) return null;
+  const kind = used >= cap ? "limit_reached" : "limit_near";
+  return { kind, at: now, key: `${kind}:${new Date(now).toISOString().slice(0, 7)}:${cap}` };
+}
 
 export interface PartnerAlert { title: string; body: string; related_id: string }
 
 /** Tells each approved partner once about each new problem. `deliver` returns false to have it tried again. */
 export async function runPartnerClientAlerts(db: D1Database, now: number,
   deliver: (partner: { tenantId: string; spaceId: string }, alert: PartnerAlert) => Promise<boolean>): Promise<{ checked: number; sent: number }> {
-  const links = await db.prepare(`SELECT c.id, c.label, c.partner_space_id, c.partner_tenant_id, c.client_space_id, c.client_tenant_id, c.linked_at
+  const links = await db.prepare(`SELECT c.id, c.label, c.partner_space_id, c.partner_tenant_id, c.client_space_id, c.client_tenant_id, c.linked_at, c.cap_credits
     FROM partner_clients c JOIN partner_accounts a ON a.space_id=c.partner_space_id AND a.tenant_id=c.partner_tenant_id AND a.status='approved'
     JOIN spaces s ON s.id=c.partner_space_id AND s.tenant_id=c.partner_tenant_id AND s.status='active'
     WHERE c.status='linked' ORDER BY c.id LIMIT 500`).all<{ id: string; label: string; partner_space_id: string; partner_tenant_id: string;
-      client_space_id: string; client_tenant_id: string; linked_at: number }>();
+      client_space_id: string; client_tenant_id: string; linked_at: number; cap_credits: number | null }>();
   let sent = 0;
   for (const link of links.results ?? []) {
     try {
       const health = await clientHealth(db, link.client_tenant_id, link.client_space_id, link.linked_at, now);
-      for (const problem of health.problems) {
+      const limit = limitProblem(await clientCredits(db, link.client_tenant_id, link.client_space_id, now), link.cap_credits, now);
+      for (const problem of limit ? [limit, ...health.problems] : health.problems) {
         const claim = await db.prepare("INSERT OR IGNORE INTO partner_client_alerts (link_id,alert_key,created_at) VALUES (?,?,?)")
           .bind(link.id, problem.key, now).run();
         if (!claim.meta.changes) continue;
@@ -91,6 +100,12 @@ export async function runPartnerClientAlerts(db: D1Database, now: number,
           title: `${link.label}: ${ALERT_TITLE[problem.kind]}`,
           body: `${new Date(problem.at).toISOString().slice(0, 16).replace("T", " ")} UTC. Open Clients to see all of them.`,
           related_id: `partner-client:${link.id}:${problem.key}`,
+        }).catch(() => false);
+        // The client is told about the limit on their own Space too (33.4a).
+        if (delivered && problem === limit) await deliver({ tenantId: link.client_tenant_id, spaceId: link.client_space_id }, {
+          title: problem.kind === "limit_reached" ? "This month's limit from your partner is used up" : "80% of this month's limit from your partner is used",
+          body: "Bots stop when it is used up. It starts again on the 1st, or your partner can raise it.",
+          related_id: `partner-limit:${link.id}:${problem.key}`,
         }).catch(() => false);
         if (delivered) sent++;
         else await db.prepare("DELETE FROM partner_client_alerts WHERE link_id=? AND alert_key=?").bind(link.id, problem.key).run();
@@ -146,18 +161,33 @@ export function registerPartnerClientRoutes<T extends Env>(app: Hono<{ Bindings:
     if (!space) return c.json({ error_code: "space_admin_required" }, 403);
     if (!await approved(c.env.PLATFORM_DB, space)) return c.json({ error_code: "partner_not_approved" }, 403);
     const now = Date.now();
-    const rows = await c.env.PLATFORM_DB.prepare(`SELECT id, label, status, client_space_id, client_tenant_id, linked_at FROM partner_clients
+    const rows = await c.env.PLATFORM_DB.prepare(`SELECT id, label, status, client_space_id, client_tenant_id, linked_at, cap_credits FROM partner_clients
       WHERE partner_space_id=? AND partner_tenant_id=? AND (status='linked' OR (status='invited' AND created_at>?))
       ORDER BY label LIMIT ?`).bind(space.spaceId, space.tenantId, now - INVITE_LIFE_MS, MAX_CLIENTS)
-      .all<{ id: string; label: string; status: string; client_space_id: string | null; client_tenant_id: string | null; linked_at: number | null }>();
+      .all<{ id: string; label: string; status: string; client_space_id: string | null; client_tenant_id: string | null; linked_at: number | null; cap_credits: number | null }>();
     const list = await Promise.all((rows.results ?? []).map(async row => {
       if (row.status !== "linked") return { id: row.id, label: row.label, state: "invited" };
       const health = await clientHealth(c.env.PLATFORM_DB, row.client_tenant_id!, row.client_space_id!, row.linked_at!, now);
-      return { id: row.id, label: row.label, state: health.state, last_good_run: health.last_good_run,
-        problems: health.problems.slice(0, 10).map(({ kind, at }) => ({ kind, at })),
-        credits_this_month: await clientCredits(c.env.PLATFORM_DB, row.client_tenant_id!, row.client_space_id!, now) };
+      const used = await clientCredits(c.env.PLATFORM_DB, row.client_tenant_id!, row.client_space_id!, now);
+      const limit = limitProblem(used, row.cap_credits, now);
+      const problems = limit ? [limit, ...health.problems] : health.problems;
+      return { id: row.id, label: row.label, last_good_run: health.last_good_run, credits_this_month: used, cap_credits: row.cap_credits,
+        state: limit?.kind === "limit_reached" ? "stopped" : limit && health.state === "working" ? "needs_attention" : health.state,
+        problems: problems.slice(0, 10).map(({ kind, at }) => ({ kind, at })) };
     }));
     return c.json({ clients: list });
+  });
+
+  app.put(`${clients}/:linkId/limit`, async c => {
+    const space = await admin(c);
+    if (!space) return c.json({ error_code: "space_admin_required" }, 403);
+    if (!await approved(c.env.PLATFORM_DB, space)) return c.json({ error_code: "partner_not_approved" }, 403);
+    const { credits } = await c.req.json<{ credits?: unknown }>().catch(() => ({} as { credits?: unknown }));
+    if (credits !== null && !(Number.isSafeInteger(credits) && (credits as number) > 0 && (credits as number) <= 10_000_000))
+      return c.json({ error_code: "partner_client_limit_invalid" }, 400);
+    const saved = await c.env.PLATFORM_DB.prepare("UPDATE partner_clients SET cap_credits=? WHERE id=? AND partner_space_id=? AND partner_tenant_id=? AND status='linked'")
+      .bind(credits, c.req.param("linkId"), space.spaceId, space.tenantId).run();
+    return saved.meta.changes ? c.json({ cap_credits: credits }) : c.json({ error_code: "not_found" }, 404);
   });
 
   app.delete(`${clients}/:linkId`, async c => {
@@ -189,7 +219,7 @@ export function registerPartnerClientRoutes<T extends Env>(app: Hono<{ Bindings:
   app.get(links, async c => {
     const space = await admin(c);
     if (!space) return c.json({ error_code: "space_admin_required" }, 403);
-    const rows = await c.env.PLATFORM_DB.prepare(`SELECT c.id, a.name AS partner, c.linked_at FROM partner_clients c
+    const rows = await c.env.PLATFORM_DB.prepare(`SELECT c.id, a.name AS partner, c.linked_at, c.cap_credits FROM partner_clients c
       JOIN partner_accounts a ON a.space_id=c.partner_space_id AND a.tenant_id=c.partner_tenant_id
       WHERE c.client_space_id=? AND c.client_tenant_id=? AND c.status='linked' ORDER BY c.linked_at`).bind(space.spaceId, space.tenantId).all();
     return c.json({ partners: rows.results ?? [], shares: SHARED_WITH_PARTNER });

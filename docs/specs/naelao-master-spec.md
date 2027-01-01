@@ -12749,8 +12749,26 @@ P33.02 and P33.03 come before any selling, because the program depends on them.
 - A partner release holds **plain pages and data tables only**. No scripts, channel handlers, connections,
   shared files, dependencies, links or outside addresses. Reason: a partner's script or handler could send a
   client's data out. Cost if wrong: partner products are less capable until sandboxing is proved.
-- Still to build: install-side screens, pausing installed copies of a harmful release (33.8), updates to
-  installed releases, and partner approval (P33.04).
+- Still to build: install-side screens, pausing installed copies of a harmful release (33.8) and updates to
+  installed releases.
+
+**Built next, 2027-01-01** (same branch, same flag, tested locally only). On the coordinator's ask the
+agency's alerts and client view came first.
+
+- P33.04 partner approval without screens: a Space applies, a platform operator approves, rejects or
+  suspends, and only an approved partner's releases can be submitted or installed. Law, finance and health
+  applications cannot be approved yet. No identity check (it waits on Whop).
+- Linking a client: the partner makes a code (14 days), the client's admin sees who is asking and what is
+  shared, then accepts. Either side can end it. Nothing is visible before that.
+- Clients panel (`/clients`, also needs `NEXT_PUBLIC_PARTNER_CLIENTS="true"` when the shell is built):
+  working, needs a look, stopped or invited; last good run; failed, missed (over an hour late) and stopped
+  schedules; credits this month. No names, chats, files, results or error text.
+- Alerts to the partner's Space inbox, and by email to the person who applied, once per problem. Only
+  scheduled work is watched: not failed chats, broken connections or waiting approvals.
+- Monthly limit per client in credits: both are told at 80% and at the limit, and model calls are refused at
+  the limit even where extra usage is on. Billing needs `PARTNER_RELEASES_ENABLED` too. Container, email and
+  voice spend counts toward the total shown but is not stopped by this limit.
+- All of it is in migration `0389_partner_releases`.
 
 ### 33.12 Accept
 

@@ -86,6 +86,7 @@ export function registerPartnerReleaseRoutes<T extends PartnerReleaseEnv>(app: H
   const account = "/spaces/:spaceId/partner-account";
   for (const path of [submissions, catalog, install, review, `${review}/:releaseId`, account, `${account}/leave`,
     "/platform/partners", "/platform/partners/:partnerSpaceId", "/spaces/:spaceId/partner-clients", "/spaces/:spaceId/partner-clients/:linkId",
+    "/spaces/:spaceId/partner-clients/:linkId/limit",
     "/spaces/:spaceId/partner-links", "/spaces/:spaceId/partner-links/:linkId"]) {
     app.use(path, requireInternalHmac(c => (c as unknown as { env: T }).env.PLATFORM_SECRET ?? ""));
     app.use(path, async (c, next) => (c.env as T).PARTNER_RELEASES_ENABLED === "true" ? next() : c.json({ error_code: "not_found" }, 404));
