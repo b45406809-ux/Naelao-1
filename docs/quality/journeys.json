@@ -1117,7 +1117,7 @@
             {
               "do": "expect_count",
               "selector": "div:has(> .n-label:text-is(\"In your plan\")) > .n-rows > .n-row",
-              "count": 10
+              "count": 11
             },
             {
               "do": "fill",
@@ -1136,8 +1136,11 @@
             {
               "do": "expect_count",
               "selector": "div:has(> .n-label:text-is(\"In your plan\")) > .n-rows > .n-row",
-              "count": 10
+              "count": 11
             },
+            {"do": "expect_text", "text": "Default", "exact": true},
+            {"do": "fill", "selector": "details input", "value": "claude opus"},
+            {"do": "expect_text", "text": "plan and up"},
             {
               "do": "screenshot",
               "name": "plan-models"
@@ -1158,7 +1161,7 @@
             }
           ],
           "adapter": "staging-browser",
-          "coverage_note": "Account with no saved key (owner_a); no model call. Covers the ten plan models, the search field over them and that the own-key switch cannot be turned on without a key. BLOCKED, product gap: the model panel leaves out the full model list in every bot session, the Space bot included (ui/panels/Model.tsx passes no catalog models when there is a bot), so searching other models and the plan-gated reason with the upgrade button cannot be reached. Also not covered: the DEFAULT badge (the panel has none); the 409 prompt (the panel disables the switch instead); a saved key and no credit charge (needs a real OpenRouter key)."
+          "coverage_note": "A free-plan account with no saved key (owner_a); no model call. Covers the eleven free plan models, the default badge, search over all models, the line naming the plan a locked model needs and that the own-key switch cannot be turned on without a key. Not covered: pressing See plans; the 409 prompt (the panel disables the switch instead); a saved key and no credit charge (needs a real OpenRouter key)."
         },
         {
           "id": "J3.4",

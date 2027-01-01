@@ -59,6 +59,14 @@ export function formatUsdPer1M(value: number | null | undefined): string {
   return value < 0.1 ? `$${value.toFixed(3)}` : `$${value.toFixed(2)}`;
 }
 
+const PLAN_ORDER = ["free", "growth", "business", "enterprise"] as const;
+
+/** The lowest plan that may use this model, or null when no plan change would help (no tools, no known price). */
+export function lowestPlanFor(model: PublicCatalogModel): (typeof PLAN_ORDER)[number] | null {
+  if (model.inUsdPer1M === null || model.outUsdPer1M === null) return null;
+  return PLAN_ORDER.find((plan) => accessForCatalogModel(plan, model).allowed) ?? null;
+}
+
 /** Case-insensitive match on name or id; tool-capable models first, then newest. */
 export function searchCatalogModels(models: readonly PublicCatalogModel[], query: string, limit = 100): PublicCatalogModel[] {
   const q = query.trim().toLowerCase();
