@@ -419,9 +419,10 @@ async function runContainerRequest(
     if (params.signal?.aborted) { cancel(); throw new Error("container_cancelled"); }
     const computerEndpoint = localTunnel ? "/exec" : params.name === "container.prewarm" ? "/prewarm" : params.name === "container.rehydrate" ? "/workspace/rehydrate" : params.name === "computer-use.screenshot"
       ? "/computer/screenshot"
-      : params.name === "computer-use.action" ? "/computer/action" : "/exec";
+      : params.name === "computer-use.action" ? "/computer/action" : params.name === "app.start" ? "/app/start" : params.name === "app.stop" ? "/app/stop" : "/exec";
     const requestBody = JSON.stringify(localTunnel ? { op: "exec", params: { command: params.code, args: params.args }, scope } : {
       ...(params.name === "container.rehydrate" ? { lockfiles: params.args["lockfiles"] } : {}),
+      ...(params.name === "app.start" ? { command: params.args["commands"], port: params.args["port"] } : {}),
       name: params.name,
       code: params.code,
       args: params.args,

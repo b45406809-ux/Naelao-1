@@ -20,12 +20,19 @@ export function handleApp(req, res) {
     return void req.pipe(upstream);
   }
   if (req.method === "GET" && path === "/app/state") return json(res, 200, appState());
-  if (req.method === "POST" && path === "/app/stop") { stopApp(); return json(res, 200, appState()); }
+  if (req.method === "POST" && path === "/app/stop") { stopApp(); return json(res, 200, { ok: true, ...appState() }); }
   if (req.method !== "POST" || path !== "/app/start") return json(res, 404, { error: "not_found" });
   let body = "";
   req.on("data", chunk => { body += chunk; if (body.length > 10_000) req.destroy(); });
   req.on("end", () => {
-    try { const { command, port } = JSON.parse(body); json(res, 200, startApp(command, port)); }
-    catch (error) { json(res, 400, { error: error instanceof Error ? error.message : "app_start_failed" }); }
+    try {
+      const { command, port } = JSON.parse(body);
+      startApp(command, port);
+      // A command that cannot start stops at once: wait a moment so the answer can say so.
+      setTimeout(() => {
+        const state = appState();
+        json(res, 200, state.running ? { ok: true, ...state } : { ok: false, error: `The app stopped as it started (exit code ${state.exit_code}).`, logs: state.log });
+      }, 1500);
+    } catch (error) { json(res, 400, { ok: false, error: error instanceof Error ? error.message : "app_start_failed" }); }
   });
 }
