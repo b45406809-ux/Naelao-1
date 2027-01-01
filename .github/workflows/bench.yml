@@ -108,6 +108,14 @@ jobs:
           (cd "$RUNNER_TEMP/talon" && env -u OPENROUTER_API_KEY pip download -q talon==1.4.4 --no-deps --no-binary :all: && tar -xzf talon-*.tar.gz)
           python3 -I scripts/bench/talon-cases.py "$RUNNER_TEMP/talon/talon-1.4.4/tests" > "$RUNNER_TEMP/talon/cases.json"
           node scripts/bench/scaledown.mjs "$RUNNER_TEMP/talon/cases.json" "$RUNNER_TEMP/out/scaledown.json"
+      - name: Facts from past messages with ScaleDown Extract
+        if: contains(env.JOBS, 'facts')
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/data"
+          curl -sSfL -o "$RUNNER_TEMP/data/locomo10.json" https://raw.githubusercontent.com/snap-research/locomo/main/data/locomo10.json
+          node scripts/bench/memory-facts.mjs "$RUNNER_TEMP/data/locomo10.json" "$RUNNER_TEMP/out/facts.json"
       - name: Key usage after
         if: always()
         env:
