@@ -101,6 +101,10 @@ const QUIET_SHELL_OPS = /\b(?:naelao|avos)\s+(?:(?:op\s+)?(?:audio\.speak|audio\
 /** `--params "$(cat file)"` only reads a file into an argument; it runs nothing the scan needs to see. */
 const PARAMS_FROM_FILE = /(--params[= ]+)"\$\(cat\s+[A-Za-z0-9_./-]+\)"/g;
 
+/** What the repeat guard remembers a call by. Both names of the shell are one command. */
+const callKeyFor = (name: string, params: Record<string, unknown>): string =>
+  `${name === "code.execute_bash" ? "Bash" : name}:${stableStringify(params)}`;
+
 /**
  * Bind a Bash call's HITL decision to what it can actually do. Plain shell work runs in Naelao's
  * sandbox and is subject "Bash" (trusted by default; owners can opt it into approval). A script
@@ -141,6 +145,8 @@ export function approvalSubjectForAction(
     }
     return { name, params };
   }
+  // The older name of the same command. Judged as itself it asked even for `ls`, and asked again for a command just approved.
+  if (name === "code.execute_bash") return approvalSubjectForAction("Bash", params, shellOperationNames);
   if (name !== "Bash") return { name, params };
   const command = params.commands ?? params.command ?? params.cmd;
   if (typeof command !== "string") return { name, params };
@@ -1681,9 +1687,10 @@ export async function runScriptLoop(
         }
         if (gate.verdict !== "proceed") continue;
         // A gated shell script is approved under its platform-commands subject but runs as Bash.
-        const result = await runOnce(evidence.actionName === BASH_PLATFORM_COMMANDS_SUBJECT || evidence.actionName === BASH_NETWORK_SUBJECT ? "Bash" : evidence.actionName, actionParams);
+        const runName = evidence.actionName === BASH_PLATFORM_COMMANDS_SUBJECT || evidence.actionName === BASH_NETWORK_SUBJECT ? "Bash" : evidence.actionName;
+        const result = await runOnce(runName, actionParams);
         const outcome = { ok: result.ok, ...(result.output !== undefined ? { output: result.output } : {}), ...(result.error !== undefined ? { error: result.error } : {}) };
-        attemptedCalls.set(`${evidence.actionName}:${stableStringify(actionParams)}`, outcome);
+        attemptedCalls.set(callKeyFor(runName, actionParams), outcome);
         priorSteps.push({ name: evidence.actionName, params: actionParams, ...outcome });
         notes.push(`HITL: ran the approved '${evidence.actionName}' on resume`);
         pushTrace({ phase: "run", name: evidence.actionName, tier: result.tier, duration_ms: result.duration_ms, tokens: result.tokens_used, ok: result.ok,
@@ -2072,7 +2079,7 @@ export async function runScriptLoop(
           // the result it already has costs nothing, keeps the observation accurate, and bounds
           // the damage — while a call with DIFFERENT params is still allowed through, since
           // re-running an op with new arguments is ordinary work, not a pathology.
-          const callKey = `${decision.name}:${stableStringify(decision.params)}`;
+          const callKey = callKeyFor(decision.name, decision.params);
 
           // Checked BEFORE the repeat guard, deliberately. A parked action was added to
           // attemptedCalls but never actually ran, so the repeat guard would answer "already run
