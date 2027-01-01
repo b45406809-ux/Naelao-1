@@ -11,7 +11,8 @@ const fake = (sent: Array<{ body: Record<string, unknown> }> = [], during?: () =
   const body = JSON.parse(String(init?.body)) as { input: string[] };
   sent.push({ body });
   during?.();
-  return Response.json({ data: body.input.map((text, index) => ({ index, embedding: vectorFor(text) })) });
+  return Response.json({ data: body.input.map((text, index) => ({ index, embedding: vectorFor(text) })),
+    usage: { total_tokens: 10 * body.input.length, cost: 0.000001 * body.input.length } });
 }) as unknown as typeof fetch;
 
 async function space() {
@@ -106,5 +107,22 @@ describe("search by meaning", () => {
     ]) {
       expect((await search(sql, doFetch, "what colour is my car")).map((row) => row["message_id"])).toEqual(["now-0"]);
     }
+  });
+
+  it("adds up what every request cost, also when the question's own request fails", async () => {
+    const { sql, chat } = await space();
+    await chat("now", "me", "my car is blue", "my flight is at noon");
+    const spent = { tokens: 0, usd: 0 };
+    await searchByMeaning(sql, "key", "now", "me", "vehicle", 5, fake(), spent);
+    expect(spent.tokens).toBe(30);
+    expect(spent.usd).toBeCloseTo(0.000003, 9);
+
+    await chat("old", "me", "the bakery opens early");
+    const ok = fake();
+    const questionFails = (async (url: string, init: RequestInit) =>
+      String(init.body).includes('"input":["vehicle"]') ? new Response("", { status: 500 }) : ok(url, init)) as unknown as typeof fetch;
+    const again = { tokens: 0, usd: 0 };
+    await searchByMeaning(sql, "key", "now", "me", "vehicle", 5, questionFails, again);
+    expect(again.tokens).toBe(10);
   });
 });

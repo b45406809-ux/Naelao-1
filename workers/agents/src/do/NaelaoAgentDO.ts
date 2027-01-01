@@ -159,7 +159,7 @@ import { moderateOutboundText } from "@naelao/moderation";
 import { isPlatformPaidModel, evaluatePlanModelAccess, normalizeCatalogPlan, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, tokenChargeMicrosAtPrice, tokenChargeMicros, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
-import { channelConnectorCallUsageEvent, chargeMicrosFromCredits, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage.js";
+import { channelConnectorCallUsageEvent, chargeMicrosFromCredits, meaningSearchUsageEvent, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage.js";
 import { enqueueUsageEvent, flushUsageEventOutbox, initUsageEventOutbox, type UsageEventOutboxSql } from "./usage-event-outbox.js";
 import { classifyFailure } from "@naelao/events";
 import { buildRunTimeline, classifyFailureCodeFirst, traceToTimelineStep, MAX_TIMELINE_PAGE, type TimelineOutcome } from "@naelao/analytics-schema";
@@ -2835,6 +2835,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (this.env.OPENROUTER_API_KEY && !airGappedOnly) {
       const ranker = createMediaClient({ apiKey: this.env.OPENROUTER_API_KEY, models: { embeddingModel: DEFAULT_KNOWLEDGE_EMBEDDING_MODEL } });
       env.embedTexts = (texts) => ranker.embed(texts);
+      env.recordSearchUsage = async ({ tokens, usd }) => this.recordCanonicalUsageEvent(tenantId,
+        meaningSearchUsageEvent({ tokens, usd, tenantId, spaceId, projectId, userId: env.userId }));
     }
     {
       // Memory OS — backed by this DO's own SQLite + (optionally) MEMORY_VECTORIZE for the
