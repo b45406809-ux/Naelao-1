@@ -356,3 +356,14 @@ describe("models with no host that keeps nothing", () => {
     expect(await privateHostModel("openrouter/vendor/stores", undefined, options)).toBe("openrouter/vendor/stores");
   });
 });
+
+describe("published scores", () => {
+  it("keeps the scores OpenRouter publishes and leaves the rest unknown", async () => {
+    const catalog = await fetchOpenRouterCatalog("key-for-published-scores", { cacheMs: 0, fetch: (async () => new Response(JSON.stringify({ data: [
+      { id: "vendor/scored", benchmarks: { artificial_analysis: { intelligence_index: 37, coding_index: null, coding_agent_index: 46, agentic_index: null } } },
+      { id: "vendor/unscored" },
+    ] }))) as typeof fetch });
+    expect(catalog.find((one) => one.id === "vendor/scored")?.publishedScores).toEqual({ general: 37, coding: 46 });
+    expect(catalog.find((one) => one.id === "vendor/unscored")?.publishedScores).toBeUndefined();
+  });
+});

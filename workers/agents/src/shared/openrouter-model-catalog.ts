@@ -3,7 +3,20 @@ import { validatePriceSchedule, type PriceSchedule, type PriceTier } from "@nael
 
 /** Bounded OpenRouter key validation and public catalog adapter. Catalog membership is a
  * candidate list only: it does not prove that a particular key can invoke every listed model. */
+/** Scores OpenRouter publishes with its model list (Artificial Analysis, 0-100). A missing field is unknown. */
+export interface PublishedScores { general?: number; coding?: number; toolUse?: number }
+
+function publishedScores(value: unknown): PublishedScores | undefined {
+  const raw = (value as { artificial_analysis?: Record<string, unknown> } | null | undefined)?.artificial_analysis;
+  const score = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100 ? n : undefined;
+  const scores = Object.fromEntries(Object.entries({ general: score(raw?.["intelligence_index"]),
+    coding: score(raw?.["coding_index"]) ?? score(raw?.["coding_agent_index"]), toolUse: score(raw?.["agentic_index"]) })
+    .filter(([, n]) => n !== undefined)) as PublishedScores;
+  return Object.keys(scores).length ? scores : undefined;
+}
+
 export interface OpenRouterModelCandidate {
+  publishedScores?: PublishedScores;
   id: string;
   model: string;
   name: string;
@@ -293,6 +306,8 @@ function parseCatalog(payload: unknown, now = Date.now(), observedAt = new Date(
       ...(Number.isSafeInteger(item.context_length) && Number(item.context_length) > 0 && Number(item.context_length) <= 10_000_000
         ? { contextLength: Number(item.context_length) } : {}),
     };
+    const scores = publishedScores(item.benchmarks);
+    if (scores) model.publishedScores = scores;
     const pricing = item.pricing && typeof item.pricing === "object" ? item.pricing as Record<string, unknown> : {};
     const prompt = optionalPrice(pricing.prompt), completion = optionalPrice(pricing.completion);
     if (prompt !== undefined) model.promptPriceUsdPerToken = prompt;
