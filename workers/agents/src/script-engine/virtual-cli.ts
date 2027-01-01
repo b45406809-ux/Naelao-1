@@ -30,6 +30,11 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
       try { params = JSON.parse(rest); } catch { throw new Error(`usage: naelao op ${words[1]} --params '<JSON object>'`); }
       if (params && typeof params === "object" && !Array.isArray(params)) return { operation: words[1]!, params: params as Record<string, unknown> };
     }
+    // The flag spelling of the same: `naelao project.create_from_template --template_id client --name "Acme"`.
+    if (rest.startsWith("--") && words[1] !== "project.shell") {
+      const { positional, body } = bodyAndFlags(words.slice(2));
+      if (!positional.length && Object.keys(body).length && Object.values(body).every((value) => typeof value === "string")) return { operation: words[1]!, params: body };
+    }
   }
   if (words[1] === "environment") {
     const action = words[2] ?? "list";
@@ -195,7 +200,7 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
     };
   }
 
-  throw new Error("usage: naelao project agents list|consult|delegate, naelao project sessions list|ask|tell, naelao project say or naelao worker <worker_id> <operation>");
+  throw new Error("usage: naelao project agents list|consult|delegate, naelao project sessions list|ask|tell, naelao project say, naelao op <operation> --params '<JSON object>' or naelao worker <worker_id> <operation>");
 }
 
 /** Recover JSON flags before shell tokenization removes JSON's inner quotes. */

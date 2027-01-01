@@ -28,6 +28,7 @@
  * let the owner see structure and cost appear on purpose rather than accumulate.
  */
 
+import { chatReader } from "../chat-reader.js";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { mintInternalToken, readBoundedResponseJson, readBoundedResponseText, signInternalRequest } from "@naelao/http";
 import {
@@ -168,7 +169,7 @@ function validateModel(model: string | undefined): Record<string, unknown> | nul
   };
 }
 
-async function spacesCall(ctx: PrebuiltOpContext, method: string, path: string, body?: Record<string, unknown>): Promise<unknown> {
+async function spacesCall(ctx: PrebuiltOpContext, method: string, path: string, body?: Record<string, unknown>, botRead = false): Promise<unknown> {
   if (!ctx.env.spacesWorker) throw new Error("project-coordination unavailable: spaces worker binding not configured");
   const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);
   const resp = await traced(ctx.env.spacesWorker).fetch(
@@ -181,7 +182,10 @@ async function spacesCall(ctx: PrebuiltOpContext, method: string, path: string, 
         // Act on behalf of the person who asked, when there is one — same reasoning as
         // workspace-admin's own spacesCall (see that file's header): correct attribution on
         // anything created, and the assistant is clamped to what that person could do unaided.
-        ...(ctx.env.userId ? { "x-naelao-user-id": ctx.env.userId } : {}),
+        // A read also has an actor when nobody asked (a schedule's creator, else nobody), so it is never unfiltered.
+        ...(method === "GET" ? { "x-naelao-user-id": chatReader(ctx.env) }
+          : ctx.env.userId ? { "x-naelao-user-id": ctx.env.userId } : {}),
+        ...(botRead ? { "x-naelao-bot-read": "1" } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     }), ctx.env.platformSecret ?? "")
@@ -412,7 +416,9 @@ export const projectCoordination: PrebuiltScript = {
       if ((thread.space_id && thread.space_id !== c.env.spaceId)
         || (c.env.projectId && thread.project_id !== c.env.projectId)) throw new Error("thread_read_scope_denied");
       if (!thread.session_id) return { thread, messages: [] };
-      const messages = await spacesCall(c, "GET", `/spaces/${c.env.spaceId}/sessions/${thread.session_id}/messages`);
+      // The run's own chat is already its to read; any other is held to what its person could open.
+      const messages = await spacesCall(c, "GET", `/spaces/${c.env.spaceId}/sessions/${thread.session_id}/messages`, undefined,
+        thread.session_id !== c.env.currentSessionId);
       return { thread, messages };
     },
     "thread.rename": async (a, c) => {

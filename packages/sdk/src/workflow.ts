@@ -96,6 +96,9 @@ export function compileWorkflowPlan(plan: WorkflowPlan, allowedCapabilities: rea
   const allowed = new Set(allowedCapabilities);
   const ids = new Set<string>();
   const steps = plan.steps.map(step => {
+    // A plan runs every step once, in order. Refuse a condition or loop field instead of silently ignoring it.
+    const extra = step && typeof step === "object" ? Object.keys(step).find(key => key !== "id" && key !== "operation" && key !== "args") : undefined;
+    if (extra) throw new Error(`workflow_plan_step_unknown_field:${extra}`);
     if (!step || typeof step !== "object" || !STEP_ID.test(step.id) || ids.has(step.id)
       || typeof step.operation !== "string" || !CAPABILITY.test(step.operation) || !allowed.has(step.operation)) {
       throw new Error("workflow_plan_step_invalid_or_ungranted");

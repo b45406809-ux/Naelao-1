@@ -200,7 +200,8 @@ For every Space:
 7. **Product wording.** The shell says "departments" for subspaces. Should the label depend on the
    template (for example "Clients" in an operator Space)?
 
-For operator templates only:
+For operator templates only (master spec Part 33 proposes answers to 8 and 9 for the partner program,
+where the customer owns the Space; they stay open for operators who work inside their own Space):
 
 8. **Who pays and who invoices.** Is a client's usage paid by the operator's plan or pool (Part 1.2
    rule 5), the client's own plan, or passed through? Does Naelao invoice clients and pay operators

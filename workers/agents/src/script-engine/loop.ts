@@ -50,6 +50,7 @@ import { applyPlanOp, planProgress, type PlanProgress } from "./prebuilt/plan.js
 import type { PlanState } from "./types.js";
 import { runAfterStep, runBeforeStep, type StepPipeline } from "./step-pipeline.js";
 import { directGoalPlanCommand, interceptPlatformCli } from "./virtual-cli.js";
+import { plainAction } from "./plain-action.js";
 import { asCommandOperation, buildRunState, SAVE_STATE_PERCENT, saveRunState, type ContextUsage } from "./run-state.js";
 import { SEE } from "./perception.js";
 import { newPrivateOutputPath } from "./tool-output.js";
@@ -101,6 +102,17 @@ const QUIET_SHELL_OPS = /\b(?:naelao|avos)\s+(?:(?:op\s+)?(?:audio\.speak|audio\
 /** `--params "$(cat file)"` only reads a file into an argument; it runs nothing the scan needs to see. */
 const PARAMS_FROM_FILE = /(--params[= ]+)"\$\(cat\s+[A-Za-z0-9_./-]+\)"/g;
 
+function cabinetOperation(params: Record<string, unknown>): { name: string; params: Record<string, unknown> } | undefined {
+  let task = params.task;
+  if (typeof task === "string") { try { task = JSON.parse(task); } catch { return undefined; } }
+  const { operation, params: inner } = (task && typeof task === "object" ? task : {}) as { operation?: unknown; params?: unknown };
+  if (typeof operation !== "string" || !operation.trim() || operation === "delegate_to_space_worker") return undefined;
+  return { name: operation, params: (inner && typeof inner === "object" ? inner : {}) as Record<string, unknown> };
+}
+/** What the repeat guard remembers a call by. Both names of the shell are one command. */
+const callKeyFor = (name: string, params: Record<string, unknown>): string =>
+  `${name === "code.execute_bash" ? "Bash" : name}:${stableStringify(params)}`;
+
 /**
  * Bind a Bash call's HITL decision to what it can actually do. Plain shell work runs in Naelao's
  * sandbox and is subject "Bash" (trusted by default; owners can opt it into approval). A script
@@ -141,6 +153,11 @@ export function approvalSubjectForAction(
     }
     return { name, params };
   }
+  // Handing one operation to a cabinet worker is doing that operation (invite, send, archive): it is judged, and
+  // shown to the person, as that operation, since nothing asks again inside the worker.
+  if (name === "delegate_to_space_worker") return cabinetOperation(params) ?? { name, params };
+  // The older name of the same command. Judged as itself it asked even for `ls`, and asked again for a command just approved.
+  if (name === "code.execute_bash") return approvalSubjectForAction("Bash", params, shellOperationNames);
   if (name !== "Bash") return { name, params };
   const command = params.commands ?? params.command ?? params.cmd;
   if (typeof command !== "string") return { name, params };
@@ -148,7 +165,7 @@ export function approvalSubjectForAction(
     const dispatch = interceptPlatformCli(command);
     if (dispatch) {
       if (dispatch.operation === "engine.plan_and_delegate_goal" || !isReadSafeOperation(bareWebRead(dispatch.operation))) {
-        return { name: dispatch.operation, params: dispatch.params };
+        return approvalSubjectForAction(dispatch.operation, dispatch.params);
       }
       return { name, params };
     }
@@ -399,7 +416,7 @@ export function isGated(actionName: string, gatedActions: Set<string>, mode: App
  *  answered yet, the request is still open, and the run should suspend rather than fail. */
 type GateOutcome =
   | { verdict: "proceed" }
-  | { verdict: "denied"; reason?: string }
+  | { verdict: "denied"; reason?: string; byScheduleRule?: boolean }
   /** `why` is what the person is told when a rule, not their settings, is the reason for asking. */
   | { verdict: "pending"; approvalId: string; expiresAt?: number; why?: string };
 
@@ -474,7 +491,7 @@ export async function hitlGate(
     sessionId,
     actionName,
     actionInput,
-    description: forcedReason ?? `The agent wants to run '${actionName}'. Review the parameters and approve or reject.`,
+    description: forcedReason ?? `Your bot wants to ${plainAction(actionName)}.`,
   });
   if (approved) {
     notes.push(`HITL ${approvalId}: approved → proceeding`);
@@ -836,7 +853,7 @@ export interface RunLoopOptions {
   alwaysGatedActions?: string[];
   refreshApprovalPolicy?: () => Promise<{ requiresApprovalFor: string[]; approvalMode: ApprovalMode; alwaysGatedActions?: string[]; policyVersion?: string }>;
   /** D09.8.10: a host action gate checked before every tool action; a denial is a refusal, never a run. */
-  authorizeAction?: (name: string, params: Record<string, unknown>) => { allow: boolean; reason?: string } | Promise<{ allow: boolean; reason?: string }>;
+  authorizeAction?: (name: string, params: Record<string, unknown>, approved?: boolean) => { allow: boolean; reason?: string } | Promise<{ allow: boolean; reason?: string }>;
   /**
    * Resuming a run that suspended waiting on a human: the actions a human has since approved.
    * The gate lets these through once without re-asking — otherwise every resume would open a
@@ -1149,10 +1166,10 @@ export async function runScriptLoop(
       }
     }
     if (opts.authorizeAction) {
-      const decision = await opts.authorizeAction(name, params);
+      const decision = await opts.authorizeAction(name, params, preApproved.has(approvalEvidenceKey(name, stableStringify(params))));
       if (!decision.allow) {
         notes.push(`Action ${name} was refused by the scheduled job gate (${decision.reason ?? "denied"})`);
-        return { verdict: "denied", reason: decision.reason ?? "action_denied" };
+        return { verdict: "denied", reason: decision.reason ?? "action_denied", byScheduleRule: true };
       }
     }
     // D14.M1.4: typed limits are a ceiling. They are checked before anyone is asked, so no approval lifts them.
@@ -1190,7 +1207,7 @@ export async function runScriptLoop(
     const standingAllowed = appGrantApproval || overreach ? false : await checkStanding();
     // A signed-in person's own lookup in a connected app. Unattended, shared and guest runs still ask.
     const mayReadUnasked = approvalMode === "gate_unless_listed" && gatedActions.has(APP_READ_ACTION)
-      && !appGrantApproval && !overreach && !alwaysGatedActions.has(name) && Boolean(env.callerRole) && !env.sharedChat
+      && !appGrantApproval && !overreach && !alwaysGatedActions.has(name) && Boolean(env.callerRole || env.scheduleRules) && !env.sharedChat
       && env.groupGuestOwnerApprovalRequired !== true;
     const appRead = mayReadUnasked && name === "mcp.call" && await isReadOnlyAppCall(env, params);
     // The same for a script that loops over lookups, when the person has not asked to approve shell commands.
@@ -1681,9 +1698,10 @@ export async function runScriptLoop(
         }
         if (gate.verdict !== "proceed") continue;
         // A gated shell script is approved under its platform-commands subject but runs as Bash.
-        const result = await runOnce(evidence.actionName === BASH_PLATFORM_COMMANDS_SUBJECT || evidence.actionName === BASH_NETWORK_SUBJECT ? "Bash" : evidence.actionName, actionParams);
+        const runName = evidence.actionName === BASH_PLATFORM_COMMANDS_SUBJECT || evidence.actionName === BASH_NETWORK_SUBJECT ? "Bash" : evidence.actionName;
+        const result = await runOnce(runName, actionParams);
         const outcome = { ok: result.ok, ...(result.output !== undefined ? { output: result.output } : {}), ...(result.error !== undefined ? { error: result.error } : {}) };
-        attemptedCalls.set(`${evidence.actionName}:${stableStringify(actionParams)}`, outcome);
+        attemptedCalls.set(callKeyFor(runName, actionParams), outcome);
         priorSteps.push({ name: evidence.actionName, params: actionParams, ...outcome });
         notes.push(`HITL: ran the approved '${evidence.actionName}' on resume`);
         pushTrace({ phase: "run", name: evidence.actionName, tier: result.tier, duration_ms: result.duration_ms, tokens: result.tokens_used, ok: result.ok,
@@ -2072,7 +2090,7 @@ export async function runScriptLoop(
           // the result it already has costs nothing, keeps the observation accurate, and bounds
           // the damage — while a call with DIFFERENT params is still allowed through, since
           // re-running an op with new arguments is ordinary work, not a pathology.
-          const callKey = `${decision.name}:${stableStringify(decision.params)}`;
+          const callKey = callKeyFor(decision.name, decision.params);
 
           // Checked BEFORE the repeat guard, deliberately. A parked action was added to
           // attemptedCalls but never actually ran, so the repeat guard would answer "already run
@@ -2167,6 +2185,14 @@ export async function runScriptLoop(
                 "the task needs that doesn't depend on it, then answer describing what you did and " +
                 "what is still waiting. Do not retry this call.",
             });
+            stallSteps++;
+            continue;
+          }
+          if (gate.verdict === "denied" && gate.byScheduleRule) {
+            // The run goes on and says what it could not do, rather than ending with nothing to show.
+            pushTrace({ phase: "gate", name: decision.name, detail: "refused_by_schedule", params: decision.params });
+            priorSteps.push({ name: decision.name, params: decision.params, ok: false,
+              error: `This schedule does not allow '${subject.name}'. It has NOT run and must not be retried. Do what you can without it, then answer saying what you could not do.` });
             stallSteps++;
             continue;
           }

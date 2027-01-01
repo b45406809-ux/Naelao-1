@@ -183,6 +183,7 @@ export async function deployedDynamicImages(namespace: { idFromName(name: string
   try {
     const stub = namespace.get(namespace.idFromName("deployment-images"));
     const response = await traced(stub).fetch(await upgradeInternalRequest(new Request("http://sandbox/_internal/images", { headers: {
+      "x-naelao-tenant-id": "naelao-container-catalogue",
       "x-naelao-internal-token": await mintInternalToken(secret, "naelao-container-catalogue"),
     }, signal: AbortSignal.timeout(5000) }), secret));
     if (!response.ok) return [];

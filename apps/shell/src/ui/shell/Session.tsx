@@ -7,7 +7,7 @@ import { t as st } from "@/lib/i18n/screens/shell";
 import * as React from "react";
 import { useLiveTick } from "../live";
 import { notifyBotListChanged } from "@/lib/bot-list-events";
-import { createThread, listAgentDefinitions, listProjects, listThreads, setBotPaused, getThread, type Message, type Project, type ThreadSummary } from "@/lib/api";
+import { createThread, listAgentDefinitions, listProjects, listThreads, setBotPaused, getThread, getSession, ApiError, type Message, type Project, type ThreadSummary } from "@/lib/api";
 import { listSharedMembers, type SharedMember, type SharedProject } from "@/lib/api/shared-projects";
 import { botColor } from "@/lib/bot-color";
 import { chatKind, mentionNamesFor } from "@/lib/chat-kinds";
@@ -18,12 +18,14 @@ import type { MentionTarget } from "../chat/mentions";
 import { useChatEngine } from "../chat/useChatEngine";
 import { Icon } from "../icons";
 import { Button, IconButton, Note, plainError, useFeedback, useIsPhone } from "../kit";
+import { panelsFor } from "../panels/registry";
 import { InviteBots } from "../panels/bots/InviteBots";
 import type { PanelId, PanelProps } from "../panels/registry";
 import { hashSession } from "../sessions";
+import { HelpersRunning } from "./HelpersRunning";
 import { Canvas, CanvasControls, PhoneBar, useCanvas, type Accent } from "./Canvas";
 import { SessionProviders, type SessionTools } from "./SessionContext";
-import { useShell } from "./ShellData";
+import { useShell, useThreadStates } from "./ShellData";
 import { SessionSkeleton, Shut, TODAY, isHash, opening, sessionName, threadPath } from "./session-common";
 
 const titleFrom = (words: string) => { const line = words.replace(/\s+/g, " ").trim(); return line.length > 44 ? `${line.slice(0, 43).trimEnd()}…` : line || "New session"; };
@@ -161,7 +163,9 @@ function SessionView({ bot, thread, createThread: make, hash, today, rest, group
   const paused = !isSpace && Boolean(bot.bot_paused);
   const unpause = () => setBotPaused(spaceId, bot.id, false, session).then(() => { window.dispatchEvent(new CustomEvent("naelao:session-created", { detail: { spaceId } })); say(t("t.backAtWork", { name })); }).catch((cause) => say(plainError(cause)));
   const waiting = shell.approvals.filter((item) => threads.find((other) => other.session_id === item.session_id)?.project_id === bot.id).length;
-  const status = paused ? st("shell.session.paused") : engine.isLoading ? st("shell.session.working") : isSpace ? (shell.approvals.length ? st("shell.session.waiting", { count: shell.approvals.length }) : st("shell.session.nothingWaiting")) : waiting ? st("shell.session.waiting", { count: waiting }) : st("shell.ready");
+  // A run that stopped is not "nothing waiting": say so on its own chat.
+  const stateOf = useThreadStates(React.useMemo(() => thread ? [thread] : [], [thread]));
+  const status = paused ? st("shell.session.paused") : engine.isLoading ? st("shell.session.working") : thread && stateOf(thread) === "failed" ? st("shell.session.failed") : isSpace ? (shell.approvals.length ? st("shell.session.waiting", { count: shell.approvals.length }) : st("shell.session.nothingWaiting")) : waiting ? st("shell.session.waiting", { count: waiting }) : st("shell.ready");
   return (<>
     <SessionFrame engine={engine} canvas={canvas} title={name} status={status} icon={face(28)} strip={strip} newPath={isSpace ? "tickets/new" : `bots/${bot.id}/new`} startOn={hash || today ? "canvas" : "chat"}
       panelProps={{ bot, thread, rest }}
@@ -248,6 +252,7 @@ function SessionFrame({ engine, canvas, title, status, icon, strip, newPath, ext
         {extra}<CanvasControls canvas={canvas} />
       </header>
       {note && <div style={{ padding: "0 8px" }}>{note}</div>}
+      {panelsFor(canvas.home).includes("helpers") && (phone ? view === "chat" || canvas.panels[0] !== "helpers" : !canvas.panels.includes("helpers")) && <HelpersRunning engine={engine} onWatch={() => tools.openPanel("helpers")} />}
       <Canvas canvas={canvas} chat={chat(tools.openPanel)} panelProps={props} view={view} live={live} worked={worked} />
       <PhoneBar canvas={canvas} view={view} setView={setView} waiting={engine.unattachedApprovals.length > 0} />
     </SessionProviders>
@@ -257,17 +262,20 @@ function SessionFrame({ engine, canvas, title, status, icon, strip, newPath, ext
 /** A thread or an old conversation opened by its own address: find where it lives and open it there. */
 export function ThreadByAddress({ threadId, sessionId }: { threadId?: string; sessionId?: string }) {
   const { spaceId, session, spaceBot, botById, go, threadsReady } = useShell();
-  const [found, setFound] = React.useState<ThreadSummary | null | "gone">(null);
+  const [found, setFound] = React.useState<ThreadSummary | null | "gone" | "lost">(null);
   React.useEffect(() => {
     let stale = false;
     const look = threadId ? getThread(spaceId, threadId, session) : listThreads(spaceId, session, { sessionId: sessionId! }).then((items) => items.find((item) => item.project_id) ?? null);
-    look.then((next) => { if (!stale) setFound(next ?? "gone"); }).catch(() => { if (!stale) setFound("gone"); });
+    // An address whose session was deleted (or never was one) says so, not an empty chat with an error in it.
+    const lost = () => getSession(spaceId, sessionId!, session).then(() => false, (error: unknown) => error instanceof ApiError && error.status === 404);
+    look.catch(() => null).then(async (next) => { const answer = next ?? (sessionId && await lost() ? "lost" as const : "gone" as const); if (!stale) setFound(answer); });
     return () => { stale = true; };
   }, [spaceId, session, threadId, sessionId]);
-  const home = found && found !== "gone" ? found.viewer_group_bot_ids?.[0] ?? found.project_id : null;
+  const home = typeof found === "object" && found ? found.viewer_group_bot_ids?.[0] ?? found.project_id : null;
   const bot = botById(home) ?? spaceBot;
-  React.useEffect(() => { if (found && found !== "gone" && !found.viewer_group_bot_ids?.length && found.project_id && spaceBot) go(threadPath(found, spaceBot.id)); }, [found, spaceBot, go]);
+  React.useEffect(() => { if (typeof found === "object" && found && !found.viewer_group_bot_ids?.length && found.project_id && spaceBot) go(threadPath(found, spaceBot.id)); }, [found, spaceBot, go]);
   if (!found || !threadsReady || !bot) return <SessionSkeleton />;
+  if (found === "lost") return <Shut title={t("gone.title")}>{t("gone.body")}</Shut>;
   if (found === "gone") return sessionId ? <LooseSession sessionId={sessionId} bot={bot} /> : <Shut title={t("gone.title")}>{t("gone.body")}</Shut>;
   return <BotSession bot={bot} threadId={found.id} />;
 }

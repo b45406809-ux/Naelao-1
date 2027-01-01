@@ -280,7 +280,7 @@ export interface ScheduledJobRun {
   error: string | null;
   duration_ms: number | null;
   skipped_busy: number;
-  outcome_status: "completed" | "failed" | "skipped" | "outcome_unknown" | "reconciled_completed" | "reconciled_no_effect";
+  outcome_status: "completed" | "failed" | "skipped" | "outcome_unknown" | "reconciled_completed" | "reconciled_no_effect" | "waiting";
   attempt_receipt: string | null;
   resolved_at: number | null;
   resolved_by: string | null;
@@ -1058,7 +1058,11 @@ export async function setAssistantChannelMemberRoutingMode(
 
 export interface SubAgentSummary {
   id: string;
+  /** The planner turn that started it, or the worker that did, which is what makes the list a tree. */
+  parent_run_id?: string;
+  /** The worker's plain name, its role and task. */
   goal: string;
+  role?: string;
   status: string;
   progress_note: string | null;
   result?: string | null;

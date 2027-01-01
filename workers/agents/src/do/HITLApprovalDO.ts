@@ -203,6 +203,13 @@ export class HITLApprovalDO extends DurableObject {
       const ttlMs = body.ttl_ms === undefined ? AUTO_REJECT_MS : body.ttl_ms as number;
       const expiresAt = Date.now() + ttlMs;
 
+      // A repeating schedule asks the same thing every time. Only its newest ask waits; earlier ones expire, unanswered.
+      const schedule = /^scheduled-job:[A-Za-z0-9_-]+:/.exec(body.run_id)?.[0];
+      if (schedule) this.ctx.storage.sql.exec(
+        `UPDATE approvals SET status = 'timeout', reject_reason = ?, resolved_at = ?
+          WHERE status = 'pending' AND tool_name = ? AND substr(run_id, 1, ?) = ? AND run_id != ?`,
+        "superseded: a later run of this schedule asked again.", now, body.tool_name, schedule.length, schedule, body.run_id);
+
       this.ctx.storage.sql.exec(
         `INSERT INTO approvals (id, run_id, session_id, tool_name, tool_input, action_description, status, created_at, expires_at, resume_do_id, kind, question, options_json, questions_json, approver_user_id, approval_group_thread_id, approval_guest_bot_id, account_owner_user_id)
          VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -227,6 +234,7 @@ export class HITLApprovalDO extends DurableObject {
       return Response.json({ approval_id: id, expires_at: new Date(expiresAt).toISOString() }, { status: 201 });
     }
 
+    // A scheduled run's id has a colon too, but its request is the run's own: it waits in that run's chat.
     // POST /close-worker-requests — the planner run that started these workers has ended, so
     // nobody will consume an answer. Left pending they showed as stale cards in the chat (a
     // worker's question appeared under a finished answer) and piled up in the inbox.
@@ -242,7 +250,7 @@ export class HITLApprovalDO extends DurableObject {
       const keepJson = JSON.stringify(keep);
       const closed = this.ctx.storage.sql.exec(
         `UPDATE approvals SET status = 'timeout', reject_reason = ?, resolved_at = ?
-          WHERE status = 'pending' AND session_id = ? AND instr(run_id, ':') > 0 AND created_at >= ?
+          WHERE status = 'pending' AND session_id = ? AND instr(run_id, ':') > 0 AND run_id NOT LIKE 'scheduled-job:%' AND created_at >= ?
             AND run_id NOT IN (SELECT value FROM json_each(?)) RETURNING id`,
         "The task that asked this has finished — ask again if it is still needed.",
         new Date().toISOString(), value.session_id, value.since, keepJson,
@@ -260,7 +268,7 @@ export class HITLApprovalDO extends DurableObject {
         return Response.json({ error: "invalid_request" }, { status: 400 });
       const closed = this.ctx.storage.sql.exec(
         `UPDATE approvals SET status = 'timeout', reject_reason = ?, resolved_at = ?
-          WHERE status = 'pending' AND session_id = ? AND instr(run_id, ':') > 0 AND created_at < ? RETURNING id`,
+          WHERE status = 'pending' AND session_id = ? AND instr(run_id, ':') > 0 AND run_id NOT LIKE 'scheduled-job:%' AND created_at < ? RETURNING id`,
         "superseded: a newer message started in this chat — ask again if it is still needed.",
         new Date().toISOString(), value.session_id, value.before,
       ).toArray() as unknown as Array<{ id: string }>;

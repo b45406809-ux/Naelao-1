@@ -379,6 +379,9 @@ migrations_dir = "../../infra/migrations"
 # PIPEDREAM_ENVIRONMENT and an explicit PIPEDREAM_SUPPORTED_APPS comma-list as plain vars
 # only after verifying those app slugs are enabled in the project; unset disables overrides.
 [vars]
+EXTENSION_TIMERS_ENABLED = "false"
+EXTENSION_DRAFTS_ENABLED = "false"
+EXTENSION_APPS_ENABLED = "false"
 PLATFORM_APEX = "naelao.com"
 PORTAL_APEX = "naelao.app"
 KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false"
@@ -388,6 +391,7 @@ REASONER_MESSAGE_LAYOUT = "append_only"
 EXTENSION_RESOURCE_PRICING_ENABLED = "false"
 GOAL_CREDIT_CEILING_ENABLED = "false"
 GOAL_PLAN_REVIEW_ENABLED = "false"
+DEEP_SOLVE_ENABLED = "false"
 # Context-cost routing WP11: speed by plan (free/growth fixed to Standard). Off = any plan may pick any speed.
 PLAN_PROVIDER_POLICY_ENABLED = "false"
 WORKER_PREFERENCES_ENABLED = "false"
@@ -454,6 +458,9 @@ workers_dev = false
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
 # entirely, so repeat any plain var an environment needs.
 [env.staging.vars]
+EXTENSION_TIMERS_ENABLED = "true"
+EXTENSION_DRAFTS_ENABLED = "true"
+EXTENSION_APPS_ENABLED = "true"
 # Live speech-to-speech voice calls (spec Part 31). Staging only; production needs the owner.
 VOICE_REALTIME = "on"
 # Limit AI use by the plan's monthly credits (money) instead of tokens. Staging only.
@@ -474,6 +481,7 @@ EXTENSION_RESOURCE_PRICING_ENABLED = "false"
 GOAL_CREDIT_CEILING_ENABLED = "false"
 # D07.P16.b: the planner reads each worker result and may revise the open tasks.
 GOAL_PLAN_REVIEW_ENABLED = "true"
+DEEP_SOLVE_ENABLED = "true"
 # Context-cost routing WP11: speed by plan (free/growth fixed to Standard). Off = any plan may pick any speed.
 PLAN_PROVIDER_POLICY_ENABLED = "false"
 WORKER_PREFERENCES_ENABLED = "false"
@@ -488,7 +496,7 @@ SHARED_PROJECT_RUN_ENABLED = "true"
 REASONER_MESSAGE_LAYOUT = "append_only"
 MANAGED_SUBSCRIPTIONS_ENABLED = "false"
 MANAGED_RECONCILIATION_ENABLED = "false"
-MANAGED_LIMITS_COMPOSED_ENABLED = "false"
+MANAGED_LIMITS_COMPOSED_ENABLED = "true"
 MANAGED_RESOURCES_PANEL_ENABLED = "false"
 MANAGED_EXECUTION_PIPELINE_ENABLED = "false"
 PROVIDER_EVENT_MODULE_ENABLED = "false"
@@ -557,12 +565,16 @@ service = "naelao-browser-staging"
 workers_dev = false
 # See [env.staging]'s comment above — same wrangler vars-replacement gotcha.
 [env.production.vars]
+EXTENSION_TIMERS_ENABLED = "false"
+EXTENSION_DRAFTS_ENABLED = "false"
+EXTENSION_APPS_ENABLED = "false"
 PLATFORM_APEX = "naelao.com"
 PORTAL_APEX = "naelao.app"
 KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false"
 EXTENSION_RESOURCE_PRICING_ENABLED = "false"
 GOAL_CREDIT_CEILING_ENABLED = "false"
 GOAL_PLAN_REVIEW_ENABLED = "false"
+DEEP_SOLVE_ENABLED = "false"
 # Context-cost routing WP11: speed by plan (free/growth fixed to Standard). Off = any plan may pick any speed.
 PLAN_PROVIDER_POLICY_ENABLED = "false"
 WORKER_PREFERENCES_ENABLED = "false"

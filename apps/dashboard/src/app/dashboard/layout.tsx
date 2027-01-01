@@ -13,6 +13,7 @@ const NAV_ITEMS: SidebarNavEntry[] = [
   { key: "notifications", icon: "explore", label: "Notifications" },
   { key: "templates", icon: "spaces", label: "Templates" },
   { key: "incidents", icon: "analytics", label: "Incidents" },
+  { key: "partners", icon: "explore", label: "Partners" },
   { key: "settings", icon: "settings", label: "Settings" },
 ];
 
@@ -22,6 +23,7 @@ function activeKeyFor(pathname: string | null): string {
   if (pathname?.startsWith("/dashboard/notifications")) return "notifications";
   if (pathname?.startsWith("/dashboard/templates")) return "templates";
   if (pathname?.startsWith("/dashboard/incidents")) return "incidents";
+  if (pathname?.startsWith("/dashboard/partners")) return "partners";
   if (pathname?.startsWith("/dashboard/plan-classes")) return "plan-classes";
   if (pathname?.startsWith("/dashboard/settings") || pathname?.startsWith("/dashboard/api-keys")) return "settings";
   return "dashboard";
@@ -32,6 +34,7 @@ const ROUTE_FOR_KEY: Record<string, string> = {
   notifications: "/dashboard/notifications",
   templates: "/dashboard/templates",
   incidents: "/dashboard/incidents",
+  partners: "/dashboard/partners",
   "plan-classes": "/dashboard/plan-classes",
   settings: "/dashboard/settings",
 };
