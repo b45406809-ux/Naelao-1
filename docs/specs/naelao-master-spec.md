@@ -12563,6 +12563,26 @@ budget; no worker or planner can.
   in the same view from its record (P30.02). Accept: 150 nodes stay usable on a phone and desktop, light and
   dark; only people who may see the run (P30.07) get it.
 
+### Ideas from ARTEX (owner, 2027-01-01; ideas only, no code or prompts copied)
+
+In scope:
+
+- **P32.12 — Tried and failed.** The planner keeps a short list of what was tried and did not work, and why. Each
+  new worker gets the entries that bear on its task. It is data, not instructions. Accept: a scripted run does not
+  start the same failed approach twice.
+- **P32.13 — Taking over a silent worker.** A worker keeps a claim on its task while it makes progress. When the
+  claim lapses, the worker is stopped, what it did not spend returns, and the task goes to a new worker with what
+  was found so far. Actions sent outside are reconciled before anything is retried. Accept: a worker that hangs
+  neither stalls the tree nor sends twice.
+- **P32.14 — Cap per line of attack.** One child of the planner and everything below it is one line of attack. The
+  planner cannot give a line more than its cap (*draft* half of the working budget), also by adding money later.
+  Accept: one line cannot use the whole run.
+
+Later ideas, not to be built yet:
+
+- More thinking effort for the planner after it stalls, before it gives up.
+- A side question: ask a running worker something without changing its task.
+
 ### 32.8 Build order
 
 1. The tree ledger (P32.04 to P32.06), model-free tests first.
