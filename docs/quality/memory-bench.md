@@ -294,3 +294,20 @@ embedding. GLM 5.3 Flash answers and judges, one run; nobody checked the judge b
 NMB-3 DMR (`nmb3-dmr.bench.test.ts`, every fifth of the 500 questions): word search 0.620, with meaning 0.630.
 **Target 0.93 is not met.** The harness does not tell the model which speaker it is, which may cost points (not
 checked), and published figures use other models and harnesses.
+
+## Facts pulled from messages with ScaleDown Extract, 2027-01-01 (not adopted)
+
+LoCoMo conversations 6-10 (776 questions, not tuned on), right messages returned. `scripts/bench/memory-facts.mjs`
+pulled people, dates, events, preferences and facts from each of 3,122 messages; their text was indexed beside the
+message's own.
+
+| Arm | top 5 | top 10 |
+|---|---|---|
+| Word search | 0.564 | 0.656 |
+| With meaning | 0.601 | 0.704 |
+| With extracted facts | 0.576 | 0.658 |
+| With facts and meaning | 0.610 | 0.700 |
+
+Extract copies spans of the message, so it adds almost no new words. It cost about $0.014 per 1,000 messages (against
+$0.002 to embed), took 19 s a call on average, failed 105 of 3,224 calls (44 of the first 100) and found nothing in a
+third of messages.
