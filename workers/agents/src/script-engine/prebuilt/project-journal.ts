@@ -240,6 +240,7 @@ export const projectJournal: PrebuiltScript = {
       if (typeof wanted !== "string" || !wanted || wanted.length > 128 || typeof message !== "string" || !message.trim() || message.length > 500) {
         return { ok: false, reason: "session_tell_arguments_invalid" };
       }
+      if (args["stop"] === true && ctx.env.scheduleRules && !ctx.env.userId) return { ok: false, reason: "session_stop_needs_a_person" };
       if (!ctx.env.tellSessions) return { ok: false, reason: "project_sessions_unavailable" };
       const sent = await ctx.env.tellSessions(wanted, message.trim(), args["stop"] === true);
       if (!sent.length) return { ok: false, reason: "session_not_visible" };

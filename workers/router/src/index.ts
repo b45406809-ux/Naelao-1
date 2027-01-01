@@ -1136,6 +1136,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/partner-releases$/,
   /^\/spaces\/([^/]+)\/partner-(?:clients|links)(?:\/[^/]+)?$/,
   /^\/spaces\/([^/]+)\/partner-clients\/[^/]+\/limit$/,
+  // 33.15: add a Project from a pattern a template brought (a client's Project). Spaces requires Space membership.
+  /^\/spaces\/([^/]+)\/project-templates\/[^/]+\/stamp$/,
   /^\/spaces\/([^/]+)\/partner-account(?:\/leave)?$/,
   /^\/spaces\/([^/]+)\/partner-catalog(?:\/[^/]+\/import)?$/,
   // Publishing a Space as a template; Spaces requires Space owner or admin on each.
