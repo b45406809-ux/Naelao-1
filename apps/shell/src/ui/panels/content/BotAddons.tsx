@@ -4,7 +4,7 @@ import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import {
   callProjectExtensionStorageUsage, getProjectExtensionAgentMaintenance, grantProjectExtensionAgentMaintenance, hasReviewableProjectExtensionResources, installRuntime, listChannelExtensionInstallations, listContainerInstallations, listRuntimeCatalogue,
-  discardExtensionDraft, installExtensionDraft, listExtensionDrafts, recoverStagedProjectExtensionUpdate, removeChannelExtension, revokeProjectExtensionAgentMaintenance, setProjectExtensionEnabled, type ContainerInstallation,
+  discardExtensionDraft, installExtensionDraft, listExtensionDrafts, recoverStagedProjectExtensionUpdate, removeChannelExtension, revokeProjectExtensionAgentMaintenance, setProjectExtensionEnabled, type ContainerInstallation, type ExtensionDraft,
 } from "@/lib/api";
 import { Bar, Button, Failed, Loading, Menu, More, Note, Pill, Row, Rows, Select, Switch, useFeedback, useLoad, Field } from "../../kit";
 import { useShell } from "../../shell/ShellData";
@@ -13,6 +13,7 @@ import { useAct, type Scope } from "../bots/parts";
 import { Versions } from "../reach/channels/Addons";
 import { AddonAccess } from "./AddonAccess";
 import { runtimeChoices, setupWords, type RuntimeChoice } from "./addon-access";
+import { whenWords } from "./jobs";
 import { botApps, niceName, readStorage } from "./addons";
 import { t as st } from "@/lib/i18n/screens/content";
 
@@ -87,12 +88,12 @@ function Drafts({ spaceId, session, botId, onAdded }: Where & { onAdded: () => P
     <p className="n-small n-grey">{st("content.draft.sub")}</p>
     {data.drafts.map((draft) => <Later key={draft.draft_id} title={niceName(draft.extension_id)}>
       <span className="n-small">{st("content.draft.can")}</span>
-      <ul className="n-small">{draft.access.map((line) => <li key={line.kind}>{st(`content.draft.${line.kind}`, { list: line.values.join(", ") })}</li>)}</ul>
+      <ul className="n-small">{draft.access.map((line) => { const words = draftAccessWords(line); return words ? <li key={line.kind}>{words}</li> : null; })}</ul>
       {draft.apps?.map((entry) => entry.options.length ? <Field key={entry.id} label={st("content.draft.pick", { app: niceName(entry.app) })} hint={entry.purpose}>
         <Select value={picked[draft.draft_id]?.[entry.id] ?? ""} onChange={(event) => setPicked({ ...picked, [draft.draft_id]: { ...picked[draft.draft_id], [entry.id]: event.target.value } })}>
           <option value="">{st("content.draft.choose")}</option>
           {entry.options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-        </Select></Field> : <Note key={entry.id}>{st("content.draft.noAccount", { app: niceName(entry.app) })}</Note>)}
+        </Select></Field> : entry.required && <Note key={entry.id}>{st("content.draft.noAccount", { app: niceName(entry.app) })}</Note>)}
       {error && <Note tone="bad">{error}</Note>}
       <Button size="small" busy={busy === draft.draft_id} disabled={Boolean(busy) || draft.apps?.some((entry) => entry.required && !picked[draft.draft_id]?.[entry.id])} onClick={() => void act(draft.draft_id, async () => {
         await installExtensionDraft(spaceId, botId, draft, session, Object.fromEntries(Object.entries(picked[draft.draft_id] ?? {}).filter(([, id]) => id))); await reload(); await onAdded(); say(st("content.draft.added", { name: niceName(draft.extension_id) }));
@@ -120,6 +121,23 @@ function Computers({ spaceId, session, botId, installed, onAdded }: Where & { in
       {item.state === "added" ? <Pill tone="green">{st("content.computer.added")}</Pill> : item.state === "ready" && <Button size="small" tone="line" disabled={used >= limit} onClick={() => add(item)}>{st("content.add")}</Button>}</Row>)}</Rows>
     <span className="n-small n-grey">{st("content.computer.inUse", { used, limit })}</span>
   </>;
+}
+
+/** What a draft asks for, in words a person can read rather than tool ids and cron. Empty when another line says it. */
+function draftAccessWords(line: ExtensionDraft["access"][number]): string {
+  const after = (value: string) => value.slice(value.indexOf(": ") + 2);
+  if (line.kind === "timer") return st("content.draft.timer", { list: `${line.values.map((value) => whenWords(after(value))).join(", ")} (UTC)` });
+  if (line.kind === "apps") return st("content.draft.apps", { list: line.values.map((value) => {
+    const app = value.slice(0, value.indexOf(": ")), prefix = new RegExp(`^${app.replace(/[^a-z0-9]/gi, "")}_`, "i");
+    return `${niceName(app)} (${after(value).split(", ").map((action) => action.replace(prefix, "").replace(/[_.]/g, " ").toLowerCase()).join(", ")})`;
+  }).join(", ") });
+  if (line.kind === "workflow_tools") {
+    // Its own tables and the picked apps have their own lines.
+    const words = line.values.flatMap((tool) => tool.startsWith("extension.") ? [] : tool === "notify.owner" ? [st("content.draft.tool.notify")]
+      : tool === "search" ? [st("content.draft.tool.search")] : tool.startsWith("document.") ? [st("content.draft.tool.documents")] : [tool]);
+    return words.length ? st("content.draft.workflow_tools", { list: [...new Set(words)].join(", ") }) : "";
+  }
+  return st(`content.draft.${line.kind}`, { list: line.values.join(", ") });
 }
 
 /** Helpers that may write a settings draft. An owner still turns it on. */
