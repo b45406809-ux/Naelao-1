@@ -14,7 +14,7 @@ describe("project template stamping", () => {
   it("does not ship hard-coded domain project presets in the kernel", async () => {
     const writes: string[] = [];
     const r2 = { put: vi.fn(async () => undefined), delete: vi.fn(async () => undefined) };
-    const ctx = { storage: { sql: { exec(query: string) { writes.push(query); return cursor(); } }, transactionSync: (fn: () => unknown) => fn() } };
+    const ctx = { storage: { get: async () => undefined, sql: { exec(query: string) { writes.push(query); return cursor(); } }, transactionSync: (fn: () => unknown) => fn() } };
     const instance = new SpaceDO(ctx as never, { PLATFORM_SECRET: "secret", SCRIPTS_R2: r2 as never });
     (instance as unknown as { initialized: boolean }).initialized = true;
 
