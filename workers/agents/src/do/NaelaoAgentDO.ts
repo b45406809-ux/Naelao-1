@@ -186,7 +186,7 @@ import { backgroundGoalPrompt } from "../script-engine/background-goal.js";
 import { microsPerToken, openDeepSolve, outcomeMessage, runDeepSolve, stopDeepSolve } from "../deep-solve/run.js";
 import { ensureDeepSolveSchema, readTree } from "../deep-solve/ledger.js";
 import { callAssistantCommunication } from "../script-engine/prebuilt/assistant-mail.js";
-import { OWN_KEY_FAILURES, ownKeyAllowed, spaceRequiresOwnKey, type OwnKeyFailure } from "../shared/own-key.js";
+import { OWN_KEY_FAILURES, meteredRoute, ownKeyAllowed, spaceRequiresOwnKey, type OwnKeyFailure } from "../shared/own-key.js";
 import { authorizedFailoversForModel, openRouterChatRouting, byokProviderForModel, BYOK_PROVIDER_KEY_FIELD, openRouterComplete, OPENROUTER_KEY_MISSING_CODE, OPENROUTER_KEY_MISSING_MESSAGE } from "../shared/ai-client.js";
 import { inheritPlatformPayerEvidence } from "../shared/openrouter-child-payer.js";
 import { REHEARSAL_TOOL_OUTPUT, type RehearsalRecorder } from "../script-engine/loop.js";
@@ -9523,10 +9523,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // Step 28: a business's OWN Gemini/Groq key wins over the platform key for its own runs. Spread
     // AFTER the env keys so it overrides; a business with none gets the
     // platform key exactly as before — see resolveBusinessLlmOverride's own doc.
-    const openRouterRoute = this.openRouterPayerFor(body.model, body.openRouterCapabilityEvidence);
-    if (openRouterRoute?.payer === "platform" && openRouterRoute.platformEvidence) engineEnv.openRouterPayerEvidence = openRouterRoute.platformEvidence;
-    const byokOverride: Awaited<ReturnType<NaelaoAgentDO["resolveBusinessLlmOverride"]>> = openRouterRoute?.payer === "platform"
+    const admittedRoute = this.openRouterPayerFor(body.model, body.openRouterCapabilityEvidence);
+    if (admittedRoute?.payer === "platform" && admittedRoute.platformEvidence) engineEnv.openRouterPayerEvidence = admittedRoute.platformEvidence;
+    const byokOverride: Awaited<ReturnType<NaelaoAgentDO["resolveBusinessLlmOverride"]>> = admittedRoute?.payer === "platform"
       ? {} : await this.resolveBusinessLlmOverride(spaceId, tenantId, body.model ?? DEFAULT_WORKING_MODEL);
+    const openRouterRoute = meteredRoute(admittedRoute, byokOverride, Boolean(this.env.OPENROUTER_API_KEY));
     // No OpenRouter key at all (no Space BYOK key and no platform OPENROUTER_API_KEY): fail fast
     // and clearly. This never falls back to Workers AI or any other provider.
     if (!requestedModel.startsWith("local/") && !engineEnv.airGappedOnly && !engineEnv.localModelMachine
@@ -15712,7 +15713,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           inference.model.startsWith("openrouter/") ? channelModelPricing : undefined);
         channelReservation.estimatedCredits += estimate.estimatedCredits;
         channelReservation.estimatedTokens += estimate.estimatedInputTokens + estimate.reservedOutputTokens;
-        if (!channelReservation.enabled) return true;
+        if (!channelReservation.enabled || byokOverride.openRouterApiKey) return true;
         const response = await traced(this.env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
           `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(channelReservation.projectId)}/spend`,
           { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
@@ -16220,7 +16221,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             takeover("A restricted answer could not be generated within the available model, budget, or safety policy. Review the conversation manually."); escalated++; continue;
           }
           replyText = answer.text;
-          const credits = externalAnswerCredits({ ...(answer.usage ? { usage: answer.usage } : {}), model,
+          // The Space's own key paid: no credits for the model.
+          const ownKeyPaid = Boolean(byokOverride.openRouterApiKey) && model.startsWith("openrouter/");
+          const credits = ownKeyPaid ? 0 : externalAnswerCredits({ ...(answer.usage ? { usage: answer.usage } : {}), model,
             ...(channelModelPricing ? { pricing: channelModelPricing } : {}),
             estimatedCredits: channelReservation.estimatedCredits });
           if (msg.project_id) {
@@ -16236,15 +16239,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               ? answer.usage.input_tokens + answer.usage.output_tokens
               : channelReservation.estimatedTokens;
             await this.recordCanonicalUsageEvent(tenantId, {
-              event_type: "project_llm_tokens", quantity: tokenQuantity, unit: "tokens", schema_version: 2,
+              event_type: ownKeyPaid ? "llm_tokens_byok" : "project_llm_tokens", quantity: tokenQuantity, unit: "tokens", schema_version: 2,
               idempotency_key: `channel-answer:${msg.channel_extension_instance_id}:${msg.id}`,
               space_id: spaceId, project_id: msg.project_id, installation_id: msg.channel_extension_instance_id,
               run_id: channelReservation.runId, provider: model.startsWith("claude-") ? "anthropic" : model.startsWith("gemini") ? "google"
                   : model.includes("/") ? model.split("/")[0] ?? "unknown" : "unknown",
               model_id: model, connector_provider: msg.channel, subject_hash: subjectHash,
               charge_micros: credits * 10_000, rate_card_version: channelModelPricing?.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION,
-              payer_kind: "platform",
-              decision: "allowed",
+              payer_kind: ownKeyPaid ? "unknown" : "platform",
+              decision: ownKeyPaid ? "not_billable" : "allowed",
             });
           }
         }

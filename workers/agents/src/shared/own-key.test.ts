@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ownKeyAllowed, ownKeyFailure, spaceRequiresOwnKey } from "./own-key.js";
+import { meteredRoute, ownKeyAllowed, ownKeyFailure, spaceRequiresOwnKey } from "./own-key.js";
 
 const db = (config: unknown) => ({ prepare: () => ({ bind: () => ({ first: async () => ({ config_json: JSON.stringify(config) }) }) }) }) as unknown as D1Database;
 
@@ -20,5 +20,13 @@ describe("a Space's own OpenRouter key", () => {
     await expect(spaceRequiresOwnKey(db({}), "t", "s")).resolves.toBe(false);
     const broken = { prepare: () => { throw new Error("d1"); } } as unknown as D1Database;
     await expect(spaceRequiresOwnKey(broken, "t", "s")).rejects.toThrow("d1");
+  });
+  it("meters a run on Naelao's key as Naelao's, even when admission left no evidence", () => {
+    const byok = { payer: "byok" as const };
+    expect(meteredRoute(byok, {}, true)).toEqual({ payer: "platform" });
+    expect(meteredRoute(byok, { openRouterApiKey: "k" }, true)).toBe(byok);
+    expect(meteredRoute(byok, { ownKeyOnly: true }, true)).toBe(byok);
+    expect(meteredRoute(byok, {}, false)).toBe(byok);
+    expect(meteredRoute(null, {}, true)).toBeNull();
   });
 });

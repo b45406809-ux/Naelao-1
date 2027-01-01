@@ -26,6 +26,14 @@ export async function ownKeyAllowed(db: D1Database | undefined, tenantId: string
   return normalizeCatalogPlan(row?.plan_tier) !== "free";
 }
 
+/** Who a run is metered as. A run with no payer evidence and no Space key runs on Naelao's key, so it
+ *  is metered as Naelao's and never recorded as the Space's own. */
+export function meteredRoute<T extends { payer: "platform" | "byok" }>(admitted: T | null,
+  override: { openRouterApiKey?: string; ownKeyOnly?: boolean }, platformKeyConfigured: boolean): T | { payer: "platform"; platformEvidence?: undefined } | null {
+  return admitted?.payer === "byok" && !override.openRouterApiKey && !override.ownKeyOnly && platformKeyConfigured
+    ? { payer: "platform" } : admitted;
+}
+
 export const OWN_KEY_FAILURES = {
   own_key_plan_required: "Your own OpenRouter key needs the Growth or Business plan. Upgrade, choose one of your plan's models, or turn \"Use my own OpenRouter key\" off in Settings.",
   own_openrouter_key_missing: "This Space uses its own OpenRouter key, and no key could be read. An owner or admin needs to add it again in Settings.",

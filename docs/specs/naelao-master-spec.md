@@ -12656,7 +12656,10 @@ OpenRouter's key management API. This part adds no leaf to the wave counts and a
 - **P34.05** Settings has one line and a link on adding providers inside OpenRouter.
 - **P34.06** Growth and Business only (owner, 2027-01-01). On Free no key can be added or switched on, and a saved
   one is not used; with the setting still on, runs stop and say so. Removing a key and turning the setting off
-  always work. Gap: phone call audio does not check the plan.
+  always work.
+  Phone call audio runs only on an own key, so Free has none.
+- **P34.07** A run is recorded as the Space's own key only when that key pays. With no key and the setting off, a
+  run on Naelao's key is metered as Naelao's.
 
 ### 34.2 What uses the Space's key with the setting on
 
