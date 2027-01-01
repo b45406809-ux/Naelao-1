@@ -54,6 +54,14 @@ It enforces `toolNames` and `gadgetActions`. It does not model plan limits, appr
 
 A refusal has an `error_code` and, where we can tell what to change, a `hint`.
 
+## Let a bot build it
+
+A bot with the `extension.draft` tool can write the package for its own project. That only saves a draft. An owner or
+admin opens Discover, then the bot's add-ons, reads what it will be able to access and taps Add. The host then checks
+it, signs it with a key made for that one install and installs it as publisher `pub_self`. It is never shared with or
+sold to another customer. A first install only; to change one, remove it and add the new draft. The host switches this
+on with `EXTENSION_DRAFTS_ENABLED`.
+
 ## Writing workflows
 
 - A workflow may only call the tools in its `toolNames`. Table operations also need a `gadgetActions` grant on a
@@ -84,4 +92,4 @@ tables can be reached, viewers cannot save, and each plan caps how much one exte
 
 ## Not possible yet
 
-Connecting Gmail, calendar or accounting apps at install, saving records from a customer chat, public forms, and installing from the phone.
+Connecting Gmail, calendar or accounting apps at install, saving records from a customer chat, and public forms.

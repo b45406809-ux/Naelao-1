@@ -762,6 +762,8 @@ export function processAgentException(
 type ConversationCompactionResult = { summarized_messages: number; summary_chars: number; already_current: boolean; remaining_messages: number; complete: boolean };
 
 export interface AgentDOEnv {
+  /** "true" offers bots the extension.draft tool. Off in production. */
+  EXTENSION_DRAFTS_ENABLED?: string;
   AUDIT_SPEND_ENABLED?: string;
   AUDIT_SPEND_CONFIG?: string;
   AUDIT_BUDGET?: DurableObjectNamespace;
@@ -2380,6 +2382,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       agentId,
       tenantId,
       airGappedOnly,
+      extensionDrafts: this.env.EXTENSION_DRAFTS_ENABLED === "true",
       ...(commitContext?.threadId ? { currentSessionId: commitContext.threadId } : {}),
       specialistCompactionEnabled: this.env.SCALEDOWN_AUTO_COMPACTION_ENABLED === "true",
       // Tier 1 Bash through the real just-bash interpreter (rollout flag, default off).

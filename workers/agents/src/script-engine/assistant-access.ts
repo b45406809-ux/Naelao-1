@@ -168,6 +168,8 @@ export function restrictAutonomousServiceApprovalPlan(
 // autonomous wake still asks.
 export const DEFAULT_TRUSTED_ACTIONS: readonly string[] = ["Bash", "Edit", "Write", "Delegate", "engine.plan_and_delegate_goal", "agent.spawn", "agent.send",
   "project_journal.tell_session", "project_journal.say_in_project",
+  // Only saves a draft: nothing is installed until a person has seen what it can access and added it.
+  "extension.draft",
   // Reading how a job the person already approved is doing changes nothing; asking each time stopped the bot from
   // ever reporting a long job's output.
   "environment.status", "tunnel.status",

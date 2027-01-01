@@ -4,7 +4,7 @@ import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import {
   callProjectExtensionStorageUsage, getProjectExtensionAgentMaintenance, grantProjectExtensionAgentMaintenance, hasReviewableProjectExtensionResources, installRuntime, listChannelExtensionInstallations, listContainerInstallations, listRuntimeCatalogue,
-  recoverStagedProjectExtensionUpdate, removeChannelExtension, revokeProjectExtensionAgentMaintenance, setProjectExtensionEnabled, type ContainerInstallation,
+  discardExtensionDraft, installExtensionDraft, listExtensionDrafts, recoverStagedProjectExtensionUpdate, removeChannelExtension, revokeProjectExtensionAgentMaintenance, setProjectExtensionEnabled, type ContainerInstallation,
 } from "@/lib/api";
 import { Bar, Button, Failed, Loading, Menu, More, Note, Pill, Row, Rows, Select, Switch, useFeedback, useLoad } from "../../kit";
 import { useShell } from "../../shell/ShellData";
@@ -52,6 +52,7 @@ function List({ spaceId, session, botId }: Where) {
     await reload();
   }, st("content.bot.updateFinished"));
   return <>
+    <Drafts spaceId={spaceId} session={session} botId={botId} onAdded={reload} />
     {data.list.length === 0 && <span className="n-grey">{st("content.bot.none")}</span>}
     {data.list.map(({ id, name, other, full, apps }) => { const status = other?.instance.status, wants = full?.manifest.resourceRequirements ?? [], version = other?.manifest.bundle?.version, distrusted = other?.instance.publisher_trusted === false; return (
       <Later key={id} title={name}>
@@ -72,6 +73,27 @@ function List({ spaceId, session, botId }: Where) {
       </Later>); })}
     {data.manage && <More title={st("content.bot.ownComputer")}><Computers spaceId={spaceId} session={session} botId={botId} installed={data.rest} onAdded={reload} /></More>}
   </>;
+}
+
+/** Add-ons a bot wrote that wait for a person: what each will be able to do, then one tap to add it. */
+function Drafts({ spaceId, session, botId, onAdded }: Where & { onAdded: () => Promise<void> }) {
+  const { say } = useFeedback();
+  const { busy, error, act } = useAct();
+  // Only owners and admins may see drafts, and a host may not offer them at all: either way there is nothing to show.
+  const { data, reload } = useLoad(() => listExtensionDrafts(spaceId, botId, session).catch(() => ({ drafts: [] })), [spaceId, session, botId]);
+  if (!data?.drafts.length) return null;
+  return <Rows label={st("content.draft.title")}>
+    <p className="n-small n-grey">{st("content.draft.sub")}</p>
+    {data.drafts.map((draft) => <Later key={draft.draft_id} title={niceName(draft.extension_id)}>
+      <span className="n-small">{st("content.draft.can")}</span>
+      <ul className="n-small">{draft.access.map((line) => <li key={line.kind}>{st(`content.draft.${line.kind}`, { list: line.values.join(", ") })}</li>)}</ul>
+      {error && <Note tone="bad">{error}</Note>}
+      <Button size="small" busy={busy === draft.draft_id} disabled={Boolean(busy)} onClick={() => void act(draft.draft_id, async () => {
+        await installExtensionDraft(spaceId, botId, draft, session); await reload(); await onAdded(); say(st("content.draft.added", { name: niceName(draft.extension_id) }));
+      })}>{st("content.add")}</Button>
+      <Button size="small" tone="line" disabled={Boolean(busy)} onClick={() => void act(draft.draft_id, async () => { await discardExtensionDraft(spaceId, botId, draft.draft_id, session); await reload(); })}>{st("content.draft.discard")}</Button>
+    </Later>)}
+  </Rows>;
 }
 
 /** Ready-made computers this bot can run programs on. The plan is checked again when one is added. */

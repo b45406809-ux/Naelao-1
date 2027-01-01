@@ -1049,6 +1049,9 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // the product session identity; the Spaces/Agents handlers still enforce project membership,
   // owner/admin policy, publisher trust, and exact installation scope.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions$/,
+  // A bot's extension draft (owner/admin) and an extension screen's own table calls (member); Spaces checks both.
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extension-drafts(\/[a-f0-9]{32}(\/install)?)?$/,
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/[^/]+\/canvases\/[^/]+\/gadgets\/[^/]+\/records$/,
   // Canvas leases use the active Product session for identity; Spaces enforces Space membership
   // and then verifies access to the exact project before forwarding the lease.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/document-nodes\/([^/]+)\/lease$/,

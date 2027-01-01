@@ -727,7 +727,10 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     if (c.env.EXTENSION_SCREEN_WRITES_ENABLED !== "true") return c.json({ error_code: "canvas_gadget_write_unavailable" }, 404);
     const blocked = await projectAccess(c, false);
     if (blocked) return blocked;
-    const role = c.req.header("x-naelao-role") ?? "viewer";
+    // A signed-in product user's role in this Space is looked up; the header only says they are one.
+    let role = c.req.header("x-naelao-role") ?? "viewer";
+    if (role === "product_end_user") role = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, c.req.param("spaceId") ?? "",
+      c.req.header("x-naelao-user-id") ?? "", c.req.header("x-naelao-tenant-id") ?? "") ?? "viewer";
     if (!["owner", "admin", "member"].includes(role)) return c.json({ error_code: "forbidden", message: "Viewers cannot save" }, 403);
     const { installationId = "", canvasId = "", gadgetId = "" } = c.req.param();
     if (!/^[A-Za-z0-9._:-]{1,160}$/.test(installationId) || !/^[a-z][a-z0-9._-]{1,63}$/.test(canvasId)

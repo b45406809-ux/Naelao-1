@@ -79,6 +79,7 @@ import { registerPlanClassRoutes } from "./routes/plan-classes.js";
 import { memberIds, noticesForViewer, type ViewerNoticeRow } from "./notification-privacy.js";
 import { registerNotificationKindRoutes, registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
 import { insertScheduledJobRow } from "./scheduled-job-dao.js";
+import { registerExtensionDraftRoutes } from "./routes/extension-drafts.js";
 import { ensureExtensionTimers } from "./extension-timers.js";
 import { registerBotAppGrantRoutes } from "./routes/bot-app-grants.js";
 import { applyScheduledJobEdit, outboundRules, recordInitialScheduledJobRevision, refreshScheduledJobNextRunAt, registerScheduledJobRevisionRoutes, scheduledJobNextRunAt, isIanaTimeZone } from "./routes/scheduled-job-revisions.js";
@@ -172,6 +173,8 @@ export interface Env {
   EXTENSION_SCREEN_WRITES_ENABLED?: string;
   /** "true" lets an extension's workflow run on a timer. Off in production. */
   EXTENSION_TIMERS_ENABLED?: string;
+  /** "true" lets a bot draft an extension for a person to review and add. Off in production. */
+  EXTENSION_DRAFTS_ENABLED?: string;
   /** Plan classes: refuse settings above the Space's plan (402). Off = shadow: save, log `plan_gating_shadow`, return `plan_warnings`. */
   PLAN_GATING_ENFORCED?: string;
   /** Off: every template uses the shared account plans (owner, 2026-12-31). "true" restores per-template plan classes. */
@@ -552,6 +555,7 @@ app.delete("/internal/tenant/:tenantId/spaces/:spaceId/data-erasure", async (c) 
 });
 
 registerGadgetMcpRoutes(app);
+registerExtensionDraftRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
 registerExtensionGadgetRoutes(app);
 registerExtensionObjectResourceRoutes(app);
 registerProductUserMicroAppRoutes(app);

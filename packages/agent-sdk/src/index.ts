@@ -238,3 +238,4 @@ export * from "./generative-ui.js";
 export * from "./ag-ui.js";
 export * from "./app-tools.js";
 export * from "./mention-parser.js";
+export * from "./extension-access.js";

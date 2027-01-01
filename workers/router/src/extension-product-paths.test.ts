@@ -4,6 +4,9 @@ import { PRODUCT_END_USER_PATH_PATTERNS } from "./index.js";
 describe("product session routes for composed project extensions", () => {
   const paths = [
     "/spaces/s/projects/p/extensions",
+    "/spaces/s/projects/p/extension-drafts",
+    "/spaces/s/projects/p/extension-drafts/0123456789abcdef0123456789abcdef/install",
+    "/spaces/s/projects/p/extensions/install-a/canvases/board/gadgets/desk/records",
     "/spaces/s/projects/p/extension-installations/install-a/lifecycle",
     "/spaces/s/projects/p/extension-installations/install-a/settings",
     "/spaces/s/projects/p/extension-installations/install-a/agent-maintenance-grants",
