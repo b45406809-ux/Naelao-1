@@ -51,3 +51,14 @@ export async function scheduleCreator(env: PrivateRunEnv, input: { tenantId: str
     return "";
   }
 }
+
+/** Whether this person left, or was removed or suspended from, the Space and is not a member now. Waiting work of
+ *  theirs must not continue, whoever approves it. A person who was never a member (a customer, the console) has not left.
+ *  Throws when it cannot be read. */
+export async function hasLeftSpace(db: D1Database, tenantId: string, spaceId: string, userId: string): Promise<boolean> {
+  const left = await db.prepare("SELECT 1 FROM audit_log WHERE tenant_id = ? AND resource_type = 'space_member' AND resource_id = ? AND event_type IN ('space_member_left','space_member_removed','space_member_suspended') LIMIT 1")
+    .bind(tenantId, `${spaceId}:${userId}`).first();
+  if (!left) return false;
+  return !await db.prepare("SELECT 1 FROM space_members WHERE space_id = ? AND tenant_id = ? AND end_user_id = ? AND suspended_at IS NULL")
+    .bind(spaceId, tenantId, userId).first();
+}

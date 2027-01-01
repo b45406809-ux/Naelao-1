@@ -15,7 +15,7 @@ import { clipChannelText, handoffFollowUp, runChannelHandoff } from "../communic
 import { JUDGE_INSTRUCTIONS } from "../script-engine/tool-result-classifier.js";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
-import { isPrivateChatOf, onlyTheyCanSee, scheduleCreator } from "../connectors/private-run.js";
+import { hasLeftSpace, isPrivateChatOf, onlyTheyCanSee, scheduleCreator } from "../connectors/private-run.js";
 import { usesBusinessAccount } from "../connectors/connection-owner.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
@@ -12262,6 +12262,17 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // no checkpoint was written. The approve route already expires a request whose run is really gone.
       console.log(JSON.stringify({ event: "approval_resume_no_checkpoint", approvalId }));
       return Response.json({ resumed: false, reason: "no suspended run for this approval" });
+    }
+
+    if (row["user_id"] && this.env.PLATFORM_DB) {
+      let gone: boolean;
+      try { gone = await hasLeftSpace(this.env.PLATFORM_DB, row["tenant_id"] ?? "", row["space_id"] ?? "", row["user_id"]); }
+      catch { return Response.json({ resumed: false, reason: "could not check whether this person is still in the Space" }, { status: 503 }); }
+      if (gone) {
+        this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='stale' WHERE approval_id=?`, approvalId);
+        this.expireApprovalForResume(row["space_id"] ?? "", approvalId, "resume_authority_changed");
+        return Response.json({ resumed: false, reason: "the person this work was for is no longer in the Space" }, { status: 409 });
+      }
     }
 
     let groupExecution: {
