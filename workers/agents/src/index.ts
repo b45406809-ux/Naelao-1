@@ -161,6 +161,8 @@ import {
 import { disconnectChannelStatements } from "./launchpad/channel-disconnect.js";
 import { PREBUILT_SCRIPTS } from "./script-engine/prebuilt/index.js";
 import { projectJournal } from "./script-engine/prebuilt/project-journal.js";
+import { activityLog, BOT_FILE_MAX_CHARS, botFileHistory, readBotFile, saveBotFile, savedNotes, type BotFile } from "./bot-files.js";
+import { journalKey, parseJournal } from "./script-engine/project-journal.js";
 import type { PrebuiltOpContext } from "./script-engine/prebuilt/index.js";
 import { customAgentToConfig } from "./agent-templates.js";
 import { writeAgentConfig, createAgentConfigLockGateway } from "./script-engine/agent-config.js";
@@ -168,7 +170,7 @@ import { actorAddress, MAX_GROUP_MENTION_DISPATCH, parseAgentSkillMarkdown, toAg
 import { agUiSseFrame, createAgUiTranslator, type RunSnapshot } from "@naelao/agent-sdk";
 import { isAppToolSource, normalizeAppToolResult, validateAppTools, type AppToolDefinition } from "@naelao/agent-sdk";
 import { applyDurableObjectJurisdiction, isSpaceNetworkEgressDenied } from "@naelao/security";
-import { deleteBytesCas, putBytesCas, readBytesWithHash, R2CasConflictError } from "./script-engine/r2-cas.js";
+import { deleteBytesCas, putBytesCas, readBytesWithHash, readTextWithHash, R2CasConflictError } from "./script-engine/r2-cas.js";
 import { workspacePrefix } from "./script-engine/types.js";
 import { approvedContainer, eligibleProjectRuntimeImageProfiles, parseApprovedContainerImages, sidecarKey, validateContainerScope,
   type ContainerInvocationScope, type EligibleProjectRuntimeImageProfile } from "./script-engine/container-policy.js";
@@ -13483,6 +13485,46 @@ app.get("/spaces/:spaceId/assistant/capabilities", async (c) => {
   return c.json({ prebuilts, skills, prebuilt_count: prebuilts.length, skill_count: skills.length });
 });
 
+/** Part 34: a bot's instructions and notes. The Spaces worker says who may; refuses when unsure. */
+async function requireBotFiles(c: Context<{ Bindings: AgentsEnv }>, spaceId: string, projectId: string) {
+  const tenantId = await requireVerifiedTenant(c);
+  const { userId } = getCallerIdentity(c);
+  if (!userId || !c.env.SPACES_WORKER) throw forbidden("You can't open this bot's files");
+  if (!c.env.SCRIPTS_R2) throw new HTTPException(503, { message: "Bot files are not available" });
+  const response = await traced(c.env.SPACES_WORKER).fetch(new Request(
+    `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/files-access?user_id=${encodeURIComponent(userId)}`,
+    { headers: { "x-naelao-platform-secret": c.env.PLATFORM_SECRET, "x-naelao-tenant-id": tenantId } }));
+  const access = response.ok ? await response.json() as { manage?: boolean; log?: boolean; agent_id?: string | null } : null;
+  if (!access?.manage) throw forbidden("Only the people who manage this bot can open its files");
+  return { userId, log: access.log === true, agentId: access.agent_id ?? null, bucket: c.env.SCRIPTS_R2 };
+}
+
+app.get("/spaces/:spaceId/projects/:projectId/assistant/bot-files", async (c) => {
+  const { spaceId, projectId } = c.req.param();
+  const { log, agentId, bucket } = await requireBotFiles(c, spaceId, projectId);
+  const one = async (file: BotFile) => ({ ...await readBotFile(bucket, spaceId, projectId, file), history: await botFileHistory(bucket, spaceId, projectId, file), max: BOT_FILE_MAX_CHARS[file] });
+  const [instructions, notes, journal, role] = await Promise.all([
+    one("instructions"), one("notes"),
+    log ? readTextWithHash(bucket, journalKey(spaceId, projectId)) : null,
+    // A bot with its own setup came with a role. The shared assistant's is the built-in one, which is never shown.
+    agentId && agentId !== "naelao-agent" ? bucket.get(`spaces/${spaceId}/agents/${agentId}/system-prompt.md`).then((object) => object?.text() ?? null) : null,
+  ]);
+  return c.json({ instructions, notes, log: journal ? activityLog(parseJournal(journal.text)) : null, role }, 200, { "cache-control": "no-store" });
+});
+
+app.post("/spaces/:spaceId/projects/:projectId/assistant/bot-files/:file", async (c) => {
+  const { spaceId, projectId, file } = c.req.param();
+  if (file !== "instructions" && file !== "notes") throw notFound("File");
+  const { userId, bucket } = await requireBotFiles(c, spaceId, projectId);
+  const body = await c.req.json<{ text?: unknown; base_hash?: unknown; preview?: unknown }>().catch(() => null);
+  if (!body || typeof body.text !== "string" || (body.preview !== true && typeof body.base_hash !== "string")) throw badRequest("text and base_hash are required");
+  if (body.preview === true) return c.json({ text: file === "notes" ? savedNotes(body.text) : body.text.replace(/\r\n/g, "\n") });
+  const result = await saveBotFile(bucket, { spaceId, projectId, file, text: body.text, baseHash: body.base_hash as string, by: userId });
+  if (result.ok) return c.json({ text: result.text, hash: result.hash });
+  if (result.reason === "file_changed") return c.json({ error_code: result.reason, current: result.current }, 409);
+  return c.json({ error_code: result.reason }, 400);
+});
+
 /** D17.8.7: the Space's own skills travel as SKILL.md files. A skill steers the assistant, so only owners and admins move them. */
 async function requireSkillManager(c: Context<{ Bindings: AgentsEnv }>, spaceId: string): Promise<SkillLibrary> {
   await requireVerifiedTenant(c);
@@ -13515,10 +13557,30 @@ app.get("/spaces/:spaceId/assistant/skills/:name/export", async (c) => {
   const library = await requireSkillManager(c, c.req.param("spaceId"));
   const skill = await library.read(c.req.param("name"));
   if (!skill) throw notFound("Skill");
-  const { name, description, manual_markdown: manual } = skill.metadata;
+  const { name, description, manual_markdown: manual, version } = skill.metadata;
   // A skill made of code has no instructions to hand out; its source stays where it is.
   if (!manual) return c.json({ error_code: "skill_has_no_instructions" }, 409);
-  return c.json({ name, markdown: toAgentSkillMarkdown({ name, description, body: manual }) });
+  // Part 34: words only can be edited here; where there is code too, changing the words would not change what runs.
+  return c.json({ name, markdown: toAgentSkillMarkdown({ name, description, body: manual }), version, editable: !skill.code, history: await library.manualHistory(name) });
+});
+
+app.post("/spaces/:spaceId/assistant/skills/:name/edit", async (c) => {
+  const library = await requireSkillManager(c, c.req.param("spaceId"));
+  const body = await c.req.json<{ markdown?: unknown; version?: unknown }>().catch(() => ({} as { markdown?: unknown; version?: unknown }));
+  const parsed = parseAgentSkillMarkdown(typeof body.markdown === "string" ? body.markdown : "");
+  if (!parsed.ok) return c.json({ error_code: parsed.error }, 400);
+  const skill = await library.read(c.req.param("name"));
+  if (!skill) throw notFound("Skill");
+  if (skill.code || !skill.metadata.manual_markdown) return c.json({ error_code: "skill_not_editable" }, 409);
+  if (parsed.skill.name !== skill.metadata.name) return c.json({ error_code: "skill_renamed" }, 400);
+  if (body.version !== skill.metadata.version) return c.json({ error_code: "file_changed" }, 409);
+  try {
+    const saved = await library.update(skill.metadata.name, { metadata: { description: parsed.skill.description, manual_markdown: parsed.skill.body,
+      tags: [...new Set([...(skill.metadata.tags ?? []), SPACE_INSTRUCTIONS_TAG])] } }, "edited by a Space admin", "minor_fix", true);
+    return c.json({ name: saved.name, version: saved.version });
+  } catch (error) {
+    return c.json({ error_code: error instanceof Error && /manual|too_large/.test(error.message) ? "body_too_large" : "skill_edit_failed" }, 400);
+  }
 });
 
 // Chat uploads — files a person attaches in the input bar, for the AI to use directly in THIS

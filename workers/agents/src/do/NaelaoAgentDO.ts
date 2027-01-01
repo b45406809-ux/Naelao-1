@@ -240,6 +240,7 @@ import { deployedContainerCatalogue, deployedDynamicImages, deployedProjectRunti
 import { createVaultProxy } from "../script-engine/vault-proxy.js";
 import { initMemorySchema, buildMemoryStore, runMemoryMaintenance, notWakeNote } from "../script-engine/memory-os.js";
 import { buildProjectMemoryStore, buildHybridMemoryStore, roleRankFor } from "../script-engine/project-memory-client.js";
+import { instructionsKey } from "../bot-files.js";
 import { parseJournal, renderJournal, emptyJournal, journalKey, appendActivity, validateProjectDecisionRefs } from "../script-engine/project-journal.js";
 import { putBytesCas, putTextCas, readBytesWithHash, readTextWithHash } from "../script-engine/r2-cas.js";
 import { addProjectFile, isWorkflowFileWrite } from "../workflows/project-file.js";
@@ -9812,6 +9813,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         },
       });
     }
+    // Part 34: what the person who looks after this bot wrote for it.
+    const ownerInstructions = projectId && this.env.SCRIPTS_R2
+      ? await this.env.SCRIPTS_R2.get(instructionsKey(spaceId, projectId)).then((object) => object?.text()).catch(() => undefined)
+      : undefined;
     const reasoner = new GatewayReasoner({
       ...(((this.env as { REASONER_MESSAGE_LAYOUT?: string }).REASONER_MESSAGE_LAYOUT) ? { messageLayout: (this.env as { REASONER_MESSAGE_LAYOUT?: string }).REASONER_MESSAGE_LAYOUT as string } : {}),
       ...(this.env.ENVIRONMENT === "test" && this.env.MODEL_GATEWAY ? {
@@ -9834,6 +9839,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // engine was built, and never once handed to the model — see ReasonerDeps.agentPrompt.
       ...(config.systemPrompt ? { agentPrompt: config.systemPrompt } : {}),
       ...(config.agentsMd ? { founderDirectives: config.agentsMd } : {}),
+      ...(ownerInstructions ? { ownerInstructions } : {}),
+      ...(ownerInstructions ? { ownerInstructions } : {}),
       // WHICH business this run is for. Resolved by index.ts from the space row it already
       // fetches; omitted entirely when the caller never resolved one.
       ...(body.spaceContext ? { spaceContext: body.spaceContext } : {}),

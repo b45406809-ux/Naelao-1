@@ -8093,6 +8093,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       if (method === "GET" && url.pathname === "/agent-use") return Response.json({ allowed: this.mayUseAgent(
         url.searchParams.get("project_id"), url.searchParams.get("agent_id") ?? "", url.searchParams.get("user_id")) });
+      const filesMatch = url.pathname.match(/^\/projects\/([^/]+)\/files-access$/);
+      if (method === "GET" && filesMatch?.[1]) return Response.json(this.botFilesAccess(filesMatch[1], url.searchParams.get("user_id") ?? ""));
       const closedMatch = url.pathname.match(/^\/projects\/([^/]+)\/closed$/);
       if (method === "GET" && closedMatch?.[1]) return Response.json({ closed: this.closedTo(closedMatch[1], url.searchParams.get("user_id")) });
       // F-36: GET /projects/:id/assistant-access?user_id=U — the effective role an assistant has
@@ -13627,6 +13629,17 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (bot.visibility === "public" && !this.isLegacySharingRetired(bot.space_id)) return true;
       return Boolean(userId && (this.getProjectMemberRole(bot.id, userId) || this.isSpaceOwnerOrAdmin(userId, bot.space_id)));
     });
+  }
+
+  /** Part 34: who may read and change a bot's instructions and notes. The log can repeat other people's chats, so
+   *  only the owner of a bot that answers nobody else sees it. */
+  private botFilesAccess(projectId: string, userId: string): { manage: boolean; log: boolean; agent_id: string | null } {
+    const bot = userId ? queryOne<{ space_id: string; role: string | null; created_by: string | null; private_to_owner: number; default_agent_id: string | null }>(this.ctx.storage.sql as never,
+      "SELECT space_id, role, created_by, private_to_owner, default_agent_id FROM projects WHERE id = ? AND entity_type = 'bot' AND status != 'archived'", projectId) : null;
+    if (!bot || this.closedTo(projectId, userId)) return { manage: false, log: false, agent_id: null };
+    const manage = bot.role === "space" ? this.isSpaceOwnerOrAdmin(userId, bot.space_id)
+      : bot.created_by === userId || this.canManageProjectMemory(projectId, userId);
+    return { manage, log: manage && bot.private_to_owner === 1 && bot.created_by === userId, agent_id: manage ? bot.default_agent_id : null };
   }
 
   private canManageProjectMemory(projectId: string, userId: string): boolean {

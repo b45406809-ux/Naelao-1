@@ -127,6 +127,8 @@ export interface ReasonerDeps {
   agentPrompt?: string;
   /** Highest-precedence, versioned human directives loaded from AGENTS.md. */
   founderDirectives?: string;
+  /** Part 34: the bot's INSTRUCTIONS.md. */
+  ownerInstructions?: string;
   /**
    * Which Space this run is for and whether its setup is finished.
    *
@@ -1431,7 +1433,7 @@ export class GatewayReasoner implements Reasoner {
     const queryModel = this.deps.model ?? this.deps.ctx.model ?? DEFAULT_WORKING_MODEL;
     let priorProviderReplay = appendOnly ? providerReplayForRequest(this.previousProviderAssistant, queryModel, input.priorSteps) : undefined;
     const systemPrompt = this.systemPromptForRun ??= this.deps.manifest
-      ? composeUniversalPrompt({ manifest: this.deps.manifest, planner: this.deps.planner === true, ...(this.deps.spaceContext ? { spaceContext: this.deps.spaceContext } : {}), protocol: DECISION_INSTRUCTIONS, ...(input.activeCatalog ? { activeCatalog: input.activeCatalog } : {}) })
+      ? composeUniversalPrompt({ manifest: this.deps.manifest, planner: this.deps.planner === true, ...(this.deps.spaceContext ? { spaceContext: this.deps.spaceContext } : {}), protocol: DECISION_INSTRUCTIONS, ...(this.deps.ownerInstructions ? { ownerInstructions: this.deps.ownerInstructions } : {}), ...(input.activeCatalog ? { activeCatalog: input.activeCatalog } : {}) })
       : composeSystemPrompt(this.deps.agentPrompt, this.deps.spaceContext, this.deps.founderDirectives, input.activeCatalog);
     const tools = this.toolsForRun ??= decisionTools(queryModel, input.availableOperations, input.projectWorkflows);
     const boundRequest = () => {

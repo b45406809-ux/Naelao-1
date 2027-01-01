@@ -1255,7 +1255,9 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/assistant\/memory\/[^/]+\/[^/]+$/,
   /^\/spaces\/([^/]+)\/assistant\/files\/.+$/,
   // Skills as SKILL.md files; owners and admins only, checked on the agents worker.
-  /^\/spaces\/([^/]+)\/assistant\/skills\/(import|[^/]+\/export)$/,
+  /^\/spaces\/([^/]+)\/assistant\/skills\/(import|[^/]+\/(export|edit))$/,
+  // Part 34: a bot's instructions and notes; the agents worker asks the spaces worker who may.
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/assistant\/bot-files(?:\/(instructions|notes))?$/,
   /^\/spaces\/([^/]+)\/assistant\/artifacts(\/[^/]+)?$/,
   // Planner/worker review previews and checked resolutions keep the project-scoped authorization
   // checks in Agents while resolving the caller through the product session.
@@ -2125,6 +2127,12 @@ api.all("/spaces/:spaceId/projects/:projectId/extensions/:installationId/connect
 // Project runtime profiles, artifact receipts, and workspace retention are Agents-owned D1/DO
 // surfaces. They must be registered before `/spaces/*`; otherwise the generic catch-all sends the
 // Shell's profile and retention callers to Spaces, where these paths are not implemented.
+api.all("/spaces/:spaceId/projects/:projectId/assistant/bot-files", async c =>
+  proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
+);
+api.all("/spaces/:spaceId/projects/:projectId/assistant/bot-files/:file", async c =>
+  proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
+);
 api.all("/spaces/:spaceId/projects/:projectId/assistant/project-journal/decisions", async c =>
   proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
 );

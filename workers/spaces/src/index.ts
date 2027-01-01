@@ -7997,6 +7997,13 @@ app.get("/internal/spaces/:spaceId/projects/:projectId/closed", async (c) => {
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
+app.get("/internal/spaces/:spaceId/projects/:projectId/files-access", async (c) => {
+  if (c.req.header("x-naelao-platform-secret") !== c.env.PLATFORM_SECRET) return c.json({ error_code: "forbidden" }, 403);
+  const stub = await spaceDoStub(c.env, c.req.param("spaceId"), c.req.header("x-naelao-tenant-id") ?? "");
+  const res = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(c.req.param("projectId"))}/files-access?user_id=${encodeURIComponent(c.req.query("user_id") ?? "")}`, "GET");
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
 // The agents worker asks this before a run starts or messages an agent other than the bot's own.
 app.get("/internal/spaces/:spaceId/agent-use", async (c) => {
   if (c.req.header("x-naelao-platform-secret") !== c.env.PLATFORM_SECRET) return c.json({ error_code: "forbidden" }, 403);
