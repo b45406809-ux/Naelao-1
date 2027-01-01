@@ -1,4 +1,4 @@
 {
-  "lastMigration": "0388_published_pages.sql",
-  "schemaFingerprint": "3aaa6cdcd596def9f35d72d06f55bee9695d452c61ea35fa6665f2ea5fac6df3"
+  "lastMigration": "0389_partner_releases.sql",
+  "schemaFingerprint": "cd5b69f4d4117e3cb3183b9d108bde3b5556026fb4e439412afc825c7e828fde"
 }

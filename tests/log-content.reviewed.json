@@ -130,6 +130,8 @@
  "workers/spaces/src/do/SpaceDO.ts: sessionsDeleted",
  "workers/spaces/src/do/TransactionCoordinatorDO.ts: step.name",
  "workers/spaces/src/do/TransactionCoordinatorDO.ts: stepIndex",
+ "workers/spaces/src/index.ts: alerted.checked",
+ "workers/spaces/src/index.ts: alerted.sent",
  "workers/spaces/src/index.ts: accountSecurity.completed",
  "workers/spaces/src/index.ts: erasures.sent",
  "workers/spaces/src/index.ts: error.name",
