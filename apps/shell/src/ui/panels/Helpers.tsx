@@ -9,7 +9,7 @@ import { Markdown } from "../chat/Markdown";
 import { Button, Dialog, Empty, Failed, Input, Loading, More, Note, PanelHead, Ring, Row, Rows, Segment, useLoad } from "../kit";
 import { useEngine } from "../shell/SessionContext";
 import { HelperTeam } from "./bots/HelperTeam";
-import { canStop, resultText, shortTime, workState } from "./bots/logic";
+import { canStop, resultText, shortTime, workState, workTrees, type WorkNode } from "./bots/logic";
 import { useAct, type Scope } from "./bots/parts";
 import type { PanelProps } from "./registry";
 import { t } from "@/lib/i18n/screens/panels-a";
@@ -42,7 +42,7 @@ function AtWork({ spaceId, session, projectId, thread, small, onTeam }: Scope & 
     return { helpers, goals, talks, usage };
   }, [spaceId, sessionId, agentId, thread?.id]);
   const active = engine.isLoading || Boolean(data?.helpers.some((one) => canStop(one.status)));
-  React.useEffect(() => { if (!active) return; const timer = window.setInterval(() => void reload(), 5000); return () => window.clearInterval(timer); }, [active, reload]);
+  React.useEffect(() => { if (!active) return; const timer = window.setInterval(() => void reload(), 3000); return () => window.clearInterval(timer); }, [active, reload]);
   React.useEffect(() => { if (!engine.isLoading) void reload(); }, [engine.isLoading, reload]);
   if (error && !data) return <Failed onRetry={() => void reload()}>{error}</Failed>;
   if (!data) return <Loading />;
@@ -50,12 +50,32 @@ function AtWork({ spaceId, session, projectId, thread, small, onTeam }: Scope & 
   const picked = data.helpers.find((one) => one.id === open);
   return (
     <div>
-      <Rows>{data.helpers.slice(0, small ? 5 : undefined).map((one) => { const state = workState(one.status); return <Row key={one.id} lead={<Ring state={state.ring} />} title={one.goal} sub={one.error || one.progress_note || state.label} onOpen={() => setOpen(one.id)}><span className="n-small n-grey">{state.label}</span></Row>; })}</Rows>
+      {workTrees(data.helpers, data.goals).slice(0, small ? 1 : 5).map((tree) => { const state = workState(tree.status); return (
+        <div key={tree.runId} role="group" aria-label={t("panelsA.helpers.planner")}>
+          <Rows><Row lead={<Ring state={state.ring} />} title={t("panelsA.helpers.planner")} sub={state.label} /></Rows>
+          <Branch nodes={tree.nodes} onOpen={setOpen} />
+        </div>
+      ); })}
       {!small && data.talks.length > 0 && <Rows label={t("panelsA.helpers.advice")}>{data.talks.map((one) => <Row key={one.id} title={one.title ?? t("panelsA.helpers.question")} sub={shortTime(one.updated_at)} onOpen={() => setTalk(one)} />)}</Rows>}
       {!small && data.goals.map((goal) => <More key={goal.id} title={t("panelsA.helpers.split", { count: goal.tasks.length })}><Goal goal={goal} /></More>)}
       {picked && <HelperDialog spaceId={spaceId} session={session} helper={picked} scope={{ sessionId, ...(agentId ? { agentId } : {}) }} used={data.usage.find((one) => one.worker_id === picked.id)?.cost_credits} onClose={() => setOpen(null)} reload={reload} />}
       {talk && <TalkDialog spaceId={spaceId} session={session} thread={talk} onClose={() => setTalk(null)} />}
     </div>
+  );
+}
+
+/** The workers under one box, drawn one step in, with a line back to it. */
+function Branch({ nodes, onOpen }: { nodes: WorkNode[]; onOpen: (id: string) => void }) {
+  return (
+    <ul className="n-branch">
+      {nodes.map((node) => { const state = workState(node.status), helper = node.helper; return (
+        <li key={node.id}>
+          <div className="n-rows"><Row lead={<Ring state={state.ring} />} title={node.title} onOpen={helper ? () => onOpen(helper.id) : undefined}
+            sub={[node.note || state.label, node.after.length ? t("panelsA.helpers.after", { list: node.after.join(", ") }) : ""].filter(Boolean).join(" · ")}>{node.note ? <span className="n-small n-grey">{state.label}</span> : null}</Row></div>
+          {node.children.length > 0 && <Branch nodes={node.children} onOpen={onOpen} />}
+        </li>
+      ); })}
+    </ul>
   );
 }
 

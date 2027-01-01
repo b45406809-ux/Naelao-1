@@ -233,6 +233,8 @@ select.n-input { appearance: none; padding-inline-end: 34px; background-image: l
 .n-row-text { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: start; }
 .n-row-title { border: 0; padding: 0; background: none; text-align: start; font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
 .n-row-sub { font-size: 12px; line-height: 1.4; color: var(--grey); overflow-wrap: anywhere; }
+.n-branch { list-style: none; margin: 0 0 0 7px; padding: 0 0 0 16px; border-inline-start: 2px solid var(--line); }
+[dir="rtl"] .n-branch { margin: 0 7px 0 0; padding: 0 16px 0 0; }
 .n-row-end { flex: none; display: flex; align-items: center; gap: 2px; margin-inline-end: -4px; }
 .n-soft { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 8px 12px; border-radius: 12px; background: var(--soft); }
 .n-box { padding: 14px 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
