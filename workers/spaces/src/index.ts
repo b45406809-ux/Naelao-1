@@ -654,7 +654,9 @@ app.on(["GET", "PUT"], incidentAlertsPath, async (c) => {
   return c.json({ subscribed });
 });
 registerSpaceAuditRoutes(app, async (c, spaceId, tenantId, eventType) =>
-  forwardToSpaceDO(await spaceDoStub(c.env, spaceId, tenantId), `/agent-activity?event_type=${eventType}&limit=200`, "GET"));
+  forwardToSpaceDO(await spaceDoStub(c.env, spaceId, tenantId), `/agent-activity?event_type=${eventType}&limit=200`, "GET"),
+  async (c, spaceId, tenantId, projectId, userId) =>
+    forwardToSpaceDO(await spaceDoStub(c.env, spaceId, tenantId), `/projects/${encodeURIComponent(projectId)}/closed?user_id=${encodeURIComponent(userId)}`, "GET"));
 registerWebsiteConnectionRoutes(app);
 registerAssistantChannelRoutes(app);
 registerAssistantVoiceRoutes(app);

@@ -20,6 +20,7 @@ CREATE TABLE scheduled_job_revisions (id TEXT PRIMARY KEY, job_id TEXT, revision
 `;
 const ms = (iso: string) => Date.parse(iso);
 
+const closedBots = new Set<string>();
 function fixture(approvals: unknown = [
   { id: "ap-1", event_type: "approval_requested", agent_id: "bot-a", project_id: "p1", summary: "SECRET TOOL INPUT", created_at: "2026-12-16 10:03:00" },
 ]) {
@@ -51,7 +52,8 @@ function fixture(approvals: unknown = [
   const app = new Hono<{ Bindings: SpaceAuditEnv }>();
   registerSpaceAuditRoutes(app, async (_c, _space, _tenant, type) => approvals === null
     ? new Response("down", { status: 503 })
-    : Response.json({ data: (approvals as Array<{ event_type: string }>).filter((row) => row.event_type === type) }));
+    : Response.json({ data: (approvals as Array<{ event_type: string }>).filter((row) => row.event_type === type) }),
+    async (_c, _space, _tenant, projectId) => Response.json({ closed: closedBots.has(projectId) }));
   const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: "secret" };
   const call = async (user: string, query = "", { space = "space-a", tenant = "tenant-a", role = "product_end_user", signed = true } = {}) => {
     const request = new Request(`http://spaces/spaces/${space}/audit-log${query}`, {
@@ -209,5 +211,20 @@ describe("P30.05 search and export", () => {
       VALUES ('f', 'tenant-a', 'bot-1', 'bot', 'bot_action', 'bot_action', 'f', 'x', ?, '2026-12-16 12:00:00')`).run(JSON.stringify({ space_id: "space-a", action: "=HYPERLINK(1)", outcome: "done" }));
     const csv = await (await call("owner-1", "?category=actions&export=csv")).json() as { content: string };
     expect(csv.content).toContain(`"'=HYPERLINK(1)"`);
+  });
+});
+
+describe("closed bots in the Space log", () => {
+  it("shows an admin nothing about a bot closed to them, on screen or in an export", async () => {
+    const { call } = fixture();
+    const before = await (await call("owner-1", "?category=approvals")).json() as Page;
+    expect(before.events.map((event) => event.id)).toContain("ap-1");
+    closedBots.add("p1");
+    try {
+      const after = await (await call("owner-1", "?category=approvals")).json() as Page;
+      expect(after.events.map((event) => event.id)).not.toContain("ap-1");
+      const exported = await (await call("admin-1", "?export=json")).json() as { content: string };
+      expect(exported.content).not.toContain('"p1"');
+    } finally { closedBots.delete("p1"); }
   });
 });

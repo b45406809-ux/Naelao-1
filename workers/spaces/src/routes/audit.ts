@@ -177,7 +177,22 @@ async function approvalEvents(load: (type: ApprovalEvent) => Promise<Response>):
   return lists.flat();
 }
 
-export function registerSpaceAuditRoutes<T extends SpaceAuditEnv>(app: Hono<{ Bindings: T }>, loadApprovals: ApprovalLoader<T>): void {
+/** Part 28: is this bot closed to this person? A member's own bot is open to that member only. */
+export type ClosedLoader<T extends SpaceAuditEnv> =
+  (c: Context<{ Bindings: T }>, spaceId: string, tenantId: string, projectId: string, userId: string) => Promise<Response>;
+
+/** Leaves out entries about bots closed to the reader. A bot that cannot be checked is left out too. */
+async function openOnly(events: SpaceAuditEvent[], isClosed: (projectId: string) => Promise<Response>): Promise<SpaceAuditEvent[]> {
+  const ids = [...new Set(events.flatMap((event) => typeof event.detail.project_id === "string" ? [event.detail.project_id] : []))];
+  const open = new Set<string>();
+  await Promise.all(ids.map(async (id) => {
+    const response = await isClosed(id).catch(() => null);
+    if (response?.ok && (await response.json() as { closed?: boolean }).closed === false) open.add(id);
+  }));
+  return events.filter((event) => typeof event.detail.project_id !== "string" || open.has(event.detail.project_id));
+}
+
+export function registerSpaceAuditRoutes<T extends SpaceAuditEnv>(app: Hono<{ Bindings: T }>, loadApprovals: ApprovalLoader<T>, loadClosed: ClosedLoader<T>): void {
   app.use(SPACE_AUDIT_PATH, requireInternalHmac((c) => (c as unknown as { env: SpaceAuditEnv }).env.PLATFORM_SECRET));
   app.get(SPACE_AUDIT_PATH, async (c) => {
     const spaceId = c.req.param("spaceId") ?? "";
@@ -250,17 +265,20 @@ export function registerSpaceAuditRoutes<T extends SpaceAuditEnv>(app: Hono<{ Bi
       const lists = await Promise.all([mainRows, approvals, ...otherRows]);
       const truncated = searching && lists.some((list) => list.length > SEARCH_LIMIT);
       const all = lists.flat().filter((event) => matches(event, filters)).sort(newestFirst);
+      const readable = (events: SpaceAuditEvent[]) =>
+        openOnly(events, (projectId) => loadClosed(c, spaceId, tenantId, projectId, c.req.header("x-naelao-user-id") ?? ""));
       if (format) {
-        const exported = all.slice(0, SEARCH_LIMIT);
+        const exported = await readable(all.slice(0, SEARCH_LIMIT));
         // The export is itself an entry; if it cannot be written, nothing is handed out.
         await writeAudit(db, { tenantId, eventType: "audit_log_exported", actorId: c.req.header("x-naelao-user-id") ?? "",
           resourceType: "space", resourceId: spaceId, action: "export", metadata: { space_id: spaceId, format, outcome: "done", count: exported.length } });
         c.header("cache-control", "private, no-store");
         return c.json({ format, content: format === "csv" ? csvOf(exported) : JSON.stringify(exported, null, 2),
-          count: exported.length, truncated: truncated || all.length > exported.length, unavailable });
+          count: exported.length, truncated: truncated || all.length > SEARCH_LIMIT, unavailable });
       }
-      const events = all.slice(0, limit);
-      const last = events[events.length - 1];
+      const page = all.slice(0, limit);
+      const last = page[page.length - 1];
+      const events = await readable(page);
       c.header("cache-control", "private, no-store");
       return c.json({ events, next_cursor: all.length > limit && last ? `${last.at}|${last.id}` : null, unavailable, ...(truncated ? { truncated } : {}) });
     } catch {
