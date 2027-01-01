@@ -11,9 +11,10 @@ import { cookiesForAuthorizedOrigins, localStorageForOrigin, profileOwner, sealP
 import { boundedValues, collectBoundedFrameIds, redactObservationText } from "./browser-observation-bounds.js";
 import { agentBlockedByUserControl, liveIndexName, LIVE_VIEW_LINK_MS, safeLiveViewUrl, USER_CONTROL_IDLE_MS, WATCH_IDLE_MS, type LiveSessionEntry } from "./browser-live.js";
 import { traced, traceClass } from "../../../packages/tracing/src/index.js";
+import { browserUseAllowed, recordBrowserTime } from "./browser-usage.js";
 
 export interface BrowserEnv {
-  ENVIRONMENT: string; PLATFORM_SECRET: string; PLATFORM_DB: D1Database; BROWSER?: Fetcher;
+  ENVIRONMENT: string; PLATFORM_SECRET: string; PLATFORM_DB: D1Database; BROWSER?: Fetcher; BILLING_WORKER?: Fetcher;
   WEBSITE_PROFILE_DO?: DurableObjectNamespace;
   BROWSER_SESSION_DO?: DurableObjectNamespace; SPACES_WORKER?: Fetcher; BROWSER_ARTIFACTS?: R2Bucket;
   /** Per-Space session cap (D08b.4). Absent: no cap, the behaviour before admission existed. */
@@ -203,6 +204,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     // D08b.4: take (or renew) this session's slot in its Space before claiming an action or touching
     // the provider, so a queued call leaves no pending journal entry behind.
     await this.admit(body.scope);
+    if (!existing?.providerSessionId && !await browserUseAllowed(this.env, body.scope)) throw new Error("browser_usage_limit_reached");
     const journal = new BrowserActionJournal(this.ctx.storage);
     let claimed = false;
     if (body.action && method === "act") {
@@ -223,6 +225,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     let completed = false;
     let pendingScreenshotPath: string | undefined;
     const changingEngine = record.engine !== engine;
+    const startedAt = Date.now();
     try {
       const profile = body.scope.connectionId ? await this.profile(body.scope, "/load") : undefined;
       if (record.providerSessionId && record.engine === "chromium") {
@@ -235,7 +238,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
       if (this.cancelled) throw new Error("browser_session_closed");
       const reconnecting = Boolean(record.providerSessionId && !changingEngine);
       if (engine === "chromium") {
-        record = { ...record, engine, providerSessionId: browser.sessionId() };
+        record = { ...record, engine, providerSessionId: browser.sessionId(), openedAt: record.openedAt ?? startedAt };
         await this.storeOpen(record);
       }
       const pages = await browser.pages();
@@ -419,6 +422,8 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
       if (browser) {
         if (engine === "chromium" && !this.cancelled && completed) await browser.disconnect().catch(() => undefined);
         else await browser.close().catch(() => undefined);
+        // A read-only page is closed after each call, so its time is this call's.
+        if (engine !== "chromium") await recordBrowserTime(this.env, body.scope, startedAt, Date.now() - startedAt);
       }
     }
   }
@@ -578,6 +583,9 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
         await browser.close();
       }
     }
+    // The provider drops a session nobody uses, so idle time past the longest hold is not charged.
+    if (record.openedAt) await recordBrowserTime(this.env, record.scope, record.openedAt,
+      Math.min(Date.now(), record.lastUsedAt + USER_CONTROL_IDLE_MS) - record.openedAt);
     if (record.screenshots.length && this.env.BROWSER_ARTIFACTS) await this.env.BROWSER_ARTIFACTS.delete(record.screenshots);
     if (record.observation) await this.ctx.storage.delete(record.observation.elements.map(element => "element:" + record.observation!.revision + ":" + element.handle));
     if (record.scope.connectionId) await this.profile(record.scope, "/release").catch(() => undefined);

@@ -54,6 +54,10 @@ bucket_name = "naelao-browser-artifacts-staging"
 [[env.staging.services]]
 binding = "SPACES_WORKER"
 service = "naelao-spaces-staging"
+# D10.M11: browser time is recorded as plan usage.
+[[env.staging.services]]
+binding = "BILLING_WORKER"
+service = "naelao-billing-staging"
 
 [env.production]
 vars = { ENVIRONMENT = "production" }

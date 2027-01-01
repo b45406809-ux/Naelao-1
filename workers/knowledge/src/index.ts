@@ -32,7 +32,7 @@ import { revisionExternalPublicationsForDocument } from "./external-publication-
 import { createWebsitePreviewToken, sha256TextHex, verifyWebsitePreviewToken } from "./website-source-preview.js";
 import { boundedWebsiteCrawlFrontier, extractWebsiteCrawlLinks, WEBSITE_CRAWL_LIMITS, type WebsiteCrawlPageRef } from "./website-crawl.js";
 import { runScheduledWebsiteRefreshes } from "./website-refresh-scheduler.js";
-import { recordWebSearchCost, TAVILY_EXTRACT_COST_MICROS, TAVILY_SEARCH_COST_MICROS } from "./web-search-usage.js";
+import { recordWebSearchCost, webSearchAllowed, TAVILY_EXTRACT_COST_MICROS, TAVILY_SEARCH_COST_MICROS, WEB_SEARCH_USED_UP } from "./web-search-usage.js";
 import { searchCloudflareWeb, webSearchSourceUrl, type CloudflareWebSearchConfig } from "./cloudflare-web-search.js";
 import { buildPrivacySafeRetrievalTelemetry, recordCitationMetric, recordKnowledgeFilePreviewParseMetric, recordProjectAccessMetric,
   recordPublishedCollectionSearchMetric, recordWebsitePreviewFailureMetric, recordWebsiteRefreshRecoveryMetric } from "./retrieval-telemetry.js";
@@ -3641,7 +3641,7 @@ app.get("/spaces/:spaceId/kb/search", async (c) => {
       }
     }),
     web: async (q, scoped) => timed("web_grounding_ms", async () => {
-      if (!c.env.TAVILY_API_KEY) return [];
+      if (!c.env.TAVILY_API_KEY || !await webSearchAllowed(c.env, { tenantId: scoped.tenantId, spaceId: scoped.spaceId })) return [];
       const response = await fetch(TAVILY_SEARCH_URL, { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ api_key: c.env.TAVILY_API_KEY, query: q, max_results: Math.min(topK, 5), search_depth: "basic" }) });
       if (!response.ok) return [];
@@ -4005,6 +4005,7 @@ app.post("/internal/web-search/search", async (c) => {
   if (!c.env.TAVILY_API_KEY) {
     return c.json({ configured: false, results: [], message: "platform web search is not configured" });
   }
+  if (!await webSearchAllowed(c.env, webSearchScope(c))) return c.json({ configured: true, results: [], error: WEB_SEARCH_USED_UP }, 402);
 
   try {
     const resp = await fetch(TAVILY_SEARCH_URL, {
@@ -4200,7 +4201,8 @@ app.post("/internal/web-search/extract", async (c) => {
 
   // Prefer the provider's clean extraction; without a platform key fall back to a keyless
   // SSRF-guarded raw fetch so extract still returns *something* usable rather than nothing.
-  if (c.env.TAVILY_API_KEY) {
+  // Used up: the free raw fetch below still answers.
+  if (c.env.TAVILY_API_KEY && await webSearchAllowed(c.env, webSearchScope(c))) {
     try {
       const resp = await fetch(TAVILY_EXTRACT_URL, {
         method: "POST",

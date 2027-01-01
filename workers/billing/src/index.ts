@@ -52,6 +52,8 @@ export interface BillingEnv {
   CREDIT_LIMITS_ENABLED?: string;
   /** Signed-up people (end user ids, comma-separated) who may go past their credits, for testing. */
   QUOTA_OVERAGE_PEOPLE?: string;
+  /** D10.M11: the new pricing. Staging only, and only with CREDIT_LIMITS_ENABLED. */
+  NEW_PRICING_ENABLED?: string;
   /** Naelao's one-time Whop plans for the credit top-up packs; a pack without one is not offered. */
   WHOP_TOPUP_1000_PLAN_ID?: string;
   WHOP_TOPUP_5000_PLAN_ID?: string;
@@ -864,6 +866,15 @@ app.post("/billing/usage", async (c) => {
       || typeof body.service_authorization_revision !== "string" || body.service_authorization_revision.length < 1
       || body.service_authorization_revision.length > 128))) return c.json({ error_code: "invalid_service_attribution" }, 400);
   await attributeScheduledRun(c.env.PLATFORM_DB, orgId, body);
+  if (newPricing(c.env) && (body.event_type === "infra_credits" || body.event_type === "web_search")) {
+    await attributeSpaceOwner(c.env.PLATFORM_DB, orgId, body.space_id, body);
+    // A search is recorded at what it costs us; the new pricing charges it at cost plus the margin.
+    if (body.event_type === "web_search" && body.provider_cost_micros) {
+      body.charge_micros = chargeMicrosFromProviderCost(body.provider_cost_micros / 1_000_000);
+      body.payer_kind = "plan_quota";
+      body.decision = "charged";
+    }
+  }
   const unpricedRecorded = body.cost_credits === undefined && body.charge_micros === undefined
     && body.provider_cost_micros === undefined && body.priced_in_settlement === undefined
     && UNPRICED_RECORDED_EVENT_TYPES.has(body.event_type);
@@ -959,7 +970,7 @@ app.post("/billing/usage", async (c) => {
   // `not_billable` rows (for example Space BYOK OpenRouter tokens, which the customer's own key pays
   // for) are ledger-only: they must never reach subscription metering.
   if ((schemaVersion === 1 || body.payer_kind === "plan_quota" || body.payer_kind === "platform" || body.payer_kind === "unknown")
-    && body.decision !== "not_billable") await tracedQueue(c.env.BILLING_EVENTS).send({
+    && body.decision !== "not_billable" && body.event_type !== "web_search") await tracedQueue(c.env.BILLING_EVENTS).send({
     type: "meter",
     org_id: orgId,
     space_id: body.space_id,
@@ -1108,7 +1119,7 @@ app.post("/internal/decisions/reservations/reserve", async (c) => {
   }
   const tier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const decisionScope = await quotaScope(c.env.PLATFORM_DB, orgId, body.originator_user_id);
-  const limits = await creditLimitsFor(c.env.PLATFORM_DB, orgId, tier, c.env.CREDIT_LIMITS_ENABLED === "true", decisionScope);
+  const limits = await creditLimitsFor(c.env.PLATFORM_DB, orgId, tier, c.env.CREDIT_LIMITS_ENABLED === "true", decisionScope, newPricing(c.env));
   const decisionOverage = overageFor(await resolveAllowOverage(c.env.PLATFORM_DB, orgId), decisionScope, c.env.CREDIT_LIMITS_ENABLED === "true", c.env.QUOTA_OVERAGE_PEOPLE);
   const admission = llmReservationAdmission(orgId, body.max_tokens!, limits, decisionOverage, true,
     decisionScope, body.max_credits! * 100);
@@ -1273,7 +1284,7 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const allowOverage = await resolveAllowOverage(c.env.PLATFORM_DB, orgId);
   const scope = await quotaScope(c.env.PLATFORM_DB, orgId, body?.originator_user_id);
-  const limits = await creditLimitsFor(c.env.PLATFORM_DB, orgId, planTier, c.env.CREDIT_LIMITS_ENABLED === "true", scope);
+  const limits = await creditLimitsFor(c.env.PLATFORM_DB, orgId, planTier, c.env.CREDIT_LIMITS_ENABLED === "true", scope, newPricing(c.env));
   const admission = llmReservationAdmission(orgId, tokens, limits, overageFor(allowOverage, scope, c.env.CREDIT_LIMITS_ENABLED === "true", c.env.QUOTA_OVERAGE_PEOPLE), true, scope, body?.max_charge_micros);
   const binds: unknown[] = [id, orgId, spaceId, runId, tokens, body?.max_charge_micros ?? null, body?.project_id ?? null, body?.chat_id ?? null, new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
     body?.service_identity_id ?? null, body?.service_authorization_revision ?? null,
@@ -1298,7 +1309,7 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
       return same ? c.json({ reserved: true, deduplicated: true, reservation_id: id }) : c.json({ error_code: "reservation_id_conflict" }, 409);
     }
     if (limits.monthlyCreditMicros !== undefined) {
-      const use = await getPlanCreditUse(c.env.PLATFORM_DB, orgId, scope);
+      const use = await getPlanCreditUse(c.env.PLATFORM_DB, orgId, scope, newPricing(c.env));
       return c.json({ error_code: "quota_exceeded", message: "This month's plan credits are used up",
         window: "month", unit: "credits", used: Math.ceil((use.usedMicros + use.heldMicros) / 10_000), limit: limits.monthlyCreditMicros / 10_000,
         resets_at: nextUtcMonthReset(), price_estimate: body?.max_charge_micros ?? null }, 402);
@@ -1635,11 +1646,21 @@ app.post("/internal/workflows/budget/reserve", async (c) => {
     || (body.runtime_tier !== undefined && (!Number.isInteger(body.runtime_tier) || body.runtime_tier < 1 || body.runtime_tier > 6))) return c.json({ error_code: "bad_request" }, 400);
   if (body.originator_user_id !== undefined && (typeof body.originator_user_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(body.originator_user_id)))
     return c.json({ error_code: "bad_request" }, 400);
+  if (newPricing(c.env)) await attributeSpaceOwner(c.env.PLATFORM_DB, orgId, body.space_id, body);
   const existing = await c.env.PLATFORM_DB.prepare("SELECT id,status,credits,space_id,budget_key,project_id,installation_id,installation_budget_credits,installation_budget_revision,runtime_tier,originator_user_id FROM workflow_budget_reservations WHERE org_id = ? AND workflow_id = ?")
     .bind(orgId, workflowId).first<{ id: string; status: string; credits: number; space_id: string; budget_key: string; project_id: string | null;
       installation_id: string | null; installation_budget_credits: number | null; installation_budget_revision: number | null; runtime_tier: number | null; originator_user_id: string | null }>();
   const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const quota = await checkQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "infra_credits", planTier);
+  // The separate monthly computer-time allowance, or (new pricing) the same credits everything else draws on.
+  const admission = newPricing(c.env) ? await computeAdmission(c.env, orgId, planTier, body.originator_user_id, credits! * 10_000) : null;
+  const planGate: { sql: string; bindings: Array<string | number> } = admission ? { sql: admission.predicate, bindings: admission.bindings } : {
+    sql: `? +
+      (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id = ? AND event_type = 'infra_credits' AND recorded_at >= datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown'))) +
+      (SELECT COALESCE(SUM(credits),0) FROM workflow_budget_reservations WHERE org_id = ? AND status = 'held' AND julianday(expires_at) > julianday('now')) +
+      (SELECT COALESCE(SUM(credits),0) FROM managed_service_credit_reservations WHERE org_id = ? AND (status='uncertain' OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) <= ?`,
+    bindings: [credits!, orgId, orgId, orgId, quota.limit],
+  };
   if (existing) {
     if (existing.id !== id || existing.space_id !== body.space_id || existing.budget_key !== body.budget_key || existing.credits !== credits
       || existing.project_id !== (body.project_id ?? null) || existing.installation_id !== (body.installation_id ?? null)
@@ -1649,14 +1670,12 @@ app.post("/internal/workflows/budget/reserve", async (c) => {
     if (existing.status === "released") {
       const renewed = await c.env.PLATFORM_DB.prepare(`UPDATE workflow_budget_reservations SET status='held', credits=?, expires_at=?, updated_at=datetime('now')
         WHERE id=? AND org_id=? AND status='released'
-        AND ? + (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id=? AND event_type='infra_credits' AND recorded_at>=datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown')))
-        + (SELECT COALESCE(SUM(credits),0) FROM workflow_budget_reservations WHERE org_id=? AND status='held' AND julianday(expires_at)>julianday('now'))
-        + (SELECT COALESCE(SUM(credits),0) FROM managed_service_credit_reservations WHERE org_id=? AND (status='uncertain' OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) <= ?
+        AND ${planGate.sql}
         AND (? IS NULL OR ? + (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id=? AND installation_id=? AND event_type='infra_credits'
           AND recorded_at>=datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown')))
           + (SELECT COALESCE(SUM(credits),0) FROM workflow_budget_reservations WHERE org_id=? AND installation_id=? AND status='held'
             AND julianday(expires_at)>julianday('now') AND id<>?) <= ?)`)
-        .bind(credits, expiry, existing.id, orgId, credits, orgId, orgId, orgId, quota.limit,
+        .bind(credits, expiry, existing.id, orgId, ...planGate.bindings,
           body.installation_budget_credits ?? null, credits, orgId, body.installation_id ?? "", orgId, body.installation_id ?? "", existing.id,
           body.installation_budget_credits ?? 0).run();
       if (!renewed.meta.changes) return c.json({ error_code: "infra_quota_exceeded", message: "Workflow retry budget is unavailable" }, 402);
@@ -1668,10 +1687,7 @@ app.post("/internal/workflows/budget/reserve", async (c) => {
     INSERT OR IGNORE INTO workflow_budget_reservations
       (id,org_id,space_id,workflow_id,budget_key,project_id,installation_id,installation_budget_credits,installation_budget_revision,runtime_tier,originator_user_id,credits,status,expires_at,created_at,updated_at)
     SELECT ?,?,?,?,?,?,?,?,?,?,?,?,'held',?,datetime('now'),datetime('now')
-    WHERE ? +
-      (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id = ? AND event_type = 'infra_credits' AND recorded_at >= datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown'))) +
-      (SELECT COALESCE(SUM(credits),0) FROM workflow_budget_reservations WHERE org_id = ? AND status = 'held' AND julianday(expires_at) > julianday('now')) +
-      (SELECT COALESCE(SUM(credits),0) FROM managed_service_credit_reservations WHERE org_id = ? AND (status='uncertain' OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) <= ?
+    WHERE ${planGate.sql}
       AND (? IS NULL OR ? +
         (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id=? AND installation_id=? AND event_type='infra_credits'
           AND recorded_at>=datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown'))) +
@@ -1679,7 +1695,7 @@ app.post("/internal/workflows/budget/reserve", async (c) => {
           AND julianday(expires_at)>julianday('now')) <= ?)
   `).bind(id, orgId, body.space_id, workflowId, body.budget_key, body.project_id ?? null, body.installation_id ?? null,
     body.installation_budget_credits ?? null, body.installation_budget_revision ?? null, body.runtime_tier ?? null, body.originator_user_id ?? null, credits, expiry,
-    credits, orgId, orgId, orgId, quota.limit,
+    ...planGate.bindings,
     body.installation_budget_credits ?? null, credits, orgId, body.installation_id ?? "", orgId, body.installation_id ?? "",
     body.installation_budget_credits ?? 0).run();
   if (inserted.meta.changes === 0) {
@@ -1699,7 +1715,8 @@ app.post("/internal/workflows/budget/reserve", async (c) => {
     }
     const idCollision = await c.env.PLATFORM_DB.prepare("SELECT id FROM workflow_budget_reservations WHERE id = ?").bind(id).first<{ id: string }>();
     if (idCollision) return c.json({ error_code: "reservation_scope_conflict" }, 409);
-    return c.json({ error_code: "infra_quota_exceeded", message: "Workflow budget is unavailable for this billing period", limit: quota.limit }, 402);
+    return c.json({ error_code: "infra_quota_exceeded", message: "Workflow budget is unavailable for this billing period",
+      limit: admission ? admission.limits.monthlyCreditMicros! / 10_000 : quota.limit }, 402);
   }
   return c.json({ reserved: true, reservation_id: id, status: "held", credits,
     ...(body.installation_budget_credits !== undefined ? { installation_budget_credits: body.installation_budget_credits,
@@ -2193,7 +2210,17 @@ app.post("/internal/managed-services/credits/reserve", async (c) => {
       return c.json({error_code:"managed_service_operation_quote_required"},409);
   }
   const quota = await checkQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "infra_credits", planTier);
+  // New pricing: paid provider calls come out of the plan's credits too, not the separate allowance.
+  const admission = newPricing(c.env) ? await computeAdmission(c.env, orgId, planTier, body.requester_user_id, credits * 10_000) : null;
   const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
+  const allowance = (excludeOperation: boolean): { sql: string; bindings: Array<string | number> } => admission ? { sql: admission.predicate, bindings: admission.bindings } : {
+    sql: `? +
+      (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id=? AND event_type='infra_credits' AND recorded_at>=datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown'))) +
+      (SELECT COALESCE(SUM(credits),0) FROM workflow_budget_reservations WHERE org_id=? AND status='held' AND julianday(expires_at)>julianday('now')) +
+      (SELECT COALESCE(SUM(credits),0) FROM managed_service_credit_reservations WHERE org_id=?${excludeOperation ? " AND operation_id<>?" : ""} AND (status='uncertain' OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) <= ?`,
+    bindings: [credits, orgId, orgId, orgId, ...(excludeOperation ? [operationId] : []), quota.limit],
+  };
+  const planGate = allowance(true), insertGate = allowance(false);
   if (existingHeld) {
     if (!existing) return c.json({error_code:"reservation_identity_conflict"},409);
     if (!existing.expires_at || Date.parse(existing.expires_at) > Date.now())
@@ -2208,15 +2235,12 @@ app.post("/internal/managed-services/credits/reserve", async (c) => {
         AND (? IS NULL OR (SELECT COUNT(*) FROM managed_service_credit_reservations WHERE org_id=? AND provider=? AND service_id=? AND operation_name=?
           AND ((? IS NULL AND model_id IS NULL) OR model_id=?) AND region=? AND operation_id<>?
           AND created_at>=datetime('now','start of month') AND (status IN ('uncertain','settled') OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) < ?)
-        AND ? +
-          (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id=? AND event_type='infra_credits' AND recorded_at>=datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown'))) +
-          (SELECT COALESCE(SUM(credits),0) FROM workflow_budget_reservations WHERE org_id=? AND status='held' AND julianday(expires_at)>julianday('now')) +
-          (SELECT COALESCE(SUM(credits),0) FROM managed_service_credit_reservations WHERE org_id=? AND operation_id<>? AND (status='uncertain' OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) <= ?${renewalLimits.sql}`)
+        AND ${planGate.sql}${renewalLimits.sql}`)
       .bind(expiresAt,new Date().toISOString(),...(composed?[composedLimitsJson]:[]),existing.id,orgId,operationId,new Date().toISOString(),mandate.max_credits_per_period,orgId,
         body.agentport_agent_id??null,mandate.id,operationId,mandate.period_days,credits,mandate.max_credits_per_period,
         entitlement.max_operations_per_period,orgId,body.provider,body.service_id,body.operation_name,body.model_id??null,body.model_id??null,
         body.region,operationId,entitlement.max_operations_per_period,
-        credits,orgId,orgId,orgId,operationId,quota.limit,...renewalLimits.binds).run();
+        ...planGate.bindings,...renewalLimits.binds).run();
     if (renewed.meta.changes) return c.json({reserved:true,reservation_id:existing.id,status:"held",credits,deduplicated:true});
     if (composed) {
       const bound = await diagnoseBindingLimit({ db: c.env.PLATFORM_DB, orgId, credits, excludeOperationId: operationId, mandate, planLimit: quota.limit, external: externalLimits });
@@ -2244,16 +2268,13 @@ app.post("/internal/managed-services/credits/reserve", async (c) => {
       AND (? IS NULL OR (SELECT COUNT(*) FROM managed_service_credit_reservations WHERE org_id=? AND provider=? AND service_id=? AND operation_name=?
         AND ((? IS NULL AND model_id IS NULL) OR model_id=?) AND region=? AND operation_id<>?
         AND created_at>=datetime('now','start of month') AND (status IN ('uncertain','settled') OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) < ?)
-      AND ? +
-      (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id=? AND event_type='infra_credits' AND recorded_at>=datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown'))) +
-      (SELECT COALESCE(SUM(credits),0) FROM workflow_budget_reservations WHERE org_id=? AND status='held' AND julianday(expires_at)>julianday('now')) +
-      (SELECT COALESCE(SUM(credits),0) FROM managed_service_credit_reservations WHERE org_id=? AND (status='uncertain' OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) <= ?${insertLimits.sql}`)
+      AND ${insertGate.sql}${insertLimits.sql}`)
     .bind(reservationId,orgId,body.space_id,body.project_id??null,body.region,operationId,body.provider,body.service_id,body.operation_name,body.model_id??null,
       body.payer_type,body.payer_id,credits,body.price_version,body.agentport_agent_id??null,mandate.id,body.quote_id??null,body.requester_user_id??null,expiresAt,new Date().toISOString(),new Date().toISOString(),...(composed?[composedLimitsJson]:[]),
       mandate.max_credits_per_period,orgId,body.agentport_agent_id??null,mandate.id,mandate.period_days,credits,mandate.max_credits_per_period,
       entitlement.max_operations_per_period,orgId,body.provider,body.service_id,body.operation_name,body.model_id??null,body.model_id??null,
       body.region,operationId,entitlement.max_operations_per_period,
-      credits,orgId,orgId,orgId,quota.limit,...insertLimits.binds).run();
+      ...insertGate.bindings,...insertLimits.binds).run();
   if (!inserted.meta.changes) {
     const raced = await c.env.PLATFORM_DB.prepare(`SELECT id,status,credits,space_id,project_id,region,provider,service_id,operation_name,model_id,payer_type,payer_id,agentport_agent_id,payer_mandate_id,price_version,quote_id,originator_user_id
       FROM managed_service_credit_reservations WHERE org_id=? AND operation_id=?`)
@@ -2419,6 +2440,26 @@ export async function attributeScheduledRun(db: D1Database, orgId: string, body:
   if (row?.owner_user_id) body.originator_user_id = row.owner_user_id;
 }
 
+const newPricing = (env: BillingEnv) => env.CREDIT_LIMITS_ENABLED === "true" && env.NEW_PRICING_ENABLED === "true";
+
+/** Use with no named person (a cloud computer, a search) counts for the signed-up person whose Space it ran in. */
+export async function attributeSpaceOwner(db: D1Database, orgId: string, spaceId: unknown, body: { originator_user_id?: string | undefined; user_id?: string | undefined }): Promise<void> {
+  if (body.originator_user_id || body.user_id || typeof spaceId !== "string") return;
+  const row = await db.prepare(`SELECT s.created_by AS id FROM spaces s JOIN product_end_users e ON e.end_user_id=s.created_by
+      JOIN products p ON p.id=e.product_space_id WHERE s.id=? AND s.tenant_id=? AND p.tenant_id=? LIMIT 1`)
+    .bind(spaceId, orgId, orgId).first<{ id: string }>();
+  if (row?.id) body.originator_user_id = row.id;
+}
+
+/** The plan-usage condition cloud computer time and paid provider calls are admitted by, under the new pricing. */
+async function computeAdmission(env: BillingEnv, orgId: string, planTier: string, originatorUserId: string | null | undefined, requestMicros: number) {
+  const db = env.PLATFORM_DB;
+  const scope = await quotaScope(db, orgId, originatorUserId);
+  const limits = await creditLimitsFor(db, orgId, planTier, true, scope, true);
+  const overage = overageFor(await resolveAllowOverage(db, orgId), scope, true, env.QUOTA_OVERAGE_PEOPLE);
+  return { ...llmReservationAdmission(orgId, 0, limits, overage, false, scope, requestMicros), scope, limits, overage };
+}
+
 async function resolveAllowOverage(db: D1Database, orgId: string): Promise<boolean> {
   try {
     const org = await db.prepare("SELECT allow_quota_overage FROM orgs WHERE id = ?").bind(orgId).first<{ allow_quota_overage: number }>();
@@ -2449,7 +2490,7 @@ app.get("/internal/usage/llm-tokens/check", async (c) => {
     resolveAllowOverage(c.env.PLATFORM_DB, orgId),
   ]);
 
-  const quota = await checkWindowedQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "llm_tokens", planTier, allowOverage, c.env.CREDIT_LIMITS_ENABLED === "true");
+  const quota = await checkWindowedQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "llm_tokens", planTier, allowOverage, c.env.CREDIT_LIMITS_ENABLED === "true", newPricing(c.env));
   return c.json({ ...quota, plan_tier: planTier });
 });
 
@@ -2463,6 +2504,17 @@ app.get("/internal/usage/infra-credits/check", async (c) => {
   if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
 
   const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
+
+  if (newPricing(c.env)) {
+    // Whole credits for the month, for the person whose Space asks (`space_id`), else the organisation.
+    const who: { originator_user_id?: string } = {};
+    await attributeSpaceOwner(c.env.PLATFORM_DB, orgId, c.req.query("space_id"), who);
+    const { scope, limits, overage } = await computeAdmission(c.env, orgId, planTier, who.originator_user_id, 0);
+    const use = await getPlanCreditUse(c.env.PLATFORM_DB, orgId, scope, true);
+    const current = Math.ceil((use.usedMicros + use.heldMicros) / 10_000);
+    const limit = Math.floor(limits.monthlyCreditMicros! / 10_000);
+    return c.json({ allowed: overage || current < limit, current, limit, plan_tier: planTier, new_pricing: true });
+  }
 
   const quota = await checkQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "infra_credits", planTier);
   return c.json({ ...quota, plan_tier: planTier });

@@ -34,3 +34,25 @@ export async function recordWebSearchCost(
     console.warn("[web-search] cost not recorded: billing unreachable");
   }
 }
+
+/** D10.M11 new pricing: no paid search once the plan's credits for it are gone. An unreachable billing worker
+ *  does not block: a search is under two cents and the use is still recorded. */
+export async function webSearchAllowed(
+  env: { BILLING_WORKER?: Fetcher; PLATFORM_SECRET: string },
+  scope: { tenantId: string; spaceId: string },
+): Promise<boolean> {
+  if (!env.BILLING_WORKER) return true;
+  try {
+    const response = await traced(env.BILLING_WORKER).fetch(await signInternalRequest(new Request(
+      `http://billing-worker/internal/usage/infra-credits/check?space_id=${encodeURIComponent(scope.spaceId)}`, {
+        headers: { "x-naelao-tenant-id": scope.tenantId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) },
+      }), env.PLATFORM_SECRET));
+    if (!response.ok) return true;
+    const body = await response.json() as { allowed?: boolean; new_pricing?: boolean };
+    return !(body.new_pricing === true && body.allowed === false);
+  } catch {
+    return true;
+  }
+}
+
+export const WEB_SEARCH_USED_UP = "The plan's usage is used up. It refills later, or buy more credits on the Usage page.";

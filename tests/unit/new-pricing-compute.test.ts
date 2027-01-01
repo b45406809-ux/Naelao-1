@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createFakeD1 } from "../stubs/d1-sqlite.js";
+import billingWorker from "../../workers/billing/src/index.js";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
+
+/** D10.M11 step 1: cloud computer time and searches come out of the plan's credits, not a separate allowance. */
+const SECRET = "new-pricing-secret";
+const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+
+async function setup(newPricing = true) {
+  const db = createFakeD1([readFileSync(join(__dirname, "../../infra/release/staging-baseline-schema.sql"), "utf8"),
+    readFileSync(join(__dirname, "../../infra/migrations/0380_credit_topups.sql"), "utf8")]);
+  db.db.exec("PRAGMA foreign_keys=OFF");
+  const env = { ENVIRONMENT: "test", PLATFORM_SECRET: SECRET, PLATFORM_DB: db, CREDIT_LIMITS_ENABLED: "true",
+    ...(newPricing ? { NEW_PRICING_ENABLED: "true" } : {}),
+    QUOTA_CACHE: { async get() { return null; }, async put() {}, async delete() {} },
+    BILLING_EVENTS: { async send() {} } } as never;
+  const headers = { "content-type": "application/json", "x-naelao-tenant-id": "org-a", "x-naelao-internal-token": await mintInternalToken(SECRET, "org-a") };
+  const call = async (path: string, body?: unknown) => billingWorker.fetch(await signInternalRequest(new Request(`https://billing.naelao.com${path}`,
+    body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) }), SECRET), env, ctx);
+  const hold = (id: string, credits: number, spaceId = "space-a") => call("/internal/workflows/budget/reserve",
+    { reservation_id: id, workflow_id: id, space_id: spaceId, budget_key: "container:x", credits, expires_at: new Date(Date.now() + 60_000).toISOString() });
+  const spend = (micros: number, person: string | null = null) => db.db.prepare(`INSERT INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,payer_kind,charge_micros,originator_user_id,schema_version)
+    VALUES(?,'org-a','space-a','llm_tokens',1,datetime('now'),'plan_quota',?,?,2)`).run(crypto.randomUUID(), micros, person);
+  return { db, call, hold, spend };
+}
+
+describe("new pricing: one pool of credits", () => {
+  it("refuses cloud computer time once AI use has taken the plan's credits", async () => {
+    const { hold, spend, call } = await setup();
+    spend(2_900_000); // 290 of Free's 300 credits
+    expect((await hold("a", 10)).status).toBe(201);
+    expect((await hold("b", 1)).status).toBe(402);
+    await expect((await call("/internal/usage/infra-credits/check")).json()).resolves.toMatchObject({ allowed: false, current: 300, limit: 300 });
+  });
+
+  it("keeps the separate allowance while the switch is off", async () => {
+    const { hold, spend } = await setup(false);
+    spend(3_000_000);
+    expect((await hold("a", 100)).status).toBe(201);
+  });
+
+  it("counts a signed-up person's computer time and searches against their own plan", async () => {
+    const { db, hold, call } = await setup();
+    db.db.exec(`INSERT INTO products(id,tenant_id,spacetype_id,name,product_slug,status,created_at,updated_at) VALUES('p','org-a','t','P','p','active','','');
+      INSERT INTO product_end_users(product_space_id,end_user_id) VALUES('p','sam');
+      INSERT INTO spaces(id,tenant_id,spacetype_id,name,created_by) VALUES('sams','org-a','t','S','sam')`);
+    const search = await call("/billing/usage", { schema_version: 2, space_id: "sams", event_type: "web_search", quantity: 1, unit: "invocations",
+      provider: "tavily", provider_cost_micros: 8_000, charge_micros: 0, payer_kind: "platform", decision: "not_billable", idempotency_key: "s1" });
+    expect(search.status).toBeLessThan(300);
+    expect(db.db.prepare("SELECT charge_micros,provider_cost_micros,payer_kind,decision,originator_user_id FROM usage_events WHERE event_type='web_search'").get())
+      .toEqual({ charge_micros: 10_400, provider_cost_micros: 8_000, payer_kind: "plan_quota", decision: "charged", originator_user_id: "sam" });
+    expect((await hold("c", 298, "sams")).status).toBe(201); // 1.04 searched + 298 held
+    expect((await hold("d", 1, "sams")).status).toBe(402);
+    await expect((await call("/internal/usage/infra-credits/check?space_id=sams")).json()).resolves.toMatchObject({ current: 300, limit: 300 });
+    // The organisation's own use is not touched by Sam's.
+    expect((await hold("e", 100)).status).toBe(201);
+  });
+});
