@@ -12736,8 +12736,7 @@ P33.02 and P33.03 come before any selling, because the program depends on them.
 **Built on a branch, 2027-01-01** (tested locally only; not on the default branch or staging).
 
 - P33.02, off unless `PARTNER_RELEASES_ENABLED` is `"true"` (set nowhere): submit from the partner's Space
-  (`/spaces/:id/partner-releases`), operator listing (`/platform/partner-releases`, not yet routed through
-  the public router), catalog and import in the customer's Space (`/spaces/:id/partner-catalog`), then the
+  (`/spaces/:id/partner-releases`), operator listing (`/platform/partner-releases`), catalog and import in the customer's Space (`/spaces/:id/partner-catalog`), then the
   ordinary install review and install. Migration `0389_partner_releases`.
 - P33.03: a template export can name the apps a customer must connect (`requiredApps`: app, read or write,
   purpose) and chosen instruction workflows (`scheduledJobIds`). Only a workflow's name, time and
@@ -12769,6 +12768,18 @@ agency's alerts and client view came first.
   the limit even where extra usage is on. Billing needs `PARTNER_RELEASES_ENABLED` too. Container, email and
   voice spend counts toward the total shown but is not stopped by this limit.
 - All of it is in migration `0389_partner_releases`.
+
+**Security review, 2027-01-01** (same branch). Changed after it:
+
+- A partner's releases are visible only to Spaces that accepted that partner, not to every customer, and a
+  release can be marked for one client.
+- Alerts no longer carry the client's job id; the alert email goes only to a current owner or admin.
+- A partner who leaves loses every client link. Naelao's own extension names cannot be submitted. Dynamic
+  pages are refused.
+- Nothing in an installed extension changes without the client: a new version is only offered, and their
+  admin imports it and approves the install. A partner has no route into a client's chats, files, memory,
+  accounts or secrets.
+- Still open: revoking or suspending stops new imports only, not copies already installed (33.8).
 
 ### 33.12 Accept
 

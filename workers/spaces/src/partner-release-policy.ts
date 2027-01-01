@@ -88,7 +88,11 @@ export function partnerReleaseProblems(manifest: ExtensionManifest, pages: Recor
   if (!bundle) return [...problems, "bundle_required"];
   for (const key of Object.keys(bundle)) if (!BUNDLE_KEYS.has(key)) problems.push(`bundle_field_not_allowed:${key}`);
   for (const key of ["workerRoles", "connections", "knowledge"] as const) if (bundle[key]?.length) problems.push(`not_allowed:${key}`);
-  for (const part of bundle.primitives) if (part.kind !== "canvas" && part.kind !== "gadget") problems.push(`not_allowed:${part.kind}`);
+  for (const part of bundle.primitives) {
+    if (part.kind !== "canvas" && part.kind !== "gadget") problems.push(`not_allowed:${part.kind}`);
+    // A dynamic page is one that runs code on a server.
+    if (part.kind === "canvas" && (part.dynamicPage || part.layout !== "CanvasMount")) problems.push("not_allowed:dynamic_page");
+  }
   for (const capability of manifest.capabilityRequirements) if (!CAPABILITIES.has(capability)) problems.push(`capability_not_allowed:${capability}`);
   const actionPermissions = new Set([
     ...bundle.primitives.flatMap(part => part.kind === "gadget" ? (part.businessActions ?? []).map(action => action.permission) : []),

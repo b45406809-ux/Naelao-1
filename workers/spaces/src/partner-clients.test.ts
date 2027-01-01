@@ -77,6 +77,13 @@ describe("partner clients (P33.04a)", () => {
     expect(JSON.stringify(body)).not.toMatch(/Jane|payroll|org-bakery|job-1/);
   });
 
+  it("does not pass the client's job ids to the partner", async () => {
+    const t = setup();
+    await t.link();
+    t.job("bakery"); t.run("bakery", 0);
+    expect(JSON.stringify(await t.alerts(Date.now() + 2_000))).not.toContain("job-1");
+  });
+
   it("alerts once for a failed run, a run that never happened and a stopped schedule", async () => {
     const t = setup();
     await t.link();

@@ -1,5 +1,5 @@
 import {
-  decodeExtensionPublisherPublicKey, extensionPublisherKeyId, extensionPublisherSigningPayload, validateExtensionManifest,
+  DOGFOOD_EXTENSION_BY_ID, decodeExtensionPublisherPublicKey, extensionPublisherKeyId, extensionPublisherSigningPayload, validateExtensionManifest,
   verifyExtensionPublisherRelease, type ExtensionManifest,
 } from "@naelao/agent-sdk";
 import { requireInternalHmac } from "@naelao/http";
@@ -104,10 +104,17 @@ export function registerPartnerReleaseRoutes<T extends PartnerReleaseEnv>(app: H
     const approved = await c.env.PLATFORM_DB.prepare("SELECT 1 AS ok FROM partner_accounts WHERE space_id=? AND tenant_id=? AND status='approved'")
       .bind(spaceId, space.tenantId).first();
     if (!approved) return c.json({ error_code: "partner_not_approved" }, 403);
-    const body = await c.req.json<{ extension_id?: unknown; version?: unknown }>().catch(() => ({} as { extension_id?: unknown; version?: unknown }));
+    const body = await c.req.json<{ extension_id?: unknown; version?: unknown; client_id?: unknown }>()
+      .catch(() => ({} as { extension_id?: unknown; version?: unknown; client_id?: unknown }));
     const extensionId = typeof body.extension_id === "string" ? body.extension_id : "";
     const version = typeof body.version === "string" ? body.version : "";
     if (!EXTENSION_ID.test(extensionId) || !VERSION.test(version)) return c.json({ error_code: "partner_release_request_invalid" }, 400);
+    // Naelao's own extension names are not a partner's to take.
+    if (Object.hasOwn(DOGFOOD_EXTENSION_BY_ID, extensionId)) return c.json({ error_code: "partner_extension_id_taken" }, 409);
+    const onlyClient = typeof body.client_id === "string" && body.client_id ? body.client_id : null;
+    if (onlyClient && !await c.env.PLATFORM_DB.prepare(
+      "SELECT 1 AS ok FROM partner_clients WHERE id=? AND partner_space_id=? AND partner_tenant_id=? AND status='linked'")
+      .bind(onlyClient, spaceId, space.tenantId).first()) return c.json({ error_code: "partner_client_not_found" }, 404);
     // An extension id belongs to the first Space that submitted it, so nobody can publish "updates" to someone else's.
     const taken = await c.env.PLATFORM_DB.prepare(`SELECT 1 AS taken FROM partner_releases WHERE extension_id=?
       AND (publisher_tenant_id!=? OR publisher_space_id!=?) LIMIT 1`).bind(extensionId, space.tenantId, spaceId).first();
@@ -128,9 +135,10 @@ export function registerPartnerReleaseRoutes<T extends PartnerReleaseEnv>(app: H
       WHERE tenant_id=? AND space_id=? AND key_id=? AND publisher_id=? AND status='active'`)
       .bind(space.tenantId, spaceId, pkg.publisherKeyId, pkg.publisherId).first<{ public_key_b64url: string }>();
     if (!key) return c.json({ error_code: "partner_release_publisher_key_untrusted_or_revoked" }, 403);
-    const existing = await c.env.PLATFORM_DB.prepare("SELECT id, artifact_sha256, manifest_json, status FROM partner_releases WHERE extension_id=? AND version=?")
-      .bind(extensionId, version).first<{ id: string; artifact_sha256: string; manifest_json: string; status: string }>();
+    const existing = await c.env.PLATFORM_DB.prepare("SELECT id, artifact_sha256, manifest_json, status, only_client_link_id FROM partner_releases WHERE extension_id=? AND version=?")
+      .bind(extensionId, version).first<{ id: string; artifact_sha256: string; manifest_json: string; status: string; only_client_link_id: string | null }>();
     if (existing) return existing.artifact_sha256 === pkg.artifactSha256 && existing.manifest_json === pkg.manifestJson
+      && (existing.only_client_link_id ?? null) === onlyClient
       ? c.json({ id: existing.id, status: existing.status }) : c.json({ error_code: "partner_release_immutable_conflict" }, 409);
     const id = crypto.randomUUID();
     for (const path of pkg.artifactPaths)
@@ -138,10 +146,10 @@ export function registerPartnerReleaseRoutes<T extends PartnerReleaseEnv>(app: H
         return c.json({ error_code: "partner_release_artifact_conflict" }, 409);
     await c.env.PLATFORM_DB.prepare(`INSERT INTO partner_releases (id,publisher_tenant_id,publisher_space_id,extension_id,version,
         manifest_json,artifact_sha256,artifact_paths_json,publisher_id,publisher_key_id,public_key_b64url,publisher_signature,
-        publisher_payload_sha256,submitted_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        publisher_payload_sha256,submitted_by,only_client_link_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .bind(id, space.tenantId, spaceId, extensionId, version, pkg.manifestJson, pkg.artifactSha256, JSON.stringify(pkg.artifactPaths),
         pkg.publisherId, pkg.publisherKeyId, key.public_key_b64url, pkg.publisherSignature, pkg.publisherPayloadSha256,
-        callerId(c) || "space-admin").run();
+        callerId(c) || "space-admin", onlyClient).run();
     return c.json({ id, status: "submitted" }, 201);
   });
 
@@ -173,16 +181,24 @@ export function registerPartnerReleaseRoutes<T extends PartnerReleaseEnv>(app: H
     return changed.meta.changes ? c.json({ id: c.req.param("releaseId"), status }) : c.json({ error_code: "partner_release_state_conflict" }, 409);
   });
 
+  // A Space sees a partner's releases only after it accepted that partner, and a release made for one client
+  // is that client's alone.
+  const offered = `SELECT p.*, a.name AS partner FROM partner_releases p
+    JOIN spaces s ON s.id=p.publisher_space_id AND s.tenant_id=p.publisher_tenant_id AND s.status!='deleted'
+    JOIN partner_accounts a ON a.space_id=p.publisher_space_id AND a.tenant_id=p.publisher_tenant_id AND a.status='approved'
+    JOIN partner_clients l ON l.partner_space_id=p.publisher_space_id AND l.partner_tenant_id=p.publisher_tenant_id
+      AND l.client_space_id=? AND l.client_tenant_id=? AND l.status='linked'
+    WHERE p.status='listed' AND (p.only_client_link_id IS NULL OR p.only_client_link_id=l.id)`;
+
   app.get(catalog, async c => {
-    if (!await host.adminSpace(c, c.req.param("spaceId")!)) return c.json({ error_code: "space_admin_required" }, 403);
-    const rows = await c.env.PLATFORM_DB.prepare(`SELECT p.id, p.extension_id, p.version, p.manifest_json FROM partner_releases p
-      JOIN spaces s ON s.id=p.publisher_space_id AND s.tenant_id=p.publisher_tenant_id AND s.status!='deleted'
-      JOIN partner_accounts a ON a.space_id=p.publisher_space_id AND a.tenant_id=p.publisher_tenant_id AND a.status='approved'
-      WHERE p.status='listed' ORDER BY p.extension_id, p.created_at DESC LIMIT 100`)
-      .all<{ id: string; extension_id: string; version: string; manifest_json: string }>();
+    const spaceId = c.req.param("spaceId")!;
+    const space = await host.adminSpace(c, spaceId);
+    if (!space) return c.json({ error_code: "space_admin_required" }, 403);
+    const rows = await c.env.PLATFORM_DB.prepare(`${offered} ORDER BY p.extension_id, p.created_at DESC LIMIT 100`)
+      .bind(spaceId, space.tenantId).all<Row & { partner: string }>();
     return c.json({ releases: (rows.results ?? []).map(row => {
       const manifest = validateExtensionManifest(JSON.parse(row.manifest_json));
-      return { id: row.id, extension_id: row.extension_id, version: row.version,
+      return { id: row.id, partner: row.partner, extension_id: row.extension_id, version: row.version,
         permissions: [...manifest.declaredPermissions].sort(), capabilities: [...manifest.capabilityRequirements].sort() };
     }) });
   });
@@ -191,10 +207,8 @@ export function registerPartnerReleaseRoutes<T extends PartnerReleaseEnv>(app: H
     const spaceId = c.req.param("spaceId")!;
     const space = await host.adminSpace(c, spaceId);
     if (!space) return c.json({ error_code: "space_admin_required" }, 403);
-    const row = await c.env.PLATFORM_DB.prepare(`SELECT p.* FROM partner_releases p
-      JOIN spaces s ON s.id=p.publisher_space_id AND s.tenant_id=p.publisher_tenant_id AND s.status!='deleted'
-      JOIN partner_accounts a ON a.space_id=p.publisher_space_id AND a.tenant_id=p.publisher_tenant_id AND a.status='approved'
-      WHERE p.id=? AND p.status='listed'`).bind(c.req.param("releaseId")).first<Row>();
+    const row = await c.env.PLATFORM_DB.prepare(`${offered} AND p.id=?`)
+      .bind(spaceId, space.tenantId, c.req.param("releaseId")).first<Row>();
     if (!row) return c.json({ error_code: "not_found" }, 404);
     if (!c.env.SCRIPTS_R2) return c.json({ error_code: "partner_release_storage_unavailable" }, 503);
 

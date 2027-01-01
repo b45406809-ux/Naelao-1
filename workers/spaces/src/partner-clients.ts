@@ -24,8 +24,8 @@ export async function clientHealth(db: D1Database, tenantId: string, spaceId: st
   const active = await db.prepare("SELECT 1 AS ok FROM spaces WHERE id=? AND tenant_id=? AND status='active'").bind(spaceId, tenantId).first();
   if (!active) return { state: "stopped", last_good_run: null, problems: [] };
   const since = Math.max(linkedAt, now - DAY);
-  const good = await db.prepare("SELECT MAX(fired_at) AS at FROM scheduled_job_runs WHERE space_id=? AND tenant_id=? AND ok=1 AND skipped_busy=0")
-    .bind(spaceId, tenantId).first<{ at: number | null }>();
+  const good = await db.prepare("SELECT MAX(fired_at) AS at FROM scheduled_job_runs WHERE space_id=? AND tenant_id=? AND ok=1 AND skipped_busy=0 AND fired_at>=?")
+    .bind(spaceId, tenantId, linkedAt).first<{ at: number | null }>();
   const failed = await db.prepare(`SELECT job_id, MAX(fired_at) AS at FROM scheduled_job_runs
     WHERE space_id=? AND tenant_id=? AND ok=0 AND skipped_busy=0 AND fired_at>=? GROUP BY job_id LIMIT 100`)
     .bind(spaceId, tenantId, since).all<{ job_id: string; at: number }>();
@@ -99,7 +99,8 @@ export async function runPartnerClientAlerts(db: D1Database, now: number,
         const delivered = await deliver({ tenantId: link.partner_tenant_id, spaceId: link.partner_space_id }, {
           title: `${link.label}: ${ALERT_TITLE[problem.kind]}`,
           body: `${new Date(problem.at).toISOString().slice(0, 16).replace("T", " ")} UTC. Open Clients to see all of them.`,
-          related_id: `partner-client:${link.id}:${problem.key}`,
+          // The key holds the client's job id, which the partner has no use for.
+          related_id: `partner-client:${link.id}:${(await sha256(problem.key)).slice(0, 24)}`,
         }).catch(() => false);
         // The client is told about the limit on their own Space too (33.4a).
         if (delivered && problem === limit) await deliver({ tenantId: link.client_tenant_id, spaceId: link.client_space_id }, {

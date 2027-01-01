@@ -61,7 +61,11 @@ export function registerPartnerAccountRoutes<T extends Env>(app: Hono<{ Bindings
     if (!space) return c.json({ error_code: "space_admin_required" }, 403);
     const left = await c.env.PLATFORM_DB.prepare(`UPDATE partner_accounts SET status='left'
       WHERE space_id=? AND tenant_id=? AND status IN ('applied','approved')`).bind(spaceId, space.tenantId).run();
-    return left.meta.changes ? c.json({ status: "left" }) : c.json({ error_code: "partner_account_state_conflict" }, 409);
+    if (!left.meta.changes) return c.json({ error_code: "partner_account_state_conflict" }, 409);
+    // Clients accepted this partner as it was then; coming back later needs their yes again.
+    await c.env.PLATFORM_DB.prepare("UPDATE partner_clients SET status='ended' WHERE partner_space_id=? AND partner_tenant_id=?")
+      .bind(spaceId, space.tenantId).run();
+    return c.json({ status: "left" });
   });
 
   app.get("/platform/partners", async c => {

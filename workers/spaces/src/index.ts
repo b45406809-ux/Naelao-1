@@ -11384,12 +11384,14 @@ async function deliverPartnerAlert(env: Env, partner: { tenantId: string; spaceI
   if (!posted.ok) return false;
   // The inbox notice is the record; a failed email is logged and not repeated, so it cannot post twice.
   try {
-    const owner = await env.PLATFORM_DB.prepare(`SELECT u.email FROM partner_accounts a JOIN users u ON u.id=a.applied_by
-      WHERE a.space_id=? AND a.tenant_id=?`).bind(spaceId, tenantId).first<{ email: string }>();
-    if (owner?.email && env.NOTIFICATIONS_WORKER) {
+    // Whoever applied may have left since: then the email goes nowhere and the Space's own sweep reaches the owner.
+    const applicant = await env.PLATFORM_DB.prepare(`SELECT a.applied_by AS id, u.email FROM partner_accounts a JOIN users u ON u.id=a.applied_by
+      WHERE a.space_id=? AND a.tenant_id=?`).bind(spaceId, tenantId).first<{ id: string; email: string }>();
+    const role = applicant ? await resolveEndUserSpaceRole(env.PLATFORM_DB, spaceId, applicant.id, tenantId) : null;
+    if (applicant?.email && (role === "owner" || role === "admin") && env.NOTIFICATIONS_WORKER) {
       const sent = await traced(env.NOTIFICATIONS_WORKER).fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
-        body: JSON.stringify({ channel: "email", space_id: spaceId, to: owner.email, subject: alert.title, body: alert.body,
+        body: JSON.stringify({ channel: "email", space_id: spaceId, to: applicant.email, subject: alert.title, body: alert.body,
           notification_id: alert.related_id }),
       }), env.PLATFORM_SECRET));
       if (!sent.ok) console.warn("[partner-alerts] email_refused", sent.status);

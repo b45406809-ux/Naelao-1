@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS partner_releases (
   publisher_signature TEXT NOT NULL,
   publisher_payload_sha256 TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'submitted' CHECK(status IN ('submitted','listed','rejected','revoked')),
+  -- Set when the release is for one client only.
+  only_client_link_id TEXT,
   submitted_by TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   reviewed_by TEXT,
