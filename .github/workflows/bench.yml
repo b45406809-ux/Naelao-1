@@ -116,6 +116,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/data"
           curl -sSfL -o "$RUNNER_TEMP/data/locomo10.json" https://raw.githubusercontent.com/snap-research/locomo/main/data/locomo10.json
           node scripts/bench/memory-facts.mjs "$RUNNER_TEMP/data/locomo10.json" "$RUNNER_TEMP/out/facts.json"
+      - name: Worker tool choice with less prompt
+        if: contains(env.JOBS, 'worker')
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          node scripts/bench/worker-prompt.mjs "$RUNNER_TEMP/out/worker.json"
       - name: Key usage after
         if: always()
         env:
