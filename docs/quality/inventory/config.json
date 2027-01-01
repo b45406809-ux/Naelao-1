@@ -439,7 +439,7 @@
     {"worker":"spaces","scope":"production","kind":"var","name":"UNIFIED_WORKSPACE_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"production","kind":"var","name":"WORKSPACE_DUAL_READ_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"production","kind":"var","name":"WORKSPACE_VERSIONS_ENABLED","class":"public","flag":true,"value":"false"},
-    {"worker":"spaces","scope":"staging","kind":"var","name":"CHAT_MEANING_SEARCH","class":"public","flag":true,"value":"false"},
+    {"worker":"spaces","scope":"staging","kind":"var","name":"CHAT_MEANING_SEARCH","class":"public","flag":true,"value":"true"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"GOOGLE_OAUTH_REDIRECT_URI","class":"url","value":"https://naelao-shell-staging.pages.dev/auth/google/callback"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"GROUP_CONVERSION_ENABLED","class":"public","flag":true,"value":"true"},
