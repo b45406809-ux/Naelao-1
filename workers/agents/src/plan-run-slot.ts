@@ -15,9 +15,14 @@ const RENEW_MS = 10_000;
 
 export interface SlotTiming { waitMs?: number; pollMs?: number; renewMs?: number }
 
-export async function withPlanRunSlot(env: AgentsEnv, tenantId: string, spaceId: string, run: () => Promise<Response>, timing: SlotTiming = {}, what: "runs" | "workflows" = "runs"): Promise<Response> {
+/**
+ * Takes one of the account's places. null means no limit applies; `refused` is the plan's message when every
+ * place stayed taken, or the plan has none; `release` gives the place back.
+ */
+export async function holdPlanSlot(env: AgentsEnv, tenantId: string, spaceId: string, what: "runs" | "workflows" | "calls", timing: SlotTiming = {}): Promise<{ refused: string } | { release(): Promise<void> } | null> {
   const plan = env.CONCURRENCY_DO ? await planLimitCheck(env.BILLING_WORKER, env.PLATFORM_SECRET, tenantId, spaceId, what) : null;
-  if (!plan) return run();
+  if (!plan) return null;
+  if (plan.limit < 1) return { refused: plan.message };
   const resource = `plan-${what}:${tenantId}:${plan.account}`.replace(/[^A-Za-z0-9._:/-]/g, "_").slice(0, 256);
   const holder = crypto.randomUUID();
   const stub = env.CONCURRENCY_DO!.get(env.CONCURRENCY_DO!.idFromName(resource));
@@ -30,22 +35,31 @@ export async function withPlanRunSlot(env: AgentsEnv, tenantId: string, spaceId:
   let token: number | undefined;
   for (;;) {
     let state: Awaited<ReturnType<typeof ask>>;
-    try { state = await ask("request", { capacity: Math.max(1, Math.min(plan.limit, 25)), reclaim_expired: true }); }
+    try { state = await ask("request", { capacity: Math.min(plan.limit, 25), reclaim_expired: true }); }
     catch { state = null; }
     // The queue being unreachable must not stop anyone's chat.
-    if (!state) return run();
+    if (!state) return null;
     if (state.acquired && typeof state.token === "number") { token = state.token; break; }
     if (state.queue_full || Date.now() >= deadline) {
       await ask("cancel").catch(() => undefined);
-      return Response.json({ error_code: "plan_limit_reached", message: `${plan.message} Try again when one finishes.` }, { status: 429 });
+      return { refused: plan.message };
     }
     await new Promise((resolve) => setTimeout(resolve, timing.pollMs ?? POLL_MS));
   }
   const renewal = setInterval(() => { void ask("renew", { token }).catch(() => undefined); }, timing.renewMs ?? RENEW_MS);
+  return { release: async () => {
+    clearInterval(renewal);
+    await ask("release", { token }).catch(() => undefined);
+  } };
+}
+
+export async function withPlanRunSlot(env: AgentsEnv, tenantId: string, spaceId: string, run: () => Promise<Response>, timing: SlotTiming = {}, what: "runs" | "workflows" = "runs"): Promise<Response> {
+  const slot = await holdPlanSlot(env, tenantId, spaceId, what, timing);
+  if (!slot) return run();
+  if ("refused" in slot) return Response.json({ error_code: "plan_limit_reached", message: `${slot.refused} Try again when one finishes.` }, { status: 429 });
   try {
     return await run();
   } finally {
-    clearInterval(renewal);
-    await ask("release", { token }).catch(() => undefined);
+    await slot.release();
   }
 }

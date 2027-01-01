@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@naelao/http", async (original) => ({ ...await original<typeof import("@naelao/http")>(),
   planLimitCheck: vi.fn(async (billing: unknown) => billing ? { allowed: true, limit: 1, message: "Your plan allows 1 run at once.", account: "sam" } : null) }));
-const { withPlanRunSlot } = await import("./plan-run-slot.js");
+const { holdPlanSlot, withPlanRunSlot } = await import("./plan-run-slot.js");
 
 /** One slot, as ConcurrencyDO's queue answers. */
 function queue() {
@@ -51,5 +51,18 @@ describe("runs at once by plan", () => {
     const { env, actions } = queue();
     await withPlanRunSlot({ ...(env as object), BILLING_WORKER: undefined } as never, "org", "space", ok);
     expect(actions).toEqual([]);
+  });
+});
+
+describe("voice calls at once by plan", () => {
+  it("is busy for a second call and free again once the first ends", async () => {
+    const { env } = queue();
+    const first = await holdPlanSlot(env, "org", "space", "calls", { waitMs: 0 });
+    expect(first && "release" in first).toBe(true);
+    expect(await holdPlanSlot(env, "org", "space", "calls", { waitMs: 0 })).toEqual({ refused: "Your plan allows 1 run at once." });
+    if (first && "release" in first) await first.release();
+    const third = await holdPlanSlot(env, "org", "space", "calls", { waitMs: 0 });
+    expect(third && "release" in third).toBe(true);
+    if (third && "release" in third) await third.release();
   });
 });

@@ -1,4 +1,5 @@
 import { withPlanRunSlot } from "./plan-run-slot.js";
+import { planLimitCheck } from "@naelao/http";
 import { errorLabel, storageAllowsUpload, STORAGE_FULL_MESSAGE } from "@naelao/http";
 import { isNaelaoAddress, receiveAssistantEmail } from "./communications/inbound.js";
 import { registerSessionMemoryRoutes } from "./session-memory.js";
@@ -2242,6 +2243,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/voice-ticket", async (c) => {
   await (await import("./communications/conversations.js")).assistantConversation(c.env,{tenantId,spaceId,userId,role:callerRole,...body.project_id?{projectId:body.project_id}:{}},sessionId);
   const voiceIdentity = new TextEncoder().encode(JSON.stringify([tenantId,spaceId,userId,sessionId,body.project_id??null]));
   const agentName = "voice-"+Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",voiceIdentity)),b=>b.toString(16).padStart(2,"0")).join("");
+  const plan = await planLimitCheck(c.env.BILLING_WORKER, c.env.PLATFORM_SECRET, tenantId, spaceId, "calls");
+  if (plan && plan.limit < 1) return c.json({ error_code: "plan_limit_reached", message: plan.message }, 402);
   const expiresAt = Math.floor(Date.now() / 1000) + 180;
   const ticket = await mintOwnerVoiceTicket({
     tenantId, spaceId, sessionId, userId, role, callerRole, agentName, expiresAt, nonce: crypto.randomUUID(),

@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { holdPlanSlot } from "../../plan-run-slot.js";
 import { errorLabel, mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
 import type { AssistantVoiceSettings } from "@naelao/agent-sdk";
@@ -54,6 +55,9 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
     return new Response(null, { status: 101, webSocket: browser });
   }
 
+  /** Gives back this call's place in the account's calls at once. */
+  private releaseLine?: () => Promise<void>;
+
   private async attach(ticket: OwnerVoiceTicket, server: WebSocket): Promise<void> {
     server.addEventListener("close", () => this.dropped(server));
     server.addEventListener("error", () => this.dropped(server));
@@ -80,6 +84,10 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
     if (!preferences) throw new Error("voice_disabled_or_unavailable");
     // No speech-to-speech model is known to handle Shona: the app falls back to speech to text.
     if (/^sn(-|$)/i.test(preferences.language)) throw new Error("voice_language_unsupported");
+    // D10.M11.9: the plan's calls at once. A busy line is said at once, never queued.
+    const slot = await holdPlanSlot(this.env, ticket.tenantId, ticket.spaceId, "calls", { waitMs: 0 });
+    if (slot && "refused" in slot) throw new Error("voice_line_busy");
+    if (slot) this.releaseLine = slot.release;
     const callId = ticket.nonce;
     const admission = createVoiceAudioAdmission({
       tenantId: ticket.tenantId, spaceId: ticket.spaceId, callId, secret: this.env.PLATFORM_SECRET, billingWorker: this.env.BILLING_WORKER,
@@ -224,6 +232,9 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
     this.active = null;
     if (this.timer !== undefined) clearInterval(this.timer);
     this.timer = undefined;
+    const release = this.releaseLine;
+    delete this.releaseLine;
+    await release?.();
     if (!active) return;
     try { active.upstream?.close(1000, "voice_call_ended"); } catch { /* gone */ }
     try { active.browser?.close(1000, reason.slice(0, 100)); } catch { /* gone */ }
