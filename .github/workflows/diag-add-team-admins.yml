@@ -8,17 +8,38 @@ on:
 permissions:
   contents: read
 jobs:
+  # Two jobs so the public certificate can be read from a finished job's log while the next one waits.
+  # The private key passes between them in this repository's Actions cache.
+  key:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Make a throwaway key
+        run: |
+          openssl req -x509 -newkey rsa:3072 -nodes -keyout key.pem -out cert.pem -days 1 -subj /CN=once 2>/dev/null
+          echo "CERT $(base64 -w0 cert.pem)"
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            key.pem
+            cert.pem
+          key: once-${{ github.run_id }}
   add:
+    needs: key
     runs-on: ubuntu-latest
     environment: staging
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Make a throwaway key
-        run: openssl req -x509 -newkey rsa:3072 -nodes -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" -days 1 -subj /CN=once 2>/dev/null
-      # The certificate is public; an annotation can be read while the job waits.
-      - name: Publish the certificate
-        run: echo "::notice title=once-cert::$(base64 -w0 "$RUNNER_TEMP/cert.pem")"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            key.pem
+            cert.pem
+          key: once-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - name: Move the key out of the checkout
+        run: mv key.pem cert.pem "$RUNNER_TEMP/"
       - name: Wait for the encrypted addresses, then add them
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
