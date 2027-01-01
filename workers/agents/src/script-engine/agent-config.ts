@@ -243,11 +243,14 @@ export async function writeAgentConfig(
  * the existing order and appending only what's missing so a caller can skip a needless write when
  * nothing changed.
  */
-/** Script groups that go with one an agent already has, added to agents provisioned before they existed. The
- *  partner tools go with project setup: without them the Partner desk bot could add a client's Project and then
- *  found no `partner.invite` ("Unknown script or operation", seen on staging). */
-export function companionPrebuilts(scripts: ScriptsConfig): string[] {
-  return scripts.prebuilt.includes("workspace-admin") ? ["partner"] : [];
+/** The partner tools (Part 33), for one run: only a bot whose saved instructions name one of them (the Partner desk
+ *  template's bots), in a Space that is an approved partner right now. Nothing is saved, so a suspended partner's
+ *  bots lose them, and no other bot carries them. Spaces still checks the person and the partner on every call. */
+export async function withPartnerTools(config: AgentConfig, db: D1Database | undefined, spaceId: string, tenantId: string): Promise<AgentConfig> {
+  if (!db || !tenantId || !/\bpartner\.(clients|invite|set_limit|remove)\b/.test(config.systemPrompt) || config.scripts.prebuilt.includes("partner")) return config;
+  const approved = await db.prepare("SELECT 1 AS ok FROM partner_accounts WHERE space_id=? AND tenant_id=? AND status='approved'")
+    .bind(spaceId, tenantId).first().catch(() => null);
+  return approved ? { ...config, scripts: { ...config.scripts, prebuilt: [...config.scripts.prebuilt, "partner"] } } : config;
 }
 
 export function mergeMissingPrebuilt(

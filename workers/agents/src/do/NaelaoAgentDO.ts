@@ -210,7 +210,7 @@ import {
   loadAgentConfig,
   writeAgentConfig,
   mergeMissingPrebuilt,
-  companionPrebuilts,
+  withPartnerTools,
   DEFAULT_NAELAO_AGENT,
   LAUNCHPAD_ASSISTANT_PROFILE,
   PREBUILT_SCRIPTS,
@@ -8218,6 +8218,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * applies in memory.
    */
   private async loadAgentConfigHealed(bucket: R2Bucket, spaceId: string, agentId: string, lock?: { gateway: NonNullable<ScriptEngineEnv["lockGateway"]>; holderId: string }, tenantId = ""): Promise<AgentConfig | null> {
+    const config = await this.healAgentConfig(bucket, spaceId, agentId, lock, tenantId);
+    return config && withPartnerTools(config, this.env.PLATFORM_DB, spaceId, tenantId);
+  }
+
+  private async healAgentConfig(bucket: R2Bucket, spaceId: string, agentId: string, lock?: { gateway: NonNullable<ScriptEngineEnv["lockGateway"]>; holderId: string }, tenantId = ""): Promise<AgentConfig | null> {
     let config = await loadAgentConfig(bucket, spaceId, agentId);
     const repaired = agentId === "naelao-agent" ? null : await this.repairTemplateBotConfig(config, spaceId, agentId, tenantId);
     if (repaired) {
@@ -8238,7 +8243,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const wanted = agentId === "naelao-agent"
       ? [...new Set([...DEFAULT_NAELAO_AGENT.config.scripts.prebuilt, ...LAUNCHPAD_ASSISTANT_PROFILE.config.scripts.prebuilt, ...UNIVERSAL_AGENT_BASELINE_PREBUILTS])]
       : [...UNIVERSAL_AGENT_BASELINE_PREBUILTS];
-    const { merged, changed } = mergeMissingPrebuilt(config.scripts, [...wanted, ...companionPrebuilts(config.scripts)]);
+    const { merged, changed } = mergeMissingPrebuilt(config.scripts, wanted);
     if (!changed) return config;
     const healed: AgentConfig = { ...config, scripts: merged };
     // Complete this additive migration before a durable workflow snapshots its authorization
