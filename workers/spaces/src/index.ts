@@ -2182,7 +2182,7 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
     newlyInstalledDependencies.push({ extensionId, instanceId: installed.installationId });
   }
   const response = await traced(c.env.SPACE_DO.get(targetId)).fetch(await signInternalRequest(new Request("http://space-do/blueprints/instantiate", {
-    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
+    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-user-id": identity.userId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) }, body: JSON.stringify({ blueprint, target_space_id: spaceId, activation_key: blueprint.id, listing_id: listingId, setup_values: setupValues,
         ...(hasExtensionRequirements ? { extension_requirements_review: { reviewed_by: identity.userId, reviewed_at: new Date().toISOString(),
           project_knowledge_selections: projectKnowledgeSelections } } : {}) }),
@@ -2398,7 +2398,10 @@ async function installFirstPartySpaceExtension(env: Env, tenantId: string, space
   if (existing && existing.status !== "active") return { ok: false, error: "extension_installation_paused" };
   const installed = await traced(spaceStub).fetch(new Request("http://space-do/extensions", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ manifest, installedBy, tenantId, spaceId, scope: "SPACE_SHARED", approvedSharedFilesystem, gatekeeperCapabilities: manifest.capabilityRequirements }) }));
-  if (!installed.ok) return { ok: false, error: "extension_installation_rejected" };
+  if (!installed.ok) {
+    console.error("first_party_extension_install_rejected", extensionId, installed.status, (await installed.text().catch(() => "")).slice(0, 300));
+    return { ok: false, error: "extension_installation_rejected" };
+  }
   const result = await installed.json<{ installationId?: string }>().catch(() => ({} as { installationId?: string }));
   if (!result.installationId) return { ok: false, error: "extension_installation_id_missing" };
   const html = DOGFOOD_EXTENSION_CANVASES[extensionId];

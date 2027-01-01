@@ -46,11 +46,16 @@ export async function memberSpaces(db: D1Database, tenantId: string, productId: 
 
 export async function callStore<E extends DataExportEnv, T>(env: E, deps: DataExportDeps<E>, who: { tenantId: string; spaceId: string; userId: string; scope: "user" | "space" },
   action: string, extra: Record<string, unknown> = {}): Promise<T> {
+  // Looked up for every personal call, so that it can never be a stale or caller-supplied answer.
+  const alone = who.scope === "user" && Boolean(await env.PLATFORM_DB.prepare(
+    `SELECT 1 AS alone FROM space_members m WHERE m.space_id = ? AND m.tenant_id = ? AND m.end_user_id = ? AND m.role = 'owner'
+       AND NOT EXISTS (SELECT 1 FROM space_members o WHERE o.space_id = m.space_id AND o.tenant_id = m.tenant_id AND o.end_user_id IS NOT m.end_user_id)`,
+  ).bind(who.spaceId, who.tenantId, who.userId).first());
   const stub = await deps.spaceStub(env, who.spaceId, who.tenantId);
   const response = await traced(stub).fetch(await signInternalRequest(new Request(`http://space-do/data-export/${action}`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": who.tenantId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, who.tenantId) },
-    body: JSON.stringify({ tenant_id: who.tenantId, space_id: who.spaceId, user_id: who.userId, scope: who.scope, ...extra }),
+    body: JSON.stringify({ tenant_id: who.tenantId, space_id: who.spaceId, user_id: who.userId, scope: who.scope, alone, ...extra }),
   }), env.PLATFORM_SECRET));
   if (!response.ok) throw new Error(`data_export_store_${action}_${response.status}`);
   return response.json() as Promise<T>;
