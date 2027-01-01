@@ -2,6 +2,7 @@ import { errorLabel, planLimitCheck } from "@naelao/http";
 import { checkExtensionAppChoices, saveExtensionAppBindings } from "./extension-apps.js";
 import { registerExtensionFormRoutes, removePublicForms } from "./routes/extension-forms.js";
 import { eraseSpaceSites, registerExtensionSiteRoutes, removeMemberSite } from "./routes/extension-sites.js";
+import { registerExtensionSharingRoutes } from "./routes/extension-sharing.js";
 import { attachBlueprintSeedFacts, blueprintSeedFacts, attachBlueprintWorkflows, validateBlueprintRequiredApps } from "@naelao/agent-sdk";
 import { isValidRunId, STAGING_SEED_HEADER, stagingSeedAllowed } from "@naelao/auth";
 import { cleanupStagingProductPersonas, seedStagingProductPersonas, stagingTenantId } from "./staging-seed-product.js";
@@ -584,6 +585,7 @@ registerExtensionDraftRoutes(app, (c, spaceId, projectId) => requireManageableAu
 registerExtensionGadgetRoutes(app);
 registerExtensionFormRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
 registerExtensionSiteRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
+registerExtensionSharingRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
 registerExtensionObjectResourceRoutes(app);
 registerProductUserMicroAppRoutes(app);
 registerDynamicPageRoutes(app);

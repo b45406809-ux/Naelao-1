@@ -14,6 +14,7 @@ import { Versions } from "../reach/channels/Addons";
 import { AddonAccess } from "./AddonAccess";
 import { PublicForms } from "./PublicForms";
 import { MemberSite } from "./MemberSite";
+import { Sharing } from "./Sharing";
 import { runtimeChoices, setupWords, type RuntimeChoice } from "./addon-access";
 import { whenWords } from "./jobs";
 import { botApps, niceName, readStorage } from "./addons";
@@ -71,6 +72,7 @@ function List({ spaceId, session, botId }: Where) {
         </>}
         {data.manage && full?.manifest.capabilityRequirements?.includes("extension.public.form") && <PublicForms spaceId={spaceId} session={session} botId={botId} installId={id} />}
         {data.manage && full?.manifest.capabilityRequirements?.includes("extension.member.site") && <MemberSite spaceId={spaceId} session={session} botId={botId} installId={id} />}
+        {data.manage && sharesData(full) && <Sharing spaceId={spaceId} session={session} botId={botId} installId={id} name={name} />}
         {data.manage && hasReviewableProjectExtensionResources(wants) && <AddonAccess spaceId={spaceId} session={session} botId={botId} installId={id} name={name} requirements={wants} />}
         <Suggesters spaceId={spaceId} session={session} botId={botId} installId={id} />
         {apps.map((app) => <Room key={app.appId} spaceId={spaceId} session={session} botId={botId} installId={id} {...app} />)}
@@ -79,6 +81,10 @@ function List({ spaceId, session, botId }: Where) {
     {data.manage && <More title={st("content.bot.ownComputer")}><Computers spaceId={spaceId} session={session} botId={botId} installed={data.rest} onAdded={reload} /></More>}
   </>;
 }
+
+/** Whether an add-on reads another's tables or puts pages on its members' site, so it has something to switch off. */
+const sharesData = (item: ContainerInstallation | undefined) => item?.instance.status === "active" && (item.manifest.capabilityRequirements?.includes("extension.member.pages")
+  || item.manifest.bundle?.primitives?.some((part) => "gadgetReads" in part && (part.gadgetReads as Array<{ from?: string }> | undefined)?.some((grant) => grant.from)));
 
 /** Add-ons a bot wrote that wait for a person: what each will be able to do, then one tap to add it. */
 function Drafts({ spaceId, session, botId, onAdded, installed }: Where & { onAdded: () => Promise<void>; installed: string[] }) {

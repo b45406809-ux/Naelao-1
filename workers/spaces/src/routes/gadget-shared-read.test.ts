@@ -16,7 +16,9 @@ function world() {
     }
     return value;
   };
+  const off = new Set<string>();
   const env: any = {
+    SCRIPTS_R2: { get: async (key: string) => off.has(key) ? {} : null },
     PLATFORM_SECRET: "test-secret", EXTENSION_SCREEN_WRITES_ENABLED: "true",
     PLATFORM_DB: { prepare: () => ({ bind: () => ({ first: async () => ({ 1: 1 }) }) }) },
     SPACE_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => {
@@ -43,7 +45,7 @@ function world() {
     "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, "tenant-a") });
   const read = async (table = "products") => app.request(`${path}?operation=list&table=${table}`, { headers: await headers() }, env);
   const write = async () => app.request(path, { method: "POST", headers: await headers(), body: JSON.stringify({ operation: "delete", table: "products", id: "c1" }) }, env);
-  return { state, calls, read, write };
+  return { state, calls, read, write, off };
 }
 
 describe("a screen reading another add-on's shared table", () => {
@@ -68,6 +70,17 @@ describe("a screen reading another add-on's shared table", () => {
     w.state.reads = ["products"]; w.state.shared = [];
     expect((await w.read()).status).toBe(409);
     expect(w.calls).toEqual([]);
+  });
+
+  it("stops while the owner has sharing switched off", async () => {
+    const w = world(), key = "public-sites-data/tenant-a/space-a/install-courses/sharing-off/ext_store";
+    w.off.add(key);
+    const refused = await w.read();
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ error_code: "extension_sharing_disabled" });
+    expect(w.calls).toEqual([]);
+    w.off.delete(key);
+    expect((await w.read()).status).toBe(200);
   });
 
   it("stops when the source is removed, and never reaches into another project", async () => {

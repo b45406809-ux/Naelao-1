@@ -13037,6 +13037,8 @@ them. They are signed at that moment like any bot-written draft (`pub_self`) and
 - `shared: ["table"]` lets another add-on's screens read that table once the owner adds that add-on; the reader asks with
   `gadgetReads: [{ gadgetId, tables, from: "<extension id>" }]`. Reading only, same Project only, shown to the owner
   before adding. A screen whose source is missing or does not share the table is refused (409).
+- The owner can switch sharing off between two add-ons without removing either: the reader's screens stop reading
+  (409) and its pages leave the other's members' site, and switching it on brings both back. Rows are kept.
 
 The host:
 
@@ -13072,7 +13074,9 @@ The Whop adapter uses one subaccount per Space. From Whop's documentation, **not
 
 A staging deploy step tries the sandbox and prints what Whop answers; remove it once the answers are written here.
 Before real payments: those answers, the webhook registered with subaccount events on, the event shapes confirmed
-against real deliveries, Naelao's fee chosen by the owner, and a real domain.
+against real deliveries, and a real domain.
+
+Naelao takes **no fee** on a seller's sales (owner, 2027-01-01). The payment company's own fees are the seller's.
 
 ### 35.5 Accept
 

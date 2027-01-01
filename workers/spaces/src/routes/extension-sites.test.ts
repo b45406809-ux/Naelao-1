@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { mintInternalToken } from "@naelao/http";
 import { COURSE_BUSINESS_EXTENSIONS, checkProjectInstallArtifacts, checkProjectInstallRules, describeExtensionAccess, validateProjectInstallManifest } from "@naelao/agent-sdk";
+import { registerExtensionSharingRoutes } from "./extension-sharing.js";
 import { eraseSpaceSites, registerExtensionSiteRoutes, removeMemberSite } from "./extension-sites.js";
 
 vi.mock("../space-auth.js", () => ({ requireSpaceMembership: () => async (_c: unknown, next: () => Promise<void>) => next() }));
@@ -55,6 +56,7 @@ function world(options: { checkout?: string; plan?: string } = {}) {
     } }) },
   };
   const app = new Hono(); registerExtensionSiteRoutes(app as never, async () => null);
+  registerExtensionSharingRoutes(app as never, async () => null);
   const owner = async (path = "", method = "GET", body?: unknown) => app.request(`/spaces/space-a/projects/project-a/extensions/install-a/site${path}`, {
     method, ...(body ? { body: JSON.stringify(body) } : {}),
     headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, "tenant-a") } }, env);
@@ -105,6 +107,27 @@ describe("members' sites", () => {
     w.state.added.push("ext_members_chat");
     expect(await (await w.visit(key, "/learn", cookie)).text()).toContain("/chat/c1");
     expect((await w.visit(key, "/chat/c1", cookie)).status).toBe(200);
+  });
+
+  it("lets the owner switch one add-on's sharing off and on, removing neither", async () => {
+    const w = world();
+    const { key } = await w.publish();
+    const { cookie } = await w.join(key, "ann@example.com");
+    const sharing = async (installation: string, method = "GET", body?: unknown) => w.app.request(`/spaces/space-a/projects/project-a/extensions/${installation}/sharing`, {
+      method, ...(body ? { body: JSON.stringify(body) } : {}),
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": await mintInternalToken(w.env.PLATFORM_SECRET, "tenant-a") } }, w.env);
+    expect(await (await sharing("install-b")).json()).toEqual({ sources: [{ source: "ext_store", on: true }] });
+    expect(await (await sharing("install-a")).json()).toEqual({ sources: [] });
+    expect((await sharing("install-b", "PUT", { source: "ext_members_chat", on: false })).status).toBe(404);
+    expect((await sharing("install-b", "PUT", { source: "ext_store", on: false })).status).toBe(200);
+    const off = await (await w.visit(key, "/learn", cookie)).text();
+    expect(off).not.toContain("lessons done");
+    expect(off).toContain("/chat/c1");
+    expect((await w.visit(key, "/lesson/1", cookie)).status).toBe(404);
+    expect(await (await sharing("install-b")).json()).toEqual({ sources: [{ source: "ext_store", on: false }] });
+    expect(JSON.stringify(w.audit)).toContain("sharing_off");
+    await sharing("install-b", "PUT", { source: "ext_store", on: true });
+    expect((await w.visit(key, "/lesson/1", cookie)).status).toBe(200);
   });
 
   it("publishes only the prices the owner was shown, within the plan", async () => {

@@ -6,7 +6,7 @@ import { upgradeInternalRequest } from "@naelao/http";
 import { traced } from "@naelao/tracing";
 import type { Env } from "./index.js";
 
-export interface ProjectExtension { installationId: string; extensionId: string; instanceKey: string; capabilities: string[]; gadgets: GadgetContract[] }
+export interface ProjectExtension { installationId: string; extensionId: string; instanceKey: string; capabilities: string[]; gadgets: GadgetContract[]; reads: string[] }
 
 export async function projectExtensions(env: Env, tenantId: string, spaceId: string, projectId: string): Promise<ProjectExtension[]> {
   const stub = env.SPACE_DO.get(env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, env.PLATFORM_SECRET)));
@@ -20,7 +20,7 @@ export async function projectExtensions(env: Env, tenantId: string, spaceId: str
   // Checked at the same time, kept in the order they were listed.
   const found = await Promise.all(rows.map(async (row): Promise<ProjectExtension | null> => {
     const value = await ask<{ instance?: { instance_key?: string | null };
-      manifest?: { id?: string; capabilityRequirements?: string[]; bundle?: { primitives?: Array<{ kind: string }> } };
+      manifest?: { id?: string; capabilityRequirements?: string[]; bundle?: { primitives?: Array<{ kind: string; gadgetReads?: Array<{ from?: string }> }> } };
       release?: { signatureValid?: boolean; dependenciesResolved?: boolean; publisher?: { keyId?: string; revoked?: boolean } } | null }>(
       "workflow-installation", { instance_id: row.instance_id, tenant_id: tenantId, space_id: spaceId });
     if (!value?.manifest?.id || value.release?.signatureValid !== true || value.release.dependenciesResolved !== true || value.release.publisher?.revoked) return null;
@@ -28,7 +28,8 @@ export async function projectExtensions(env: Env, tenantId: string, spaceId: str
       WHERE tenant_id=? AND space_id=? AND key_id=? AND status='active'`).bind(tenantId, spaceId, value.release.publisher.keyId).first()) return null;
     return { installationId: row.instance_id, extensionId: value.manifest.id, instanceKey: value.instance?.instance_key || "default",
       capabilities: value.manifest.capabilityRequirements ?? [],
-      gadgets: (value.manifest.bundle?.primitives ?? []).filter(part => part.kind === "gadget") as GadgetContract[] };
+      gadgets: (value.manifest.bundle?.primitives ?? []).filter(part => part.kind === "gadget") as GadgetContract[],
+      reads: [...new Set((value.manifest.bundle?.primitives ?? []).flatMap(part => (part.gadgetReads ?? []).flatMap(grant => grant.from ? [grant.from] : [])))] };
   }));
   return found.filter(item => item !== null);
 }

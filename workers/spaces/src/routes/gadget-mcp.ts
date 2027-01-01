@@ -5,6 +5,7 @@ import { resolveEndUserSpaceRole } from "../space-auth.js";
 import { getDOName } from "@naelao/crypto";
 import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, requireInternalHmac, resignForwardedRequest, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { traced } from "@naelao/tracing";
+import { sharingIsOff } from "./extension-sharing.js";
 import { projectExtensions } from "../project-extensions.js";
 import { getPlanLimits, isPlanTier } from "@naelao/entitlements";
 
@@ -653,6 +654,8 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
       const found = (await projectExtensions(c.env, tenantId, spaceId, projectId)).find(item => item.extensionId === from
         && item.gadgets.some(gadget => gadget.id === gadgetId && gadget.shared?.includes(table)));
       if (!found) return c.json({ error_code: "extension_shared_source_missing", message: `Add ${from.replace(/^ext_/, "").replaceAll("_", " ")} to this project first.` }, 409);
+      if (await sharingIsOff(c.env, tenantId, spaceId, installationId, from))
+        return c.json({ error_code: "extension_sharing_disabled", message: `Sharing with ${from.replace(/^ext_/, "").replaceAll("_", " ")} is off.` }, 409);
       source = { installationId: found.installationId, instanceKey: found.instanceKey };
     }
     const appId = source.instanceKey && source.instanceKey !== "default" ? `${source.instanceKey}_${gadgetId}` : gadgetId;

@@ -24,6 +24,7 @@ import { gadgetActorId } from "../do/MicroAppDO.js";
 import { requireSpaceMembership } from "../space-auth.js";
 import { extensionRuntimeWork } from "./gadget-mcp.js";
 import { projectExtensions } from "../project-extensions.js";
+import { sharingIsOff } from "./extension-sharing.js";
 import { activeSpace, escape, installation, limitsOf, page, within } from "./extension-forms.js";
 import { testCheckout, whopEvent, whopPayments } from "./site-payments.js";
 
@@ -135,8 +136,11 @@ async function held<T>(env: Env, at: Target, work: (db: ReturnType<typeof tables
 async function pagesOf(env: Env, site: Published): Promise<Pages> {
   const pages: Pages = {};
   const { tenantId, spaceId, projectId } = site;
-  for (const item of await projectExtensions(env, tenantId, spaceId, projectId)) {
+  const all = await projectExtensions(env, tenantId, spaceId, projectId);
+  const shop = all.find(item => item.installationId === site.installationId)?.extensionId ?? "";
+  for (const item of all) {
     if (!item.capabilities.includes("extension.member.pages")) continue;
+    if (await sharingIsOff(env, tenantId, spaceId, item.installationId, shop)) continue;
     for (const gadget of item.gadgets) {
       const appId = item.instanceKey !== "default" ? `${item.instanceKey}_${gadget.id}` : gadget.id;
       const at = { tenantId, spaceId, projectId, installationId: item.installationId, appId };

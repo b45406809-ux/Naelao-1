@@ -1093,6 +1093,17 @@ export function removePublicForm(spaceId: string, projectId: string, installatio
   return apiFetch<unknown>(`${formsPath(spaceId, projectId, installationId)}/${form.gadget_id}/${form.form_id}`, { method: "DELETE", session, body: "{}" });
 }
 
+/** The other add-ons one add-on shares data with, and whether each is on. */
+export interface ExtensionSharing { sources: Array<{ source: string; on: boolean }> }
+const sharingPath = (spaceId: string, projectId: string, installationId: string) =>
+  `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/extensions/${encodeURIComponent(installationId)}/sharing`;
+export function getExtensionSharing(spaceId: string, projectId: string, installationId: string, session: SessionCredentials) {
+  return apiFetch<ExtensionSharing>(sharingPath(spaceId, projectId, installationId), { session, cache: "no-store" });
+}
+export function setExtensionSharing(spaceId: string, projectId: string, installationId: string, source: string, on: boolean, session: SessionCredentials) {
+  return apiFetch(sharingPath(spaceId, projectId, installationId), { method: "PUT", session, body: JSON.stringify({ source, on }) });
+}
+
 export interface MemberSiteProduct { id: string; name: string; description: string; priceCents: number; billing: "once" | "monthly" }
 export interface MemberSite { title: string; intro: string; ready: boolean; checkout: "test" | "whop" | "none"; url: string | null; changed: boolean;
   products: MemberSiteProduct[]; problem?: string; members: Array<{ id: string; email: string; product_id: string; status: "active" | "ended" | "refunded" }> }
