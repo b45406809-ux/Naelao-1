@@ -1076,7 +1076,7 @@
             }
           ],
           "adapter": "staging-browser",
-          "coverage_note": "One short live reply. Once reply text is streaming, the test turns the browser's network off and closes the page's event stream with an error (a test-side wrap of EventSource, because offline emulation alone need not end an open stream); 5s later the network returns. Shows one message with one reply, live and after a reload. A drop below the browser (radio or server side) and a server restart are not exercised. Fails if the reply ends before any streamed text is seen."
+          "coverage_note": "One short live reply. Once reply text is streaming, the test turns the browser's network off and closes the page's event stream with an error (a test-side wrap of EventSource, because offline emulation alone need not end an open stream); 5s later the network returns. Shows one message with one reply, live and after a reload. A drop below the browser (radio or server side) and a server restart are not exercised. Fails if the reply ends before any streamed text is seen. On a plan without live streaming the stream is refused (403) and the chat polls: the network is then cut while the reply is still running, the check name says so, and the stream path is not exercised."
         },
         {
           "id": "J3.3",

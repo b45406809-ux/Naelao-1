@@ -270,6 +270,7 @@ export async function runCase({ journey, case: item }, { now = () => new Date(),
     page = await context.newPage();
     requests = [];
     page.on("request", (r) => requests.push({ method: r.method(), path: new URL(r.url()).pathname, body: r.postData() ?? "" }));
+    page.on("response", (r) => { if (r.status() === 403 && /\/stream$/.test(new URL(r.url()).pathname)) page.__streamRefused = true; });
     page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text().slice(0, 200)); });
     if (state) {
       const { refreshed } = await ensureSignedIn(page, context, { persona, statePath: state, secrets, origin });
@@ -486,12 +487,19 @@ export async function runCase({ journey, case: item }, { now = () => new Date(),
           break;
         }
         case "cut_stream": {
-          const ok = await page.waitForFunction(() => { const last = window.__qaStreams?.at(-1); return Boolean(last && last.text && !last.over); }, null,
-            { timeout: a.timeout_ms ?? 60000, polling: 50 }).then(() => true, () => false);
-          check("reply text was streaming when cut", ok);
-          if (!ok) throw new Error("stream_not_caught");
+          // A plan without live streaming gets 403 on the stream and polls instead; the network is then cut
+          // while the reply is still running, and the check name says which of the two paths was exercised.
+          const deadline = Date.now() + (a.timeout_ms ?? 60000);
+          let path = null;
+          while (!path && Date.now() < deadline) {
+            if (await page.evaluate(() => { const last = window.__qaStreams?.at(-1); return Boolean(last && last.text && !last.over); })) path = "stream";
+            else if (page.__streamRefused && await page.locator('button[aria-label="Stop"]').count()) path = "poll";
+            else await page.waitForTimeout(50);
+          }
+          check(path === "poll" ? "reply was running when cut (no live streaming on this plan, polling only)" : "reply text was streaming when cut", Boolean(path));
+          if (!path) throw new Error(page.__streamRefused ? "stream_refused_reply_already_done" : "stream_not_caught");
           await context.setOffline(true);
-          await page.evaluate(() => { const { stream } = window.__qaStreams.at(-1); stream.close(); stream.dispatchEvent(new Event("error")); });
+          if (path === "stream") await page.evaluate(() => { const { stream } = window.__qaStreams.at(-1); stream.close(); stream.dispatchEvent(new Event("error")); });
           break;
         }
         case "expect_one_reply": {

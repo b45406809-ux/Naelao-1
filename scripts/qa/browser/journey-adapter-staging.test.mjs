@@ -340,6 +340,13 @@ test("cut_stream drops a live reply and expect_one_reply counts the answers", as
   assert.match(doubled.error, /expect_one_reply_failed/);
   const quiet = await runOnServer(t, streamHandler(streamPage(`done()`), { delta: false }), actions.slice(0, 2).concat({ do: "cut_stream", timeout_ms: 1500 }));
   assert.match(quiet.error, /stream_not_caught/);
+  // A plan without streaming: the stream is refused, so the cut lands while the page polls.
+  const polled = streamHandler(streamPage(`show(a,"m2");done()`));
+  let polls = 0;
+  const free = await runOnServer(t, (req, res) => req.url === "/stream" ? res.writeHead(403).end("{}")
+    : req.url === "/poll" && ++polls < 8 ? req.socket.destroy() : polled(req, res), actions);
+  assert.equal(free.error, null);
+  assert.ok(free.assertions.some((a) => JSON.stringify(a).includes("polling only")));
 });
 
 test("use_space, expect_row and remove_member work on a members list", async (t) => {
