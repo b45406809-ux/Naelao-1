@@ -4,8 +4,8 @@
  * starts when they have all closed. All state is in the ledger's SQLite, so a restart continues with `recoverTree`
  * and `runTree`. The host runs the turns and charges them through `holdCharge` and `settleCharge`.
  */
-import { DEEP_SOLVE_MAX_CHILDREN } from "@naelao/billing-core";
-import { closeNode, readTree, ROOT, setNodeState, spawnNode, type Refusal, type TreeNode } from "./ledger.js";
+import { DEEP_SOLVE_MAX_CHILDREN, DEEP_SOLVE_MIN_ALLOTMENT_MICROS } from "@naelao/billing-core";
+import { childRoomMicros, closeNode, readTree, ROOT, setNodeState, spawnNode, type Refusal, type TreeNode } from "./ledger.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 interface SqlLike { exec<T = any>(query: string, ...params: any[]): { toArray(): any[] } }
@@ -129,9 +129,12 @@ export async function runTree(sql: SqlLike, treeId: string, host: SchedulerHost)
       return;
     }
     const asked: string[] = [], refused: Turn["refused"] = [];
-    for (const child of out.children) {
+    for (const [index, child] of out.children.entries()) {
       const childId = crypto.randomUUID();
-      const spawned = spawnNode(sql, { treeId, parentId: turn.nodeId, nodeId: childId, goal: child.goal, allotMicros: child.allotMicros, now: now() });
+      // A model asking for more than there is gets a share of what there is, not a refusal.
+      const room = childRoomMicros(sql, { treeId, parentId: turn.nodeId, among: out.children.length - index, now: now() });
+      const allotMicros = room >= DEEP_SOLVE_MIN_ALLOTMENT_MICROS ? Math.min(child.allotMicros, room) : child.allotMicros;
+      const spawned = spawnNode(sql, { treeId, parentId: turn.nodeId, nodeId: childId, goal: child.goal, allotMicros, now: now() });
       if (spawned.ok) asked.push(childId);
       else refused.push({ goal: child.goal, reason: spawned.reason });
     }

@@ -38,7 +38,10 @@ export function subAgentRunner(spawner: SubAgentSpawner, running = new Set<strin
       const receipt = (await spawner.spawn({ sub_agent_id: id, goal: prompt, budget_tokens: budget })).results?.[0];
       const tokens = spawner.tokensUsed(id);
       const costMicros = tokens === null ? null : Math.ceil(tokens * spawner.microsPerToken);
-      if (receipt?.ok) return { status: "ok", text: typeof receipt.output === "string" ? receipt.output : JSON.stringify(receipt.output ?? ""), costMicros };
+      // The spawn receipt marks a worker's words as data for a model to read; the report keeps only the words,
+      // and the next turn wraps reports as data again (turn.ts).
+      if (receipt?.ok) return { status: "ok", text: (typeof receipt.output === "string" ? receipt.output : JSON.stringify(receipt.output ?? ""))
+        .replace(/^<untrusted_subagent_result>\n([\s\S]*)\n<\/untrusted_subagent_result>$/, "$1"), costMicros };
       // Waiting for an approval or an answer is the person's turn; the action has not happened.
       if (receipt?.status?.startsWith("awaiting_")) return { status: "failed", error: "needs_the_person: not done, it is waiting in your approvals", costMicros };
       return { status: "failed", error: String(receipt?.error ?? "worker_failed").slice(0, 500), costMicros };

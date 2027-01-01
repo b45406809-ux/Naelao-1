@@ -101,6 +101,18 @@ function open(tree: Tree | null, nodeId: string, now: number): Result<{ tree: Tr
   return { ok: true, tree, node };
 }
 
+/** What one more child of this node may be given now: an equal share of what is free among those still to start,
+ *  and on the planner's own children no more than the line cap. Never less than one useful worker if that much is free. */
+export function childRoomMicros(sql: SqlLike, input: { treeId: string; parentId: string; among: number; now?: number }): number {
+  const found = open(load(sql, input.treeId), input.parentId, input.now ?? Date.now());
+  if (!found.ok) return 0;
+  const { tree, node } = found;
+  const budget = tree.row.budget_micros, isRoot = node.node_id === ROOT;
+  const free = Math.max(0, node.allot_micros - consumed(tree, node.node_id) - (isRoot ? reserve(budget) : 0));
+  const share = Math.max(Math.min(free, DEEP_SOLVE_MIN_ALLOTMENT_MICROS), Math.floor(free / Math.max(1, input.among)));
+  return isRoot ? Math.min(share, Math.floor((budget - reserve(budget)) * DEEP_SOLVE_LINE_PERCENT / 100)) : share;
+}
+
 /** P32.05: start a child worker with part of what the parent has not given away. A repeat of the same ID is a no-op. */
 export function spawnNode(sql: SqlLike, input: { treeId: string; parentId: string; nodeId: string; goal: string; allotMicros: number; now?: number }): Result {
   const allot = amount(input.allotMicros);

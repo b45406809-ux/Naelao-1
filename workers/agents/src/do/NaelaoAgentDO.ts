@@ -10084,11 +10084,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       let deepStarted: LoopResult | undefined;
       if (typeof deepBudget === "number") {
         const treeId = `deep-${crypto.randomUUID()}`;
-        const refused = openDeepSolve(this.ctx.storage.sql, { treeId, plan: String(body.context?.["deep_solve_plan"] ?? "free"), goal: body.goal, budgetCredits: deepBudget });
+        const refused = openDeepSolve(this.ctx.storage.sql, { treeId, plan: String(body.context?.["deep_solve_plan"] ?? "free"), goal: userGoal, budgetCredits: deepBudget });
         if (!refused) {
           await this.ctx.storage.put("deep-solve:latest", treeId);
           this.deepSolveRuns.add(treeId);
-          this.ctx.waitUntil(this.runBackgroundGoal({ goalId: treeId, objective: body.goal, tasks: [], spaceId, agentId, tenantId: tenantId!, userId: userId!, callerRole: callerRole!, sessionId,
+          this.ctx.waitUntil(this.runBackgroundGoal({ goalId: treeId, objective: userGoal, tasks: [], spaceId, agentId, tenantId: tenantId!, userId: userId!, callerRole: callerRole!, sessionId,
             ...(projectId ? { projectId } : {}), ...(body.model ? { model: body.model } : {}), env: engineEnv, deepSolve: true }));
         }
         const text = refused ? "Deep Solve could not start: it needs a Growth or Business plan, a task, and a budget of at least 5 credits."
