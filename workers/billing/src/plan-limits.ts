@@ -2,13 +2,15 @@
  *  is ever refused: what an account already has over a limit stays, and keeps working. */
 import { PRODUCT_PEOPLE_SQL } from "./quota.js";
 
-export type PlanLimitKind = "schedules" | "people" | "phone_numbers" | "browsers";
+export type PlanLimitKind = "schedules" | "people" | "phone_numbers" | "browsers" | "mail_daily" | "mail_inboxes";
 
 const LIMITS: Record<PlanLimitKind, { free: number; growth: number; business: number; one: string; many: string }> = {
   schedules: { free: 2, growth: 20, business: 100, one: "active schedule", many: "active schedules" },
   people: { free: 1, growth: 5, business: 25, one: "person in a Space", many: "people in a Space" },
   phone_numbers: { free: 0, growth: 1, business: 3, one: "phone number", many: "phone numbers" },
   browsers: { free: 1, growth: 2, business: 5, one: "cloud browser at once", many: "cloud browsers at once" },
+  mail_daily: { free: 50, growth: 500, business: 2_000, one: "email a day", many: "emails a day" },
+  mail_inboxes: { free: 1, growth: 3, business: 10, one: "mail inbox", many: "mail inboxes" },
 };
 
 export const isPlanLimitKind = (value: string): value is PlanLimitKind => Object.hasOwn(LIMITS, value);
@@ -16,7 +18,7 @@ export const isPlanLimitKind = (value: string): value is PlanLimitKind => Object
 export function planLimit(kind: PlanLimitKind, planTier: string): number {
   const row = LIMITS[kind];
   return planTier === "growth" || planTier === "starter" ? row.growth : planTier === "business" || planTier === "pro" ? row.business
-    : planTier === "enterprise" ? 1_000 : row.free;
+    : planTier === "enterprise" ? Math.max(1_000, row.business * 5) : row.free;
 }
 
 export function planLimitMessage(kind: PlanLimitKind, planTier: string): string {
@@ -44,8 +46,11 @@ export async function planLimitUsed(db: D1Database, kind: PlanLimitKind, orgId: 
     sql = `SELECT COUNT(*) AS n FROM assistant_phone_bindings b JOIN assistant_communication_identities i ON i.id=b.identity_id
       JOIN spaces s ON s.id=i.space_id AND s.tenant_id=i.tenant_id WHERE i.tenant_id=? AND b.status NOT IN ('released','detached') AND ${owner.sql}`;
     bindings = [orgId, ...owner.bindings];
+  } else if (kind === "mail_inboxes") {
+    sql = `SELECT COUNT(*) AS n FROM nemail_inboxes i JOIN nemail_tenants t ON t.id=i.nemail_tenant_id WHERE t.org_id=? AND i.status!='deleted'`;
+    bindings = [orgId];
   } else {
-    return 0; // browsers are counted where they run
+    return 0; // browsers and sent mail are counted where they happen
   }
   return (await db.prepare(sql).bind(...bindings).first<{ n: number }>())?.n ?? 0;
 }

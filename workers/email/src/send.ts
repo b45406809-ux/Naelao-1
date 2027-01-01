@@ -1,3 +1,4 @@
+import { planLimitCheck } from "@naelao/http";
 import { sha256Hex } from "./keys.js";
 import { deliveryEventByRecipientStmt } from "./events.js";
 
@@ -10,7 +11,14 @@ const MAX_LIST = 1000;
 const ADDR_RE = /^[^\s@<>(),;:\\"[\]]+@[^\s@<>(),;:\\"[\]]+\.[^\s@<>(),;:\\"[\]]+$/;
 const notFound = { error_code: "not_found", message: "Not found." };
 
-export interface SendEnv { PLATFORM_DB: D1Database; NEMAIL_R2?: R2Bucket; EMAIL?: SendEmail }
+export interface SendEnv { PLATFORM_DB: D1Database; NEMAIL_R2?: R2Bucket; EMAIL?: SendEmail; PLATFORM_SECRET?: string; BILLING_WORKER?: Fetcher }
+
+/** D10.M11.9: what the organization's plan allows for mail. Null when no plan limit applies to this mail account. */
+export async function mailPlanLimit(env: SendEnv, tenantId: string, what: "mail_daily" | "mail_inboxes") {
+  if (!env.BILLING_WORKER || !env.PLATFORM_SECRET) return null;
+  const row = await env.PLATFORM_DB.prepare("SELECT org_id FROM nemail_tenants WHERE id=?").bind(tenantId).first<{ org_id: string | null }>();
+  return row?.org_id ? planLimitCheck(env.BILLING_WORKER, env.PLATFORM_SECRET, row.org_id, "", what) : null;
+}
 export interface Outcome { status: number; body: unknown; /** false = a pre-send rejection: the Idempotency-Key is not consumed. */ cache?: boolean; headers?: Record<string, string> }
 export interface Fields {
   to: string[]; cc: string[]; bcc: string[]; subject: string; text: string | null; html: string | null; in_reply_to_message_id: string | null;
@@ -175,7 +183,9 @@ export async function performSend(env: SendEnv, tenantId: string, inboxId: strin
   if (recipients.length > MAX_RECIPIENTS) return reject(422, "too_many_recipients", `At most ${MAX_RECIPIENTS} recipients per message.`);
   // 4. daily limit: messages with a non-failed delivery in the trailing 24 hours (queued rows count, so in-flight sends reserve capacity)
   const used = await db.prepare("SELECT count(DISTINCT message_id) AS n FROM nemail_deliveries WHERE nemail_tenant_id=? AND message_id IS NOT NULL AND status != 'failed' AND created_at >= datetime('now','-1 day')").bind(tenantId).first<{ n: number }>();
-  const limit = dailyLimit(tenant);
+  // The plan can only lower the sending limit, never raise a new account's warm-up limit.
+  const plan = await mailPlanLimit(env, tenantId, "mail_daily");
+  const limit = Math.min(dailyLimit(tenant), plan?.limit ?? Infinity);
   if ((used?.n ?? 0) >= limit) return reject(429, "rate_limit_exceeded", `Daily send limit of ${limit} messages reached.`, { limit, window: "trailing_24h" }, { "retry-after": "3600" });
 
   // reply target (same tenant and inbox only)

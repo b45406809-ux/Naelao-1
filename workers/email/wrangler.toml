@@ -46,6 +46,10 @@ binding = "NEMAIL_R2"
 bucket_name = "naelao-email-raw-staging"
 [[env.staging.send_email]]
 name = "EMAIL"
+# D10.M11.9: the plan limits on mail.
+[[env.staging.services]]
+binding = "BILLING_WORKER"
+service = "naelao-billing-staging"
 [env.staging.triggers]
 crons = ["*/1 * * * *"]
 

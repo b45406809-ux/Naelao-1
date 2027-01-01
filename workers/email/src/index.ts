@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { senderVerified, type AuthVerdicts } from "./auth-results.js";
 import { verifyInternalRequest } from "@naelao/http";
 import { handleInbound } from "./inbound.js";
-import { parseFields, performSend } from "./send.js";
+import { mailPlanLimit, parseFields, performSend } from "./send.js";
 import { SCOPES, authenticate, generateApiKey, isScope, keyPrefix, sha256Hex, type AuthContext, type Scope } from "./keys.js";
 import { checkWebhookUrl, resolveDestination } from "./ssrf.js";
 import { dispatchDue } from "./dispatch.js";
@@ -236,6 +236,8 @@ app.post("/v1/inboxes", requireScope("inboxes:write"), async c => {
     const localPart = (body!.local_part as string | undefined) ?? `ib-${Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, "0")).join("")}`;
     const address = `${localPart}@${domain}`;
     const id = `inb_${crypto.randomUUID()}`;
+    const plan = await mailPlanLimit(c.env, tenantId, "mail_inboxes");
+    if (plan && !plan.allowed) return { status: 402, body: { error_code: "plan_limit_reached", message: plan.message }, cache: false };
     // Limit enforced inside the INSERT so concurrent creates cannot exceed it.
     let changes = 0;
     try {

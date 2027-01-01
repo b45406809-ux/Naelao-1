@@ -2600,11 +2600,13 @@ app.get("/internal/usage/plan-limit", async (c) => {
   if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
   const spaceId = c.req.query("space_id") ?? "";
   const what = c.req.query("what") ?? "";
-  if (!spaceId || spaceId.length > 160 || !isPlanLimitKind(what)) return c.json({ error_code: "bad_request" }, 400);
+  // Mail belongs to the organization, not to a Space.
+  const orgWide = what === "mail_daily" || what === "mail_inboxes";
+  if ((!spaceId && !orgWide) || spaceId.length > 160 || !isPlanLimitKind(what)) return c.json({ error_code: "bad_request" }, 400);
   if (!newPricing(c.env)) return c.json({ applies: false });
   const db = c.env.PLATFORM_DB;
   const who: { originator_user_id?: string } = {};
-  await attributeSpaceOwner(db, orgId, spaceId, who);
+  if (!orgWide) await attributeSpaceOwner(db, orgId, spaceId, who);
   const scope = await quotaScope(db, orgId, who.originator_user_id);
   const person = scope && "person" in scope ? scope.person : null;
   if (overageFor(await resolveAllowOverage(db, orgId), scope, true, c.env.QUOTA_OVERAGE_PEOPLE)) return c.json({ applies: false });

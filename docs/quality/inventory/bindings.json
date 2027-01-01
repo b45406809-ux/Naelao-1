@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 660,
+    "rows": 661,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -71,6 +71,7 @@
     {"from":"credentials","scope":"production","binding":"SPACES_WORKER","to":"naelao-spaces-production"},
     {"from":"credentials","scope":"staging","binding":"SPACES_WORKER","to":"naelao-spaces-staging"},
     {"from":"credentials","scope":"top-level","binding":"SPACES_WORKER","to":"naelao-spaces"},
+    {"from":"email","scope":"staging","binding":"BILLING_WORKER","to":"naelao-billing-staging"},
     {"from":"eval","scope":"production","binding":"AGENTS_WORKER","to":"naelao-agents-production"},
     {"from":"eval","scope":"staging","binding":"AGENTS_WORKER","to":"naelao-agents-staging"},
     {"from":"knowledge","scope":"production","binding":"BILLING_WORKER","to":"naelao-billing-production"},
@@ -482,6 +483,7 @@
     {"worker":"email","scope":"staging","kind":"durable_object","binding":"INTERNAL_NONCES","target":"NonceStoreDO","detail":{"script_name":"naelao-analytics-staging"}},
     {"worker":"email","scope":"staging","kind":"r2","binding":"NEMAIL_R2","target":"naelao-email-raw-staging"},
     {"worker":"email","scope":"staging","kind":"send_email","binding":"EMAIL","target":null},
+    {"worker":"email","scope":"staging","kind":"service","binding":"BILLING_WORKER","target":"naelao-billing-staging"},
     {"worker":"email","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
     {"worker":"email","scope":"top-level","kind":"r2","binding":"NEMAIL_R2","target":"naelao-email-raw"},
     {"worker":"email","scope":"top-level","kind":"send_email","binding":"EMAIL","target":null},
