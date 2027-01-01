@@ -11,6 +11,7 @@ import { verifyVoiceSession } from "../session-scope.js";
 import { verifyOwnerVoiceTicket, type OwnerVoiceTicket } from "../voice-ticket.js";
 import { REALTIME_MODEL, RealtimeCall, type CallSetup, type Job } from "./call.js";
 import { chatJobs } from "./jobs.js";
+import { whyRefused } from "./refusal.js";
 
 /** Money held ahead of spending; settled and renewed once most of it is used. */
 const SEGMENT_USD = 0.1;
@@ -33,6 +34,8 @@ export const realtimeKeyToken = (secret: string, ticket: OwnerVoiceTicket) =>
 export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
   private active: Active | null = null;
   private opening = false;
+  /** The provider's reason for the last refusal. Filled on staging only. */
+  private refused: Record<string, string> | undefined;
   private timer: ReturnType<typeof setInterval> | undefined;
 
   override async fetch(request: Request): Promise<Response> {
@@ -45,7 +48,7 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
     this.ctx.waitUntil(this.attach(ticket, server).catch(async (error: unknown) => {
       const code = error instanceof Error && /^voice_[a-z0-9_]{1,80}$/.test(error.message) ? error.message : "voice_call_failed";
       console.warn(JSON.stringify({ event: "realtime_voice_failed", code }));
-      try { server.send(JSON.stringify({ type: "ended", reason: code })); server.close(1011, code); } catch { /* already closed */ }
+      try { server.send(JSON.stringify({ type: "ended", reason: code, ...(this.refused ? { detail: this.refused } : {}) })); server.close(1011, code); } catch { /* already closed */ }
       await this.stop("failed");
     }));
     return new Response(null, { status: 101, webSocket: browser });
@@ -166,8 +169,10 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
 
   /** The Space's own key stays in the credentials worker; without one Naelao's key is used, as for other audio. */
   private async dial(ticket: OwnerVoiceTicket): Promise<WebSocket> {
+    this.refused = undefined;
     const upgrade = { upgrade: "websocket" };
     let response: Response | null = null;
+    let platformKey: string | undefined;
     if (this.env.CREDENTIALS_WORKER) {
       const token = await realtimeKeyToken(this.env.PLATFORM_SECRET, ticket);
       response = await traced(this.env.CREDENTIALS_WORKER).fetch(new Request(
@@ -177,10 +182,12 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
     if (!response || response.status === 404) {
       if (!this.env.OPENROUTER_API_KEY) throw new Error("voice_key_unavailable");
       if (await isSpaceNetworkEgressDenied(this.env.PLATFORM_DB, ticket.spaceId)) throw new Error("voice_egress_denied");
+      platformKey = this.env.OPENROUTER_API_KEY;
       response = await fetch("https://openrouter.ai/api/alpha/realtime?model=openai%2Fgpt-realtime-2.1-mini", { headers: { ...upgrade, authorization: `Bearer ${this.env.OPENROUTER_API_KEY}` } });
     }
     if (!response.webSocket) {
       console.warn(JSON.stringify({ event: "realtime_voice_refused", status: response.status }));
+      if (this.env.ENVIRONMENT === "staging") this.refused = await whyRefused(response, platformKey);
       throw new Error(`voice_provider_refused_${response.status}`);
     }
     return response.webSocket;

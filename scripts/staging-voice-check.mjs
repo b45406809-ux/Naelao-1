@@ -48,7 +48,7 @@ async function talk(label, lines) {
     else if (event.type === "line") seen.lines.push(`${event.role}: ${event.text}`);
     else if (event.type === "job") seen.jobs.push(event.status);
     else if (event.type === "notice") seen.notices.push(event.text ?? event.message ?? "");
-    else if (event.type === "ended") seen.ended = event.reason;
+    else if (event.type === "ended") { seen.ended = event.reason; if (event.detail) console.log("OpenRouter said:", JSON.stringify(event.detail, null, 1)); }
   };
   socket.onclose = () => { seen.ended ??= "closed"; };
   // The microphone never stops: the words, then silence, 40 ms at a time.
