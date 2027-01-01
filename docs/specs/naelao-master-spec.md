@@ -12931,6 +12931,42 @@ and bots get none of the publisher's actions, only reading of the saved records.
 installed or offered while paused. Spaces holding a copy get a notice in their inbox, which can be sent again.
 The team can turn it back on.
 
+### 33.15 The partner program is a Space template (owner direction, 2027-01-01)
+
+The agency's tools are not app screens. They are a "Partner" Space template built from extensions, bots and
+schedules, the way an outside developer would build it with the SDK and public API. This replaces the Clients panel
+and the built-in break alerts described above.
+
+**In the template**
+
+- **Agency desk** project: its bot adds a client (creates the client's project, makes the invite code), answers
+  questions across clients and keeps the board.
+- **One project per client**: its bot holds that client's notes and has its own check on a schedule, daily unless
+  the owner changes it. The check reads what the client agreed to share, and messages the agency when scheduled work
+  failed, never started or stopped, or spending reaches 80% or 100% of the limit. Each problem is reported once.
+- **Client board** extension (microapp): a table of clients with status, last good run, last problem, credits used
+  and limit. The bots fill it. It is space-shared so every client project can write its own row.
+- Schedules arrive paused, as with every template.
+
+A client project gets only what the client agreed to share: which scheduled work failed, when, and credits used.
+Never chats, files, memory, accounts or secrets. The client's own data and bots stay in the client's Space.
+
+**Stays in the core**, because a template cannot be trusted to enforce it, and is offered through the public API and
+SDK to any extension: safe installs across customers, the client's consent, the spending limit's enforcement, and
+the team's partner approval and emergency pause. The client's accept/stop control and the partner application move
+into Settings.
+
+**Gaps found, to be fixed in the SDK and API rather than privately**
+
+1. No tool lets a bot or workflow read shared client health and spend, make an invite or set a limit. Add
+   `partner.clients`, `partner.invite` and `partner.set_limit`, limited to an approved partner's own Space.
+2. A template cannot declare a project to be added once per client; project templates are built in only. Add a
+   repeatable project to the blueprint, with `project.create_from_template` able to make one.
+3. A bot can schedule only in its own project, so a new client project's check has to come with the repeatable
+   project (paused), not from the desk bot.
+4. A template's schedule can only carry an instruction to a model, so every check uses some model credits. A
+   scheduled script with no model is the later fix.
+
 ### 33.12 Accept
 
 - Two test organisations: one publishes, the other installs and runs a workflow with its own Connection.
