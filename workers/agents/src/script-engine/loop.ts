@@ -50,6 +50,7 @@ import { applyPlanOp, planProgress, type PlanProgress } from "./prebuilt/plan.js
 import type { PlanState } from "./types.js";
 import { runAfterStep, runBeforeStep, type StepPipeline } from "./step-pipeline.js";
 import { directGoalPlanCommand, interceptPlatformCli } from "./virtual-cli.js";
+import { plainAction } from "./plain-action.js";
 import { asCommandOperation, buildRunState, SAVE_STATE_PERCENT, saveRunState, type ContextUsage } from "./run-state.js";
 import { SEE } from "./perception.js";
 import { newPrivateOutputPath } from "./tool-output.js";
@@ -101,6 +102,14 @@ const QUIET_SHELL_OPS = /\b(?:naelao|avos)\s+(?:(?:op\s+)?(?:audio\.speak|audio\
 /** `--params "$(cat file)"` only reads a file into an argument; it runs nothing the scan needs to see. */
 const PARAMS_FROM_FILE = /(--params[= ]+)"\$\(cat\s+[A-Za-z0-9_./-]+\)"/g;
 
+function cabinetOperation(params: Record<string, unknown>): { name: string; params: Record<string, unknown> } | undefined {
+  let task = params.task;
+  if (typeof task === "string") { try { task = JSON.parse(task); } catch { return undefined; } }
+  const { operation, params: inner } = (task && typeof task === "object" ? task : {}) as { operation?: unknown; params?: unknown };
+  if (typeof operation !== "string" || !operation.trim() || operation === "delegate_to_space_worker") return undefined;
+  return { name: operation, params: (inner && typeof inner === "object" ? inner : {}) as Record<string, unknown> };
+}
+
 /**
  * Bind a Bash call's HITL decision to what it can actually do. Plain shell work runs in Naelao's
  * sandbox and is subject "Bash" (trusted by default; owners can opt it into approval). A script
@@ -141,6 +150,9 @@ export function approvalSubjectForAction(
     }
     return { name, params };
   }
+  // Handing one operation to a cabinet worker is doing that operation (invite, send, archive): it is judged, and
+  // shown to the person, as that operation, since nothing asks again inside the worker.
+  if (name === "delegate_to_space_worker") return cabinetOperation(params) ?? { name, params };
   if (name !== "Bash") return { name, params };
   const command = params.commands ?? params.command ?? params.cmd;
   if (typeof command !== "string") return { name, params };
@@ -148,7 +160,7 @@ export function approvalSubjectForAction(
     const dispatch = interceptPlatformCli(command);
     if (dispatch) {
       if (dispatch.operation === "engine.plan_and_delegate_goal" || !isReadSafeOperation(bareWebRead(dispatch.operation))) {
-        return { name: dispatch.operation, params: dispatch.params };
+        return approvalSubjectForAction(dispatch.operation, dispatch.params);
       }
       return { name, params };
     }
@@ -474,7 +486,7 @@ export async function hitlGate(
     sessionId,
     actionName,
     actionInput,
-    description: forcedReason ?? `The agent wants to run '${actionName}'. Review the parameters and approve or reject.`,
+    description: forcedReason ?? `Your bot wants to ${plainAction(actionName)}.`,
   });
   if (approved) {
     notes.push(`HITL ${approvalId}: approved → proceeding`);

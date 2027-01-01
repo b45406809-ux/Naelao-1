@@ -2,12 +2,12 @@
 
 import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
-import { listNotifications, markNotificationRead, type AppNotification } from "@/lib/api";
+import { listNotifications, markNotificationRead, openApprovalIds, type AppNotification } from "@/lib/api";
 import { roleAtLeast } from "@/lib/roles";
 import { Button, Failed, Loading, PanelHead, Row, Rows, SearchField, Segment, useFeedback, useLoad } from "../kit";
 import { useShell } from "../shell/ShellData";
 import type { PanelProps } from "./registry";
-import { newsOf, newsPath, type News } from "./work/activity";
+import { closeSettled, newsOf, newsPath, type News } from "./work/activity";
 import { Alerts } from "./work/Alerts";
 import { AuditLog } from "./work/AuditLog";
 import { ago, clock, dayOf, shortDate } from "./work/format";
@@ -32,7 +32,12 @@ export default function Activity({ spaceId, session, bot, small, rest }: PanelPr
   const view: View = picked === "log" && !logs ? "all" : picked;
   const [query, setQuery] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  const { data, error, reload, setData } = useLoad(() => listNotifications(spaceId, session, { limit: 100, projectId: one?.id }), [spaceId, one?.id]);
+  const { data, error, reload, setData } = useLoad(async () => {
+    const items = await listNotifications(spaceId, session, { limit: 100, projectId: one?.id });
+    // Read after the items, so a request raised in between is not taken for a closed one.
+    const open = await openApprovalIds(spaceId, session).catch(() => null);
+    return closeSettled(items, open, st("panelsA.activity.closed"));
+  }, [spaceId, one?.id]);
   React.useEffect(() => { const timer = window.setInterval(() => { if (!document.hidden) void reload(); }, 60_000); return () => window.clearInterval(timer); }, [reload]);
   const items = [...(data ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at)), fresh = items.filter((item) => item.status === "unread");
   const read = (item: AppNotification) => { if (item.status === "unread") { setData((now) => now?.map((other) => other.id === item.id ? { ...other, status: "read" as const } : other) ?? now); void markNotificationRead(spaceId, item.id, session).catch(() => {}); } };

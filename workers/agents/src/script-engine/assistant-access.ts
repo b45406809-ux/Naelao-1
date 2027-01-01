@@ -190,7 +190,9 @@ export const UNASKED_READS: readonly string[] = [APP_READ_ACTION, ...APP_LISTING
  * The shell's own guards still apply (platform commands, sending data out and private text each ask), and so does
  * anything the owner asked to approve. Sending, paying, changing outside data and deleting are not here. */
 export const SCHEDULED_RUN_UNASKED: readonly string[] = [...UNASKED_READS, "Read", "Glob", "Grep", "Discover",
-  "Bash", "Edit", "Write", "Delegate", "agent.spawn", "environment.status", "tunnel.status"];
+  "Bash", "Edit", "Write", "Delegate", "agent.spawn", "environment.status", "tunnel.status",
+  // A note to the person's own chats stays inside Naelao. Stopping their work is refused to a run with no person.
+  "project_journal.tell_session"];
 
 /**
  * Intersect the space-wide assistant policy with the verified acting caller's role

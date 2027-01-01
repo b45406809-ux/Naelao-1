@@ -13198,8 +13198,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   ): Promise<void> {
     // A question is not something to approve: no tool names, ids or approve buttons.
     const question = actionName === "AskUser";
-    const title = question ? "Your bot has a question" : `Approval needed: '${agentId}' wants to ${actionName}`;
-    const note = question ? description : `${description}\n\nApproval id: ${approvalId}.`;
+    const title = question ? "Your bot has a question" : "Your bot needs your OK";
+    const note = description;
     if (recipientUserId) {
       // Guest actions outside the accepted preset belong to the bot owner. Keep this strictly
       // in-app and recipient-scoped; the caller and Space executives must not see or decide it.
@@ -13249,7 +13249,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const executivePresent = await Promise.all(mobileContacts.map(contact => this.isUserCurrentlyPresent(spaceId, tenantId, contact.user_id)));
       if (executivePresent.some(Boolean)) return;
       const approvalText = question ? `Your bot has a question: ${description}\n\nOpen Naelao to answer it.`
-        : `Approval needed: agent '${agentId}' wants to ${actionName}. ${description}\n\nOpen Naelao Approvals to review. Approval id: ${approvalId}.`;
+        : `Your bot needs your OK. ${description}\n\nOpen Naelao Approvals to review.`;
       // D18.M2.2: a contact in their quiet hours gets the message when the window ends.
       let heldForQuietHours = false;
       for (const contact of mobileContacts) {
@@ -13282,7 +13282,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
         body: JSON.stringify({ channel: "email", space_id: spaceId, to: contact.email,
-          subject: question ? title : `Approval needed: agent '${agentId}' wants to ${actionName}`,
+          subject: title,
           body: question ? approvalText : `${approvalText} Review and approve or reject it from your authenticated Naelao dashboard.`,
           notification_id: `approval:${approvalId}:email` }),
       }), this.env.PLATFORM_SECRET));

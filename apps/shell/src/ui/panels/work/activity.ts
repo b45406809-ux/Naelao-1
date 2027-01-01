@@ -9,5 +9,11 @@ export function newsOf(item: Pick<AppNotification, "kind" | "severity">): News {
   if (item.severity === "warning") return "needs";
   return /complet|finish|done|succeed|passed|ready/i.test(item.kind) ? "done" : "info";
 }
+/** An approval's item outlives the request. Once nothing waits on it, it no longer counts as "Needs you".
+ *  `waiting` is null when the open requests could not be read in full: then nothing is changed. */
+export function closeSettled(items: AppNotification[], waiting: ReadonlySet<string> | null, closedWord: string): AppNotification[] {
+  return items.map((item) => item.kind !== "approval_requested" || !waiting || !item.related_id || waiting.has(item.related_id) ? item
+    : { ...item, kind: "approval_closed", severity: "info", body: [closedWord, item.body].filter(Boolean).join(" · ") });
+}
 export const newsPath = (item: Pick<AppNotification, "kind" | "related_id" | "project_id">, spaceBotId?: string): string | null =>
-  item.kind === "approval_requested" ? "approvals" : item.related_id ? `sessions/${encodeURIComponent(item.related_id)}` : item.project_id ? item.project_id === spaceBotId ? "tickets" : `bots/${encodeURIComponent(item.project_id)}` : null;
+  item.kind === "approval_requested" || item.kind === "approval_closed" ? "approvals" : item.related_id ? `sessions/${encodeURIComponent(item.related_id)}` : item.project_id ? item.project_id === spaceBotId ? "tickets" : `bots/${encodeURIComponent(item.project_id)}` : null;
