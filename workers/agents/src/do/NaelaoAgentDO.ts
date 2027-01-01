@@ -16,11 +16,12 @@ import { clipChannelText, handoffFollowUp, runChannelHandoff } from "../communic
 import { JUDGE_INSTRUCTIONS } from "../script-engine/tool-result-classifier.js";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
-import { hasLeftSpace, isPrivateChatOf, onlyTheyCanSee, scheduledAccountAccess } from "../connectors/private-run.js";
+import { hasLeftSpace, isPrivateChatOf, onlyTheyCanSee, scheduledAccountAccess, scheduleCreator } from "../connectors/private-run.js";
 import { sharedAccountOwner, usesBusinessAccount } from "../connectors/connection-owner.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
 import type { SharedRunScope } from "../communications/shared-reply.js";
+import { chatReader } from "../script-engine/chat-reader.js";
 import { sharedProjectMemory } from "../script-engine/memory/shared-project-memory.js";
 import { postInProjectChat } from "../communications/project-chat-post.js";
 import { drainSessionNotes, noteTargets, receiveSessionNote } from "../script-engine/session-notes.js";
@@ -2872,7 +2873,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // memory panel reads that one place.
       const spaceBot = Boolean(projectId) && await this.isSpaceBotProject(spaceId, projectId!, tenantId);
       const record = projectId && !spaceBot ? await this.fetchProjectRecord(spaceId, projectId, tenantId) : null;
-      const memoryScope = await memoryScopeForPerson(this.env.PLATFORM_DB, { spaceId, tenantId, userId, scope: memoryScopeFor(projectId, spaceBot),
+      // A schedule remembers as whoever made it, so a member's run does not land in the owner's memory.
+      const memoryPerson = userId || await scheduleCreator(this.env, { tenantId, spaceId, serviceIdentityId: scheduledServiceIdentity?.id }) || undefined;
+      const memoryScope = await memoryScopeForPerson(this.env.PLATFORM_DB, { spaceId, tenantId, userId: memoryPerson, scope: memoryScopeFor(projectId, spaceBot),
         spaceBot: spaceBot || !projectId, botOwner: record?.owner_user_id ?? record?.created_by });
       env.memoryStore = this.env.SPACES_WORKER
         ? buildHybridMemoryStore(
@@ -9255,6 +9258,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ? { jobId: body.context["service_identity_id"].slice("scheduled_job:".length), revision: body.context["authorization_revision"],
         projectId: projectId ?? "", agentId, chatSessionId: sessionId } : undefined);
     if (scheduleRules) engineEnv.scheduleRules = scheduleRules;
+    // A schedule reads other chats only as the person who made it could.
+    if (scheduleRules && !userId) engineEnv.chatReaderUserId = await scheduleCreator(this.env,
+      { tenantId, spaceId, serviceIdentityId: `scheduled_job:${scheduleRules.jobId}` });
     // A person's own app accounts answer only to them: their private chat, or their own schedule.
     engineEnv.privateConnectionUser = helperAccountUser !== undefined ? helperAccountUser : scheduleRules
       ? await this.scheduledAccountUser({ tenantId, spaceId, jobId: scheduleRules.jobId, chatSessionId: scheduleRules.chatSessionId })
@@ -9767,7 +9773,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           for (const [key, value] of Object.entries({ limit: "200", scope_space_id: spaceId, scope_project_id: projectId ?? "", scope_thread_id: other }))
             url.searchParams.set(key, value);
           const response = await traced(this.env.SPACES_WORKER)
-            .fetch(await upgradeInternalRequest(new Request(url, { headers: await this.internalHeaders(tenantId, userId ? { "x-naelao-user-id": userId } : undefined) }), this.env.PLATFORM_SECRET));
+            .fetch(await upgradeInternalRequest(new Request(url, { headers: await this.internalHeaders(tenantId,
+              { "x-naelao-user-id": chatReader(engineEnv), "x-naelao-bot-read": "1" }) }), this.env.PLATFORM_SECRET));
           if (!response.ok) throw new Error(`http_${response.status}`);
           return (await readBoundedResponseJson<{ data?: SessionAskMessage[] }>(response, 2 * 1024 * 1024)).data ?? [];
         },
