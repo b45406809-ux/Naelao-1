@@ -2676,6 +2676,13 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
     T0 a revision over a limit is refused; T0 a wider scope asks; T3 n=20 jobs with a planted surprise. *Metrics:* share of
     surprises handled without a second plan; tokens against the fixed plan (NPB-1 already uses 3.7 times CrewAI's tokens, so
     measure before making it the default).
+    *Built 2027-01-01 (owner asked), not yet run on staging:* `goal-review.ts` and `goal-dag.ts`, for goal plans on
+    every plan. A failed result, or one the decision model says matters, costs one short planner turn (at most 4 a
+    goal, results that arrive together share one). The planner may cancel, rewrite or add open tasks; additions copy
+    an approved task's role and files and share only unused budget, so nothing widens and nothing needs a new
+    approval. A running task is redirected or stopped through P7. `GOAL_PLAN_REVIEW_ENABLED` is on in staging
+    settings and off in production. *Not covered:* workers started directly with `agent.spawn`, whose planner call
+    returns only when all finish. The T3 measurement is not run.
   - **P16.c Open items** — *Contract:* a worker's answer carries `open_items`: what it could neither confirm nor rule out,
     or had no access or budget to check. The planner sees them as untrusted data and the final report lists those still open.
     *Test:* T0 open items survive the handoff and truncation.
