@@ -196,7 +196,7 @@
     {"worker":"auth","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
     {"worker":"auth","scope":"production","kind":"var","name":"JWT_EXPIRY_SECONDS","class":"public","value":"3600"},
     {"worker":"auth","scope":"production","kind":"var","name":"QA_SEED_ENABLED","class":"public","flag":true,"value":"false"},
-    {"worker":"auth","scope":"staging","kind":"var","name":"BUILDER_DASHBOARD_URL","class":"url","value":"https://staging-dash.naelao.com"},
+    {"worker":"auth","scope":"staging","kind":"var","name":"BUILDER_DASHBOARD_URL","class":"url","value":"https://naelao-dashboard-staging.pages.dev"},
     {"worker":"auth","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
     {"worker":"auth","scope":"staging","kind":"var","name":"INTERNAL_RECEIVER","class":"public","value":"auth"},
     {"worker":"auth","scope":"staging","kind":"var","name":"INTERNAL_TOKEN_REPLAY","class":"public","value":"log"},
