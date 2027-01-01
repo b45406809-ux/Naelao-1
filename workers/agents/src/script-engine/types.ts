@@ -1072,6 +1072,8 @@ export interface ScriptEngineEnv {
   /** Optional OpenRouter decision sentry. Callers must retain deterministic fail-closed policy
    * when it is absent, unavailable, or returns a low-confidence answer. */
   fastDecision?: import("@naelao/agent-sdk").FastDecisionGateway;
+  /** D07.P16.b: one billed, tool-free planner call over finished worker results. */
+  completePlanReview?: (input: { system: string; prompt: string; maxTokens: number }) => Promise<string>;
   /** D12.M6.1: the billed picture call, set by the host when pictures can be made. */
   generateImage?: (prompt: string) => Promise<import("./image-generate.js").GeneratedImage>;
   askModel?: (prompt: string, picture?: { base64: string; mimeType: string }) => Promise<string>;

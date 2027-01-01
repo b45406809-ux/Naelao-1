@@ -2676,6 +2676,18 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
     T0 a revision over a limit is refused; T0 a wider scope asks; T3 n=20 jobs with a planted surprise. *Metrics:* share of
     surprises handled without a second plan; tokens against the fixed plan (NPB-1 already uses 3.7 times CrewAI's tokens, so
     measure before making it the default).
+    *Partial. Built 2027-01-01 (owner asked), not yet run on staging:* `goal-review.ts` and `goal-dag.ts`, for goal plans on
+    every plan. A failed result, or one the decision model says matters, costs one short planner turn (at most 4 a
+    goal, results that arrive together share one). The planner may cancel, rewrite or add open tasks; additions copy
+    an approved task's role and files and share only unused budget, so nothing widens and nothing needs a new
+    approval. A running task is redirected or stopped through P7. `GOAL_PLAN_REVIEW_ENABLED` is on in staging
+    settings and off in production. *Not covered:* workers started directly with `agent.spawn`, whose planner call
+    returns only when all finish. The T3 measurement is not run.
+    *More from ARTEX (read 2027-01-01 at `435500e`, AGPL-3.0, ideas only), not built:* show the planner and new
+    workers a short list of attempts that ended with nothing (P16.d, no model needed); after two tasks end with nothing
+    verified, give the next workers more thinking effort; a claim on a task that expires without a heartbeat, so a dead
+    worker is taken over; a budget per line of attack, so one dead end cannot eat the run; ask a running worker a side
+    question without disturbing it.
   - **P16.c Open items** — *Contract:* a worker's answer carries `open_items`: what it could neither confirm nor rule out,
     or had no access or budget to check. The planner sees them as untrusted data and the final report lists those still open.
     *Test:* T0 open items survive the handoff and truncation.
@@ -12452,3 +12464,27 @@ Scripted voices do not prove real speech, especially Shona or a phone line; say 
 2. Approve by tapping only, never by saying "yes".
 3. Calls inside the app first, then phone numbers.
 4. Charge calls at cost plus the usual 30%, not the flat 4 credits a minute.
+
+### 31.10 Measured on staging, 2027-01-01
+
+**Owner choice (confirmed 2027-01-01):** live voice (speech to speech, GPT Realtime 2.1 Mini) stays the
+default; speech to text, planner, text to speech stays the backup.
+
+The same scripted calls through both, with a computer voice as the caller
+(`scripts/staging-voice-compare.mjs`; cost from the usage ledger). Three short calls and one or two long
+calls per design, so treat the figures as a small sample. The longest call was under 6 minutes.
+
+| | Live voice | Speech to text, planner, voice |
+|---|---|---|
+| First sound after the caller stops | 1 to 2 s | 4 to 7 s (a "still working" line) |
+| Real answer | 1 to 2 s | mostly 12 to 19 s |
+| Call with one task (4 lines) | $0.015 to $0.018 | $0.014 to $0.026 |
+| 12 quick questions | $0.032 | $0.023 |
+| Per minute of call | $0.015 to $0.017 | $0.004 to $0.008 |
+
+- Live cost per reply stayed about level over 12 turns ($0.001 to $0.005, by reply length).
+- Live handed the task to a worker each time, and its write waited for a tap. The backup wrote the file
+  without asking, as a typed request would.
+- Only the Azure endpoint is usable: OpenAI's needs account moderation. Azure refuses the transcription
+  setting, so the owner's words are written down by a separate speech-to-text request per turn. Its cost
+  is not in the table.

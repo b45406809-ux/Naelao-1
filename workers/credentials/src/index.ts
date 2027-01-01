@@ -1168,7 +1168,6 @@ app.post("/v1/internal/spaces/:spaceId/credentials/:name/plaintext", async (c) =
 // GET /v1/internal/spaces/:spaceId/realtime (WebSocket)
 // Opens a speech-to-speech session on the Space's own OpenRouter key, for the host's voice relay only.
 // The destination is fixed, so the key can reach nothing else and never leaves this worker.
-// OpenAI's own endpoint only: the Azure one refuses caller transcripts, which throws away the whole setup.
 app.get("/v1/internal/spaces/:spaceId/realtime", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   const spaceId = c.req.param("spaceId");
@@ -1188,7 +1187,7 @@ app.get("/v1/internal/spaces/:spaceId/realtime", async (c) => {
   if (!resolved || "notFoundReason" in resolved) resolved = await find("llm_byok_openrouter");
   if (!resolved || "notFoundReason" in resolved) throw notFound("Credential");
   if (!credentialHostAllowed(parseAllowedHostsJson(resolved.row.allowed_hosts_json), new URL("https://openrouter.ai/api/alpha/realtime"))) return c.json({ error_code: "credential_host_denied" }, 403);
-  return fetch("https://openrouter.ai/api/alpha/realtime?model=openai%2Fgpt-realtime-2.1-mini&provider=%7B%22only%22%3A%5B%22openai%22%5D%7D", { headers: { upgrade: "websocket", authorization: buildOutboundAuthorization(await open(resolved.row)) } });
+  return fetch("https://openrouter.ai/api/alpha/realtime?model=openai%2Fgpt-realtime-2.1-mini", { headers: { upgrade: "websocket", authorization: buildOutboundAuthorization(await open(resolved.row)) } });
 });
 
 // POST /v1/internal/spaces/:spaceId/outbound

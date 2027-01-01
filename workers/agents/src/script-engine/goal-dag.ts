@@ -1,6 +1,7 @@
 import { MAX_GOAL_TASKS, taskCommunicationRecipients, validateGoalDag, type GoalTask } from "./prebuilt/goal-planner.js";
 import { createTaskMessage, visibleTaskMessages, type TaskMessage } from "./task-blackboard.js";
 import { evaluateGoalEvidence, type GoalEvidence, type GoalEvidenceCheck } from "./goal-evidence.js";
+import { MAX_PLAN_REVIEWS, plannedAdditions, type PlanOp, type PlanReviewInput } from "./goal-review.js";
 import { fingerprintGoalExpansionProposal, prepareGoalExpansion, readGoalExpansionProposal } from "./goal-expansion.js";
 
 export interface GoalWorkerResult { id: string; ok: boolean; output?: unknown; error?: string; status?: string; late_result?: unknown }
@@ -38,8 +39,9 @@ export interface GoalRoutingAdjustment {
   taskOutcome?: "completed" | "failed" | "needs_review";
   verificationOutcome?: "passed" | "failed" | "uncertain" | "not_required" | "unavailable";
 }
+export interface GoalPlanReview { after: string[]; cancelled: string[]; changed: string[]; added: string[] }
 export interface GoalBudgetHold { state: "awaiting_budget_approval"; taskId: string; reason: string; at: number }
-export interface GoalDagJournal { /** MS-25: worker-preference snapshot taken once at goal start; never refreshed. */ preferences?: import("../goal-worker-preferences.js").GoalPreferencesSnapshot; budgetHold?: GoalBudgetHold; tasks: Record<string, GoalTaskState>; taskDefinitions?: GoalTask[]; expansionReceipts?: Record<string, GoalExpansionReceipt>; messages?: TaskMessage[]; taskBlackboardEnabled?: boolean; escalations?: GoalEscalation[]; fixers?: Record<string, GoalFixerState>; fixerEnabled?: boolean; maxFixersPerGoal?: number; verificationRequired?: boolean; routing?: { mode: "single_worker" | "sequential" | "parallel"; taskCount: number; selectedConcurrency: number; hostConcurrencyCeiling: number; policy?: "progressive-v1"; adjustmentReason?: "initial_probe" | "verified_progress" | "failure_or_review" | "frontier_narrowed"; adjustments?: GoalRoutingAdjustment[] } }
+export interface GoalDagJournal { /** MS-25: worker-preference snapshot taken once at goal start; never refreshed. */ preferences?: import("../goal-worker-preferences.js").GoalPreferencesSnapshot; budgetHold?: GoalBudgetHold; tasks: Record<string, GoalTaskState>; taskDefinitions?: GoalTask[]; expansionReceipts?: Record<string, GoalExpansionReceipt>; messages?: TaskMessage[]; taskBlackboardEnabled?: boolean; escalations?: GoalEscalation[]; fixers?: Record<string, GoalFixerState>; fixerEnabled?: boolean; maxFixersPerGoal?: number; verificationRequired?: boolean; planReviews?: GoalPlanReview[]; routing?: { mode: "single_worker" | "sequential" | "parallel"; taskCount: number; selectedConcurrency: number; hostConcurrencyCeiling: number; policy?: "progressive-v1"; adjustmentReason?: "initial_probe" | "verified_progress" | "failure_or_review" | "frontier_narrowed"; adjustments?: GoalRoutingAdjustment[] } }
 export const MAX_GOAL_ROUTING_ADJUSTMENTS = 32;
 /** Automatic repair is an opt-in, host-budgeted path with a hard kernel ceiling. */
 export const MAX_GOAL_FIXERS_PER_RUN = 2;
@@ -74,6 +76,13 @@ export interface GoalDagHost {
   dynamicExpansionEnabled?: boolean;
   remainingTaskBudgetTokens?(task: GoalTask, workerId: string): Promise<number>;
   admitExpansion?(input: { proposalId: string; parent: GoalTask; tasks: GoalTask[]; allTasks: GoalTask[] }): Promise<{ ok: true } | { ok: false; reason: string }>;
+  /**
+   * D07.P16.b: one planner turn over results that just arrived. Absent means the plan is fixed. An empty list, or a
+   * throw, leaves the plan as it is. `null` means the host saw no reason to spend a turn, so none is counted.
+   */
+  reviewPlan?(input: PlanReviewInput): Promise<PlanOp[] | null>;
+  /** Give a running worker new instructions. False means it carries on as before. */
+  redirect?(task: GoalTask, workerId: string, instruction: string): Promise<boolean>;
   workerId(taskId: string): string;
   concurrency: number;
   /** Progressive worker admission stays disabled unless the rollout gate is explicitly enabled. */
@@ -144,20 +153,29 @@ function recordRoutingAdjustment(
   if (adjustments.length > MAX_GOAL_ROUTING_ADJUSTMENTS) adjustments.splice(0, adjustments.length - MAX_GOAL_ROUTING_ADJUSTMENTS);
 }
 
+/** A task the planner itself dropped no longer holds back the ones that came after it. */
+const droppedByPlanner = (state: GoalTaskState | undefined): boolean =>
+  state?.status === "cancelled" && state.cancellation?.reason === PLAN_REVISION;
+export const PLAN_REVISION = "plan_revision";
+
 function dependencyHandoffs(task: GoalTask, journal: GoalDagJournal): GoalHandoff[] {
-  if (!journal.taskBlackboardEnabled) return (task.dependencies ?? []).map(taskId => {
+  const dependencies = (task.dependencies ?? []).filter(id => !droppedByPlanner(journal.tasks[id]));
+  const addedByPlanner = journal.planReviews?.some(review => review.added.includes(task.id)) === true;
+  const direct = (taskId: string): GoalHandoff => {
     const state = journal.tasks[taskId]!;
     let output: string;
     try { output = JSON.stringify(state.result?.output ?? null) ?? "null"; }
     catch { output = '"[unavailable: non-serializable output]"'; }
     return { taskId, workerId: state.workerId, output: output.slice(0, 4000), truncated: output.length > 4000 };
-  });
+  };
+  if (!journal.taskBlackboardEnabled) return dependencies.map(direct);
   const members = new Set(Object.values(journal.tasks).map(state => state.workerId));
   const actor = journal.tasks[task.id]!.workerId;
   const visible = visibleTaskMessages(journal.messages ?? [], actor, members);
-  return (task.dependencies ?? []).map(taskId => {
+  return dependencies.map(taskId => {
     const state = journal.tasks[taskId]!;
     const message = visible.find(item => item.id === `completion:${taskId}` && item.sender === state.workerId);
+    if (!message && addedByPlanner) return direct(taskId);
     if (!message) throw new Error("goal_dependency_message_missing");
     const value = JSON.parse(message.text) as { output: string; truncated: boolean };
     return { taskId, workerId: state.workerId, ...value };
@@ -210,9 +228,12 @@ export async function executeGoalDag(tasks: GoalTask[], host: GoalDagHost): Prom
   if (loaded?.taskDefinitions !== undefined) {
     if (!Array.isArray(loaded.taskDefinitions) || loaded.taskDefinitions.length > MAX_GOAL_TASKS) throw new Error("goal_journal_invalid_task_definitions");
     const persistedById = new Map(loaded.taskDefinitions.map(task => [task.id, task]));
-    for (const task of tasks) {
+    const revised = new Set(loaded.planReviews?.flatMap(review => review.changed) ?? []);
+    for (const [index, task] of tasks.entries()) {
       const persisted = persistedById.get(task.id);
-      if (!persisted || persisted.title !== task.title || persisted.subtask_spec !== task.subtask_spec
+      // The planner rewrote this task mid-run: the saved wording is the current one.
+      if (persisted && revised.has(task.id)) tasks[index] = { ...task, subtask_spec: persisted.subtask_spec };
+      if (!persisted || persisted.title !== task.title || (!revised.has(task.id) && persisted.subtask_spec !== task.subtask_spec)
         || persisted.assigned_role !== task.assigned_role || persisted.budget_tokens !== task.budget_tokens
         || JSON.stringify(persisted.file_paths) !== JSON.stringify(task.file_paths)
         || JSON.stringify(persisted.dependencies ?? []) !== JSON.stringify(task.dependencies ?? [])) throw new Error("goal_journal_mismatch");
@@ -567,19 +588,114 @@ export async function executeGoalDag(tasks: GoalTask[], host: GoalDagHost): Prom
       }
     }
   };
+  const REVIEW = "plan-review";
+  const unreviewed = new Set<string>();
+  let reviewing: string[] = [];
+  const unfinished = () => tasks.filter(task => ["pending", "running"].includes(journal.tasks[task.id]!.status));
+  const wantsReview = () => host.reviewPlan !== undefined && (journal.planReviews?.length ?? 0) < MAX_PLAN_REVIEWS;
+  const applyPlanOps = async (record: GoalPlanReview, ops: PlanOp[]): Promise<void> => {
+    const after = record.after;
+    // Additions first, while every existing task still reads as it was admitted.
+    const like = tasks.find(task => task.id === after[0])!;
+    let spare = 0;
+    if (ops.some(op => op.op === "add")) {
+      for (const id of new Set([...after, ...tasks.filter(task => journal.tasks[task.id]!.status === "completed").map(task => task.id)])) {
+        const state = journal.tasks[id]!;
+        if (state.status !== "completed" || !host.remainingTaskBudgetTokens) continue;
+        try { spare += await host.remainingTaskBudgetTokens(tasks.find(task => task.id === id)!, state.workerId); } catch { /* not counted */ }
+      }
+      // A task dropped before it started gives back its whole budget.
+      for (const op of ops) if (op.op === "cancel" && journal.tasks[op.id]?.status === "pending") spare += tasks.find(task => task.id === op.id)!.budget_tokens;
+      spare -= tasks.filter(task => journal.planReviews!.some(review => review.added.includes(task.id)))
+        .reduce((sum, task) => sum + task.budget_tokens, 0);
+      const additions = plannedAdditions(ops, tasks, journal.planReviews!.length, spare);
+      if (additions.length && host.admitExpansion) {
+        const admission = await host.admitExpansion({ proposalId: `review-${journal.planReviews!.length}-${after.join(".")}`.slice(0, 128), parent: like, tasks: additions, allTasks: [...tasks, ...additions] });
+        if (admission.ok) {
+          for (const task of additions) journal.tasks[task.id] = { status: "pending", workerId: host.workerId(task.id) };
+          tasks.push(...additions);
+          record.added = additions.map(task => task.id);
+        }
+      }
+    }
+    for (const op of ops) {
+      if (op.op === "add") continue;
+      const index = tasks.findIndex(task => task.id === op.id);
+      if (index < 0 || record.added.includes(op.id)) continue;
+      const task = tasks[index]!, state = journal.tasks[op.id]!;
+      if (op.op === "change") {
+        if (state.status === "pending") {
+          tasks[index] = { ...task, subtask_spec: op.subtask_spec };
+          record.changed.push(op.id);
+        } else if (state.status === "running" && host.redirect && await host.redirect(task, state.workerId, op.subtask_spec).catch(() => false)) {
+          record.changed.push(op.id);
+          tasks[index] = { ...task, subtask_spec: op.subtask_spec };
+        }
+        continue;
+      }
+      if (state.status === "pending") {
+        state.cancellation = { status: "requested", winnerTaskId: after[0]!, requestedAt: Date.now(), reason: PLAN_REVISION, effects: "none" };
+        await finishCancelled(task, state, "not_dispatched", "none");
+        record.cancelled.push(op.id);
+      } else if (state.status === "running" && host.cancel) {
+        state.cancellation = { status: "requested", winnerTaskId: after[0]!, requestedAt: Date.now(), reason: PLAN_REVISION, effects: "unknown" };
+        state.status = "cancelling";
+        await save();
+        let receipt: Awaited<ReturnType<NonNullable<GoalDagHost["cancel"]>>> | undefined;
+        try { receipt = await host.cancel(task, state.workerId, state.dispatchId ?? `dispatch:${state.workerId}:1`, { winnerTaskId: after[0]! }); }
+        catch { /* the running worker's own result settles it */ }
+        if (receipt?.outcome === "prevented") await finishCancelled(task, state, "not_dispatched", receipt.effects ?? "none");
+        else await host.publish(task, state);
+        record.cancelled.push(op.id);
+      }
+    }
+    await save();
+  };
+  const startReview = (): void => {
+    if (inFlight.has(REVIEW) || !unreviewed.size) return;
+    // Nothing left to change, or the turns are spent: nothing may stay held back for a review.
+    if (!wantsReview() || !unfinished().length) { unreviewed.clear(); return; }
+    reviewing = [...unreviewed];
+    unreviewed.clear();
+    const after = reviewing;
+    const input: PlanReviewInput = {
+      finished: after.map(id => {
+        const task = tasks.find(item => item.id === id)!, state = journal.tasks[id]!;
+        let result: string;
+        try { result = JSON.stringify(state.result?.ok ? state.result.output ?? null : state.result?.error ?? null) ?? "null"; }
+        catch { result = "[unavailable]"; }
+        return { id, title: task.title, status: state.status, result: result.slice(0, 2000) };
+      }),
+      unfinished: unfinished().map(task => ({ id: task.id, title: task.title, status: journal.tasks[task.id]!.status as "pending" | "running",
+        task: task.subtask_spec.slice(0, 600), after: task.dependencies ?? [] })),
+    };
+    // Counted whether or not it changes anything: each one is a planner turn.
+    const record: GoalPlanReview = { after, cancelled: [], changed: [], added: [] };
+    (journal.planReviews ??= []).push(record);
+    inFlight.set(REVIEW, (async () => {
+      await save();
+      let ops: PlanOp[] | null = [];
+      try { ops = await host.reviewPlan!(input); } catch { /* the plan stays as it is */ }
+      if (ops === null) { journal.planReviews!.splice(journal.planReviews!.indexOf(record), 1); await save(); return; }
+      if (ops.length) await applyPlanOps(record, ops);
+    })().then(() => ({ id: REVIEW }), error => ({ id: REVIEW, error })));
+  };
   // A completed alternative can survive a restart while its peers are still active.
   for (const winner of tasks) if (journal.tasks[winner.id]!.status === "completed") await cancelRedundantSiblings(winner);
   for (;;) {
     const pending = tasks.filter(task => journal.tasks[task.id]!.status === "pending");
     for (const task of pending) {
-      if ((task.dependencies ?? []).some(id => ["failed", "blocked", "needs_review", "cancelled"].includes(journal.tasks[id]!.status))) {
+      // While the planner is reading a failure, what came after it waits for the answer.
+      if ((task.dependencies ?? []).some(id => reviewing.includes(id) || unreviewed.has(id))) continue;
+      if ((task.dependencies ?? []).some(id => !droppedByPlanner(journal.tasks[id]) && ["failed", "blocked", "needs_review", "cancelled"].includes(journal.tasks[id]!.status))) {
         journal.tasks[task.id]!.status = "blocked";
         await save();
         await host.publish(task, journal.tasks[task.id]!);
       }
     }
     const ready = pending.filter(task => journal.tasks[task.id]!.status === "pending"
-      && (task.dependencies ?? []).every(id => journal.tasks[id]!.status === "completed")
+      && (task.dependencies ?? []).every(id => (journal.tasks[id]!.status === "completed" || droppedByPlanner(journal.tasks[id]))
+        && !reviewing.includes(id) && !unreviewed.has(id))
       // A host-selected peer edge is a message-availability barrier, not a success
       // dependency: the recipient wakes after the sender reaches any terminal state.
       && (!journal.taskBlackboardEnabled || tasks.filter(sender => sender.communication_recipients?.includes(task.id))
@@ -652,12 +768,14 @@ export async function executeGoalDag(tasks: GoalTask[], host: GoalDagHost): Prom
       return journal;
     }
     // Claim and persist each available slot before starting its external worker effects.
-    const slots = Math.max(0, journal.routing.selectedConcurrency - inFlight.size);
+    const slots = Math.max(0, journal.routing.selectedConcurrency - inFlight.size + (inFlight.has(REVIEW) ? 1 : 0));
     const dispatch: GoalTask[] = [];
     const claimedResources = new Set(activeResources);
     let budgetBlocked: GoalBudgetHold | undefined;
     for (const task of ready) {
       if (dispatch.length >= slots) break;
+      // The task may have been rewritten while this pass was waiting.
+      if (!tasks.includes(task)) continue;
       if (journal.tasks[task.id]!.status !== "pending") continue;
       const resources = task.resource_keys ?? [];
       if (resources.some(key => claimedResources.has(key))) continue;
@@ -677,6 +795,10 @@ export async function executeGoalDag(tasks: GoalTask[], host: GoalDagHost): Prom
         return journal;
       }
     } else if (journal.budgetHold) delete journal.budgetHold;
+    // A review may have dropped or rewritten one while its admission was being checked.
+    for (let i = dispatch.length - 1; i >= 0; i--) {
+      if (!tasks.includes(dispatch[i]!) || journal.tasks[dispatch[i]!.id]!.status !== "pending") dispatch.splice(i, 1);
+    }
     for (const task of dispatch) {
       journal.tasks[task.id]!.dispatchId ??= `dispatch:${journal.tasks[task.id]!.workerId}:${(journal.tasks[task.id]!.dispatchId?.split(":").at(-1) ?? "1")}`;
       journal.tasks[task.id]!.status = "running";
@@ -821,6 +943,11 @@ export async function executeGoalDag(tasks: GoalTask[], host: GoalDagHost): Prom
     if (inFlight.size) {
       const finished = await Promise.race(inFlight.values());
       inFlight.delete(finished.id);
+      if (finished.id === REVIEW) {
+        reviewing = [];
+        startReview();
+        if (finished.error === undefined) continue;
+      }
       const finishedTask = tasks.find(task => task.id === finished.id);
       for (const key of finishedTask?.resource_keys ?? []) activeResources.delete(key);
       const finishedState = journal.tasks[finished.id];
@@ -855,6 +982,10 @@ export async function executeGoalDag(tasks: GoalTask[], host: GoalDagHost): Prom
           });
         }
         await save();
+      }
+      if (finishedState && ["completed", "failed", "needs_review"].includes(finishedState.status) && wantsReview() && unfinished().length) {
+        unreviewed.add(finished.id);
+        startReview();
       }
       if (finished.error !== undefined) {
         const remaining = await Promise.all(inFlight.values());

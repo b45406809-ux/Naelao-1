@@ -1,9 +1,9 @@
+import { errorLabel } from "@naelao/http";
 /** Part 31: one call where the speech-to-speech model is the planner. No transport, storage or
  * network of its own, so a fake voice server drives every rule. */
 
 export const REALTIME_MODEL = "openai/gpt-realtime-2.1-mini";
 /** Turns caller speech into text for the chat. OpenRouter prices only this one for the model. */
-const TRANSCRIBER = "gpt-transcribe";
 const PCM = { type: "audio/pcm", rate: 24_000 } as const;
 const COMPACT_EVERY_MS = 3 * 60_000;
 const KEEP_AUDIO_MS = 60_000;
@@ -29,6 +29,8 @@ export interface CallDeps {
   /** Jobs of this chat, kept across calls. */
   store: { load(): Promise<Job[]>; save(jobs: Job[]): Promise<void> };
   saveLine(role: "user" | "assistant", text: string, key: string): Promise<void>;
+  /** What the owner said in one turn, from the app's 24 kHz PCM16 chunks. The model's endpoint gives no transcript. */
+  transcribe(chunks: string[]): Promise<string>;
   /** Returns false when the call may not spend any more. */
   spend(costUsd: number, tokens: number): Promise<boolean>;
   now(): number;
@@ -71,6 +73,11 @@ export function replyCost(usage: any): { costUsd: number; tokens: number } {
   return { costUsd, tokens };
 }
 
+/** Base64 characters: a second of audio kept from before speech is noticed, and the most of one turn. */
+const LEAD_CHARS = 64_000, TURN_CHARS = 64_000 * 90;
+const size = (chunks: string[]) => chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+const HANGUP_WAIT_MS = 6_000;
+
 type Spoken = { text: string; ms: number; tells?: string };
 
 export class RealtimeCall {
@@ -94,6 +101,11 @@ export class RealtimeCall {
   private lastCompaction: number;
   private queue: Promise<void> = Promise.resolve();
   endReason: string | undefined;
+  /** The owner's audio: the last moment of it, and the turn being spoken. Never stored. */
+  private lead: string[] = [];
+  private turn: string[] | undefined;
+  private turnId = "";
+  private writing = new Set<Promise<void>>();
 
   constructor(private deps: CallDeps) {
     this.lastSpeech = this.lastCompaction = deps.now();
@@ -115,7 +127,9 @@ export class RealtimeCall {
       this.items = [];
       this.deps.upstream({ type: "session.update", session: {
         type: "realtime", instructions: instructions(setup), output_modalities: ["audio"], tools: TOOLS,
-        audio: { input: { format: PCM, turn_detection: { type: "server_vad" }, transcription: { model: TRANSCRIBER } }, output: { format: PCM, voice: setup.voice } },
+        // No `transcription`: the Azure endpoint, the only one open to an unmoderated account, refuses it and with
+        // it the whole setup. OpenAI's own endpoint requires moderation, which realtime does not have.
+        audio: { input: { format: PCM, turn_detection: { type: "server_vad" } }, output: { format: PCM, voice: setup.voice } },
       } });
       const open = this.jobs.filter((job) => !job.told);
       if (open.length) this.system(`Tasks from earlier: ${open.map((job) => `${job.task.slice(0, 120)} (${job.status})`).join("; ")}`);
@@ -126,7 +140,28 @@ export class RealtimeCall {
   }
 
   audio(data: string): void {
-    if (this.state === "live") this.deps.upstream({ type: "input_audio_buffer.append", audio: data });
+    if (this.state !== "live") return;
+    this.deps.upstream({ type: "input_audio_buffer.append", audio: data });
+    if (this.turn) { if (size(this.turn) < TURN_CHARS) this.turn.push(data); return; }
+    this.lead.push(data);
+    while (this.lead.length > 1 && size(this.lead) > LEAD_CHARS) this.lead.shift();
+  }
+
+  /** Writes down the turn that just ended, beside the conversation: a reply never waits for it. */
+  private write(): void {
+    const chunks = this.turn, id = this.turnId;
+    this.turn = undefined;
+    this.lead = [];
+    if (!chunks?.length) return;
+    const work = (async () => {
+      const text = (await this.deps.transcribe(chunks)).trim();
+      if (!text) return;
+      this.remember(id, `Owner: ${text}`);
+      this.deps.client({ type: "line", role: "user", text });
+      await this.deps.saveLine("user", text, `${this.deps.callId}:${id}`);
+    })().catch((error: unknown) => { console.warn(JSON.stringify({ event: "realtime_voice_not_transcribed", error: errorLabel(error) })); });
+    this.writing.add(work);
+    void work.finally(() => this.writing.delete(work));
   }
 
   /** A typed message is the text planner's to answer. */
@@ -164,30 +199,23 @@ export class RealtimeCall {
         case "input_audio_buffer.speech_started":
           this.callerSpeaking = true; this.lastSpeech = this.deps.now();
           this.deps.client({ type: "clear" });
+          this.turn ??= [...this.lead];
+          this.turnId = String(event.item_id ?? `turn-${this.deps.now()}`);
           return;
         case "input_audio_buffer.speech_stopped":
           this.callerSpeaking = false; this.lastSpeech = this.deps.now();
+          this.write();
           return;
         case "conversation.item.added":
         case "conversation.item.created":
           if (typeof event.item?.id === "string" && event.item.id !== this.summaryId) this.remember(event.item.id, "");
           return;
-        case "conversation.item.input_audio_transcription.completed": {
-          const text = String(event.transcript ?? "").trim();
-          const seconds = count(event.usage?.seconds);
-          if (seconds) this.deps.client({ type: "usage", cost_usd: seconds * 0.000075, transcribed_seconds: seconds });
-          if (seconds && !(await this.deps.spend(seconds * 0.000075, 0))) await this.end("credits");
-          if (!text) return;
-          this.remember(event.item_id, `Owner: ${text}`);
-          this.deps.client({ type: "line", role: "user", text });
-          await this.deps.saveLine("user", text, `${this.deps.callId}:${event.item_id}`);
-          return;
-        }
         case "response.created":
           this.responding = true;
           return;
         case "response.output_audio.delta": {
-          if (this.state !== "live") return;
+          // "ending" too: the goodbye is spoken after the model has asked to hang up.
+          if (this.state !== "live" && this.state !== "ending") return;
           const reply = this.reply(event.item_id);
           // 24 kHz 16-bit mono: 48 bytes a millisecond.
           reply.ms += String(event.delta ?? "").length * 0.75 / 48;
@@ -377,6 +405,9 @@ export class RealtimeCall {
     this.state = "ended";
     this.endReason = reason;
     this.spoken.clear();
+    // Hanging up mid-sentence must not lose it: the chat is where the text planner picks up.
+    this.write();
+    if (this.writing.size) await Promise.race([Promise.allSettled([...this.writing]), this.deps.sleep(HANGUP_WAIT_MS)]);
     this.deps.client({ type: "ended", reason });
   }
 }

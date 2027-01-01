@@ -2,17 +2,20 @@ import { DurableObject } from "cloudflare:workers";
 import { holdPlanSlot } from "../../plan-run-slot.js";
 import { errorLabel, mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
-import type { AssistantVoiceSettings } from "@naelao/agent-sdk";
+import { approvedAssistantVoice, type AssistantVoiceSettings } from "@naelao/agent-sdk";
 import { currentTraceId, generateSpanId, traced, traceClass } from "@naelao/tracing";
 import type { AgentsEnv } from "../../index.js";
-import { credentialToken } from "../../script-engine/vault-proxy.js";
+import { createVaultProxy, credentialToken } from "../../script-engine/vault-proxy.js";
 import { auditModeEnabled } from "../../shared/audit-gate.js";
 import { createVoiceAudioAdmission } from "../audio-usage-admission.js";
+import { createOpenRouterAudio } from "../openrouter-audio.js";
+import { withPlatformAudioKey } from "../platform-audio-key.js";
 import { verifyVoiceSession } from "../session-scope.js";
 import { verifyOwnerVoiceTicket, type OwnerVoiceTicket } from "../voice-ticket.js";
 import { REALTIME_MODEL, RealtimeCall, type CallSetup, type Job } from "./call.js";
 import { chatJobs } from "./jobs.js";
 import { whyRefused } from "./refusal.js";
+import { wavPieces } from "./transcribe.js";
 
 /** Money held ahead of spending; settled and renewed once most of it is used. */
 const SEGMENT_USD = 0.1;
@@ -108,6 +111,16 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
       spent = 0; tokens = 0;
     };
 
+    const profile = approvedAssistantVoice(null, preferences.modelClass)!;
+    const runId = `voice-${callId}`;
+    const audio = createOpenRouterAudio({
+      vault: withPlatformAudioKey(createVaultProxy({
+        credentialsWorker: this.env.CREDENTIALS_WORKER!, platformSecret: this.env.PLATFORM_SECRET, tenantId: ticket.tenantId, spaceId: ticket.spaceId,
+        agentId: ticket.agentName, userId: ticket.userId, ...(ticket.projectId ? { projectId: ticket.projectId } : {}), runId, purpose: "assistant-audio",
+      }), this.env, { spaceId: ticket.spaceId, runId }),
+      credentialName: "llm_byok_active::openrouter", authorize: admission.authorize,
+    });
+
     const storage = this.ctx.storage;
     const headers = await this.headers(ticket);
     const session = `http://spaces/spaces/${encodeURIComponent(ticket.spaceId)}/sessions/${encodeURIComponent(ticket.sessionId)}/messages`;
@@ -127,7 +140,8 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
           method: "POST",
           // Assistant lines are only accepted from a call with no user identity.
           headers: role === "user" ? headers : { "content-type": "application/json", "x-naelao-tenant-id": ticket.tenantId, "x-naelao-internal-token": headers["x-naelao-internal-token"] },
-          body: JSON.stringify({ role, content: text.slice(0, 4000), client_message_id: `voice:${key}`, metadata: { voice_call: callId } }),
+          // The owner's own message may not carry metadata: the chat refuses the whole line.
+          body: JSON.stringify({ role, content: text.slice(0, 4000), client_message_id: `voice:${key}`, ...(role === "user" ? {} : { metadata: { voice_call: callId } }) }),
           signal: AbortSignal.timeout(10_000),
         }), this.env.PLATFORM_SECRET)).catch(() => null);
         if (!saved?.ok) console.warn(JSON.stringify({ event: "realtime_voice_line_not_saved", status: saved?.status ?? 0 }));
@@ -137,6 +151,15 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
         if (spent < SEGMENT_SPEND_USD) return true;
         await settle();
         try { reservation = await hold(); return true; } catch { return false; }
+      },
+      // The owner's words, by the same speech to text as the basic call, on the same key and cost limit.
+      transcribe: async (chunks) => {
+        let text = "";
+        for (const data of wavPieces(chunks)) text += ` ${await audio.transcribe({
+          model: profile.transcriptionModel, requestId: crypto.randomUUID(), data, format: "wav", priceUsdPerSecond: profile.transcriptionUsdPerSecond,
+          ...(preferences.language !== "auto" ? { language: preferences.language } : {}),
+        })}`;
+        return text.trim();
       },
       now: Date.now,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -191,8 +214,7 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
       if (!this.env.OPENROUTER_API_KEY) throw new Error("voice_key_unavailable");
       if (await isSpaceNetworkEgressDenied(this.env.PLATFORM_DB, ticket.spaceId)) throw new Error("voice_egress_denied");
       platformKey = this.env.OPENROUTER_API_KEY;
-      // OpenAI's own endpoint only: the Azure one refuses caller transcripts, which throws away the whole setup.
-      response = await fetch("https://openrouter.ai/api/alpha/realtime?model=openai%2Fgpt-realtime-2.1-mini&provider=%7B%22only%22%3A%5B%22openai%22%5D%7D", { headers: { ...upgrade, authorization: `Bearer ${this.env.OPENROUTER_API_KEY}` } });
+      response = await fetch("https://openrouter.ai/api/alpha/realtime?model=openai%2Fgpt-realtime-2.1-mini", { headers: { ...upgrade, authorization: `Bearer ${this.env.OPENROUTER_API_KEY}` } });
     }
     if (!response.webSocket) {
       console.warn(JSON.stringify({ event: "realtime_voice_refused", status: response.status }));

@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 491,
+    "rows": 494,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -48,6 +48,7 @@
     {"worker":"agents","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
     {"worker":"agents","scope":"production","kind":"var","name":"EXTENSION_RESOURCE_PRICING_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"production","kind":"var","name":"GOAL_CREDIT_CEILING_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"agents","scope":"production","kind":"var","name":"GOAL_PLAN_REVIEW_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"production","kind":"var","name":"HIGGSFIELD_BYO_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"production","kind":"var","name":"JUST_BASH_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"production","kind":"var","name":"KNOWLEDGE_RESPONSE_CACHE_ENABLED","class":"public","flag":true,"value":"false"},
@@ -91,6 +92,7 @@
     {"worker":"agents","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
     {"worker":"agents","scope":"staging","kind":"var","name":"EXTENSION_RESOURCE_PRICING_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"GOAL_CREDIT_CEILING_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"agents","scope":"staging","kind":"var","name":"GOAL_PLAN_REVIEW_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"agents","scope":"staging","kind":"var","name":"HIGGSFIELD_BYO_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"INTERNAL_RECEIVER","class":"public","value":"agents"},
     {"worker":"agents","scope":"staging","kind":"var","name":"INTERNAL_TOKEN_REPLAY","class":"public","value":"log"},
@@ -140,6 +142,7 @@
     {"worker":"agents","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"EXTENSION_RESOURCE_PRICING_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"GOAL_CREDIT_CEILING_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"agents","scope":"top-level","kind":"var","name":"GOAL_PLAN_REVIEW_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"HIGGSFIELD_BYO_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"JUST_BASH_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"KNOWLEDGE_RESPONSE_CACHE_ENABLED","class":"public","flag":true,"value":"false"},
