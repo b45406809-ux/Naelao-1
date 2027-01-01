@@ -373,7 +373,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1470"
+        "apps/shell/src/lib/api/spaces.ts:1471"
       ],
       "shell_functions": [
         "inheritSkills"
@@ -393,7 +393,7 @@
       "shell_caller_file": [
         "apps/shell/src/lib/api/businesses.ts:595",
         "apps/shell/src/lib/api/core.ts:265",
-        "apps/shell/src/lib/api/spaces.ts:175",
+        "apps/shell/src/lib/api/spaces.ts:176",
         "apps/shell/src/lib/api/threads.ts:116",
         "apps/shell/src/lib/api/threads.ts:398",
         "apps/shell/src/lib/api/threads.ts:411"
@@ -552,8 +552,8 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:460",
-        "apps/shell/src/lib/api/spaces.ts:1429"
+        "apps/shell/src/lib/api/spaces.ts:461",
+        "apps/shell/src/lib/api/spaces.ts:1430"
       ],
       "shell_functions": [
         "listAssistantChannels",
@@ -572,7 +572,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1385"
+        "apps/shell/src/lib/api/spaces.ts:1386"
       ],
       "shell_functions": [
         "listArtifactsPage"
@@ -590,8 +590,8 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:20",
-        "apps/shell/src/lib/api/spaces.ts:24"
+        "apps/shell/src/lib/api/spaces.ts:21",
+        "apps/shell/src/lib/api/spaces.ts:25"
       ],
       "shell_functions": [
         "getAttachmentOcrSettings",
@@ -610,8 +610,8 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1270",
-        "apps/shell/src/lib/api/spaces.ts:1278"
+        "apps/shell/src/lib/api/spaces.ts:1271",
+        "apps/shell/src/lib/api/spaces.ts:1279"
       ],
       "shell_functions": [
         "listGoalActivity",
@@ -630,7 +630,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:120"
+        "apps/shell/src/lib/api/spaces.ts:121"
       ],
       "shell_functions": [
         "getAssistantMemory"
@@ -648,8 +648,8 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:28",
-        "apps/shell/src/lib/api/spaces.ts:32"
+        "apps/shell/src/lib/api/spaces.ts:29",
+        "apps/shell/src/lib/api/spaces.ts:33"
       ],
       "shell_functions": [
         "getVideoFrameAnalysisSettings",
@@ -668,7 +668,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1093"
+        "apps/shell/src/lib/api/spaces.ts:1094"
       ],
       "shell_functions": [
         "getSubAgentUsage"
@@ -1029,7 +1029,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:584"
+        "apps/shell/src/lib/api/spaces.ts:585"
       ],
       "shell_functions": [
         "getExtensionPublisherRevocation"
@@ -1289,7 +1289,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1092"
+        "apps/shell/src/lib/api/spaces.ts:1093"
       ],
       "shell_functions": [
         "getSubAgentUsage"
@@ -1307,7 +1307,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:726"
+        "apps/shell/src/lib/api/spaces.ts:727"
       ],
       "shell_functions": [
         "listChannelExtensionInbox"
@@ -1348,7 +1348,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:653"
+        "apps/shell/src/lib/api/spaces.ts:654"
       ],
       "shell_functions": [
         "recoverStagedProjectExtensionUpdate"
@@ -1371,7 +1371,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:644"
+        "apps/shell/src/lib/api/spaces.ts:645"
       ],
       "shell_functions": [
         "getProjectExtensionUpdateReceipt"
@@ -1394,7 +1394,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:626"
+        "apps/shell/src/lib/api/spaces.ts:627"
       ],
       "shell_functions": [
         "reviewProjectExtensionUpdate"
@@ -1507,7 +1507,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:404"
+        "apps/shell/src/lib/api/spaces.ts:405"
       ],
       "shell_functions": [
         "reconcileScheduledJobRun"
