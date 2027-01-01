@@ -485,6 +485,14 @@ function stablePlanKey(value: unknown): string {
   return JSON.stringify(value) ?? "undefined";
 }
 
+/** The text the write guard judges for one call. */
+export function mutationIntentOf(name: string, params: Record<string, unknown>): string {
+  const manifestPath = typeof params.path === "string" ? params.path.replaceAll("\\", "/").split("/").pop()!.toLowerCase() : "";
+  if (["Edit", "Write"].includes(name) && /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|requirements(?:-[a-z0-9_.-]+)?\.txt|pyproject\.toml|poetry\.lock|pipfile(?:\.lock)?|cargo\.(?:toml|lock))$/.test(manifestPath))
+    return `dependency_manifest_edit ${JSON.stringify(params)}`;
+  return name === "Bash" ? String(params["commands"] ?? params["command"] ?? params["cmd"] ?? "") : `${name} ${JSON.stringify(params)}`;
+}
+
 export class ScriptToolSurface {
   private readonly library: SkillLibrary;
   private readonly ops: Map<string, { op: PrebuiltOp; prebuilt: PrebuiltScript }>;
@@ -1287,13 +1295,7 @@ export class ScriptToolSurface {
       }
       this.goalPlanKeys.add(key);
     }
-    const manifestPath = typeof params.path === "string" ? params.path.replaceAll("\\", "/").split("/").pop()!.toLowerCase() : "";
-    const dependencyManifestEdit = ["Edit", "Write"].includes(name) && /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|requirements(?:-[a-z0-9_.-]+)?\.txt|pyproject\.toml|poetry\.lock|pipfile(?:\.lock)?|cargo\.(?:toml|lock))$/.test(manifestPath);
-    const mutationIntent = dependencyManifestEdit
-      ? `dependency_manifest_edit ${JSON.stringify(params)}`
-      : name === "Bash"
-        ? String(params["commands"] ?? params["command"] ?? params["cmd"] ?? "")
-        : `${name} ${JSON.stringify(params)}`;
+    const mutationIntent = mutationIntentOf(name, params);
     const groupOwnerApprovedCall = this.env.effectiveRole === "viewer" && name === "mcp.call" &&
       this.env.groupGuestOwnerApprovalRequired === true && this.env.consumeGroupGuestOwnerApproval
         ? await Promise.resolve(this.env.consumeGroupGuestOwnerApproval(name, params)).catch(() => false)
@@ -1301,7 +1303,10 @@ export class ScriptToolSurface {
     try {
       // A confirmed owner approval is the one-use human authorization for this exact group
       // connector call. Other actions still pass the independent mutation-grant guard.
-      const mutationGrantRequired = groupOwnerApprovedCall ? false : await enforceWriteGuardWithSentry(mutationIntent, this.env.mutationGrant, this.env.platformSecret ?? "", {
+      // The loop has already judged this exact call: either it needs no grant, or a person approved it.
+      const judged = this.env.writeCleared === mutationIntent;
+      if (judged) delete this.env.writeCleared;
+      const mutationGrantRequired = groupOwnerApprovedCall || judged ? false : await enforceWriteGuardWithSentry(mutationIntent, this.env.mutationGrant, this.env.platformSecret ?? "", {
         subject: this.env.humanInvokerId ?? "system",
         resource: this.env.projectId ?? this.env.spaceId,
       }, this.env.fastDecision);
