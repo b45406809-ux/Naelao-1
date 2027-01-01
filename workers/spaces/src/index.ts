@@ -1,5 +1,5 @@
 import { errorLabel, planLimitCheck } from "@naelao/http";
-import { attachBlueprintSeedFacts, blueprintSeedFacts } from "@naelao/agent-sdk";
+import { attachBlueprintSeedFacts, blueprintSeedFacts, attachBlueprintWorkflows, validateBlueprintRequiredApps } from "@naelao/agent-sdk";
 import { isValidRunId, STAGING_SEED_HEADER, stagingSeedAllowed } from "@naelao/auth";
 import { cleanupStagingProductPersonas, seedStagingProductPersonas, stagingTenantId } from "./staging-seed-product.js";
 import { registerAssistantVoiceRoutes } from "./routes/assistant-voice.js";
@@ -76,12 +76,13 @@ import { registerMarketplaceRoutes } from "./routes/marketplace.js";
 import { loadPlanCatalog } from "./plan-catalog.js";
 import { registerPlanClassRoutes } from "./routes/plan-classes.js";
 import { registerPartnerReleaseRoutes } from "./partner-releases.js";
+import { selectTemplateWorkflows } from "./template-workflows.js";
 import { memberIds, noticesForViewer, type ViewerNoticeRow } from "./notification-privacy.js";
 import { registerNotificationKindRoutes, registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
 import { insertScheduledJobRow } from "./scheduled-job-dao.js";
 import { registerBotAppGrantRoutes } from "./routes/bot-app-grants.js";
 import { applyScheduledJobEdit, outboundRules, recordInitialScheduledJobRevision, refreshScheduledJobNextRunAt, registerScheduledJobRevisionRoutes, scheduledJobNextRunAt, isIanaTimeZone } from "./routes/scheduled-job-revisions.js";
-import { registerWorkflowTemplateRoutes, resolveWorkflowTemplateJob } from "./routes/workflow-templates.js";
+import { appConnected, registerWorkflowTemplateRoutes, resolveWorkflowTemplateJob } from "./routes/workflow-templates.js";
 import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection, computerSettingsError } from "./routes/space-plan.js";
 import { registerDeskDropRoutes, pairedAdminContact, pairedAdminContacts } from "./routes/desk-drop.js";
 import { conformanceDigest, type BlueprintConformanceParams } from "./BlueprintConformanceWorkflow.js";
@@ -1190,7 +1191,7 @@ app.post("/spaces/:spaceId/export-template", async (c) => {
   const owned = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ? AND status != 'deleted'").bind(spaceId, tenantId).first();
   if (!owned) throw notFound("Space");
   if (!c.env.SCRIPTS_R2) return c.json({ error_code: "unavailable", message: "Blueprint storage not configured" }, 503);
-  const exportOptions = await c.req.json<{ requestId?: string; projectId?: string; projectIds?: string[]; requiredExtensions?: string[]; requiredExtensionVersions?: Record<string, string>; name?: string; description?: string; templateCategory?: string; setupSchemaVersion?: unknown; setupFields?: unknown; setupFieldsByProject?: unknown; assistantChannels?: unknown; coordinationDefaults?: unknown; expectedUsage?: unknown; runtimeProfiles?: unknown; stt?: unknown; projectStt?: unknown; seedFacts?: unknown; extensionRequirements?: unknown; businessRolesSchemaVersion?: unknown; businessRoles?: unknown; stateDeltaSuite?: StateDeltaSuite; entries?: Record<string, string> }>().catch(() => ({} as { requestId?: string; projectId?: string; projectIds?: string[]; requiredExtensions?: string[]; requiredExtensionVersions?: Record<string, string>; name?: string; description?: string; templateCategory?: string; setupSchemaVersion?: unknown; setupFields?: unknown; setupFieldsByProject?: unknown; assistantChannels?: unknown; coordinationDefaults?: unknown; expectedUsage?: unknown; runtimeProfiles?: unknown; stt?: unknown; projectStt?: unknown; seedFacts?: unknown; extensionRequirements?: unknown; businessRolesSchemaVersion?: unknown; businessRoles?: unknown; stateDeltaSuite?: StateDeltaSuite; entries?: Record<string, string> }));
+  const exportOptions = await c.req.json<{ requestId?: string; projectId?: string; projectIds?: string[]; requiredExtensions?: string[]; requiredExtensionVersions?: Record<string, string>; name?: string; description?: string; templateCategory?: string; setupSchemaVersion?: unknown; setupFields?: unknown; setupFieldsByProject?: unknown; assistantChannels?: unknown; coordinationDefaults?: unknown; expectedUsage?: unknown; runtimeProfiles?: unknown; stt?: unknown; projectStt?: unknown; seedFacts?: unknown; extensionRequirements?: unknown; businessRolesSchemaVersion?: unknown; businessRoles?: unknown; requiredApps?: unknown; scheduledJobIds?: unknown; stateDeltaSuite?: StateDeltaSuite; entries?: Record<string, string> }>().catch(() => ({} as { requestId?: string; projectId?: string; projectIds?: string[]; requiredExtensions?: string[]; requiredExtensionVersions?: Record<string, string>; name?: string; description?: string; templateCategory?: string; setupSchemaVersion?: unknown; setupFields?: unknown; setupFieldsByProject?: unknown; assistantChannels?: unknown; coordinationDefaults?: unknown; expectedUsage?: unknown; runtimeProfiles?: unknown; stt?: unknown; projectStt?: unknown; seedFacts?: unknown; extensionRequirements?: unknown; businessRolesSchemaVersion?: unknown; businessRoles?: unknown; requiredApps?: unknown; scheduledJobIds?: unknown; stateDeltaSuite?: StateDeltaSuite; entries?: Record<string, string> }));
   if (exportOptions.requestId !== undefined && (typeof exportOptions.requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(exportOptions.requestId))) return c.json({ error_code: "invalid_export_request_id" }, 400);
   const requestId = exportOptions.requestId;
   const requestPayload = { ...exportOptions };
@@ -1277,6 +1278,17 @@ app.post("/spaces/:spaceId/export-template", async (c) => {
   if (exportOptions.seedFacts !== undefined) {
     // D17 T1.g: what each new bot should know from the start, as the author states it.
     try { rawBlueprint = attachBlueprintSeedFacts(rawBlueprint, exportOptions.seedFacts); }
+    catch (error) { return c.json({ error_code: (error as Error).message }, 422); }
+  }
+  if (exportOptions.requiredApps !== undefined) {
+    try { rawBlueprint.requiredApps = validateBlueprintRequiredApps(exportOptions.requiredApps); }
+    catch (error) { return c.json({ error_code: (error as Error).message }, 422); }
+  }
+  if (exportOptions.scheduledJobIds !== undefined) {
+    // P33.03: only the workflows the author names travel, and only their name, time and instruction.
+    const workflows = await selectTemplateWorkflows(c.env.PLATFORM_DB, tenantId, spaceId, exportOptions.scheduledJobIds);
+    if (!workflows) return c.json({ error_code: "blueprint_workflow_unavailable" }, 422);
+    try { rawBlueprint = attachBlueprintWorkflows(rawBlueprint, workflows); }
     catch (error) { return c.json({ error_code: (error as Error).message }, 422); }
   }
   if (exportOptions.stt !== undefined || exportOptions.projectStt !== undefined) {
@@ -1970,7 +1982,10 @@ app.get("/spaces/:spaceId/blueprints/:blueprintId/activation-preview", async c =
   // MS-51: what the template's runtime would cost and need on this Space's plan. Nothing is selected or billed here.
   const runtimeProfiles = templateRuntimeProfileEnabled(c.env) && blueprint.projects.some(project => project.runtime)
     ? evaluateTemplateRuntimeProfiles(blueprint, await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId), await loadApprovedImageProfiles(c.env) ?? []) : null;
-  return c.json({ ...preview, ...(resourceRequirements ? { resource_requirements: resourceRequirements } : {}), ...(runtimeProfiles ? { runtime_profiles: runtimeProfiles } : {}), subspace_mapping_options: subspaceMappingOptions, coordination_policy_current: coordinationPolicyCurrent,
+  // Whether this Space has each app the template asks for. The customer connects their own account.
+  const appNames = preview.required_apps.length ? (await c.env.PLATFORM_DB.prepare("SELECT name FROM mcp_servers WHERE tenant_id=? AND space_id=? AND enabled=1")
+    .bind(tenantId, spaceId).all<{ name: string }>()).results?.map(row => row.name) ?? [] : [];
+  return c.json({ ...preview, required_apps: preview.required_apps.map(item => ({ ...item, connected: appConnected(item.app, appNames) })), ...(resourceRequirements ? { resource_requirements: resourceRequirements } : {}), ...(runtimeProfiles ? { runtime_profiles: runtimeProfiles } : {}), subspace_mapping_options: subspaceMappingOptions, coordination_policy_current: coordinationPolicyCurrent,
     coordination_singleton_policy_current: coordinationSingletonPolicyCurrent, blueprint_id: blueprint.id, target_space_id: spaceId, security,
     evaluation: { passed: value.conformanceCertificate.passed, total: value.conformanceCertificate.total,
       evidence: value.conformanceCertificate.evidence ?? "literal-lint", issued_at: value.conformanceCertificate.issuedAt },

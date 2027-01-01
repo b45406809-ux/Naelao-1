@@ -49,6 +49,17 @@ describe("Space Template activation preview", () => {
     expect(preview).toMatchObject({ requires_human_activation: true, installs_or_grants_applied: false });
   });
 
+  it("lists the apps to connect and the workflows, which stay off", () => {
+    const preview = previewBlueprintActivation(blueprint({ requiredExtensions: [], requiredCredentials: [],
+      requiredApps: [{ app: "gmail", access: "read", purpose: "Find receipts", required: true }],
+      projects: [{ id: "bot-1", name: "Books", kind: "custom", templateMode: "custom", viewports: {}, systemPrompt: "", initialTasks: [], starterFiles: [],
+        scheduledJobs: [{ id: "workflow-1", name: "Close", cron: "0 9 1 * *", goal: "Draft the summary." }] }] }), new Map(), new Map());
+    expect(preview.required_apps).toEqual([{ app: "gmail", access: "read", purpose: "Find receipts", required: true }]);
+    expect(preview.scheduled_jobs).toMatchObject([{ name: "Close", enabled: false }]);
+    expect(() => previewBlueprintActivation(blueprint({ requiredExtensions: [], requiredApps: [{ app: "gmail", token: "x" } as never] }), new Map(), new Map()))
+      .toThrow("blueprint_required_apps_invalid");
+  });
+
   it("shows validated business-role proposals to the activation reviewer without resolving or applying grants", () => {
     const preview = previewBlueprintActivation(blueprint({ requiredExtensions: ["ext_finance", "ext_stock"], requiredCredentials: [],
       projects: [{ id: "accounts", name: "Accounts", kind: "DualPane", templateMode: "cowork_studio", viewports: {},

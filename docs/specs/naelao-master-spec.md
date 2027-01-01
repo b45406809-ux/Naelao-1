@@ -12709,6 +12709,25 @@ the default branch or staging before the current staging work is finished.
 
 P33.02 and P33.03 come before any selling, because the program depends on them.
 
+**Built on a branch, 2027-01-01** (tested locally only; not on the default branch or staging).
+
+- P33.02, off unless `PARTNER_RELEASES_ENABLED` is `"true"` (set nowhere): submit from the partner's Space
+  (`/spaces/:id/partner-releases`), operator listing (`/platform/partner-releases`, not yet routed through
+  the public router), catalog and import in the customer's Space (`/spaces/:id/partner-catalog`), then the
+  ordinary install review and install. Migration `0389_partner_releases`.
+- P33.03: a template export can name the apps a customer must connect (`requiredApps`: app, read or write,
+  purpose) and chosen instruction workflows (`scheduledJobIds`). Only a workflow's name, time and
+  instruction travel; it arrives paused with nothing approved. The install preview shows each app and
+  whether the Space has it. No login, account or connection id can be carried.
+
+*Rulings, until someone shows a safe way:*
+
+- A partner release holds **plain pages and data tables only**. No scripts, channel handlers, connections,
+  shared files, dependencies, links or outside addresses. Reason: a partner's script or handler could send a
+  client's data out. Cost if wrong: partner products are less capable until sandboxing is proved.
+- Still to build: install-side screens, pausing installed copies of a harmful release (33.8), updates to
+  installed releases, and partner approval (P33.04).
+
 ### 33.12 Accept
 
 - Two test organisations: one publishes, the other installs and runs a workflow with its own Connection.
