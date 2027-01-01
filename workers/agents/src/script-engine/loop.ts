@@ -1,5 +1,5 @@
 import { commandCarriesPrivateText, literalHosts } from "./egress-gate.js";
-import { approveHeld, asksPerson, createAddressState, heldBack, heldReason, noteResult, refusalFor } from "./web-addresses.js";
+import { approveHeld, asksPerson, createAddressState, heldBack, heldReason, noteResult, refusalFor, takeMarks } from "./web-addresses.js";
 import { classifyToolResult, withoutFlaggedPassages, QUARANTINED_RESULT } from "./tool-result-classifier.js";
 import { astCommandWords } from "./shell-ast-words.js";
 import {isReadSafeOperation} from "./assistant-access.js";
@@ -1038,6 +1038,8 @@ export async function runScriptLoop(
       chatText: [opts.conversation?.summary ?? "", ...(opts.conversation?.recent ?? []).map((message) => message.content).filter((content) => content !== opts.goal)].join("\n").trim(),
       earlierChat: Boolean(opts.conversation?.summary) || (opts.conversation?.recent ?? []).some((message) => message.content !== opts.goal) });
     for (const step of opts.resumeSteps ?? []) if (step.ok) noteResult(env.webAddresses, step.name, step.params, step.output);
+    // Those steps are in the record already.
+    takeMarks(env.webAddresses);
   }
   /** What the rule (spec P29.02) does not let this action do by itself. */
   const heldByRule = async (name: string, params: Record<string, unknown>): Promise<string[]> => {
@@ -1308,7 +1310,8 @@ export async function runScriptLoop(
   const trace: TraceStep[] = [];
   let traceSeq = opts.firstTraceSeq ?? 0;
   const pushTrace: PushTrace = (step) => {
-    const saved = { seq: traceSeq++, ts: Date.now(), ...step };
+    const marks = step.phase === "run" && env.webAddresses ? takeMarks(env.webAddresses) : undefined;
+    const saved = { seq: traceSeq++, ts: Date.now(), ...step, ...(marks ? { marks } : {}) };
     trace.push(saved);
     try { opts.onTraceStep?.(saved); } catch { /* saving the record never fails the run */ }
     // Fire-and-forget: this is what gives a live activity feed the COMPLETED half of every

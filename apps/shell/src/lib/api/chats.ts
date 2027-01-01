@@ -134,6 +134,8 @@ export interface ConsultedThread {
  *  flight (NaelaoAgentDO's in-memory liveRuns map); the SAME shape is what loop.ts persists to
  *  run_traces once the run completes, so a step seen live never changes shape once it's "done". */
 export interface LiveRunStep {
+  /** What the step read: "outside", "private" or both, comma separated. */
+  marks?: string;
   seq: number;
   phase: string;
   name?: string;

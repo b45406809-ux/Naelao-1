@@ -56,6 +56,8 @@ export interface AddressState {
   pages: Map<string, string>;
   /** Browser sessions opened with a website login the person saved. */
   savedLogins: Set<string>;
+  /** What the actions since the last recorded step read (P30.01). */
+  read: Set<"outside" | "private">;
 }
 
 const WEB_OPERATIONS = new Set(["fetch_page", "extract_content", "download_file", "browser.navigate"]);
@@ -101,7 +103,7 @@ export function createAddressState(origin: RunOrigin, given: { goal: string; per
     holdsPrivate: Boolean(given.memory || given.earlierChat || (origin.helper && origin.parentPrivate !== false)),
     unattended: Boolean(origin.unattended || origin.stranger),
     typed: new Set(), typedText: (origin.stranger ? "" : origin.helper ? origin.personText ?? "" : [given.goal, ...given.personMessages].join("\n")).toLowerCase(),
-    brief: origin.helper && origin.parentPrivate !== false ? given.goal.toLowerCase() : "", found: new Set(), approved: new Set(), private: [], pages: new Map(), savedLogins: new Set(),
+    brief: origin.helper && origin.parentPrivate !== false ? given.goal.toLowerCase() : "", found: new Set(), approved: new Set(), private: [], pages: new Map(), savedLogins: new Set(), read: new Set(),
   };
   // A stranger's words and a helper's brief are not the person typing.
   const goal = origin.stranger ? state.found : origin.helper ? undefined : state.typed;
@@ -128,6 +130,9 @@ export function noteResult(state: AddressState, name: string, params: Record<str
   // A page opened with a saved website login shows that account.
   const isPrivate = !PUBLIC_OPERATIONS.test(name) || (name.startsWith("browser.") && Boolean(params["connection_id"]));
   if (isPrivate) state.holdsPrivate = true;
+  if (outside || shell || HELPER_OPERATIONS.test(name)) state.read.add("outside");
+  // A helper's answer is counted private to be safe, which says nothing about what this step read.
+  if (isPrivate && !HELPER_OPERATIONS.test(name)) state.read.add("private");
   if (!outside && !isPrivate) return;
   const text = asText(output);
   if (isPrivate) {
@@ -139,6 +144,13 @@ export function noteResult(state: AddressState, name: string, params: Record<str
   // An answer that repeats what was asked (a search echoing its words) found nothing new.
   const asked = new Set(addressesIn(asText(params)));
   for (const address of addressesIn(text)) if (!asked.has(address)) state.found.add(address);
+}
+
+/** The marks for the step being recorded: what was read since the one before it. */
+export function takeMarks(state: AddressState): string | undefined {
+  const marks = [...state.read].sort().join(",");
+  state.read.clear();
+  return marks || undefined;
 }
 
 const hostOf = (address: string): string => address.split(/[/?]/)[0]!;

@@ -1345,6 +1345,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
     // 11.G2: who asked for the run, so a shared DO can export and erase one person's finished runs. Older rows stay NULL.
     try { this.ctx.storage.sql.exec(`ALTER TABLE run_traces ADD COLUMN user_id TEXT`); } catch { /* exists */ }
+    try { this.ctx.storage.sql.exec(`ALTER TABLE run_traces ADD COLUMN marks TEXT`); } catch { /* exists */ }
 
     // The durable stream: a run's live progress and its answer AS IT IS BEING WRITTEN.
     //
@@ -12684,8 +12685,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     try {
       for (const step of trace) {
         this.ctx.storage.sql.exec(
-          `INSERT OR REPLACE INTO run_traces (run_id, seq, phase, name, tier, duration_ms, tokens, ok, detail, ts, narration, thinking, params, output, message, commit_oid, input_tokens, output_tokens, usage_source, model, provider, cost_usd, ttft_ms, error_code, trace_id, user_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO run_traces (run_id, seq, phase, name, tier, duration_ms, tokens, ok, detail, ts, narration, thinking, params, output, message, commit_oid, input_tokens, output_tokens, usage_source, model, provider, cost_usd, ttft_ms, error_code, trace_id, user_id, marks)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           runId,
           step.seq,
           step.phase,
@@ -12705,7 +12706,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           step.model ?? null, step.provider ?? null, step.cost_usd ?? null, step.ttft_ms ?? null,
           step.error_code ?? (step.ok === false ? errorCodeOf(step.detail) ?? /^([a-z0-9]+(?:_[a-z0-9]+)+):/.exec(step.detail ?? "")?.[1] ?? null : null),
           currentTrace()?.traceId ?? null,
-          userId || null
+          userId || null,
+          step.marks ?? null
         );
       }
     } catch {
@@ -12804,7 +12806,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private readRunTrace(runId: string): TraceStep[] {
     const rows = this.ctx.storage.sql
       .exec(
-        `SELECT seq, phase, name, tier, duration_ms, tokens, ok, detail, ts, narration, thinking, params, output, message, commit_oid, input_tokens, output_tokens, usage_source, model, provider, cost_usd, ttft_ms, error_code FROM run_traces WHERE run_id = ? ORDER BY seq ASC`,
+        `SELECT seq, phase, name, tier, duration_ms, tokens, ok, detail, ts, narration, thinking, params, output, message, commit_oid, input_tokens, output_tokens, usage_source, model, provider, cost_usd, ttft_ms, error_code, marks FROM run_traces WHERE run_id = ? ORDER BY seq ASC`,
         runId
       )
       .toArray() as Array<{
@@ -12824,9 +12826,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       message: string | null;
       commit_oid: string | null;
       input_tokens: number | null; output_tokens: number | null; usage_source: "provider" | null;
-      model: string | null; provider: string | null; cost_usd: number | null; ttft_ms: number | null; error_code: string | null;
+      model: string | null; provider: string | null; cost_usd: number | null; ttft_ms: number | null; error_code: string | null; marks: string | null;
     }>;
     return rows.map((r) => ({
+      marks: r.marks ?? undefined,
       seq: r.seq,
       phase: r.phase,
       name: r.name ?? undefined,
