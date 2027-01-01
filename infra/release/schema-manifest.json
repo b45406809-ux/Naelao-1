@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0387_account_credits",
+  "requiredSchemaVersion": "0388_published_pages",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1551,6 +1551,10 @@
     {
       "filename": "0387_account_credits.sql",
       "sha256": "646e1a1c191b679d9e1ae7584178c0223af909fd058fb1a59988aefe7b45e106"
+    },
+    {
+      "filename": "0388_published_pages.sql",
+      "sha256": "82bb7c07541952fdad14552d72d9cdac919d136183ab400272aa97e5fabc0f86"
     }
   ]
 }
