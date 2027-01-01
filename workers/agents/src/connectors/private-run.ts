@@ -62,3 +62,26 @@ export async function hasLeftSpace(db: D1Database, tenantId: string, spaceId: st
   return !await db.prepare("SELECT 1 FROM space_members WHERE space_id = ? AND tenant_id = ? AND end_user_id = ? AND suspended_at IS NULL")
     .bind(spaceId, tenantId, userId).first();
 }
+
+/**
+ * Asked again when a schedule's helper starts. It stops when the creator has left or is suspended, and it uses the
+ * creator's own accounts only where nobody else could read what it finds: a Space of one, or a chat only they see.
+ * Throws when the schedule or the Space cannot be read.
+ */
+export async function scheduledHelperAccess(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; jobId: string; chatSessionId?: string | undefined }):
+  Promise<{ refused: "creator_left_space" } | { accountUser: string }> {
+  const db = env.PLATFORM_DB;
+  if (!db) throw new Error("scheduled_helper_access_unavailable");
+  const job = await db.prepare("SELECT created_by_user_id FROM scheduled_jobs WHERE id = ? AND tenant_id = ? AND space_id = ?")
+    .bind(input.jobId, input.tenantId, input.spaceId).first<{ created_by_user_id: string | null }>();
+  const creator = job?.created_by_user_id;
+  if (creator && await hasLeftSpace(db, input.tenantId, input.spaceId, creator)) return { refused: "creator_left_space" };
+  const user = await scheduleCreator(env, { tenantId: input.tenantId, spaceId: input.spaceId, serviceIdentityId: `scheduled_job:${input.jobId}` });
+  if (!user) return { accountUser: "" };
+  const others = await db.prepare("SELECT 1 FROM space_members WHERE space_id = ? AND tenant_id = ? AND suspended_at IS NULL AND end_user_id != ? LIMIT 1")
+    .bind(input.spaceId, input.tenantId, user).first();
+  if (!others) return { accountUser: user };
+  const privateChat = await isPrivateChatOf(env, { tenantId: input.tenantId, spaceId: input.spaceId,
+    sessionId: input.chatSessionId ?? "", userId: user, needsThread: true });
+  return { accountUser: privateChat ? user : "" };
+}

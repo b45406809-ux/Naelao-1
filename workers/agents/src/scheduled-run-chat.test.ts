@@ -20,6 +20,7 @@ describe("how a scheduled run ended", () => {
     expect(scheduledRunEnd(200, { pending_question: { question: "Which list?" } }).note).toContain("Which list?");
     // The run's own message already says what is waiting, so nothing is added to it.
     expect(scheduledRunEnd(200, { deferred_approvals: [{}], result: { ok: true, output: "Waiting on you." } })).toEqual({ state: "waiting" });
+    expect(scheduledRunEnd(200, { waiting_helpers: 1, result: { ok: true, output: "A helper needs a yes." } })).toEqual({ state: "waiting" });
   });
 });
 
