@@ -1371,6 +1371,8 @@ export interface ScriptEngineEnv {
   connectedApps?: string[];
   /** One-use capability installed by the loop after the approval flow approved one asks_first
    *  connector call; consumed by the matching mcp.call. */
+  /** One use: the exact write-guard text the loop has judged as needing no grant, or that a person approved. */
+  writeCleared?: string;
   consumeAppGrantApproval?: (operation: string, params: Readonly<Record<string, unknown>>) => boolean;
   taskId?: string;
   validateWorkspaceMutation?: (input: { key: string; bytes: Uint8Array; runId?: string }) => Promise<void>;
