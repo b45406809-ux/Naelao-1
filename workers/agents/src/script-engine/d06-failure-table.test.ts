@@ -135,3 +135,15 @@ describe("D06.4: token estimates are byte-based (Arabic/RTL, emoji, Chinese)", (
     expect(estimateUtf8Tokens("数".repeat(50_000))).toBe(50_000);
   });
 });
+
+describe("a reply that is only data", () => {
+  const replying = (content: string) => reasonerReturning({ choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 3, completion_tokens: 2 } });
+
+  it("is the answer, as written", async () => {
+    await expect(decide(replying('{"result": 84}').reasoner)).resolves.toMatchObject({ action: "answer", text: '{"result": 84}' });
+  });
+
+  it("is not when it is shaped like a decision", async () => {
+    await expect(decide(replying('{"action": "teleport"}').reasoner)).resolves.toMatchObject({ action: "give_up" });
+  });
+});

@@ -605,6 +605,10 @@ export function coerceDecision(parsed: unknown): ReasonDecision | null {
   return null;
 }
 
+const DECISION_KEYS = ["action", "name", "tool", "function", "type", "arguments", "parameters", "params"];
+const isPlainData = (value: unknown): boolean =>
+  Boolean(value) && typeof value === "object" && !DECISION_KEYS.some((key) => key in (value as object));
+
 /**
  * The prose a model wrote around a JSON blob we couldn't use.
  *
@@ -1865,6 +1869,9 @@ export class GatewayReasoner implements Reasoner {
         const retried = await this.decideWithoutStreaming(input);
         if (retried) return retried;
       }
+      // JSON with none of the keys a decision is written with is data: the model's answer, as it wrote it.
+      // Found on staging 2027-01-01: a worker asked to "just return the number" replied with a bare object.
+      if (isPlainData(extractJson(text))) return { action: "answer", text: text.trim() };
       return { action: "give_up", reason: "the model returned JSON that isn't one of the five actions" };
     } catch (err) {
       if (toolCall) {
