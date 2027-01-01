@@ -9,10 +9,15 @@ describe("activity", () => {
     expect(newsOf({ kind: "routine_completed", severity: "info" })).toBe("done");
     expect(newsOf({ kind: "daily_digest", severity: "info" })).toBe("info");
   });
-  it("opens the closest place", () => {
-    expect(newsPath({ kind: "approval_requested", related_id: "x", project_id: null })).toBe("approvals");
-    expect(newsPath({ kind: "a", related_id: "s1", project_id: "b" })).toBe("sessions/s1");
-    expect(newsPath({ kind: "a", related_id: null, project_id: "b" }, "b")).toBe("tickets");
-    expect(newsPath({ kind: "a", related_id: null, project_id: null })).toBeNull();
+  it("opens the place each kind is about", () => {
+    expect(newsPath({ kind: "approval_requested", project_id: null })).toBe("approvals");
+    expect(newsPath({ kind: "status_incident", project_id: null })).toBe("/status");
+    expect(newsPath({ kind: "usage_alert", project_id: null })).toBe("usage");
+    expect(newsPath({ kind: "inbound_message_blocked", project_id: "p" })).toBe("inbox");
+    expect(newsPath({ kind: "channel_extension_session_save_failed", project_id: "p" })).toBe("inbox");
+    expect(newsPath({ kind: "extension_publisher_revoked", project_id: null })).toBe("discover");
+    expect(newsPath({ kind: "run_failed", project_id: "p" }, "b")).toBe("bots/p");
+    expect(newsPath({ kind: "rfc_discussion_card", project_id: "b" }, "b")).toBe("tickets");
+    expect(newsPath({ kind: "user_daily_digest", project_id: null })).toBeNull();
   });
 });
