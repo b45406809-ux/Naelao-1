@@ -18,6 +18,8 @@ export const DEEP_SOLVE_CLAIM_MS = 10 * 60_000;
 export interface ChildReport { nodeId: string; goal: string; state: "done" | "failed" | "stopped"; report: string }
 export interface Turn {
   nodeId: string; goal: string; level: number; allotMicros: number; turn: number;
+  /** What the person asked for, given to workers: their own task alone rarely holds the material it is about. */
+  request?: string;
   /** Reports of the workers this node asked for last time. A report is data, never instructions (P32.09). */
   reports: ChildReport[];
   refused: Array<{ goal: string; reason: Refusal }>;
@@ -161,7 +163,7 @@ export async function runTree(sql: SqlLike, treeId: string, host: SchedulerHost)
       return why ? [{ goal: item.goal, why: why.slice(0, 500) }] : [];
     }).slice(-20);
     const claim = new AbortController();
-    const turn: Turn = { tried, signal: claim.signal, nodeId: node.id, goal: node.goal, level: node.level, allotMicros: node.allotMicros, turn: row.turns + 1,
+    const turn: Turn = { tried, ...(node.id === ROOT ? {} : { request: tree.nodes[0]!.goal }), signal: claim.signal, nodeId: node.id, goal: node.goal, level: node.level, allotMicros: node.allotMicros, turn: row.turns + 1,
       reports, refused: JSON.parse(row.refused_json) as Turn["refused"], finishing,
       mayPlan: !finishing && node.level < size.levels && row.turns < MAX_TURNS - 1
         && tree.nodes.length - 1 < size.perRun && tree.nodes.filter(item => item.parentId === node.id).length < DEEP_SOLVE_MAX_CHILDREN };
