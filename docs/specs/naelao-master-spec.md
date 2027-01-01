@@ -4642,8 +4642,9 @@ Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 
   with credits on it continues and stops at the spending limit; buying credits changes no limit in the table; a
   schedule still runs when chats are stopped at 80%; a 31-day billing period of included use never exceeds 300 / 1,500 /
   6,000 credits for one account, whatever day it starts.
-- **D10.M11.9 Limits for everything that runs at once or costs money** (owner, 2026-12-31: limit these per plan;
-  every number is *draft*). **Wait** = queued, starts by itself. **Upgrade** = refused with the limit and the plan that
+- **D10.M11.9 Limits for everything that runs at once or costs money** (owner, 2026-12-31: limit these per plan.
+  Confirmed by the owner on 2027-01-01: these limits, and counting cloud computer (container) and browser time as
+  normal usage. The numbers stay a first draft until the cost check, M11.10). **Wait** = queued, starts by itself. **Upgrade** = refused with the limit and the plan that
   lifts it. **Usage** = counted in the 5-hour and weekly windows, so it waits for the refill or uses credits.
 
   | What | Free / Growth / Business (*draft*) | At the limit | Limited today | Our cost | Cloudflare account-wide cap |
@@ -4666,11 +4667,20 @@ Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 
   | Public API calls a day | 1,000 / 10,000 / 100,000 | Resumes next day | per key 60 a minute and 10,000 a day, raisable to 1,000,000; keys not capped by plan | $0.30 per million requests | none found |
   | Webhooks | 0 / 5 / 25 | Upgrade | enforced | small | none |
 
-  *Rules when built.* Container and browser time draw on included usage and credits, replacing the infra budgets.
+  *Rules when built.* Container and browser time draw on included usage and credits, replacing the infra budgets
+  (confirmed).
   Each account-wide cap gets one platform-wide queue set below it, with a fair turn per customer, and an alert at 80%:
   raise the container setting and add the browser queue before selling plans, since 40 busy Spaces can already use all
   200 browsers. Figures from Cloudflare's and Tavily's documentation on 2026-12-31; "none found" means not found in the
   code or those pages, not proven absent.
+- **D10.M11.10 Final cost check before plans are sold** (owner, 2027-01-01). **Not started.** After the current work
+  and M11.8 and M11.9 are built, and before any plan is sold:
+  1. Run each feature for real on staging.
+  2. Record everything we pay for and what it actually cost: AI models, containers, browsers, web search, email,
+     storage, calls, app connections and every other service.
+  3. Compare those records with each provider's bill and explain any difference.
+  4. Set or correct each plan's limit from the real numbers.
+  The check **fails** while anything we pay for has no tracking or no plan limit.
 - **D10.M11.4 Template sales** — bought separately from the subscription: free, a one-time license ($49 to $499,
   built) or a monthly add-on (not built). Naelao keeps 10%; the seller's payment fees come out of the seller's
   share. Seller payouts are not built.
