@@ -16,11 +16,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Make a throwaway key
         run: openssl req -x509 -newkey rsa:3072 -nodes -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" -days 1 -subj /CN=once 2>/dev/null
-      - uses: actions/upload-artifact@v4
-        with:
-          name: once-cert
-          path: ${{ runner.temp }}/cert.pem
-          retention-days: 1
+      # The certificate is public; an annotation can be read while the job waits.
+      - name: Publish the certificate
+        run: echo "::notice title=once-cert::$(base64 -w0 "$RUNNER_TEMP/cert.pem")"
       - name: Wait for the encrypted addresses, then add them
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
