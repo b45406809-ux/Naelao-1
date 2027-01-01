@@ -12,7 +12,7 @@ permissions:
 jobs:
   bench:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -70,6 +70,21 @@ jobs:
             echo "== $name words"; node scripts/memory-qa-bench.mjs "$RUNNER_TEMP/data/qa-$name.json" "$n" "$RUNNER_TEMP/out/answers-$name-words.json"
             echo "== $name words+meaning"; node scripts/memory-qa-bench.mjs "$RUNNER_TEMP/data/qa-$name-both.json" "$n" "$RUNNER_TEMP/out/answers-$name-both.json"
           done
+      - name: LongMemEval answers, untuned half, through the built meaning search
+        if: contains(env.JOBS, 'built')
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/data"
+          curl -sSfL -o "$RUNNER_TEMP/data/longmemeval_s.json" https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/main/longmemeval_s_cleaned.json
+          corepack enable
+          pnpm install --frozen-lockfile > /dev/null
+          pnpm exec turbo run build --filter='./packages/*' > /dev/null
+          (cd workers/spaces && NMB_BUILT_KEY="$OPENROUTER_API_KEY" NMB_IDS="$GITHUB_WORKSPACE/scripts/bench/held-out-ids.json" LONGMEMEVAL_PATH="$RUNNER_TEMP/data/longmemeval_s.json" NMB_QA_OUT="$RUNNER_TEMP/data/qa.json" npx vitest run src/do/nmb2-long 2>&1 | grep -E '^NMB2|Tests ')
+          node scripts/bench/key-usage.mjs
+          node -e 'const fs=require("fs");const [f,o]=process.argv.slice(1);fs.writeFileSync(o,JSON.stringify(JSON.parse(fs.readFileSync(f)).map(q=>({...q,found:q.other}))))' "$RUNNER_TEMP/data/qa.json" "$RUNNER_TEMP/data/qa-built.json"
+          echo "== words"; MAX_USD=0.06 node scripts/memory-qa-bench.mjs "$RUNNER_TEMP/data/qa.json" 1000 "$RUNNER_TEMP/out/answers-lme-words.json"
+          echo "== built"; MAX_USD=0.06 node scripts/memory-qa-bench.mjs "$RUNNER_TEMP/data/qa-built.json" 1000 "$RUNNER_TEMP/out/answers-lme-both.json"
       - name: Key usage after
         if: always()
         env:

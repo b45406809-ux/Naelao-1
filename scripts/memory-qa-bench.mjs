@@ -10,7 +10,7 @@ const all = JSON.parse(readFileSync(file, "utf8"));
 const groups = Map.groupBy(all, (q) => q.type);
 const picked = [];
 for (const group of groups.values()) {
-  const n = Math.max(1, Math.round((Number(count) * group.length) / all.length));
+  const n = Math.min(group.length, Math.max(1, Math.round((Number(count) * group.length) / all.length)));
   for (let i = 0; i < n; i++) picked.push(group[Math.floor((i * group.length) / n)]);
 }
 
