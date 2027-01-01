@@ -49,6 +49,7 @@ export {
   createRemoteAgentConfigLockGateway,
   listSpaceAgents,
   mergeMissingPrebuilt,
+  companionPrebuilts,
   type AgentConfig,
   type ScriptsConfig,
   type SkillsConfig,

@@ -210,6 +210,7 @@ import {
   loadAgentConfig,
   writeAgentConfig,
   mergeMissingPrebuilt,
+  companionPrebuilts,
   DEFAULT_NAELAO_AGENT,
   LAUNCHPAD_ASSISTANT_PROFILE,
   PREBUILT_SCRIPTS,
@@ -8237,7 +8238,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const wanted = agentId === "naelao-agent"
       ? [...new Set([...DEFAULT_NAELAO_AGENT.config.scripts.prebuilt, ...LAUNCHPAD_ASSISTANT_PROFILE.config.scripts.prebuilt, ...UNIVERSAL_AGENT_BASELINE_PREBUILTS])]
       : [...UNIVERSAL_AGENT_BASELINE_PREBUILTS];
-    const { merged, changed } = mergeMissingPrebuilt(config.scripts, wanted);
+    const { merged, changed } = mergeMissingPrebuilt(config.scripts, [...wanted, ...companionPrebuilts(config.scripts)]);
     if (!changed) return config;
     const healed: AgentConfig = { ...config, scripts: merged };
     // Complete this additive migration before a durable workflow snapshots its authorization

@@ -243,6 +243,13 @@ export async function writeAgentConfig(
  * the existing order and appending only what's missing so a caller can skip a needless write when
  * nothing changed.
  */
+/** Script groups that go with one an agent already has, added to agents provisioned before they existed. The
+ *  partner tools go with project setup: without them the Partner desk bot could add a client's Project and then
+ *  found no `partner.invite` ("Unknown script or operation", seen on staging). */
+export function companionPrebuilts(scripts: ScriptsConfig): string[] {
+  return scripts.prebuilt.includes("workspace-admin") ? ["partner"] : [];
+}
+
 export function mergeMissingPrebuilt(
   scripts: ScriptsConfig,
   additions: string[]

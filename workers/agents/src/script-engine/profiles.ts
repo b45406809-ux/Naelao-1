@@ -302,6 +302,8 @@ ${BASE_AGENTS_MD}`,
         // and every mutating one is already a gate-worthy action name, so the approval policy —
         // not the tool list — is what decides how much it may do without asking.
         "workspace-admin",
+        // A partner's client desk (Part 33). Spaces checks that the Space is an approved partner.
+        "partner",
         "project-coordination",
         // Instructed throughout the prose above ("call project_journal.read BEFORE starting real
         // work") and, until this was noticed in a live trace, absent from every tool list on the
