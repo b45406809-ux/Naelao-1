@@ -12659,7 +12659,8 @@ OpenRouter's key management API. This part adds no leaf to the wave counts and a
   always work.
   Phone call audio runs only on an own key, so Free has none.
 - **P34.07** A run is recorded as the Space's own key only when that key pays. With no key and the setting off, a
-  run on Naelao's key is metered as Naelao's.
+  run on Naelao's key is metered as Naelao's, and on Free it must use one of the plan's models (channel replies are
+  not yet held to that list).
 
 ### 34.2 What uses the Space's key with the setting on
 

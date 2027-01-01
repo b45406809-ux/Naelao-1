@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { meteredRoute, ownKeyAllowed, ownKeyFailure, spaceRequiresOwnKey } from "./own-key.js";
+import { meteredRoute, modelOutsidePlan, ownKeyAllowed, ownKeyFailure, spaceRequiresOwnKey } from "./own-key.js";
 
 const db = (config: unknown) => ({ prepare: () => ({ bind: () => ({ first: async () => ({ config_json: JSON.stringify(config) }) }) }) }) as unknown as D1Database;
 
@@ -28,5 +28,11 @@ describe("a Space's own OpenRouter key", () => {
     expect(meteredRoute(byok, { ownKeyOnly: true }, true)).toBe(byok);
     expect(meteredRoute(byok, {}, false)).toBe(byok);
     expect(meteredRoute(null, {}, true)).toBeNull();
+  });
+  it("refuses a model Free does not include when Naelao's key would pay", async () => {
+    const plan = (plan_tier: string) => ({ prepare: () => ({ bind: () => ({ first: async () => ({ plan_tier }) }) }) }) as unknown as D1Database;
+    await expect(modelOutsidePlan(plan("free"), "t", "openrouter/qwen/qwen4-35b-a3b")).resolves.toBe(true);
+    await expect(modelOutsidePlan(plan("free"), "t", "openrouter/z-ai/glm-5.3-flash")).resolves.toBe(false);
+    await expect(modelOutsidePlan(plan("growth"), "t", "openrouter/vendor/unlisted")).resolves.toBe(false);
   });
 });

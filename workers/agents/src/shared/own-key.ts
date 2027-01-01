@@ -2,7 +2,7 @@
  * Part 34: a Space with "Use my own OpenRouter key" on runs its bots' chat models on that key only.
  * When the key is missing, refused or used up, the run says so and never moves to Naelao's key.
  */
-import { normalizeCatalogPlan } from "@naelao/billing-core";
+import { isPlatformPaidModel, normalizeCatalogPlan, planAllowsPlatformExtraModels } from "@naelao/billing-core";
 
 /** Space setting "Use my own OpenRouter key (BYOK)", stored in `productConfig.modelConfig`. */
 export function spaceUsesOwnOpenRouterKey(configJson: string | null | undefined): boolean {
@@ -32,6 +32,15 @@ export function meteredRoute<T extends { payer: "platform" | "byok" }>(admitted:
   override: { openRouterApiKey?: string; ownKeyOnly?: boolean }, platformKeyConfigured: boolean): T | { payer: "platform"; platformEvidence?: undefined } | null {
   return admitted?.payer === "byok" && !override.openRouterApiKey && !override.ownKeyOnly && platformKeyConfigured
     ? { payer: "platform" } : admitted;
+}
+
+/** For a run on Naelao's key that carries no admission evidence: true when the plan cannot run this
+ *  model there at all. Paid plans may also run unlisted models within their price ceiling, which only
+ *  admission can price, so they are not refused here. */
+export async function modelOutsidePlan(db: D1Database | undefined, tenantId: string, model: string): Promise<boolean> {
+  if (!db?.prepare) return false;
+  const row = await db.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>();
+  return !isPlatformPaidModel(row?.plan_tier, model) && !planAllowsPlatformExtraModels(row?.plan_tier);
 }
 
 export const OWN_KEY_FAILURES = {
