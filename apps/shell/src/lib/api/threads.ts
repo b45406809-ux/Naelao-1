@@ -1047,10 +1047,11 @@ export function callProjectExtensionSettingsAudit(spaceId: string, projectId: st
     { session, cache: "no-store" });
 }
 
-export function callProjectExtensionCanvasGadgetRead(spaceId: string, projectId: string, installationId: string, canvasId: string, gadgetId: string, session: SessionCredentials, request: { operation: "list" | "get"; table: string; id?: string; limit?: number }) {
+export function callProjectExtensionCanvasGadgetRead(spaceId: string, projectId: string, installationId: string, canvasId: string, gadgetId: string, session: SessionCredentials, request: { operation: "list" | "get"; table: string; id?: string; limit?: number; newestFirst?: boolean }) {
   const query = new URLSearchParams({ operation: request.operation, table: request.table });
   if (request.id !== undefined) query.set("id", request.id);
   if (request.limit !== undefined) query.set("limit", String(request.limit));
+  if (request.newestFirst) query.set("newest_first", "true");
   return apiFetch<unknown>(`/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/extensions/${encodeURIComponent(installationId)}/canvases/${encodeURIComponent(canvasId)}/gadgets/${encodeURIComponent(gadgetId)}/records?${query}`, { session, cache: "no-store" });
 }
 

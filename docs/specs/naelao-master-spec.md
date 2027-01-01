@@ -12989,3 +12989,78 @@ into Settings.
 2. Accounting or bookkeeping goes first, and Whop is asked whether software for law firms is allowed.
 3. When a partner leaves, customers keep the paid period, then choose a Naelao plan or Free. All data is
    kept. No extra month at Naelao's cost.
+
+## Part 35 — Courses: selling from Naelao with Naelao's own extensions (owner, 2027-01-01)
+
+Naelao gives a seller the business tools people get on Whop, built with the same extension SDK and templates anyone
+can use. A course business is first. A seller does not sign up to Whop or any other payment company: Naelao makes
+them a seller account under its own. Someone who already has a Whop business connects it through a template instead
+(built last), and the two can be mixed. Products, orders, members and content are Naelao's own records. The payment
+company sits behind a small adapter, so Naelao does not depend on one.
+
+### 35.1 What a course seller gets on Whop, and where Naelao stands
+
+| On Whop | In Naelao | State |
+|---|---|---|
+| Store page with a name, description and products | Members' site drawn by Naelao from the add-on's tables | Built (35.3) |
+| Products: one-time or subscription, checkout page | Product rows, published by the owner, with a checkout preview | Built, with a test checkout (35.4) |
+| Courses: sections, lessons, order, progress | `lessons` table, progress per member | Built: text and a video link |
+| Quizzes, drip release, certificates, completing lessons in order, uploaded video and PDF | Lessons need files the site can serve, and more tables | Not built. Extension SDK gap: files on the members' site |
+| Members' chat | Per-course chat; the seller's bot reads and answers it as data | Built; new messages show on reload |
+| Forums, livestreams | Chat only | Not built |
+| Access only while paying; refunds end it | Grants kept by the host, ended by payment events | Built; unproven against real Whop events |
+| Discounts, free trials, free products | Product fields and adapter | Not built |
+| Affiliates, a public marketplace to be found in | Marketplace is for templates, not a seller's courses | Not built |
+| Sales and student analytics | The `members` table; the seller's bot can count it | Partly |
+| Automations and emails to students | Extension workflows cannot send (no approval step) | SDK gap |
+| Payouts, identity checks, disputes | The payment company's, through the adapter | 35.4 |
+
+### 35.2 The add-on
+
+"Courses" (`ext_courses`) is an ordinary extension: five tables, one screen for the seller and a `site`
+declaration. In a bot's add-ons an owner or admin sees "Course business", looks at what it will be able to do and
+adds it. It is signed at that moment like any bot-written draft (`pub_self`) and installed by the ordinary route.
+
+### 35.3 The members' site (SDK piece any extension can use)
+
+A gadget declares `site: { title, intro, tables: { products, lessons, chat, progress, members } }`, needing
+`extension.member.site`. The host:
+
+- draws every page itself on a separate address (`apps/sites`), so no extension HTML or script runs there;
+- fixes products and prices at publish time, after the owner has seen them;
+- keeps who has paid outside the extension's tables, so no screen or bot can give access;
+- signs members in with an emailed 30-minute link and a cookie for that one site, and checks access on every page;
+- marks rows members write as outside content;
+- deletes buyers' addresses when the extension or the Space is removed.
+
+Bot drafts cannot declare a site. Draft limits: 1, 5 and 20 published sites for Free, Growth and Business; 200
+sign-in emails a site a day and 5 an hour to one address.
+
+Screens may now read up to 200 rows, newest first when asked (was 25, oldest first).
+
+### 35.4 Payments
+
+The adapter (`site-payments.ts`) makes a seller account, opens its identity checks, starts a checkout and turns
+signed events into "paid", "ended" and "refunded". Staging uses a **test checkout that takes no money**.
+
+The Whop adapter uses one subaccount per Space. From Whop's documentation, **not yet tried**:
+
+- The platform key makes a subaccount from a title and our own id; the seller verifies identity through a link.
+- Payouts reach 170+ countries; sanctioned countries are excluded and methods vary.
+- On direct charges the seller carries Whop's fees, refunds and disputes.
+- A platform fee is documented only with a one-time payment. Whether it applies on monthly renewals is unknown.
+- What happens when the seller's email already has a Whop account is unknown.
+
+A staging deploy step tries the sandbox and prints what Whop answers; remove it once the answers are written here.
+Before real payments: those answers, the webhook registered with subaccount events on, the event shapes confirmed
+against real deliveries, Naelao's fee chosen by the owner, and a real domain.
+
+### 35.5 Accept
+
+- A seller adds the add-on, adds a product and lessons, previews checkout and publishes.
+- A visitor pays with the test checkout, opens the emailed link, does a lesson and writes in chat.
+- A stranger, an ended member and a refunded member see none of the lessons or chat.
+- The seller's bot reads members' messages as data and can answer in chat.
+- Phone and desktop, light and dark.
+
+Room left for later: a Whop template is another source of grants and another adapter; the records do not change.

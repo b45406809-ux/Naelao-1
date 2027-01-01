@@ -39,7 +39,7 @@ addEventListener("message", (event) => {
 const ask = (message) => new Promise((done) => { const id = crypto.randomUUID(); waiting.set(id, done); parent.postMessage({ ...message, id, gadgetId: "school" }, "*"); });
 const note = (text) => { document.getElementById("note").textContent = text || ""; };
 async function read(table) {
-  const answer = await ask({ type: "naelao.extension.gadget.read", operation: "list", table });
+  const answer = await ask({ type: "naelao.extension.gadget.read", operation: "list", table, limit: 200, ...(table === "chat" || table === "members" ? { newestFirst: true } : {}) });
   if (!answer.ok) { note(answer.error); return []; }
   return answer.result?.result?.structuredContent ?? [];
 }
@@ -65,7 +65,7 @@ async function show() {
   list("products", products, (p) => p.name + " · $" + (p.price_cents / 100).toFixed(2) + (p.billing === "monthly" ? " a month" : ""), async (p) => { if (await save("delete", "products", undefined, p.id)) show(); });
   lessons.sort((a, b) => a.position - b.position || a.id - b.id);
   list("lessons", lessons, (l) => name(l.product_id) + " · " + (l.section ? l.section + " · " : "") + l.title, async (l) => { if (await save("delete", "lessons", undefined, l.id)) show(); });
-  list("chat", chat.slice(-30), (m) => name(m.product_id) + " · " + m.author + (m.outside_content ? "" : " (team)") + ": " + m.body, async (m) => { if (await save("delete", "chat", undefined, m.id)) show(); });
+  list("chat", chat.slice(0, 30).reverse(), (m) => name(m.product_id) + " · " + m.author + (m.outside_content ? "" : " (team)") + ": " + m.body, async (m) => { if (await save("delete", "chat", undefined, m.id)) show(); });
   list("members", members, (m) => m.email + " · " + name(m.product_id) + " · " + m.status);
   for (const select of document.querySelectorAll("select[name=product_id]")) {
     const picked = select.value; select.textContent = "";

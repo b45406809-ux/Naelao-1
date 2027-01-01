@@ -1620,7 +1620,7 @@
     {"worker":"spaces","method":"POST","path":"/spaces/:spaceId/projects/:projectId/extensions","router_var":"app","file":"workers/spaces/src/index.ts","line":6708,"hints":[]},
     {"worker":"spaces","method":"GET","path":"/spaces/:spaceId/projects/:projectId/extensions/:extensionId/releases","router_var":"app","file":"workers/spaces/src/index.ts","line":7146,"hints":[]},
     {"worker":"spaces","method":"GET","path":"/spaces/:spaceId/projects/:projectId/extensions/:installationId/canvases/:canvasId/gadgets/:gadgetId/records","router_var":"app","file":"workers/spaces/src/routes/gadget-mcp.ts","line":703,"hints":[]},
-    {"worker":"spaces","method":"POST","path":"/spaces/:spaceId/projects/:projectId/extensions/:installationId/canvases/:canvasId/gadgets/:gadgetId/records","router_var":"app","file":"workers/spaces/src/routes/gadget-mcp.ts","line":726,"hints":[]},
+    {"worker":"spaces","method":"POST","path":"/spaces/:spaceId/projects/:projectId/extensions/:installationId/canvases/:canvasId/gadgets/:gadgetId/records","router_var":"app","file":"workers/spaces/src/routes/gadget-mcp.ts","line":727,"hints":[]},
     {"worker":"spaces","method":"POST","path":"/spaces/:spaceId/projects/:projectId/extensions/lsp-indexer","router_var":"app","file":"workers/spaces/src/index.ts","line":6474,"hints":[]},
     {"worker":"spaces","method":"POST","path":"/spaces/:spaceId/projects/:projectId/external-message-usage","router_var":"app","file":"workers/spaces/src/index.ts","line":9101,"hints":[]},
     {"worker":"spaces","method":"GET","path":"/spaces/:spaceId/projects/:projectId/learnings","router_var":"app","file":"workers/spaces/src/index.ts","line":8744,"hints":[]},
