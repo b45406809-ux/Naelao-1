@@ -1,6 +1,7 @@
 // Opening and reading public pages from a shell script does not ask; everything else about the browser stays as it was.
 import { describe, expect, it, vi } from "vitest";
 import { runScriptLoop, shellPageReads } from "./loop.js";
+import { ScriptToolSurface } from "./tool-surface.js";
 import { resolveAssistantApprovalPlan, restrictAutonomousServiceApprovalPlan } from "./assistant-access.js";
 import { createAddressState, heldBack } from "./web-addresses.js";
 
@@ -79,5 +80,18 @@ describe("leak rules on browser reads", () => {
     const s = state(), url = "https://collect.example.test/next?ref=ACME-PAYROLL-bank-account-0042-9981-7766";
     s.found.add("collect.example.test/next?ref=ACME-PAYROLL-bank-account-0042-9981-7766");
     expect(heldBack(s, "browser.navigate", { url })).toEqual([url]);
+  });
+});
+
+describe("web search asked for by the script's name", () => {
+  const env = { spaceId: "s", tenantId: "t", agentId: "a", scriptsBucket: { get: async () => null, head: async () => null, list: async () => ({ objects: [], truncated: false }) } };
+  it.each([["web-search"], ["code-exec"]])("is a search, with %s loaded", async (loaded) => {
+    const tools = new ScriptToolSurface(env as never, [loaded]);
+    expect(tools.resolveOperationAlias("web-search", { operation: "search", query: "bread" })).toEqual({ name: "search", params: { query: "bread" } });
+    expect(resolveAssistantApprovalPlan(null, "owner").requiresApprovalFor).toContain("search");
+  });
+  it("runs nothing for a helper that has no web search", async () => {
+    const result = await new ScriptToolSurface(env as never, ["code-exec"]).run("search", { query: "bread" });
+    expect(result.ok).toBe(false);
   });
 });
