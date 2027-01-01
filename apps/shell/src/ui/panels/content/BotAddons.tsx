@@ -88,9 +88,9 @@ function Drafts({ spaceId, session, botId, onAdded, installed }: Where & { onAdd
   const { data, reload } = useLoad(() => listExtensionDrafts(spaceId, botId, session).catch(() => ({ drafts: [] as ExtensionDraft[], built_in: [] as string[] })), [spaceId, session, botId]);
   const [picked, setPicked] = React.useState<Record<string, Record<string, string>>>({});
   // Naelao's own add-ons wait to be asked for, and are not offered twice.
-  const offer = data?.built_in?.includes("courses") && !installed.includes("ext_courses") && !data.drafts.some((draft) => draft.extension_id === "ext_courses");
+  const offer = data?.built_in?.includes("course-business") && !installed.includes("ext_store") && !data.drafts.some((draft) => draft.extension_id === "ext_store");
   const courses = offer && <Row title={st("content.courses.add")} sub={st("content.courses.addSub")}>
-    <Button size="small" tone="line" busy={busy === "courses"} disabled={Boolean(busy)} onClick={() => void act("courses", async () => { await draftBuiltInExtension(spaceId, botId, "courses", session); await reload(); })}>{st("content.add")}</Button>
+    <Button size="small" tone="line" busy={busy === "courses"} disabled={Boolean(busy)} onClick={() => void act("courses", async () => { await draftBuiltInExtension(spaceId, botId, "course-business", session); await reload(); })}>{st("content.add")}</Button>
   </Row>;
   if (!data?.drafts.length) return courses ? <>{courses}{error && <Note tone="bad">{error}</Note>}</> : null;
   return <Rows label={st("content.draft.title")}>

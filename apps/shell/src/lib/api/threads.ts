@@ -1060,7 +1060,7 @@ export function callProjectExtensionCanvasGadgetSave(spaceId: string, projectId:
 }
 
 export interface ExtensionDraft { draft_id: string; sha256: string; extension_id: string; name: string; created_at: string;
-  access: Array<{ kind: "screens" | "tables" | "screen_saves" | "stock_changes" | "workflow_tools" | "timer" | "channels" | "chat_saves" | "apps" | "events" | "public_forms" | "member_site"; values: string[] }>;
+  access: Array<{ kind: "screens" | "tables" | "screen_saves" | "stock_changes" | "workflow_tools" | "timer" | "channels" | "chat_saves" | "apps" | "events" | "public_forms" | "member_site" | "member_pages" | "shared_reads"; values: string[] }>;
   /** Accounts to pick before adding, when it reads connected apps. */
   apps?: Array<{ id: string; app: string; purpose: string; required: boolean; options: Array<{ id: string; label: string }> }> }
 const draftsPath = (spaceId: string, projectId: string) => `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/extension-drafts`;

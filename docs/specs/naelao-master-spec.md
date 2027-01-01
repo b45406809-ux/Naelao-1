@@ -13015,16 +13015,30 @@ company sits behind a small adapter, so Naelao does not depend on one.
 | Automations and emails to students | Extension workflows cannot send (no approval step) | SDK gap |
 | Payouts, identity checks, disputes | The payment company's, through the adapter | 35.4 |
 
-### 35.2 The add-on
+### 35.2 Three add-ons that share data
 
-"Courses" (`ext_courses`) is an ordinary extension: five tables, one screen for the seller and a `site`
-declaration. In a bot's add-ons an owner or admin sees "Course business", looks at what it will be able to do and
-adds it. It is signed at that moment like any bot-written draft (`pub_self`) and installed by the ordinary route.
+A course business is three ordinary extensions, each with its own table and one seller screen, installed in one
+Project. Other templates can take any of them or swap one for their own.
 
-### 35.3 The members' site (SDK piece any extension can use)
+| Add-on | Keeps | Declares |
+|---|---|---|
+| Store (`ext_store`) | `products`, `members` | `site`; shares `products` |
+| Courses (`ext_courses`) | `lessons`, `progress` | `memberPages.lessons`; reads Store's `products` |
+| Members chat (`ext_members_chat`) | `chat` | `memberPages.chat`; reads Store's `products` |
 
-A gadget declares `site: { title, intro, tables: { products, lessons, chat, progress, members } }`, needing
-`extension.member.site`. The host:
+In a bot's add-ons an owner or admin sees "Course business", looks at what all three will be able to do and adds
+them. They are signed at that moment like any bot-written draft (`pub_self`) and installed by the ordinary route.
+
+### 35.3 The members' site (SDK pieces any extension can use)
+
+- `site: { title, intro, tables: { products, members } }`, needing `extension.member.site`.
+- `memberPages: { lessons?: { lessons, progress }, chat?: { chat } }`, needing `extension.member.pages`. The site shows
+  these pages from whichever add-ons in the same Project declare them, one of each; without one, the page is not there.
+- `shared: ["table"]` lets a named extension's screens read that table; the reader asks with
+  `gadgetReads: [{ gadgetId, tables, from: "<extension id>" }]`. Reading only, same Project only, shown to the owner
+  before adding. A screen whose source is missing or does not share the table is refused (409).
+
+The host:
 
 - draws every page itself on a separate address (`apps/sites`), so no extension HTML or script runs there;
 - fixes products and prices at publish time, after the owner has seen them;
@@ -13033,7 +13047,8 @@ A gadget declares `site: { title, intro, tables: { products, lessons, chat, prog
 - marks rows members write as outside content;
 - deletes buyers' addresses when the extension or the Space is removed.
 
-Bot drafts cannot declare a site. Draft limits: 1, 5 and 20 published sites for Free, Growth and Business; 200
+Bot drafts cannot declare a site, member pages or sharing. Not built yet: one owner per record type that other add-ons
+can name by type instead of by extension id, and change events between add-ons. Draft limits: 1, 5 and 20 published sites for Free, Growth and Business; 200
 sign-in emails a site a day and 5 an hour to one address.
 
 Screens may now read up to 200 rows, newest first when asked (was 25, oldest first).
@@ -13057,7 +13072,8 @@ against real deliveries, Naelao's fee chosen by the owner, and a real domain.
 
 ### 35.5 Accept
 
-- A seller adds the add-on, adds a product and lessons, previews checkout and publishes.
+- A seller adds the add-ons, adds a product and lessons, previews checkout and publishes.
+- With only the Store installed, the site sells and shows no lessons or chat.
 - A visitor pays with the test checkout, opens the emailed link, does a lesson and writes in chat.
 - A stranger, an ended member and a refunded member see none of the lessons or chat.
 - The seller's bot reads members' messages as data and can answer in chat.

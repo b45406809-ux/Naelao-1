@@ -1,20 +1,25 @@
-/** A members' site: an extension declares which of its own tables hold products, lessons, chat, progress and members.
- * Naelao draws the pages on a separate address, takes payment and lets only paying members in. The extension supplies
- * words and rows only, never HTML, script or style. */
+/** A members' site: one extension declares a `site` (what is on sale and who bought), others in the same Project plug
+ * in `memberPages` (lessons, a chat). Naelao draws the pages on a separate address, takes payment and lets only paying
+ * members in. Extensions supply words and rows only, never HTML, script or style. */
 
 export interface ExtensionSite {
   title: string;
   intro?: string;
-  tables: { products: string; lessons: string; chat: string; progress: string; members: string };
+  tables: { products: string; members: string };
+}
+/** Pages behind the sign-in. Each is keyed to a product id from the Project's site. */
+export interface ExtensionMemberPages {
+  lessons?: { lessons: string; progress: string };
+  chat?: { chat: string };
 }
 
 /** The columns each table must have. Naelao reads and writes these names. */
-export const EXTENSION_SITE_COLUMNS: Record<keyof ExtensionSite["tables"], readonly string[]> = {
+export const EXTENSION_SITE_COLUMNS: Record<string, readonly string[]> = {
   products: ["id", "name", "description", "price_cents", "billing"],
-  lessons: ["id", "product_id", "section", "position", "title", "body", "video_url"],
-  chat: ["id", "product_id", "author", "body", "outside_content"],
-  progress: ["id", "member", "lesson_id", "outside_content"],
   members: ["id", "email", "product_id", "status", "outside_content"],
+  lessons: ["id", "product_id", "section", "position", "title", "body", "video_url"],
+  progress: ["id", "member", "lesson_id", "outside_content"],
+  chat: ["id", "product_id", "author", "body", "outside_content"],
 };
 export const EXTENSION_SITE_MAX_PRODUCTS = 20;
 
@@ -22,17 +27,28 @@ export interface ExtensionSiteProduct { id: string; name: string; description: s
 
 const COLUMN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const line = (value: unknown, max: number): value is string => typeof value === "string" && value.trim().length > 0 && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
+const record = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+/** Exactly these table roles, each naming a different table. */
+function tablesOf(value: unknown, roles: readonly string[]): string[] | null {
+  if (!record(value) || Object.keys(value).length !== roles.length) return null;
+  const names = roles.map(role => value[role]);
+  return names.every(name => typeof name === "string" && COLUMN.test(name)) && new Set(names).size === names.length ? names as string[] : null;
+}
 
 /** Returns the error code for a gadget's `site`, or null when it is acceptable. */
 export function extensionSiteProblem(site: unknown): string | null {
-  if (!site || typeof site !== "object" || Array.isArray(site)) return "invalid_extension_site";
-  const { title, intro, tables, ...rest } = site as Record<string, unknown>;
-  if (Object.keys(rest).length || !line(title, 80) || (intro !== undefined && !line(intro, 600))) return "invalid_extension_site";
-  if (!tables || typeof tables !== "object" || Array.isArray(tables)) return "invalid_extension_site";
-  const names = Object.keys(EXTENSION_SITE_COLUMNS);
-  const given = tables as Record<string, unknown>;
-  if (Object.keys(given).length !== names.length || !names.every(name => typeof given[name] === "string" && COLUMN.test(given[name] as string))
-    || new Set(Object.values(given)).size !== names.length) return "invalid_extension_site";
+  if (!record(site)) return "invalid_extension_site";
+  const { title, intro, tables, ...rest } = site;
+  return Object.keys(rest).length || !line(title, 80) || (intro !== undefined && !line(intro, 600)) || !tablesOf(tables, ["products", "members"])
+    ? "invalid_extension_site" : null;
+}
+
+const PAGE_TABLES: Record<keyof ExtensionMemberPages, readonly string[]> = { lessons: ["lessons", "progress"], chat: ["chat"] };
+/** Returns the error code for a gadget's `memberPages`, or null when they are acceptable. */
+export function extensionMemberPagesProblem(pages: unknown): string | null {
+  if (!record(pages) || !Object.keys(pages).length
+    || !Object.entries(pages).every(([kind, tables]) => Object.hasOwn(PAGE_TABLES, kind) && tablesOf(tables, PAGE_TABLES[kind as keyof ExtensionMemberPages])))
+    return "invalid_extension_member_pages";
   return null;
 }
 

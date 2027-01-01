@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { mintInternalToken } from "@naelao/http";
-import { COURSES_EXTENSION, checkProjectInstallRules, validateProjectInstallManifest } from "@naelao/agent-sdk";
+import { COURSE_BUSINESS_EXTENSIONS, checkProjectInstallArtifacts, checkProjectInstallRules, describeExtensionAccess, validateProjectInstallManifest } from "@naelao/agent-sdk";
 import { eraseSpaceSites, registerExtensionSiteRoutes, removeMemberSite } from "./extension-sites.js";
 
 vi.mock("../space-auth.js", () => ({ requireSpaceMembership: () => async (_c: unknown, next: () => Promise<void>) => next() }));
@@ -17,7 +17,8 @@ function world(options: { checkout?: string; plan?: string } = {}) {
       { id: 3, product_id: "c2", section: "", position: 3, title: "Club only", body: "", video_url: "" }],
     chat: [], progress: [], members: [],
   };
-  const state = { status: "active" };
+  const state = { status: "active", added: ["ext_store", "ext_courses", "ext_members_chat"] };
+  const ids: Record<string, string> = { "install-a": "ext_store", "install-b": "ext_courses", "install-c": "ext_members_chat" };
   const env: any = {
     PLATFORM_SECRET: "test-secret", ENVIRONMENT: "staging", EXTENSION_SITES_ENABLED: "true", PUBLIC_SITES_URL: "https://sites.example",
     SITE_CHECKOUT: options.checkout ?? "test", PRODUCT_SHELL_URL: "https://shell.example",
@@ -32,10 +33,16 @@ function world(options: { checkout?: string; plan?: string } = {}) {
       return { name: "Acme", plan_tier: options.plan ?? "free" };
     } }) }) },
     NOTIFICATIONS_WORKER: { fetch: async (request: Request) => { mail.push(await request.json()); return Response.json({ delivered: true }); } },
-    SPACE_DO: { idFromName: () => "id", get: () => ({ fetch: async (request: Request) => new URL(request.url).pathname === "/extension-runtime-work"
-      ? Response.json({ acquired: true, released: true })
-      : Response.json({ instance: { instance_id: "install-a", tenant_id: "tenant-a", space_id: "space-a", project_id: "project-a", instance_key: "default", status: state.status, scope: "PROJECT_BOUND" },
-        release: { signatureValid: true, dependenciesResolved: true }, manifest: JSON.parse(JSON.stringify(COURSES_EXTENSION.manifest)) }) }) },
+    SPACE_DO: { idFromName: () => "id", get: () => ({ fetch: async (request: Request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/extension-runtime-work") return Response.json({ acquired: true, released: true });
+      if (url.pathname === "/extension-installations") return Response.json({ installations: Object.entries(ids).filter(([, id]) => state.added.includes(id))
+        .map(([instance_id]) => ({ instance_id, project_id: "project-a", status: "active", scope: "PROJECT_BOUND" })) });
+      const instanceId = url.searchParams.get("instance_id")!;
+      const built = COURSE_BUSINESS_EXTENSIONS.find(item => item.manifest.id === ids[instanceId])!;
+      return Response.json({ instance: { instance_id: instanceId, tenant_id: "tenant-a", space_id: "space-a", project_id: "project-a", instance_key: "default", status: state.status, scope: "PROJECT_BOUND" },
+        release: { signatureValid: true, dependenciesResolved: true }, manifest: JSON.parse(JSON.stringify(built.manifest)) });
+    } }) },
     MICRO_APP_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => {
       const { params } = await request.json() as any, { table, filter, limit, record, id, newest_first } = params.arguments;
       const operation = params.name.split("_").at(-1);
@@ -72,9 +79,32 @@ function world(options: { checkout?: string; plan?: string } = {}) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("members' sites", () => {
-  it("ships a Courses add-on that passes the host's own install rules", () => {
-    const manifest = validateProjectInstallManifest(JSON.parse(JSON.stringify(COURSES_EXTENSION.manifest)));
-    expect(() => checkProjectInstallRules(manifest)).not.toThrow();
+  it("ships three add-ons that pass the host's own install rules and say what they share", () => {
+    const access = COURSE_BUSINESS_EXTENSIONS.map(built => {
+      const manifest = validateProjectInstallManifest(JSON.parse(JSON.stringify(built.manifest)));
+      checkProjectInstallRules(manifest);
+      expect(checkProjectInstallArtifacts(manifest, { ...built.artifacts })).toBeFalsy();
+      return describeExtensionAccess(manifest).filter(line => ["member_site", "member_pages", "shared_reads"].includes(line.kind));
+    });
+    expect(access).toEqual([[{ kind: "member_site", values: ["My store"] }],
+      [{ kind: "member_pages", values: ["lessons"] }, { kind: "shared_reads", values: ["ext_store: products"] }],
+      [{ kind: "member_pages", values: ["chat"] }, { kind: "shared_reads", values: ["ext_store: products"] }]]);
+  });
+
+  it("shows only the pages whose add-on is in the Project", async () => {
+    const w = world();
+    w.state.added = ["ext_store"];
+    const { key } = await w.publish();
+    const { cookie } = await w.join(key, "ann@example.com");
+    const alone = await (await w.visit(key, "/learn", cookie)).text();
+    expect(alone).toContain("Bread &#60;basics&#62;");
+    expect(alone).not.toContain("lessons done");
+    expect(alone).not.toContain("chat");
+    expect((await w.visit(key, "/lesson/1", cookie)).status).toBe(404);
+    expect((await w.visit(key, "/chat/c1", cookie)).status).toBe(404);
+    w.state.added.push("ext_members_chat");
+    expect(await (await w.visit(key, "/learn", cookie)).text()).toContain("/chat/c1");
+    expect((await w.visit(key, "/chat/c1", cookie)).status).toBe(200);
   });
 
   it("publishes only the prices the owner was shown, within the plan", async () => {
@@ -111,6 +141,7 @@ describe("members' sites", () => {
     expect(await (await w.visit(key, "/learn", cookie)).text()).toContain("1 of 2 lessons done");
     await w.send(key, "/chat/c1", { name: "Ann · Team", body: "Hi <i>" }, cookie);
     expect(w.tables.chat![0]).toMatchObject({ product_id: "c1", author: "Ann   Team", outside_content: "site_member" });
+    expect((await w.send(key, "/chat/c1", { name: "team", body: "x" }, cookie)).status).toBe(400);
     expect(await (await w.visit(key, "/chat/c1", cookie)).text()).toContain("Hi &#60;i&#62;");
     expect(w.tables.members![0]).toMatchObject({ email: "ann@example.com", product_id: "c1", status: "active" });
     // A cookie or link for this site opens no other, and an emailed link is not a session.

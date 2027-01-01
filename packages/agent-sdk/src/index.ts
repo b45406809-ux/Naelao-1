@@ -242,5 +242,5 @@ export * from "./mention-parser.js";
 export * from "./extension-access.js";
 export * from "./extension-forms.js";
 export * from "./extension-site.js";
-export { COURSES_EXTENSION } from "./dogfood-extensions/courses.js";
+export { COURSE_BUSINESS_EXTENSIONS } from "./dogfood-extensions/courses.js";
 export * from "./blueprint-patterns.js";

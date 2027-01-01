@@ -6724,7 +6724,7 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
     checkProjectInstallRules(manifest);
     if (c.env.EXTENSION_PUBLIC_FORMS_ENABLED !== "true" && manifest.capabilityRequirements.includes("extension.public.form"))
       return c.json({ error_code: "extension_public_forms_unavailable" }, 404);
-    if (c.env.EXTENSION_SITES_ENABLED !== "true" && manifest.capabilityRequirements.includes("extension.member.site"))
+    if (c.env.EXTENSION_SITES_ENABLED !== "true" && manifest.capabilityRequirements.some(item => item === "extension.member.site" || item === "extension.member.pages"))
       return c.json({ error_code: "extension_member_sites_unavailable" }, 404);
     if (c.env.EXTENSION_CHANNEL_SAVES_ENABLED !== "true" && manifest.capabilityRequirements.includes("extension.channel.save"))
       throw new Error("extension_channel_saves_unavailable");

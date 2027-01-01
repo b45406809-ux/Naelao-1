@@ -3,7 +3,7 @@
  * install and thrown away, and send it through the ordinary install route. */
 import type { Context, Hono } from "hono";
 import {
-  canonicalExtensionManifestForPublisher, COURSES_EXTENSION, checkProjectInstallArtifacts, checkProjectInstallRules, describeExtensionAccess,
+  canonicalExtensionManifestForPublisher, COURSE_BUSINESS_EXTENSIONS, checkProjectInstallArtifacts, checkProjectInstallRules, describeExtensionAccess,
   explainExtensionError, exportExtensionPublisherPublicKey, extensionPublisherKeyId, decodeExtensionPublisherPublicKey,
   generateExtensionPublisherKeyPair, signExtensionPublisherRelease, TIMED_WORKFLOW_TOOLS, validateProjectInstallManifest,
 } from "@naelao/agent-sdk";
@@ -17,7 +17,7 @@ import type { Env } from "../index.js";
 export const SELF_PUBLISHER_ID = "pub_self";
 const MAX_DRAFTS = 10;
 /** Add-ons Naelao built with this SDK. Adding one goes through the same look-then-add step as a bot's draft. */
-const BUILT_IN_DRAFTS = { courses: COURSES_EXTENSION } as const;
+const BUILT_IN_DRAFTS = { "course-business": COURSE_BUSINESS_EXTENSIONS } as const;
 const ID = /^[A-Za-z0-9._:-]{1,160}$/;
 
 interface Draft { createdBy: string; createdAt: string; manifest: unknown; artifacts: Record<string, string> }
@@ -34,7 +34,8 @@ function beyondDraft(manifest: ReturnType<typeof validateProjectInstallManifest>
   const parts = manifest.bundle?.primitives ?? [];
   if (parts.some(part => part.kind === "workflow" && part.toolNames.some(name => !TIMED_WORKFLOW_TOOLS.includes(name)))) return "extension_draft_tool_not_allowed";
   if (parts.some(part => part.kind !== "canvas" && part.kind !== "gadget" && part.kind !== "workflow") || manifest.resourceRequirements?.length
-    || parts.some(part => part.kind === "gadget" && (part.forms || part.site)) || manifest.dependencies?.length || manifest.shared_filesystem || manifest.settingsSchema || manifest.channels?.length) return "extension_draft_part_not_allowed";
+    || parts.some(part => part.kind === "gadget" && (part.forms || part.site || part.memberPages || part.shared))
+    || parts.some(part => part.kind === "canvas" && part.gadgetReads?.some(grant => grant.from)) || manifest.dependencies?.length || manifest.shared_filesystem || manifest.settingsSchema || manifest.channels?.length) return "extension_draft_part_not_allowed";
   return null;
 }
 
@@ -118,16 +119,15 @@ export function registerExtensionDraftRoutes(app: Hono<{ Bindings: Env }>, manag
   app.post(`${root}/built-in/:name`, async c => {
     if (!on(c)) return off(c);
     const name = c.req.param("name") ?? "";
-    if (!Object.hasOwn(BUILT_IN_DRAFTS, name) || name === "courses" && c.env.EXTENSION_SITES_ENABLED !== "true")
-      return c.json({ error_code: "extension_draft_not_found" }, 404);
+    if (!Object.hasOwn(BUILT_IN_DRAFTS, name) || c.env.EXTENSION_SITES_ENABLED !== "true") return c.json({ error_code: "extension_draft_not_found" }, 404);
     const denied = await refusal(c);
     if (denied) return denied;
     const { tenantId, spaceId, projectId } = where(c);
-    const built = BUILT_IN_DRAFTS[name as keyof typeof BUILT_IN_DRAFTS];
-    const draftId = (await sha256(built.manifest.id)).slice(0, 32);
-    const draft: Draft = { createdBy: c.req.header("x-naelao-user-id") ?? "", createdAt: new Date().toISOString(), manifest: built.manifest, artifacts: { ...built.artifacts } };
-    await c.env.SCRIPTS_R2!.put(`${folder(tenantId, spaceId, projectId)}${draftId}.json`, JSON.stringify(draft));
-    return c.json({ draft_id: draftId }, 201);
+    for (const built of BUILT_IN_DRAFTS[name as keyof typeof BUILT_IN_DRAFTS]) {
+      const draft: Draft = { createdBy: c.req.header("x-naelao-user-id") ?? "", createdAt: new Date().toISOString(), manifest: built.manifest, artifacts: { ...built.artifacts } };
+      await c.env.SCRIPTS_R2!.put(`${folder(tenantId, spaceId, projectId)}${(await sha256(built.manifest.id)).slice(0, 32)}.json`, JSON.stringify(draft));
+    }
+    return c.json({ drafted: true }, 201);
   });
 
   app.delete(`${root}/:draftId`, async c => {

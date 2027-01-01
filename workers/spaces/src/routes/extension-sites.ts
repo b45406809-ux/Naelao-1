@@ -1,7 +1,7 @@
 /**
  * Members' sites for installed extensions (master spec Part 35). An owner or admin publishes the site an extension
- * declares; strangers see its products and checkout, and only a paying member gets its lessons and chat. Naelao draws
- * every page from rows of the extension's own tables on a separate address (apps/sites), so no extension HTML, style
+ * declares; strangers see its products and checkout, and only a paying member gets the pages other add-ons in the same
+ * Project plug in (lessons, a chat). Naelao draws every page from rows of those add-ons' tables on a separate address (apps/sites), so no extension HTML, style
  * or script runs there. What is on sale and its price are fixed at publish time. Who has paid is kept here, not in the
  * extension's tables, so neither a screen nor a bot can give access; the `members` table is a copy for reading.
  *
@@ -13,7 +13,7 @@
  *   public-sites-data/<tenant>/<space>/account                 the Space's connected Whop account
  */
 import type { Context, Hono } from "hono";
-import { extensionSiteProblem, extensionSiteProducts, type ExtensionSite, type ExtensionSiteProduct } from "@naelao/agent-sdk";
+import { extensionSiteProblem, extensionSiteProducts, type ExtensionMemberPages, type ExtensionSite, type ExtensionSiteProduct } from "@naelao/agent-sdk";
 import { getDOName, signHmac, verifyHmac } from "@naelao/crypto";
 import { deriveSubkey, readBoundedRequestBytes, requireInternalHmac, upgradeInternalRequest } from "@naelao/http";
 import { errorLabel } from "@naelao/http";
@@ -22,7 +22,8 @@ import { traced } from "@naelao/tracing";
 import type { Env } from "../index.js";
 import { gadgetActorId } from "../do/MicroAppDO.js";
 import { requireSpaceMembership } from "../space-auth.js";
-import { extensionRuntimeWork, releaseRuntimeWorkAfterResponse } from "./gadget-mcp.js";
+import { extensionRuntimeWork } from "./gadget-mcp.js";
+import { projectExtensions } from "../project-extensions.js";
 import { activeSpace, escape, installation, limitsOf, page, within } from "./extension-forms.js";
 import { testCheckout, whopEvent, whopPayments } from "./site-payments.js";
 
@@ -36,6 +37,10 @@ interface Profile { email: string; name?: string }
 /** One purchase, in Naelao's own records whoever took the money. */
 interface Order { hash: string; productId: string; priceCents: number; billing: "once" | "monthly"; paidAt: number; status: Grant["status"]; changedAt: number }
 interface Installed { projectId: string; appId: string; site: ExtensionSite }
+/** One add-on's tables: where to call, and which installation to hold open meanwhile. */
+interface Target { tenantId: string; spaceId: string; projectId: string; installationId: string; appId: string }
+/** The pages plugged into a site. One of each is enough for now. */
+interface Pages { lessons?: Target & { tables: NonNullable<ExtensionMemberPages["lessons"]> }; chat?: Target & { tables: NonNullable<ExtensionMemberPages["chat"]> } }
 
 const KEY = /^[a-f0-9]{32}$/;
 const HASH = /^[a-f0-9]{64}$/;
@@ -95,8 +100,8 @@ async function installedSite(env: Env, tenantId: string, spaceId: string, instal
 }
 
 type Row = Record<string, unknown>;
-/** Calls on the extension's own tables. `outside` marks a row a member wrote, which a bot reads as data only. */
-function tables(env: Env, at: { tenantId: string; spaceId: string; appId: string; projectId: string; installationId: string }, storageMb: number) {
+/** Calls on one add-on's own tables. `outside` marks a row a member wrote, which a bot reads as data only. */
+function tables(env: Env, at: Target, storageMb: number) {
   const actor = gadgetActorId(env.MICRO_APP_DO, { scope: "PROJECT_BOUND", spaceId: at.spaceId, projectId: at.projectId, appId: at.appId });
   const call = async (operation: string, args: Row, outside?: string): Promise<unknown> => {
     const response = await traced(env.MICRO_APP_DO.get(actor)).fetch(await upgradeInternalRequest(new Request("http://micro-app/mcp", {
@@ -116,16 +121,30 @@ function tables(env: Env, at: { tenantId: string; spaceId: string; appId: string
   };
 }
 
-/** Runs `work` while the installation is held open, so removing the extension cannot pull its tables from under it. */
-async function held(env: Env, site: Published, work: (db: ReturnType<typeof tables>) => Promise<Response>): Promise<Response> {
-  const space = await activeSpace(env.PLATFORM_DB, site.tenantId, site.spaceId);
+/** Runs `work` while the add-on is held open, so removing it cannot pull its tables from under it. */
+async function held<T>(env: Env, at: Target, work: (db: ReturnType<typeof tables>) => Promise<T>): Promise<T | Response> {
+  const space = await activeSpace(env.PLATFORM_DB, at.tenantId, at.spaceId);
   if (!space) return closed();
-  const { tenantId, spaceId, projectId, installationId } = site;
+  const { tenantId, spaceId, projectId, installationId } = at;
   const claim = { tenantId, spaceId, projectId, installationId, workId: crypto.randomUUID(), workKind: "gadget" as const };
   if ((await extensionRuntimeWork(env, { action: "acquire", ...claim })).acquired !== true) return closed();
-  const release = () => extensionRuntimeWork(env, { action: "release", ...claim });
-  try { return await releaseRuntimeWorkAfterResponse(await work(tables(env, site, limitsOf(space.plan_tier).extension_storage_mb)), release); }
-  catch (error) { await release(); throw error; }
+  try { return await work(tables(env, at, limitsOf(space.plan_tier).extension_storage_mb)); }
+  finally { await extensionRuntimeWork(env, { action: "release", ...claim }); }
+}
+
+async function pagesOf(env: Env, site: Published): Promise<Pages> {
+  const pages: Pages = {};
+  const { tenantId, spaceId, projectId } = site;
+  for (const item of await projectExtensions(env, tenantId, spaceId, projectId)) {
+    if (!item.capabilities.includes("extension.member.pages")) continue;
+    for (const gadget of item.gadgets) {
+      const appId = item.instanceKey !== "default" ? `${item.instanceKey}_${gadget.id}` : gadget.id;
+      const at = { tenantId, spaceId, projectId, installationId: item.installationId, appId };
+      if (gadget.memberPages?.lessons) pages.lessons ??= { ...at, tables: gadget.memberPages.lessons };
+      if (gadget.memberPages?.chat) pages.chat ??= { ...at, tables: gadget.memberPages.chat };
+    }
+  }
+  return pages;
 }
 
 // ---- who has paid
@@ -148,13 +167,11 @@ const memberId = (hash: string) => hash.slice(0, 16);
 async function mirror(env: Env, site: Published, hash: string, productId: string, status: string): Promise<void> {
   try {
     const profile = await readJson<Profile>(env, `${memberPath(site, hash)}profile`);
-    const response = await held(env, site, async db => {
+    await held(env, site, async db => {
       const id = `${memberId(hash)}:${productId}`;
       await db.remove(site.site.tables.members, id);
       await db.insert(site.site.tables.members, { id, email: profile?.email ?? "", product_id: productId, status }, "site_member");
-      return new Response(null, { status: 204 });
     });
-    await response.arrayBuffer();
   } catch (error) { console.error("[sites] member copy failed", errorLabel(error)); }
 }
 
@@ -262,7 +279,7 @@ const writeSiteAuditEvent = (c: Ctx, tenantId: string, installationId: string, a
 const notHere = (c: Ctx) => c.json({ error_code: "extension_member_sites_unavailable" }, 404);
 
 /** The product rows as the owner would publish them now. */
-async function productsNow(env: Env, at: Parameters<typeof tables>[1], table: string) {
+async function productsNow(env: Env, at: Target, table: string) {
   return extensionSiteProducts(await tables(env, at, 1).list(table, {}, false, 100));
 }
 
@@ -564,42 +581,47 @@ function registerVisitorRoutes(app: Hono<{ Bindings: Env }>): void {
   app.get(`${root}/learn`, async c => {
     const here = await member(c);
     if (here instanceof Response) return here;
-    const { site, hash, has } = here;
-    return held(c.env, site, async db => {
-      const done = new Set((await db.list(site.site.tables.progress, { member: memberId(hash) })).map(row => String(row.lesson_id)));
-      const courses = [];
-      for (const productId of has) {
-        const lessons = ordered(await db.list(site.site.tables.lessons, { product_id: productId }));
-        const finished = lessons.filter(row => done.has(String(row.id))).length;
-        let section = "";
-        courses.push(`<div class="card"><h2>${text(here.name(productId))}</h2>${lessons.length
-          ? `<progress max="${lessons.length}" value="${finished}" aria-label="Progress"></progress><p>${finished} of ${lessons.length} lessons done</p>`
-          : "<p>No lessons yet.</p>"}${lessons.map(row => {
+    const { site, hash, has } = here, { lessons: source, chat } = await pagesOf(c.env, site);
+    const body = new Map<string, string>();
+    if (source) {
+      const refused = await held(c.env, source, async db => {
+        const done = new Set((await db.list(source.tables.progress, { member: memberId(hash) })).map(row => String(row.lesson_id)));
+        for (const productId of has) {
+          const lessons = ordered(await db.list(source.tables.lessons, { product_id: productId }));
+          if (!lessons.length) continue;
+          const finished = lessons.filter(row => done.has(String(row.id))).length;
+          let section = "";
+          body.set(productId, `<progress max="${lessons.length}" value="${finished}" aria-label="Progress"></progress><p>${finished} of ${lessons.length} lessons done</p>${lessons.map(row => {
             const heading = String(row.section ?? "") !== section ? `<h3>${text(section = String(row.section ?? ""))}</h3>` : "";
             return `${heading}<p>${done.has(String(row.id)) ? "✓ " : ""}<a href="/s/${site.key}/lesson/${Number(row.id)}">${text(row.title)}</a></p>`;
-          }).join("")}<p><a href="/s/${site.key}/chat/${escape(productId)}">Members' chat</a></p></div>`);
-      }
-      return show(site.site.title, `${nav(site.key)}<h1>${text(site.site.title)}</h1>${courses.join("")}${footer(here.spaceName)}`);
-    });
+          }).join("")}`);
+        }
+      });
+      if (refused) return refused;
+    }
+    const cards = [...has].map(productId => `<div class="card"><h2>${text(here.name(productId))}</h2>${body.get(productId) ?? ""}${
+      chat ? `<p><a href="/s/${site.key}/chat/${escape(productId)}">Members' chat</a></p>` : ""}</div>`);
+    return show(site.site.title, `${nav(site.key)}<h1>${text(site.site.title)}</h1>${cards.join("")}${footer(here.spaceName)}`);
   });
 
   /** One lesson the member may read, with the ones around it. */
-  const lessonOf = async (db: ReturnType<typeof tables>, site: Published, has: Set<string>, id: string) => {
+  const lessonOf = async (db: ReturnType<typeof tables>, table: string, has: Set<string>, id: string) => {
     if (!/^\d{1,12}$/.test(id)) return null;
-    const row = (await db.list(site.site.tables.lessons, { id: Number(id) }, false, 1))[0];
+    const row = (await db.list(table, { id: Number(id) }, false, 1))[0];
     return row && has.has(String(row.product_id)) ? row : null;
   };
 
   app.get(`${root}/lesson/:lesson`, async c => {
     const here = await member(c);
     if (here instanceof Response) return here;
-    const { site, hash, has } = here;
-    return held(c.env, site, async db => {
-      const row = await lessonOf(db, site, has, param(c, "lesson"));
+    const { site, hash, has } = here, { lessons: source } = await pagesOf(c.env, site);
+    if (!source) return closed();
+    return held(c.env, source, async db => {
+      const row = await lessonOf(db, source.tables.lessons, has, param(c, "lesson"));
       if (!row) return closed();
-      const lessons = ordered(await db.list(site.site.tables.lessons, { product_id: row.product_id }));
+      const lessons = ordered(await db.list(source.tables.lessons, { product_id: row.product_id }));
       const next = lessons[lessons.findIndex(item => item.id === row.id) + 1];
-      const done = (await db.list(site.site.tables.progress, { id: `${memberId(hash)}:${Number(row.id)}` }, false, 1)).length > 0;
+      const done = (await db.list(source.tables.progress, { id: `${memberId(hash)}:${Number(row.id)}` }, false, 1)).length > 0;
       const video = /^https:\/\/[^\s"'<>]+$/.test(String(row.video_url ?? "")) ? `<p><a href="${escape(String(row.video_url))}" target="_blank" rel="noreferrer noopener">Watch the video</a></p>` : "";
       return show(String(row.title ?? "Lesson"), `${nav(site.key)}<h1>${text(row.title)}</h1>${video}${paragraphs(row.body)}
 <form method="post" action="/s/${site.key}/lesson/${Number(row.id)}"><input type="hidden" name="done" value="${done ? "" : "yes"}"><button type="submit">${done ? "Mark as not done" : "Mark as done"}</button></form>
@@ -610,15 +632,16 @@ ${next ? `<p><a href="/s/${site.key}/lesson/${Number(next.id)}">Next: ${text(nex
   app.post(`${root}/lesson/:lesson`, async c => {
     const here = await member(c);
     if (here instanceof Response) return here;
-    const { site, hash, has } = here;
+    const { site, hash, has } = here, { lessons: source } = await pagesOf(c.env, site);
+    if (!source) return closed();
     const sent = await posted(c, site, "progress", 300);
     if (sent instanceof Response) return sent;
-    return held(c.env, site, async db => {
-      const row = await lessonOf(db, site, has, param(c, "lesson"));
+    return held(c.env, source, async db => {
+      const row = await lessonOf(db, source.tables.lessons, has, param(c, "lesson"));
       if (!row) return closed();
       const id = `${memberId(hash)}:${Number(row.id)}`;
-      await db.remove(site.site.tables.progress, id);
-      if (sent.get("done") === "yes") await db.insert(site.site.tables.progress, { id, member: memberId(hash), lesson_id: Number(row.id) }, "site_member");
+      await db.remove(source.tables.progress, id);
+      if (sent.get("done") === "yes") await db.insert(source.tables.progress, { id, member: memberId(hash), lesson_id: Number(row.id) }, "site_member");
       return to(`/s/${site.key}/lesson/${Number(row.id)}`);
     });
   });
@@ -626,14 +649,14 @@ ${next ? `<p><a href="/s/${site.key}/lesson/${Number(next.id)}">Next: ${text(nex
   app.get(`${root}/chat/:product`, async c => {
     const here = await member(c);
     if (here instanceof Response) return here;
-    const { site, hash, has } = here, productId = param(c, "product");
-    if (!has.has(productId)) return closed();
+    const { site, hash, has } = here, productId = param(c, "product"), { chat: source } = await pagesOf(c.env, site);
+    if (!has.has(productId) || !source) return closed();
     const profile = await readJson<Profile>(c.env, `${memberPath(site, hash)}profile`);
-    return held(c.env, site, async db => {
-      const rows = (await db.list(site.site.tables.chat, { product_id: productId }, true, CHAT_SHOWN)).reverse();
+    return held(c.env, source, async db => {
+      const rows = (await db.list(source.tables.chat, { product_id: productId }, true, CHAT_SHOWN)).reverse();
       // A row the owner or their bot wrote has no outside mark; members cannot remove it.
       return show("Members' chat", `${nav(site.key)}<h1>${text(here.name(productId))}: chat</h1>
-${rows.map(row => `<div class="card"><span class="who">${text(row.author || "Member")}${row.outside_content ? "" : " · Team"}</span>${paragraphs(row.body)}</div>`).join("") || "<p>No messages yet.</p>"}
+${rows.map(row => `<div class="card"><span class="who">${text(row.author || "Member")}${row.outside_content || row.author === "Team" ? "" : " · Team"}</span>${paragraphs(row.body)}</div>`).join("") || "<p>No messages yet.</p>"}
 <form method="post" action="/s/${site.key}/chat/${escape(productId)}"><label for="name">Your name</label><input id="name" name="name" maxlength="40" required value="${text(profile?.name)}">
 <label for="body">Message</label><textarea id="body" name="body" rows="3" maxlength="1000" required></textarea><button type="submit">Send</button></form>
 <p class="small">Reload to see new messages.</p>`);
@@ -643,18 +666,19 @@ ${rows.map(row => `<div class="card"><span class="who">${text(row.author || "Mem
   app.post(`${root}/chat/:product`, async c => {
     const here = await member(c);
     if (here instanceof Response) return here;
-    const { site, hash, has } = here, productId = param(c, "product");
-    if (!has.has(productId)) return closed();
+    const { site, hash, has } = here, productId = param(c, "product"), { chat: source } = await pagesOf(c.env, site);
+    if (!has.has(productId) || !source) return closed();
     const sent = await posted(c, site, "chat", 30);
     if (sent instanceof Response) return sent;
+    // A member cannot pass for the team.
     const name = (sent.get("name") ?? "").replace(/[\u0000-\u001f\u007f·]/g, " ").trim().slice(0, 40);
     const body = (sent.get("body") ?? "").replace(/\r\n/g, "\n").trim().slice(0, 1000);
-    if (!name || !body) return note("Not sent", "Write your name and a message.", 400);
+    if (!name || !body || /^team$/i.test(name)) return note("Not sent", "Write your own name and a message.", 400);
     const path = `${memberPath(site, hash)}profile`;
     const profile = await readJson<Profile>(c.env, path);
     if (profile && profile.name !== name) await writeJson(c.env, path, { ...profile, name });
-    return held(c.env, site, async db => {
-      await db.insert(site.site.tables.chat, { product_id: productId, author: name, body }, "site_member");
+    return held(c.env, source, async db => {
+      await db.insert(source.tables.chat, { product_id: productId, author: name, body }, "site_member");
       return to(`/s/${site.key}/chat/${productId}`);
     });
   });
