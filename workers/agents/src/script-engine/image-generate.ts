@@ -109,11 +109,11 @@ export async function askModel(ports: ImagePorts, prompt: string, picture?: { ba
   try {
     response = await (ports.fetch ?? fetch)(OPENROUTER_CHAT_COMPLETIONS_URL, {
       method: "POST", headers: { authorization: `Bearer ${ports.apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: openRouterModelId(model), max_tokens: ASK_MAX_OUTPUT, usage: { include: true }, ...openRouterChatRouting(),
+      body: JSON.stringify(withPrivateHosts({ model: openRouterModelId(model), max_tokens: ASK_MAX_OUTPUT, usage: { include: true }, ...openRouterChatRouting(),
         messages: [{ role: "user", content: picture
           ? [{ type: "text", text }, video ? { type: "video_url", video_url: { url: `data:${picture.mimeType};base64,${picture.base64}` } }
             : { type: "image_url", image_url: { url: `data:${picture.mimeType};base64,${picture.base64}` } }]
-          : text }] }),
+          : text }] })),
       signal: AbortSignal.timeout(90_000),
     });
     body = await response.json() as typeof body;
