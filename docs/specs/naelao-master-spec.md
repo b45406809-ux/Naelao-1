@@ -12997,7 +12997,8 @@ A person can open, edit, import and export what they write for a bot, as Markdow
 ### 34.1 The files
 
 - **Instructions** (`INSTRUCTIONS.md`, one per bot, the Space bot included). The bot reads it on every run, as its
-  own prompt layer after the built-in rules (automatic replies on outside channels do not read it yet). An AGENTS.md from another tool is imported here.
+  own prompt layer after the built-in rules (automatic answers to people outside the Space never read it: nothing in it can reach them, and the
+  editor says so). An AGENTS.md from another tool is imported here.
 - **Notes** (`PROJECT.md`, one per bot). The editable parts are Goal, Instructions, Rules, Status and Todos. The
   activity log, the archive and the reviewed decisions are kept as they are and cannot be edited here.
 - **Skills** (SKILL.md). A skill that is written instructions only can be edited. A skill with code stays read-only.

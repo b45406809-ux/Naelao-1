@@ -73,6 +73,7 @@ function File({ spaceId, session, botId, botName, which, files, text, onSaved, r
         <span className="n-small n-grey">{edit.text.length}/{file.max}</span>
         <span className="n-line"><Button tone="dark" busy={Boolean(busy)} disabled={edit.text.length > file.max} onClick={() => save(edit.text, edit.base)}>{t("panelsB.doc.save")}</Button><Button onClick={() => { setEdit(null); setTheirs(null); }}>{t("panelsB.doc.cancel")}</Button></span>
       </> : <>
+        {which === "instructions" && <p className="n-small n-grey" style={{ margin: 0 }}>{t("panelsB.doc.where")}</p>}
         {which === "instructions" && !text ? <Empty title={t("panelsB.doc.noInstructions")}><span>{t("panelsB.doc.noInstructions.b")}</span></Empty> : <Markdown text={text} />}
         <span className="n-line">
           <Button tone="dark" onClick={() => setEdit({ text, base: file.hash })}>{t(which === "instructions" && !text ? "panelsB.doc.write" : "panelsB.doc.edit")}</Button>
