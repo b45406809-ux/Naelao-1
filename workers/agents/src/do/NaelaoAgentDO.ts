@@ -885,9 +885,11 @@ export interface AgentDOEnv {
   WORKFLOW_RUN_DO?: DurableWorkflowHostEnv["WORKFLOW_RUN_DO"];
 }
 
-/** What a call should cost at the model's own price: what a plan hold counts. Without a price, billing counts tokens. */
-function holdMicros(input: number, output: number, pricing: { inputUsdPerToken: number; outputUsdPerToken: number } | undefined): { hold_micros?: number } {
-  return pricing ? { hold_micros: Math.max(1, tokenChargeMicrosAtPrice(input, output, pricing.inputUsdPerToken, pricing.outputUsdPerToken)) } : {};
+/** What a call should cost at the model's own price: what a plan hold counts. With no price for the model, the larger
+ * of the rate card's price (a dear one for a model it does not list) and a millionth of a dollar a token. */
+function holdMicros(input: number, output: number, model: string, pricing: { inputUsdPerToken: number; outputUsdPerToken: number } | undefined): { hold_micros: number } {
+  return { hold_micros: Math.max(1, pricing ? tokenChargeMicrosAtPrice(input, output, pricing.inputUsdPerToken, pricing.outputUsdPerToken)
+    : Math.max(input + output, tokenChargeMicros(input, output, model))) };
 }
 
 
@@ -9684,7 +9686,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     let projectSpendReserved = false;
     let llmQuotaReserved = false;
     let lastPlanReservationId: string | undefined;
-    let lastPlanPricing: { inputUsdPerToken: number; outputUsdPerToken: number } | undefined;
+    let lastPlanPricing: { model: string; pricing: { inputUsdPerToken: number; outputUsdPerToken: number } | undefined } | undefined;
     const groupPoolReservations = new Map<string, { projectId: string; model: string; pricing?: { inputUsdPerToken: number; outputUsdPerToken: number } }>();
     const pendingGroupPoolReservationIds: string[] = [];
     const releaseGroupPoolReservation = async (reservationId: string, projectId: string): Promise<boolean> => {
@@ -9960,7 +9962,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                 payer_id: tenantId, ...(userId ? { originator_user_id: userId } : {}),
                 ...(body.groupChainContext ? { chain_id: body.groupChainContext.chainId } : {}),
                 estimated_tokens: estimate.estimatedInputTokens + estimate.reservedOutputTokens,
-                ...holdMicros(estimate.estimatedInputTokens, estimate.reservedOutputTokens, inference.model.startsWith("openrouter/") ? inferencePricing : undefined),
+                ...holdMicros(estimate.estimatedInputTokens, estimate.reservedOutputTokens, inference.model, inference.model.startsWith("openrouter/") ? inferencePricing : undefined),
                 ...(userId ? { payer_user_id: userId } : {}),
                 ...(groupBillingAttribution ? { bot_owner_id: groupBillingAttribution.botOwnerId, group_id: groupBillingAttribution.groupId } : {}),
                 ...(scheduledServiceContext ? { service_identity_id: scheduledServiceContext.service_identity_id,
@@ -9980,7 +9982,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           }
           llmQuotaReserved = true;
           lastPlanReservationId = `${runId}:${reservationSequence}`;
-          lastPlanPricing = inference.model.startsWith("openrouter/") ? inferencePricing : undefined;
+          lastPlanPricing = { model: inference.model, pricing: inference.model.startsWith("openrouter/") ? inferencePricing : undefined };
           // A project's own spend cap still applies on top of the plan quota.
           if (hostPoolBotId || !(projectId && hasSpendCap)) {
             applyGuestFallback();
@@ -10032,7 +10034,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           await traced(this.env.BILLING_WORKER).fetch(await signInternalRequest(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/trim", {
             method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
             body: JSON.stringify({ reservation_id: reservationId, actual_tokens: actual,
-              ...holdMicros(Math.max(0, Math.trunc(usage.input_tokens)), Math.max(0, Math.trunc(usage.output_tokens)), lastPlanPricing) }),
+              ...(lastPlanPricing ? holdMicros(Math.max(0, Math.trunc(usage.input_tokens)), Math.max(0, Math.trunc(usage.output_tokens)), lastPlanPricing.model, lastPlanPricing.pricing) : {}) }),
           }), this.env.PLATFORM_SECRET)).catch(() => undefined);
         }
         const poolReservationId = pendingGroupPoolReservationIds.shift();
@@ -14743,7 +14745,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           payer_id: args.tenantId, ...(args.userId ? { originator_user_id: args.userId } : {}),
           estimated_tokens: estimate.estimatedInputTokens + estimate.reservedOutputTokens,
           max_charge_micros: maxChargeMicros,
-          ...holdMicros(estimate.estimatedInputTokens, estimate.reservedOutputTokens, args.modelPricing),
+          // Without a price the credit ceiling above, at the rate card's price, is what is held.
+          ...(args.modelPricing ? holdMicros(estimate.estimatedInputTokens, estimate.reservedOutputTokens, args.model, args.modelPricing) : {}),
           ...(args.payerUserId ? { payer_user_id: args.payerUserId } : {}),
           ...(args.botOwnerId && args.groupId ? { bot_owner_id: args.botOwnerId, group_id: args.groupId } : {}) }),
       }), this.env.PLATFORM_SECRET));
