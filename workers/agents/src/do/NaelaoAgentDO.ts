@@ -16,11 +16,12 @@ import { clipChannelText, handoffFollowUp, runChannelHandoff } from "../communic
 import { JUDGE_INSTRUCTIONS } from "../script-engine/tool-result-classifier.js";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
-import { canOpenChat, hasLeftSpace, isPrivateChatOf, onlyTheyCanSee, scheduleCreator } from "../connectors/private-run.js";
+import { canOpenChat, hasLeftSpace, isPrivateChatOf, onlyTheyCanSee, scheduleCreator, scheduledAccountAccess } from "../connectors/private-run.js";
 import { sharedAccountOwner, usesBusinessAccount } from "../connectors/connection-owner.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
 import type { SharedRunScope } from "../communications/shared-reply.js";
+import { chatReader } from "../script-engine/chat-reader.js";
 import { sharedProjectMemory } from "../script-engine/memory/shared-project-memory.js";
 import { postInProjectChat } from "../communications/project-chat-post.js";
 import { drainSessionNotes, noteTargets, receiveSessionNote } from "../script-engine/session-notes.js";
@@ -36,7 +37,7 @@ import { boardRowsForRun, composeNotifications } from "../script-engine/session-
 import { buildRunDigest } from "../script-engine/run-digest.js";
 import { buildPlanReviewPrompt, parsePlanOps, PLAN_REVIEW_MAX_OUTPUT_TOKENS, PLAN_REVIEW_SYSTEM, resultsAffectPlan } from "../script-engine/goal-review.js";
 import { createSpawnReview, SPAWN_REVIEW_SYSTEM } from "../script-engine/spawn-review.js";
-import { childFanout, issueDelegationContract, verifyDelegationContract, type DelegationContract } from "../script-engine/delegation-contract.js";
+import { scheduleActor, childFanout, issueDelegationContract, verifyDelegationContract, type DelegationContract } from "../script-engine/delegation-contract.js";
 import { BASH_HARNESS } from "../script-engine/prebuilt/code-exec.js";
 import { fetchStoredWorkerPreferences, resolveGoalPreferencesSnapshot, unavailableGoalPreferences, usableGoalPreferences, type GoalPreferencesSnapshot } from "../goal-worker-preferences.js";
 import { applyWorkerModelTierPolicy } from "../script-engine/worker-model-tier-policy.js";
@@ -2876,7 +2877,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // memory panel reads that one place.
       const spaceBot = Boolean(projectId) && await this.isSpaceBotProject(spaceId, projectId!, tenantId);
       const record = projectId && !spaceBot ? await this.fetchProjectRecord(spaceId, projectId, tenantId) : null;
-      const memoryScope = await memoryScopeForPerson(this.env.PLATFORM_DB, { spaceId, tenantId, userId, scope: memoryScopeFor(projectId, spaceBot),
+      // A schedule remembers as whoever made it, so a member's run does not land in the owner's memory.
+      const memoryPerson = userId || await scheduleCreator(this.env, { tenantId, spaceId, serviceIdentityId: scheduledServiceIdentity?.id }) || undefined;
+      const memoryScope = await memoryScopeForPerson(this.env.PLATFORM_DB, { spaceId, tenantId, userId: memoryPerson, scope: memoryScopeFor(projectId, spaceBot),
         spaceBot: spaceBot || !projectId, botOwner: record?.owner_user_id ?? record?.created_by });
       env.memoryStore = this.env.SPACES_WORKER
         ? buildHybridMemoryStore(
@@ -3404,6 +3407,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         requestQuestion: async (params) => {
           const owner = await askerOnly(params.sessionId);
           if (owner === "unknown") return { questionId: "", answer: "Nobody can be asked right now. Put your question in your reply." };
+          // A question carries chat text, so only the person it was asked of sees it: never every admin.
+          const answerer = owner || userId || await scheduleCreator(this.env, { tenantId, spaceId, serviceIdentityId: scheduledServiceIdentity?.id });
           const doId = hitlDO.idFromName(`hitl:${spaceId}`);
           const stub = hitlDO.get(doId);
           const createResp = await traced(stub).fetch(new Request("http://hitl/requests", {
@@ -3416,7 +3421,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               tool_input: { question: params.question, options: params.options ?? [], questions: params.questions ?? [] },
               action_description: params.question,
               kind: "question",
-              ...(owner ? { approver_user_id: owner } : {}),
+              ...(answerer ? { approver_user_id: answerer } : {}),
               question: params.question,
               options: params.options ?? [],
               questions: params.questions ?? [],
@@ -4542,7 +4547,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // so the worker shares that workspace (the normal-child mode) instead of a branch it cannot
         // get. Before this, every Delegate from a Project chat (the Space bot included) threw
         // worker_branch_coordinator_base_required and surfaced as an unexplained needs_review.
-        const sharedLegacyWorkspace = Boolean(projectId && !unifiedProjectWorkspace);
+        // A schedule's helper has no person to publish a branch as, so it works where the scheduled run itself does.
+        const sharedLegacyWorkspace = Boolean(projectId && (!unifiedProjectWorkspace || !userId && runtimeEnv?.scheduleRules));
         if (!sharedLegacyWorkspace) requireImmutableProjectWorkerBase();
         const branch = sharedLegacyWorkspace ? undefined : await reserveTaskBranch();
         const tasks = await Promise.all(rawTasks.map(async task => {
@@ -5932,7 +5938,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (modelRequirements && !modelResolution.model.startsWith("local/")
           && (privateRoute || !workerModelMeetsRequirements(runtimeEnv?.workerModelCandidates?.find(card => card.model === modelResolution.model), modelRequirements)))
           throw new Error(privateRoute ? "private_worker_model_capability_evidence_unavailable_on_authorized_route" : "worker_model_capability_unavailable_within_configured_pool");
-          if (!userId || !runtimeEnv) throw new Error("delegation_authorized_parent_required");
+          // A helper needs someone to answer to: the person in the chat, or the schedule that is running.
+          const schedule = runtimeEnv?.scheduleRules;
+          if (!runtimeEnv || !userId && !schedule) throw new Error("delegation_authorized_parent_required");
+          if (!userId && typeof t["agent_id"] === "string" && t["agent_id"] !== agentId) throw new Error("scheduled_helper_agent_not_allowed");
           const depth = ((runtimeEnv.delegationDepth ?? 1) + 1) as 2 | 3;
           const planner = t["planner"] === true;
           if (!childFanout(runtimeEnv.delegationDepth ?? 1, runtimeEnv.delegationPlanner ?? true) || depth > 3 || (depth === 3 && planner)) throw new Error("delegation_depth_exceeded");
@@ -6007,7 +6016,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               tool_count: selected.enabledPrebuilts.length, skill_count: selected.selectedSkills.length };
           }
           const contract: DelegationContract = {
-            tenantId, spaceId, ...(projectId ? { projectId } : {}), actorId: userId, agentId: workerAgentId,
+            tenantId, spaceId, ...(projectId ? { projectId } : {}), actorId: userId ?? scheduleActor(schedule!), agentId: workerAgentId,
             rootRunId: runtimeEnv.rootRunId ?? parentRunId, parentRunId, parentDoId: this.ctx.id.toString(), workerId: subId,
             workerAttempt: attempt,
             depth, planner, maxTokens: budgetTokens, maxSteps, ...(modelRequirements ? {modelRequirements}:{}), model: modelResolution.model,
@@ -6036,6 +6045,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           this.ctx.storage.sql.exec(`UPDATE sub_agents SET workspace_branch=?, configuration_json=?, updated_at=? WHERE id=?`,
             workspaceBranch, JSON.stringify({ model: contract.model, role: contract.role, maxTier: contract.maxTier,
               actorId: userId, agentId: workerAgentId, tenantId, spaceId, projectId: projectId ?? null,
+              ...(userId ? {} : { scheduleActor: contract.actorId }),
               parentDoId: this.ctx.id.toString(),
               // Where the planner's answer lives, so a worker that finishes after the planner ended its
               // turn (a worker approval granted later) can publish its receipt to the original chat.
@@ -7013,7 +7023,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ).toArray()[0];
       const saved = row?.configuration_json ? safeJsonParse(row.configuration_json) as Record<string, unknown> | undefined : undefined;
       const scopeMatches = row?.parent_run_id === body.parentRunId && saved?.tenantId === tenantId && saved.spaceId === body.spaceId
-        && saved.actorId === body.actorId && saved.parentDoId === body.parentDoId
+        && (saved.actorId ?? saved.scheduleActor) === body.actorId && saved.parentDoId === body.parentDoId
         && (saved.projectId ?? null) === (body.projectId ?? null);
       if (!row || !scopeMatches || row.attempt !== body.attempt) return;
       if (body.resumeAuthorized !== true) {
@@ -8374,7 +8384,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return rejectStaleScheduledRun("scheduled_script_authorization_unavailable", 503);
       }
       if (!current) return rejectStaleScheduledRun("scheduled_script_authorization_changed", 409);
-      engineEnv.privateConnectionUser = await scheduleCreator(this.env, { tenantId: body.tenantId, spaceId: body.spaceId, serviceIdentityId: identityId });
+      engineEnv.privateConnectionUser = await this.scheduledAccountUser({ tenantId: body.tenantId, spaceId: body.spaceId,
+        jobId: identityId.slice("scheduled_job:".length), chatSessionId: body.sessionId });
     }
 
     const tools = new ScriptToolSurface(engineEnv, config.scripts.prebuilt);
@@ -8945,9 +8956,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
     const isSubAgent = typeof body.context?.["sub_agent_id"] === "string";
     let delegation: DelegationContract | undefined;
+    let helperAccountUser: string | undefined;
     if (isSubAgent) {
       const context = body.context!;
-      delegation = { tenantId, spaceId, ...(projectId ? { projectId } : {}), actorId: userId ?? "", agentId,
+      delegation = { tenantId, spaceId, ...(projectId ? { projectId } : {}), actorId: userId ?? (context["schedule_rules"]
+          ? scheduleActor(context["schedule_rules"] as NonNullable<DelegationContract["schedule"]>) : ""), agentId,
         rootRunId: context["root_run_id"] as string, parentRunId: context["parent_run_id"] as string,
         parentDoId: context["parent_do_id"] as string, workerId: context["sub_agent_id"] as string,
         ...(Number.isSafeInteger(context["worker_attempt"]) ? { workerAttempt: context["worker_attempt"] as number } : {}),
@@ -8977,6 +8990,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const current = this.env.PLATFORM_DB ? await scheduledGoalGrantConfig(this.env.PLATFORM_DB, { tenantId, spaceId,
           projectId: ownerProject, agentId: owner, serviceIdentityId: `scheduled_job:${jobId}`, authorizationRevision: revision }).catch(() => null) : null;
         if (!current) return this.finishScriptFailure(runId, "The schedule this helper works for was changed or revoked", 409, "scheduled_job_authorization_changed");
+        let access: Awaited<ReturnType<typeof scheduledAccountAccess>>;
+        try { access = await scheduledAccountAccess(this.env, { tenantId, spaceId, jobId, chatSessionId: delegation.schedule.chatSessionId }); }
+        catch { return this.finishScriptFailure(runId, "Scheduled job authority is unavailable", 503, "scheduled_job_authority_unavailable"); }
+        if ("refused" in access) return this.finishScriptFailure(runId, "The person who made this schedule no longer belongs to the Space", 403, access.refused);
+        helperAccountUser = access.accountUser;
         scheduledJobGrants = current;
         scheduledJobLimits = scheduledJobLimitChecker({ db: this.env.PLATFORM_DB!, tenantId, spaceId, jobId });
         if (current.maxRunCredits) effectiveSessionCreditCeiling = Math.min(effectiveSessionCreditCeiling ?? current.maxRunCredits, current.maxRunCredits);
@@ -9103,7 +9121,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // A delegated worker runs under a hidden `subagent-*` session. Its approvals and questions are
     // filed under the parent's visible chat session so the person sees them while the planner is
     // still waiting, not only after the whole run has given up.
-    const approvalSessionContext = body.context?.["approval_session_id"];
+    // A resumed helper of a schedule is not sent the chat again; the signed schedule still names it.
+    const approvalSessionContext = body.context?.["approval_session_id"] ?? delegation?.schedule?.chatSessionId;
     if (isSubAgent && typeof approvalSessionContext === "string" && approvalSessionContext.trim() && approvalSessionContext.length <= 256 && engineEnv.hitlGateway) {
       const approvalSessionId = approvalSessionContext;
       const gateway = engineEnv.hitlGateway;
@@ -9243,11 +9262,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const scheduleRules = delegation?.schedule ?? (body.context?.["trigger"] === "scheduled_job"
       && typeof body.context["service_identity_id"] === "string" && typeof body.context["authorization_revision"] === "string"
       ? { jobId: body.context["service_identity_id"].slice("scheduled_job:".length), revision: body.context["authorization_revision"],
-        projectId: projectId ?? "", agentId } : undefined);
+        projectId: projectId ?? "", agentId, chatSessionId: sessionId } : undefined);
     if (scheduleRules) engineEnv.scheduleRules = scheduleRules;
+    // A schedule reads other chats only as the person who made it could.
+    if (scheduleRules && !userId) engineEnv.chatReaderUserId = await scheduleCreator(this.env,
+      { tenantId, spaceId, serviceIdentityId: `scheduled_job:${scheduleRules.jobId}` });
     // A person's own app accounts answer only to them: their private chat, or their own schedule.
-    engineEnv.privateConnectionUser = scheduleRules
-      ? await scheduleCreator(this.env, { tenantId, spaceId, serviceIdentityId: `scheduled_job:${scheduleRules.jobId}` })
+    engineEnv.privateConnectionUser = helperAccountUser !== undefined ? helperAccountUser : scheduleRules
+      ? await this.scheduledAccountUser({ tenantId, spaceId, jobId: scheduleRules.jobId, chatSessionId: scheduleRules.chatSessionId })
       : userId && callerRole && !engineEnv.sharedChat
         && await isPrivateChatOf(this.env, { tenantId, spaceId, sessionId, userId }) ? userId : "";
     // Per-bot app permissions (Connected apps → Who can touch what): this bot's grants, business
@@ -9265,7 +9287,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const gate = await this.enforceRunGates({
       spaceId, tenantId, projectId, userId, callerRole,
       projectAccessUserId: verifiedGroupExecution?.guest_owner_user_id ?? verifiedGroupMemberInvocation?.bot_owner_user_id,
-      sessionId, agentId, runId, sessionCreditCeiling: effectiveSessionCreditCeiling,
+      sessionId: delegation?.schedule?.chatSessionId ?? sessionId, agentId, runId, sessionCreditCeiling: effectiveSessionCreditCeiling,
     });
     if (!gate.ok) return this.finishScriptFailureResponse(runId, gate.response);
     const { hasSpendCap } = gate;
@@ -9757,7 +9779,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           for (const [key, value] of Object.entries({ limit: "200", scope_space_id: spaceId, scope_project_id: projectId ?? "", scope_thread_id: other }))
             url.searchParams.set(key, value);
           const response = await traced(this.env.SPACES_WORKER)
-            .fetch(await upgradeInternalRequest(new Request(url, { headers: await this.internalHeaders(tenantId, userId ? { "x-naelao-user-id": userId } : undefined) }), this.env.PLATFORM_SECRET));
+            .fetch(await upgradeInternalRequest(new Request(url, { headers: await this.internalHeaders(tenantId,
+              { "x-naelao-user-id": chatReader(engineEnv), "x-naelao-bot-read": "1" }) }), this.env.PLATFORM_SECRET));
           if (!response.ok) throw new Error(`http_${response.status}`);
           return (await readBoundedResponseJson<{ data?: SessionAskMessage[] }>(response, 2 * 1024 * 1024)).data ?? [];
         },
@@ -10259,7 +10282,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         llmQuotaReserved,
         tier: result.result?.tier,
         durationMs: result.result?.duration_ms,
-        sessionId, sessionCreditCeiling: effectiveSessionCreditCeiling,
+        sessionId: delegation?.schedule?.chatSessionId ?? sessionId, sessionCreditCeiling: effectiveSessionCreditCeiling,
         ...(typeof scheduledServiceContext?.service_identity_id === "string" && typeof scheduledServiceContext.authorization_revision === "string"
           ? { serviceIdentityId: scheduledServiceContext.service_identity_id,
             serviceAuthorizationRevision: scheduledServiceContext.authorization_revision } : {}),
@@ -10727,7 +10750,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ...(result.result?.error ? { error: String(result.result.error) } : {}),
         ...(result.deferred_approvals?.length ? { deferred_approvals: result.deferred_approvals } : {}),
       });
-      return Response.json(result);
+      // A helper still waiting for a yes keeps the scheduled run waiting too.
+      const waitingHelpers = body.context?.["trigger"] === "scheduled_job" ? Number(this.ctx.storage.sql.exec(
+        "SELECT COUNT(*) AS n FROM sub_agents WHERE parent_run_id=? AND status='awaiting_human_input'", runId).toArray()[0]?.["n"] ?? 0) : 0;
+      return Response.json(waitingHelpers ? { ...result, waiting_helpers: waitingHelpers } : result);
     } catch (err) {
       const errMessage = err instanceof Error ? err.message : String(err);
       const errCode = errorCodeOf(err);
@@ -13292,6 +13318,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   /** Whether other people can read this chat. Only a person's own private chat (or a session with no thread)
    *  is not shared. The spaces worker lists a private chat to its owner, so being listed says nothing: the
    *  row does. Unknown counts as shared, so personal accounts are never exposed to a chat others might read. */
+  /** Whose own accounts a scheduled run may use; nobody's when that cannot be told. */
+  private async scheduledAccountUser(input: Parameters<typeof scheduledAccountAccess>[1]): Promise<string> {
+    const access = await scheduledAccountAccess(this.env, input).catch(() => null);
+    return access && "accountUser" in access ? access.accountUser : "";
+  }
+
   private async isSharedChatSession(spaceId: string, sessionId: string, tenantId: string, userId?: string): Promise<boolean> {
     if (!this.env.SPACES_WORKER || !tenantId || !sessionId) return true;
     try {

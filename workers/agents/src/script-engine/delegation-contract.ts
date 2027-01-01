@@ -4,7 +4,11 @@ import { normalizeWorkspacePath } from "./workspace-paths.js";
 
 /** Host-signed execution identity. No conversational history is part of this contract. */
 /** Which schedule a run answers to, with the scope its rules are stored under. */
-export interface ScheduleRules { jobId: string; revision: string; projectId: string; agentId: string }
+export interface ScheduleRules { jobId: string; revision: string; projectId: string; agentId: string;
+  /** The schedule's own chat: its spending cap is counted there and it decides who may see a helper's work. */
+  chatSessionId?: string }
+/** The identity a helper of a schedule is signed as: the schedule itself, never a person. */
+export const scheduleActor = (schedule: Pick<ScheduleRules, "jobId">) => `scheduled_job:${schedule.jobId}`;
 export interface DelegationContract {
   tenantId: string; spaceId: string; projectId?: string; actorId: string; agentId: string;
   rootRunId: string; parentRunId: string; parentDoId: string; workerId: string;
@@ -77,7 +81,7 @@ function resource(contract: DelegationContract): string {
     ...(requirements ? [[...requirements.inputModalities].sort(), requirements.minContextTokens] : []),
     // Signed only when present, so contracts issued before this field keep their signature.
     ...(contract.knowledgeScopes === undefined ? [] : [[...contract.knowledgeScopes].sort()]),
-    ...(contract.schedule ? [{ schedule: [contract.schedule.jobId, contract.schedule.revision, contract.schedule.projectId, contract.schedule.agentId] }] : [])]);
+    ...(contract.schedule ? [{ schedule: [contract.schedule.jobId, contract.schedule.revision, contract.schedule.projectId, contract.schedule.agentId, contract.schedule.chatSessionId ?? null] }] : [])]);
 }
 const context = (contract: DelegationContract) => ({ tenantId: contract.tenantId, spaceId: contract.spaceId,
   ...(contract.projectId ? { projectId: contract.projectId } : {}), actorId: contract.actorId,

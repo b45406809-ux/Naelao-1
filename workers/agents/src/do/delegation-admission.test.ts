@@ -175,7 +175,7 @@ function fixture() {
     goalDispatchId?: string) => parent.spawnSubAgentBatch(tasks, "space", "parent", "tenant", "", "parent-run", "parent-thread", "project", children,
     "person", plannerModel, "low", undefined, runtime, merge, goalDispatchId);
   const terminate = (parent: Host, id: string) => (parent as unknown as { terminateSubAgentImpl(id: string): Promise<void> }).terminateSubAgentImpl(id);
-  return { active, requests, finishes, workers, dispatches, storageValues, publicationAttempts, host, runtime, spawn, terminate,
+  return { children, active, requests, finishes, workers, dispatches, storageValues, publicationAttempts, host, runtime, spawn, terminate,
     setPlannerModel: (model: string) => { plannerModel = model; } };
 }
 
@@ -191,6 +191,42 @@ function seedRecoverableWorker(f: ReturnType<typeof fixture>, id: string, budget
 }
 
 describe("host delegation admission", () => {
+  const schedule = { jobId: "job-1", revision: "rev-1", projectId: "project", agentId: "parent", chatSessionId: "chat-1" };
+  /** A scheduled run: nobody is signed in, so no person and no caller role reach the spawn. */
+  const spawnUnattended = (f: ReturnType<typeof fixture>, runtime: ScriptEngineEnv, task: Record<string, unknown>) =>
+    f.host().spawnSubAgentBatch([task], "space", "parent", "tenant", "", "parent-run", "parent-thread", "project",
+      f.children, undefined as never, "local/test-model", "low", undefined,
+      { ...runtime, callerRole: undefined } as never);
+
+  it("starts a schedule's helper as the schedule itself, never as a person", async () => {
+    const f = fixture(), run = spawnUnattended(f, { ...f.runtime, scheduleRules: schedule }, { goal: "look it up" });
+    await vi.waitFor(() => expect(f.requests).toHaveLength(1));
+    const body = f.requests[0]!;
+    expect(body).not.toHaveProperty("userId");
+    expect(body.context.schedule_rules).toEqual(schedule);
+    await verifyDelegationContract({ tenantId: "tenant", spaceId: "space", projectId: "project", actorId: "scheduled_job:job-1", agentId: "parent",
+      rootRunId: "root", parentRunId: "parent-run", parentDoId: "parent-do", workerId: body.runId, workerAttempt: 1,
+      depth: 3, planner: false, maxTokens: body.context.max_tokens, maxSteps: body.context.max_steps,
+      model: body.model, role: "worker", maxTier: 6, localOnly: true, localModelMachine: "authorized-machine", schedule,
+      ...(body.context.worker_capabilities ? { workerCapabilities: body.context.worker_capabilities } : {}) },
+      body.context.delegation_token, "test-signing-key");
+    // A goal plan's helper asks its parent before it starts; the parent knows it by the same schedule identity.
+    expect(JSON.parse(f.workers.get(body.runId)!.configuration_json!).scheduleActor).toBe("scheduled_job:job-1");
+    f.finishes.forEach(finish => finish());
+    expect((await run).results[0]).toMatchObject({ ok: true });
+  });
+  it("refuses a helper with nobody to answer to", async () => {
+    const f = fixture();
+    expect((await spawnUnattended(f, f.runtime, { goal: "look it up" })).results[0])
+      .toMatchObject({ ok: false, error: expect.stringContaining("delegation_authorized_parent_required") });
+    expect(f.requests).toHaveLength(0);
+  });
+  it("refuses a schedule's helper that asks to be a different bot", async () => {
+    const f = fixture();
+    expect((await spawnUnattended(f, { ...f.runtime, scheduleRules: schedule }, { goal: "look it up", agent_id: "another-members-bot" })).results[0])
+      .toMatchObject({ ok: false, error: expect.stringContaining("scheduled_helper_agent_not_allowed") });
+    expect(f.requests).toHaveLength(0);
+  });
   it("caps active leaves across different subplanners of one root and releases slots after completion", async () => {
     const f = fixture();
     const runs = Array.from({ length: 4 }, () => f.spawn(f.host(), Array.from({ length: 3 }, () => ({ goal: "isolated task" }))));
