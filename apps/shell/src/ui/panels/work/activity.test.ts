@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newsOf, newsPath } from "./activity";
+import { closeSettled, newsOf, newsPath } from "./activity";
 
 describe("activity", () => {
   it("sorts news by what it asks of a person", () => {
@@ -19,5 +19,19 @@ describe("activity", () => {
     expect(newsPath({ kind: "run_failed", project_id: "p" }, "b")).toBe("bots/p");
     expect(newsPath({ kind: "rfc_discussion_card", project_id: "b" }, "b")).toBe("tickets");
     expect(newsPath({ kind: "user_daily_digest", project_id: null })).toBeNull();
+  });
+});
+
+describe("approval notices that nothing waits on", () => {
+  const item = (id: string) => ({ id, kind: "approval_requested", related_id: id, body: "b", severity: "warning" }) as never;
+  it("stop counting as Needs you, and still open Approvals", () => {
+    const [open, closed] = closeSettled([item("a"), item("b")], new Set(["a"]), "Gone");
+    expect(newsOf(open!)).toBe("needs");
+    expect(newsOf(closed!)).toBe("info");
+    expect(closed!.body).toBe("Gone · b");
+    expect(newsPath(closed!)).toBe("approvals");
+  });
+  it("are left alone when the open requests could not be read", () => {
+    expect(closeSettled([item("a")], null, "Gone").map(newsOf)).toEqual(["needs"]);
   });
 });
