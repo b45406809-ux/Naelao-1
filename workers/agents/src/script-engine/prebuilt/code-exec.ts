@@ -644,7 +644,7 @@ async function runBash(
     const sidecar = resolved[0];
     if (sidecar && resolved.every(item => item?.installationId === sidecar.installationId
       && item.contract.image === sidecar.contract.image)) {
-      if (ctx.env.maxTier !== undefined && ctx.env.maxTier < 6) throw new Error(`${CLOUD_COMPUTER_OFF} (container_execution_ceiling_exceeded)`);
+      if (ctx.env.maxTier !== undefined && ctx.env.maxTier < 6) throw new Error(`${CLOUD_COMPUTER_OFF} (container_execution_ceiling_exceeded: execution ceiling (${ctx.env.maxTier}))`);
       const commandLines: string[] = [];
       for (let index = 0; index < stages.length; index++) {
         const stage = stages[index]!;
@@ -673,7 +673,7 @@ async function runBash(
   }
   for (const stage of stages) if (ctx.authorizeShell && !await ctx.authorizeShell({ kind: "command", name: stage.argv[0]! })) throw new Error(`shell_permission_denied:${stage.argv[0]}`);
   if (ctx.env.maxTier !== undefined && ctx.env.maxTier < 6) {
-    throw new Error(`${CLOUD_COMPUTER_OFF} (container_execution_ceiling_exceeded)`);
+    throw new Error(`${CLOUD_COMPUTER_OFF} (container_execution_ceiling_exceeded: execution ceiling (${ctx.env.maxTier}))`);
   }
   return runTier(ctx, "code-exec.execute_bash", BASH_HARNESS, 6, args);
 }
