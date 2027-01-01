@@ -11376,29 +11376,25 @@ app.put("/spaces/:spaceId/preferences", async (c) => {
 // through /internal/spaces/:spaceId/notifications instead — same path as agent-activity's own
 // internal/public split, chosen deliberately so this file gains no NEW dynamic-segment-then-
 // static-suffix route shape (the documented Hono RegExpRouter corruption, items 40/52/60).
-/** Part 33: the notice in the partner's Space inbox, and the same words by email to its owner. */
+/** Part 33: the notice in the Space's inbox, and for a client's problem the public `partner.client_problem` event, which
+ * the partner's event triggers act on at once and without a model call. */
 async function deliverPartnerAlert(env: Env, partner: { tenantId: string; spaceId: string }, alert: PartnerAlert): Promise<boolean> {
   const { tenantId, spaceId } = partner;
+  const { event, ...notice } = alert;
   const stub = await spaceDoStub(env, spaceId, tenantId);
   const posted = await forwardToSpaceDO(stub, "/notifications", "POST", JSON.stringify({
-    space_id: spaceId, kind: "partner_client_alert", severity: "warning", ...alert,
+    space_id: spaceId, kind: "partner_client_alert", severity: "warning", ...notice,
   }));
   if (!posted.ok) return false;
-  // The inbox notice is the record; a failed email is logged and not repeated, so it cannot post twice.
-  try {
-    // Whoever applied may have left since: then the email goes nowhere and the Space's own sweep reaches the owner.
-    const applicant = await env.PLATFORM_DB.prepare(`SELECT a.applied_by AS id, u.email FROM partner_accounts a JOIN users u ON u.id=a.applied_by
-      WHERE a.space_id=? AND a.tenant_id=?`).bind(spaceId, tenantId).first<{ id: string; email: string }>();
-    const role = applicant ? await resolveEndUserSpaceRole(env.PLATFORM_DB, spaceId, applicant.id, tenantId) : null;
-    if (applicant?.email && (role === "owner" || role === "admin") && env.NOTIFICATIONS_WORKER) {
-      const sent = await traced(env.NOTIFICATIONS_WORKER).fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
-        method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
-        body: JSON.stringify({ channel: "email", space_id: spaceId, to: applicant.email, subject: alert.title, body: alert.body,
-          notification_id: alert.related_id }),
-      }), env.PLATFORM_SECRET));
-      if (!sent.ok) console.warn("[partner-alerts] email_refused", sent.status);
-    }
-  } catch (error) { console.warn("[partner-alerts] email_failed", errorLabel(error)); }
+  // The inbox notice is the record; a trigger that fails is logged and not repeated, so it cannot post twice.
+  if (event) {
+    const { project_id: projectId, ...facts } = event;
+    const fired = await forwardToSpaceDO(stub, `/internal/events/fire?tenant_id=${encodeURIComponent(tenantId)}`, "POST", JSON.stringify({
+      type: "partner.client_problem", space_id: spaceId, ...(projectId ? { project_id: projectId } : {}),
+      payload: { ...facts, subject: notice.title, title: notice.title, body: notice.body, message: notice.body },
+    }));
+    if (!fired.ok) console.warn("[partner-alerts] event_refused", fired.status);
+  }
   return true;
 }
 

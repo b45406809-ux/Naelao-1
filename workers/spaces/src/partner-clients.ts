@@ -77,16 +77,19 @@ export function limitProblem(used: number, cap: number | null, now: number): Pro
   return { kind, at: now, key: `${kind}:${new Date(now).toISOString().slice(0, 7)}:${cap}` };
 }
 
-export interface PartnerAlert { title: string; body: string; related_id: string }
+export interface PartnerAlert { title: string; body: string; related_id: string
+  /** Set for a client's problem: what the partner's event triggers receive. */
+  event?: { project_id?: string; client_id: string; client: string; kind: ProblemKind; at: string };
+}
 
 /** Tells each approved partner once about each new problem. `deliver` returns false to have it tried again. */
 export async function runPartnerClientAlerts(db: D1Database, now: number,
   deliver: (partner: { tenantId: string; spaceId: string }, alert: PartnerAlert) => Promise<boolean>): Promise<{ checked: number; sent: number }> {
-  const links = await db.prepare(`SELECT c.id, c.label, c.partner_space_id, c.partner_tenant_id, c.client_space_id, c.client_tenant_id, c.linked_at, c.cap_credits
+  const links = await db.prepare(`SELECT c.id, c.label, c.partner_project_id, c.partner_space_id, c.partner_tenant_id, c.client_space_id, c.client_tenant_id, c.linked_at, c.cap_credits
     FROM partner_clients c JOIN partner_accounts a ON a.space_id=c.partner_space_id AND a.tenant_id=c.partner_tenant_id AND a.status='approved'
     JOIN spaces s ON s.id=c.partner_space_id AND s.tenant_id=c.partner_tenant_id AND s.status='active'
     WHERE c.status='linked' ORDER BY c.id LIMIT 500`).all<{ id: string; label: string; partner_space_id: string; partner_tenant_id: string;
-      client_space_id: string; client_tenant_id: string; linked_at: number; cap_credits: number | null }>();
+      client_space_id: string; client_tenant_id: string; linked_at: number; cap_credits: number | null; partner_project_id: string | null }>();
   let sent = 0;
   for (const link of links.results ?? []) {
     try {
@@ -98,9 +101,11 @@ export async function runPartnerClientAlerts(db: D1Database, now: number,
         if (!claim.meta.changes) continue;
         const delivered = await deliver({ tenantId: link.partner_tenant_id, spaceId: link.partner_space_id }, {
           title: `${link.label}: ${ALERT_TITLE[problem.kind]}`,
-          body: `${new Date(problem.at).toISOString().slice(0, 16).replace("T", " ")} UTC. Open Clients to see all of them.`,
+          body: `${new Date(problem.at).toISOString().slice(0, 16).replace("T", " ")} UTC.`,
           // The key holds the client's job id, which the partner has no use for.
           related_id: `partner-client:${link.id}:${(await sha256(problem.key)).slice(0, 24)}`,
+          event: { ...(link.partner_project_id ? { project_id: link.partner_project_id } : {}), client_id: link.id, client: link.label,
+            kind: problem.kind, at: new Date(problem.at).toISOString() },
         }).catch(() => false);
         // The client is told about the limit on their own Space too (33.4a).
         if (delivered && problem === limit) await deliver({ tenantId: link.client_tenant_id, spaceId: link.client_space_id }, {
@@ -143,17 +148,18 @@ export function registerPartnerClientRoutes<T extends Env>(app: Hono<{ Bindings:
     const space = await admin(c);
     if (!space) return c.json({ error_code: "space_admin_required" }, 403);
     if (!await approved(c.env.PLATFORM_DB, space)) return c.json({ error_code: "partner_not_approved" }, 403);
-    const body = await c.req.json<{ label?: unknown }>().catch(() => ({} as { label?: unknown }));
+    const body = await c.req.json<{ label?: unknown; project_id?: unknown }>().catch(() => ({} as { label?: unknown; project_id?: unknown }));
     const label = typeof body.label === "string" ? body.label.trim() : "";
     if (!label || label.length > 60) return c.json({ error_code: "partner_client_label_invalid" }, 400);
+    const projectId = typeof body.project_id === "string" && /^[A-Za-z0-9._:-]{1,160}$/.test(body.project_id) ? body.project_id : null;
     const now = Date.now();
     const count = await c.env.PLATFORM_DB.prepare(`SELECT COUNT(*) AS n FROM partner_clients WHERE partner_space_id=?
       AND (status='linked' OR (status='invited' AND created_at>?))`).bind(space.spaceId, now - INVITE_LIFE_MS).first<{ n: number }>();
     if ((count?.n ?? 0) >= MAX_CLIENTS) return c.json({ error_code: "partner_client_limit" }, 409);
     const id = `pcl_${crypto.randomUUID().replaceAll("-", "")}`;
     const code = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18)))).replaceAll("+", "-").replaceAll("/", "_");
-    await c.env.PLATFORM_DB.prepare(`INSERT INTO partner_clients (id,partner_space_id,partner_tenant_id,label,code_sha256,created_by,created_at)
-      VALUES (?,?,?,?,?,?,?)`).bind(id, space.spaceId, space.tenantId, label, await sha256(code), userId(c), now).run();
+    await c.env.PLATFORM_DB.prepare(`INSERT INTO partner_clients (id,partner_space_id,partner_tenant_id,label,code_sha256,created_by,created_at,partner_project_id)
+      VALUES (?,?,?,?,?,?,?,?)`).bind(id, space.spaceId, space.tenantId, label, await sha256(code), userId(c), now, projectId).run();
     return c.json({ id, code }, 201);
   });
 

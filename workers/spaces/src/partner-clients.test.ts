@@ -103,6 +103,16 @@ describe("partner clients (P33.04a)", () => {
     expect(await t.alerts(Date.now() + 2 * HOUR)).toEqual([]);
   });
 
+  it("gives the partner's triggers the client, the fixed problem and the project, and nothing the client wrote", async () => {
+    const t = setup();
+    const { body } = await t.call("POST", "agency", "partner-clients", { label: "Bakery", project_id: "project-bakery" });
+    await t.call("POST", "bakery", "partner-links", { code: body.code, confirm: true });
+    t.job("bakery"); t.run("bakery", 0);
+    const [alert] = await t.alerts(Date.now() + 2_000);
+    expect(alert!.event).toEqual({ project_id: "project-bakery", client_id: body.id, client: "Bakery", kind: "run_failed", at: expect.any(String) });
+    expect(JSON.stringify(alert)).not.toMatch(/job-1|payroll|Jane/);
+  });
+
   it("tries an alert again if it could not be delivered", async () => {
     const t = setup();
     await t.link();
