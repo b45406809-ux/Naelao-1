@@ -378,6 +378,8 @@ export async function truncateMessagesFrom(
  *  against billing-core's ALLOWED_MODELS/MODEL_CAPABILITIES; an invalid pairing 400s rather than
  *  silently running a different config than the user chose. */
 export interface RunModelOptions {
+  /** Spec P32.01: switches Deep Solve on for this one message, with this many credits. */
+  deepSolveBudget?: number;
   model?: string;
   reasoningEffort?: string;
   /** The escalation-budget dial (billing-core's EffortLevel — "low"/"medium"/"high"/"ultra") —
@@ -506,6 +508,7 @@ export async function sendMessage(
         ...(modelOptions?.projectId ? { project_id: modelOptions.projectId } : {}),
         ...(modelOptions?.uploadNames?.length ? { upload_names: modelOptions.uploadNames } : {}),
         ...(modelOptions?.temporary ? { memory: "off" } : {}),
+        ...(modelOptions?.deepSolveBudget ? { deep_solve_budget: modelOptions.deepSolveBudget } : {}),
         // Tools the open micro-app declared; the bot may call them as app.<name>.
         ...(activeAppTools() ?? {}),
       }),
@@ -711,4 +714,12 @@ export interface RunRecord {
 }
 export function getAgentRunRecord(spaceId: string, sessionId: string, runId: string, session: SessionCredentials): Promise<RunRecord> {
   return apiFetch<RunRecord>(`/v1/spaces/${spaceId}/sessions/${sessionId}/agent/runs/${runId}/trace`, { session });
+}
+
+/** Spec P32.11: this chat's latest Deep Solve tree. */
+export interface DeepSolveNode { id: string; parentId: string | null; level: number; goal: string; state: "waiting" | "working" | "needs_you" | "done" | "failed" | "stopped"; allotMicros: number; spentMicros: number }
+export interface DeepSolveTree { budgetMicros: number; usedMicros: number; stopped: boolean; nodes: DeepSolveNode[] }
+export async function getDeepSolve(spaceId: string, sessionId: string, session: SessionCredentials, stop = false): Promise<DeepSolveTree | null> {
+  const result = await apiFetch<{ tree: DeepSolveTree | null }>(`/v1/spaces/${spaceId}/sessions/${sessionId}/deep-solve${stop ? "/stop" : ""}`, { method: stop ? "POST" : "GET", session });
+  return result.tree;
 }
