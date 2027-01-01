@@ -78,7 +78,7 @@ import { registerRecipeRoutes } from "./routes/recipes.js";
 import { registerMarketplaceRoutes } from "./routes/marketplace.js";
 import { loadPlanCatalog } from "./plan-catalog.js";
 import { registerPlanClassRoutes } from "./routes/plan-classes.js";
-import { runPartnerClientAlerts, type PartnerAlert } from "./partner-clients.js";
+import { runPartnerClientAlerts, partnerAlertAddress, type PartnerAlert } from "./partner-clients.js";
 import { registerPartnerReleaseRoutes } from "./partner-releases.js";
 import { selectTemplateWorkflows } from "./template-workflows.js";
 import { memberIds, noticesForViewer, type ViewerNoticeRow } from "./notification-privacy.js";
@@ -11385,9 +11385,10 @@ async function deliverPartnerAlert(env: Env, partner: { tenantId: string; spaceI
   // The inbox notice is the record; a trigger that fails is logged and not repeated, so it cannot post twice.
   if (event) {
     const { project_id: projectId, ...facts } = event;
+    const to = await partnerAlertAddress(env.PLATFORM_DB, tenantId, spaceId, (userId) => resolveEndUserSpaceRole(env.PLATFORM_DB, spaceId, userId, tenantId));
     const fired = await forwardToSpaceDO(stub, `/internal/events/fire?tenant_id=${encodeURIComponent(tenantId)}`, "POST", JSON.stringify({
       type: "partner.client_problem", space_id: spaceId, ...(projectId ? { project_id: projectId } : {}),
-      payload: { ...facts, subject: notice.title, title: notice.title, body: notice.body, message: notice.body },
+      payload: { ...facts, ...(to ? { to } : {}), subject: notice.title, title: notice.title, body: notice.body, message: notice.body },
     }));
     if (!fired.ok) console.warn("[partner-alerts] event_refused", fired.status);
   }
