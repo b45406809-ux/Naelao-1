@@ -1,4 +1,4 @@
 {
-  "lastMigration": "0389_partner_releases.sql",
-  "schemaFingerprint": "cd5b69f4d4117e3cb3183b9d108bde3b5556026fb4e439412afc825c7e828fde"
+  "lastMigration": "0390_night_learning.sql",
+  "schemaFingerprint": "e925c84b8ae8f245b57bb07cac4a2e414472c78a87649d57aaadcb288867cb4f"
 }

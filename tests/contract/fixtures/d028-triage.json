@@ -4,7 +4,7 @@
     "generated_by": "tests/contract/helpers/d028-triage.ts (static analysis; regenerate with UPDATE_D028=1)",
     "note": "Heuristic. `likely_bug` = downstream spaces/agents declares an end-user member floor but the router allowlist (PRODUCT_END_USER_PATH_PATTERNS) does not list the path. `likely_owner_only` = admin/owner floor, explicit router gate, or no end-user floor at all. Verify against the shell UI that calls it before changing the allowlist.",
     "unique_paths": 80,
-    "call_sites": 98,
+    "call_sites": 99,
     "by_triage": {
       "unknown": 24,
       "likely_owner_only": 55,
@@ -552,10 +552,12 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
+        "apps/shell/src/lib/api/night-learning.ts:7",
         "apps/shell/src/lib/api/spaces.ts:460",
         "apps/shell/src/lib/api/spaces.ts:1429"
       ],
       "shell_functions": [
+        "getNightLearning",
         "listAssistantChannels",
         "getAssistantCapabilities"
       ],

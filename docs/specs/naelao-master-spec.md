@@ -2297,6 +2297,33 @@ D19.M1 (run trace), D07.P13 (scoped approval), D14 (privacy and injection).
   the learned skill/memory (publish in `docs/quality/memory-bench.md` as NMB-7). Metrics: memory precision on held-out labels,
   skill acceptance rate, regression rate after activation (target 0 on the replay set), credits per night, share of nights
   skipped.
+- **D05.M8.10 Nightly learning, first build (owner agreed 2027-01-01)** — *Agreed:* each night the bot studies what failed,
+  writes better skills, tests them, keeps only what scores higher, and the person can undo it. No model is trained or
+  fine-tuned. Where this differs from D05.M8.4 and R-M8-1 (owner approval before a skill is used), this wins for the short
+  habit notes below, because they hold no code and can grant nothing. Memory facts, dream notes and the full day log
+  (M8.1, M8.3, M8.5) are not part of it. Lines marked **(proposed)** are not confirmed by the owner.
+  - *What it learns from.* Each finished run of a person's own request leaves a case: the words they typed (500 characters,
+    pasted material dropped), and either the failed operation names with error codes or their next message, which may be a
+    correction. No tool result, web page, email, customer message or bot reply is ever collected **(proposed)**. Secrets are
+    removed. Cases are deleted after 14 days, and cases from chats the person can no longer open are dropped.
+  - *Whose it is (proposed, follows Part 28).* Cases and tips belong to one person and one bot. A tip from a private chat is
+    used only in that person's private chats. Shared Project runs, helpers, schedules and channel messages are left out.
+  - *What a tip is (proposed).* One or two sentences of advice, at most 400 characters, with no address, number, key or
+    permission wording, checked by Jev. It is added to the run's context as advice. It is not a skill file, holds no code and
+    changes no tool, account, approval or spend limit.
+  - *Test (proposed).* The request and three rewordings of it are planned twice each, with and without the tip; Jev judges
+    whether the plan avoids the problem. No tool is bound, so nothing can be sent, paid, changed or deleted. Kept only if the
+    tip wins at least 5 of the 8 pairs and a one-sided sign test on the differing pairs gives at most 0.05, and no request that
+    used to go well comes out worse. At most one tip per bot per night.
+  - *Limits of the test.* It measures what the bot plans to do, not what happens when it does it. The eight tries share one
+    request, so they rule out a lucky sample, not a habit that only suits that request. If the same failure happens twice
+    again with the tip on, the tip is turned off.
+  - *Limits of use (proposed).* Off until the person switches it on in Skills. Runs between 03:00 and 05:59 in their time
+    zone, once per date, only when there is a failure or a possible correction (a failure must have happened twice). At most
+    40 model calls a night on `openrouter/z-ai/glm-5.3-flash`, billed to the person. Each tip shows in plain words why it was
+    kept or not, with Undo; an undone tip is not learned again.
+  - *Code:* `script-engine/night-learning/`, `night-learning-routes.ts`, migration 0389, Skills tab. Flag
+    `NIGHT_LEARNING_ENABLED`, staging only. *Not yet shown:* a live night on staging, and that tips improve real runs (NMB-7).
 - *Ruling R-M8-1:* reflection proposes, the owner decides, and nothing learned is used to train models — because a bot that
   rewrites its own memory and skills from logs that contain untrusted text is an injection target, and the privacy page promises
   no training — cost if wrong: slower learning (one review tap a day); loosen via the auto-apply settings, not by default.
