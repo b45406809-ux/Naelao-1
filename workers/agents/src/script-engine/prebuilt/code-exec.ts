@@ -138,8 +138,9 @@ export async function run(args, ctx) {
     python = join(venv, "bin", "python3");
     if (!existsSync(join(venv, ".installed"))) {
       try {
-        execFileSync("python3", ["-m", "venv", venv], { timeout: timeoutMs, encoding: "utf8" });
-        execFileSync(join(venv, "bin", "pip"), ["install", "--quiet", ...deps], { timeout: timeoutMs, encoding: "utf8" });
+        // Installing takes longer than running, so it has its own limit.
+        execFileSync("python3", ["-m", "venv", venv], { timeout: 120000, encoding: "utf8" });
+        execFileSync(join(venv, "bin", "pip"), ["install", "--quiet", ...deps], { timeout: 120000, encoding: "utf8" });
         writeFileSync(join(venv, ".installed"), "", "utf8");
       } catch (error) {
         rmSync(venv, { recursive: true, force: true });
@@ -360,7 +361,31 @@ const asRunResult = (value: unknown): RuntimeRunResult => {
  * isolate first, the project container when the script needs packages/native code or the isolate fails for a
  * platform reason), and sqlite3 on Durable Object SQLite. The model never picks a tier.
  */
-function shellExtensions(ctx: PrebuiltOpContext, writeFile: (path: string, contents: string) => Promise<void>): JustBashExtensionCommands {
+// The cloud computer has its own disk, so a script that moves there carries its files in the
+// command. One shell argument holds 128 KB; stay well under it.
+const CARRIED_BYTES = 90_000;
+function carryFiles(files: Record<string, string>): string {
+  const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+  let prefix = "";
+  // The script's own temporary files first: without them nothing can run.
+  for (const [path, contents] of Object.entries(files).sort(([a]) => (a.includes("/.naelao/tmp/") ? -1 : 1))) {
+    const temporary = path.includes("/.naelao/tmp/");
+    let binary = "";
+    for (const byte of new TextEncoder().encode(contents)) binary += String.fromCharCode(byte);
+    const write = `mkdir -p ${quote(path.slice(0, path.lastIndexOf("/")) || "/")} && echo ${btoa(binary)} | base64 -d > ${quote(path)}`;
+    // A file already on that computer is newer than the saved copy, so it is left alone.
+    const step = temporary ? `{ ${write}; } && ` : `{ [ -e ${quote(path)} ] || { ${write}; }; } && `;
+    if (prefix.length + step.length > CARRIED_BYTES) {
+      if (temporary) throw new Error("This script is too large to move to the cloud computer. Save it as a file there and run that file.");
+      continue;
+    }
+    prefix += step;
+  }
+  return prefix;
+}
+
+/** `moved` is called when part of a script leaves the quick sandbox for the cloud computer. */
+function shellExtensions(ctx: PrebuiltOpContext, moved: () => void): JustBashExtensionCommands {
   return (define, markExternal, flush) => {
     const commands = [];
     const runner = ctx.env.codeRunner;
@@ -394,11 +419,9 @@ function shellExtensions(ctx: PrebuiltOpContext, writeFile: (path: string, conte
           container: async (req: { command: string; files: Record<string, string> }) => {
             markExternal();
             await flush();
-            for (const [path, contents] of Object.entries(req.files)) {
-              if (path.includes("/.naelao/tmp/")) await writeFile(path.replace(/^\/workspace\//, "").replace(/^\//, ""), contents);
-            }
+            moved();
             try {
-              const result = asRunResult(await runTier(ctx, "code-exec.execute_bash", BASH_HARNESS, 6, { commands: req.command, timeout: 120 }));
+              const result = asRunResult(await runTier(ctx, "code-exec.execute_bash", BASH_HARNESS, 6, { commands: carryFiles(req.files) + req.command, timeout: 120 }));
               // The container harness trims output; restore the trailing newline a real process prints.
               if (result.stdout && !result.stdout.endsWith("\n")) result.stdout += "\n";
               if (result.stderr && !result.stderr.endsWith("\n")) result.stderr += "\n";
@@ -569,6 +592,7 @@ async function runBash(
     };
     let result: { exit_code: number; stdout: string; stderr?: string; events?: unknown[] } | null = null;
     let shell: "just-bash" | undefined;
+    let onCloudComputer = false;
     // Said where the bot reads it, once a command shows it is repeating: instructions up front did not take.
     const withAdvice = (stderr: string | undefined) => singleAppCalls < ADVISE_AFTER ? stderr
       : `${stderr ?? ""}naelao: ${singleAppCalls} single app calls. For more lookups with one tool use one mcp.call with params_list (up to 100, no loop).\n`;
@@ -594,7 +618,7 @@ async function runBash(
           await noteShellResponse(ctx, request.url, response);
           return response;
         } : shellEgress) }),
-        ...(readsOnly ? {} : { extensions: shellExtensions(ctx, fileCallbacks.write) }),
+        ...(readsOnly ? {} : { extensions: shellExtensions(ctx, () => { onCloudComputer = true; }) }),
         onFallback: (reason) => console.warn(`[shell] just-bash fallback reason=${reason.split(":")[0]} runner=${Boolean(ctx.env.codeRunner)} scope=${ctx.env.workspaceFileScope !== undefined} sqlite=${Boolean(ctx.env.shellSqlite)}`),
       });
       if (result) shell = "just-bash";
@@ -610,7 +634,7 @@ async function runBash(
       if (result.exit_code !== 0)
         throw new Error(withAdvice(result.stderr) ?? "virtual command failed");
       const stderr = withAdvice(result.stderr);
-      return { ...result, ...(stderr ? { stderr } : {}), virtual: true, ...(shell ? { shell } : {}), actual_tier: actualTier, engine: actualTier === 1 ? "sqlite_fs" : undefined };
+      return { ...result, ...(stderr ? { stderr } : {}), virtual: true, ...(shell ? { shell } : {}), actual_tier: onCloudComputer ? 6 : actualTier, engine: !onCloudComputer && actualTier === 1 ? "sqlite_fs" : undefined };
     }
   }
 
@@ -695,9 +719,9 @@ export const codeExec: PrebuiltScript = {
     "code.execute_python":
       "code (string, REQUIRED — a Python script body). input (object, optional — " +
       "available as args in Python). timeout (number, optional seconds, greater than 0 " +
-      "and at most 30, default 30). Pure computation in a fresh Python/Wasm isolate; " +
-      "no project filesystem, network or pip installs. For native dependencies/files use " +
-      "an explicitly authorized container or local-machine command.",
+      "and at most 30, default 30). install_deps (string array, optional — PyPI packages; the " +
+      "script then runs on the cloud computer, if this bot may use it). Without it, pure " +
+      "computation in a fresh Python/Wasm isolate with no project filesystem or network.",
     "code.run_js":
       "code (string, REQUIRED — an exported async run(args, ctx) module). args (object, optional). " +
       "capabilities (string array, max 64; explicit tool:<operation> names). Naelao agents use the virtual CLI. " +
@@ -710,6 +734,12 @@ export const codeExec: PrebuiltScript = {
       if (typeof a["code"] !== "string" || !a["code"].trim()) throw new Error("code is required: provide a non-empty Python script");
       if (a["timeout"] !== undefined && (typeof a["timeout"] !== "number" || !Number.isFinite(a["timeout"]) || a["timeout"] <= 0 || a["timeout"] > 30))
         throw new Error("python_timeout_invalid: timeout must be greater than 0 and at most 30 seconds");
+      // D08.8.5: packages are installed only on the cloud computer, which can download them and send
+      // nothing out. A shared project's run has no such computer.
+      if (Array.isArray(a["install_deps"]) && a["install_deps"].length && c.env.maxTier !== undefined && !c.env.groupWorkspaceId) {
+        if (c.env.maxTier < 6) throw new Error(`${CLOUD_COMPUTER_OFF} (container_execution_ceiling_exceeded: execution ceiling (${c.env.maxTier}))`);
+        return runTier(c, "code-exec.execute_python_packages", PYTHON_HARNESS, 6, a, undefined, undefined, { wallMs: 180_000 });
+      }
       return runTier(c, "code-exec.execute_python", PYTHON_HARNESS, 2, a);
     },
     "code.execute_bash": runBash,
