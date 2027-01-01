@@ -15,7 +15,7 @@ const SCREEN = `<!doctype html><meta charset="utf-8"><meta name="viewport" conte
 <style>:root{color-scheme:light dark}body{font:15px/1.45 system-ui,sans-serif;margin:0;padding:1rem;max-width:40rem}
 h2{font-size:1rem;margin:1.5rem 0 .5rem}input,select,textarea,button{font:inherit;padding:.4rem;border:1px solid #8888;border-radius:8px;background:transparent;color:inherit}
 input,select,textarea{box-sizing:border-box;width:100%;margin:.2rem 0}option{color:#000}.row{display:flex;gap:.5rem;align-items:center;justify-content:space-between;border-bottom:1px solid #8883;padding:.4rem 0;overflow-wrap:anywhere}
-.grey{opacity:.7}#note{color:#c33}</style>
+.row button{flex:none}#note{color:#c33}</style>
 <p id="note" role="status"></p>
 <h2>Products</h2><div id="products">Loading…</div>
 <form id="product"><input name="name" placeholder="Course name" aria-label="Course name" required maxlength="80">
@@ -65,7 +65,7 @@ async function show() {
   list("products", products, (p) => p.name + " · $" + (p.price_cents / 100).toFixed(2) + (p.billing === "monthly" ? " a month" : ""), async (p) => { if (await save("delete", "products", undefined, p.id)) show(); });
   lessons.sort((a, b) => a.position - b.position || a.id - b.id);
   list("lessons", lessons, (l) => name(l.product_id) + " · " + (l.section ? l.section + " · " : "") + l.title, async (l) => { if (await save("delete", "lessons", undefined, l.id)) show(); });
-  list("chat", chat.slice(0, 30).reverse(), (m) => name(m.product_id) + " · " + m.author + (m.outside_content ? "" : " (team)") + ": " + m.body, async (m) => { if (await save("delete", "chat", undefined, m.id)) show(); });
+  list("chat", chat.slice(0, 30).reverse(), (m) => name(m.product_id) + " · " + m.author + (m.outside_content || m.author === "Team" ? "" : " (team)") + ": " + m.body, async (m) => { if (await save("delete", "chat", undefined, m.id)) show(); });
   list("members", members, (m) => m.email + " · " + name(m.product_id) + " · " + m.status);
   for (const select of document.querySelectorAll("select[name=product_id]")) {
     const picked = select.value; select.textContent = "";

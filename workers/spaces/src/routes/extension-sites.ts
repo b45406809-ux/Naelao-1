@@ -230,7 +230,7 @@ const text = (value: unknown) => escape(String(value ?? ""));
 const paragraphs = (value: unknown) => String(value ?? "").split(/\n{2,}/).filter(part => part.trim())
   .map(part => `<p style="white-space:pre-wrap">${escape(part)}</p>`).join("");
 const WHOP_TARGETS = " https://whop.com https://sandbox.whop.com";
-const show = (title: string, body: string, status = 200) => page(title, `<style>.card{border:1px solid #8884;border-radius:12px;padding:1rem;margin:1rem 0}a{color:inherit}nav{display:flex;gap:1rem;font-size:.9rem;margin-bottom:1rem}
+const show = (title: string, body: string, status = 200) => page(title, `<style>.card{border:1px solid #8884;border-radius:12px;padding:1rem;margin:1rem 0}h2{font-size:1.1rem;margin:0}h3{font-size:1rem}.buy{display:block;text-align:center;border:1px solid #8888;border-radius:8px;padding:.6rem;text-decoration:none;font-weight:600}a{color:inherit}nav{display:flex;gap:1rem;font-size:.9rem;margin-bottom:1rem}
 progress{width:100%}.who{font-weight:600}li{margin:.4rem 0}</style>${body}`, status, WHOP_TARGETS);
 const note = (title: string, message: string, status = 200, link = "") => show(title, `<h1>${escape(title)}</h1><p>${escape(message)}</p>${link}`, status);
 const closed = () => note("Page not available", "This page is closed or the address is wrong.", 404);
@@ -242,7 +242,7 @@ function landing(site: Published, spaceName: string): Response {
   const base = `/s/${site.key}`;
   return show(site.site.title, `<nav><a href="${base}/signin">Members: sign in</a></nav><h1>${text(site.site.title)}</h1>${paragraphs(site.site.intro)}
 ${site.products.map(product => `<div class="card"><h2>${text(product.name)}</h2>${paragraphs(product.description)}<p><strong>${money(product.priceCents, product.billing)}</strong></p>
-<a href="${base}/buy/${product.id}">Buy</a></div>`).join("") || "<p>Nothing is on sale yet.</p>"}${footer(spaceName)}`);
+<a class="buy" href="${base}/buy/${product.id}">Buy</a></div>`).join("") || "<p>Nothing is on sale yet.</p>"}${footer(spaceName)}`);
 }
 
 function checkoutPage(site: Published, product: ExtensionSiteProduct, spaceName: string, mode: "test" | "whop" | "none"): Response {
