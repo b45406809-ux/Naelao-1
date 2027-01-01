@@ -14,6 +14,7 @@ describe("agent sandbox container base images", () => {
     const dockerfile = readFileSync(new URL("../../workers/agents/Dockerfile.sandbox", import.meta.url), "utf8");
     expect(dockerfile).toMatch(/\bffmpeg\b/);
     expect(dockerfile).toMatch(/\bpoppler-utils\b/);
+    expect(dockerfile).toMatch(/apt-get install[\s\S]*\bgit\b/);
     for (const retired of ["Dockerfile.toolsandbox", "Dockerfile.documents", "Dockerfile.media"])
       expect(existsSync(new URL(`../../workers/agents/${retired}`, import.meta.url))).toBe(false);
   });

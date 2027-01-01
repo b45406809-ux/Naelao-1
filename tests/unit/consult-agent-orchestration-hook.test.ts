@@ -16,6 +16,7 @@ function makeSpacesWorker(calls: Call[], opts: { existingThread?: { id: string; 
   let threadCounter = 0;
   return {
     async fetch(input: Request) {
+      if (new URL(input.url).pathname.endsWith("/agent-use")) return Response.json({ allowed: !input.url.includes("agent_id=someone-elses") });
       const body = await input.clone().json().catch(() => null);
       calls.push({ method: input.method, url: input.url, body });
       const url = new URL(input.url);
@@ -100,6 +101,15 @@ describe("consultAgentImpl (via buildOrchestrationHooks.consultAgent)", () => {
     const result = await consult({ agentId: "", message: "", spaceId: "space-1" });
     expect(result.ok).toBe(false);
     expect(result.error).toMatch(/agent_id and message/);
+  });
+
+  it("does not start an agent the person may not use, and creates nothing", async () => {
+    const { namespace, seenFetches } = makeAgentDONamespace({ result: { ok: true, output: "x" } });
+    const calls: Call[] = [];
+    const result = await getConsultHook(makeDO(namespace, makeSpacesWorker(calls)))!({ agentId: "someone-elses", message: "hi", spaceId: "space-1" });
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("agent_not_allowed") });
+    expect(calls).toHaveLength(0);
+    expect(seenFetches).toHaveLength(0);
   });
 
   it("mints a fresh session + sub_agent subthread, writes the assistant's own turn, and dispatches to {sessionId}:{agentId}", async () => {
