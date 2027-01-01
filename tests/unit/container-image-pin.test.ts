@@ -20,7 +20,8 @@ describe("agent sandbox container base images", () => {
 
   it("ships every file its harness imports", () => {
     const read = (file: string) => readFileSync(new URL(`../../workers/agents/${file}`, import.meta.url), "utf8");
-    const copied = new Set(read("Dockerfile.sandbox").replace(/\\\n/g, " ").match(/^COPY .*$/m)?.[0].split(/\s+/));
+    const copied = new Set(read("Dockerfile.sandbox").replace(/\\\n/g, " ").match(/^COPY .*\.mjs.*$/m)?.[0].split(/\s+/));
+    expect(read("Dockerfile.sandbox")).toMatch(/^COPY container\/\.vendor\/node_modules \/app\/node_modules\/$/m);
     const pending = ["server.mjs"];
     for (const file of pending) {
       expect(copied, file).toContain(`container/${file}`);
