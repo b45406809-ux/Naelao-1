@@ -252,7 +252,9 @@ async function runOnServer(t, handler, actions, { env = {}, item = {} } = {}) {
   const before = { ...process.env };
   Object.assign(process.env, typeof env === "function" ? env(origin) : env);
   try {
-    const out = await runCase({ journey: { id: "J1" }, case: { id: "J1.local", actions, ...item } }, { origin, viewport: { width: 1280, height: 800 } });
+    // Without the browser package the adapter throws instead of reporting.
+    const out = await runCase({ journey: { id: "J1" }, case: { id: "J1.local", actions, ...item } }, { origin, viewport: { width: 1280, height: 800 } })
+      .catch((error) => { if (error.code !== "MODULE_NOT_FOUND") throw error; return { error: error.message }; });
     if (/Executable doesn't exist|Cannot find module/.test(out.error ?? "")) { t.skip("no browser installed"); return null; }
     return out;
   } finally {

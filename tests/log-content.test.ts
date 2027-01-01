@@ -15,7 +15,7 @@ describe("server logs hold no personal content", () => {
   it("writes only reviewed values", () => {
     const reviewed = new Set(JSON.parse(readFileSync(join(ROOT, "tests/log-content.reviewed.json"), "utf8")) as string[]);
     expect(found().filter((value) => !reviewed.has(value))).toEqual([]);
-  });
+  }, 60_000); // reads every source file: over the 5 s default on a CI runner
 
   it("would fail on content", () => {
     for (const bad of ["console.log(goal)", "console.warn(`x ${error.message}`)", "console.log(JSON.stringify({ event: 'e', detail: step.detail }))",
