@@ -12997,8 +12997,8 @@ A person can open, edit, import and export what they write for a bot, as Markdow
 ### 34.1 The files
 
 - **Instructions** (`INSTRUCTIONS.md`, one per bot, the Space bot included). The bot reads it on every run, as its
-  own prompt layer after the built-in rules (automatic answers to people outside the Space never read it: nothing in it can reach them, and the
-  editor says so). An AGENTS.md from another tool is imported here.
+  own prompt layer after the built-in rules. People outside the Space never get it: they are guests, with their own
+  text (34.6). An AGENTS.md from another tool is imported here.
 - **Notes** (`PROJECT.md`, one per bot). The editable parts are Goal, Instructions, Rules, Status and Todos. The
   activity log, the archive and the reviewed decisions are kept as they are and cannot be edited here.
 - **Skills** (SKILL.md). A skill that is written instructions only can be edited. A skill with code stays read-only.
@@ -13029,3 +13029,17 @@ A person can open, edit, import and export what they write for a bot, as Markdow
 - D34.01 Edit, save, and the bot's next run follows it. D34.02 Import and export round trip. D34.03 Undo.
   D34.04 A stale save is refused. D34.05 Another person's private bot is closed, including to admins.
   D34.06 An import that asks for tools or to skip approval changes neither.
+
+### 34.6 Instructions for each role, and guests (owner, 2027-01-01)
+
+- The main instructions are for everyone in the Space. Owner, Admin, Member and Viewer can each have extra ones,
+  added after the main ones. An empty role uses the main ones alone.
+- **Guest** is anyone who is not a member: website chat, WhatsApp, email and other outside writers, and any run or
+  helper they start. A guest gets only the guest instructions: never the main or role text, the notes or the Space's
+  skills. The editor warns that guests may see anything written there.
+- The role is read from the signed-in account, never from what is said in a chat. A shared or group chat uses the
+  main instructions only, which every member may see.
+- Role text changes how a bot talks and what it focuses on. It grants nothing.
+- Scripted replies from a channel extension run no model, so no instructions apply to them.
+- D34.07 A guest cannot get other text out. D34.08 Each role gets its own extra text and no other.
+

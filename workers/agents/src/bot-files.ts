@@ -5,11 +5,53 @@
 import { emptyJournal, journalKey, parseJournal, renderJournal, type ProjectJournal } from "./script-engine/project-journal.js";
 import { putTextCas, R2CasConflictError, readTextWithHash, sha256Text } from "./script-engine/r2-cas.js";
 
-export type BotFile = "instructions" | "notes";
-export const BOT_FILE_MAX_CHARS: Record<BotFile, number> = { instructions: 12_000, notes: 8_000 };
+/** Space roles that can have extra instructions. Guest is anyone who is not a member. */
+export const INSTRUCTION_ROLES = ["owner", "admin", "member", "viewer", "guest"] as const;
+export type InstructionRole = (typeof INSTRUCTION_ROLES)[number];
+export type BotFile = "instructions" | `instructions-${InstructionRole}` | "notes";
+export const BOT_FILES: readonly BotFile[] = ["instructions", ...INSTRUCTION_ROLES.map((role) => `instructions-${role}` as const), "notes"];
+export const isBotFile = (value: string): value is BotFile => (BOT_FILES as readonly string[]).includes(value);
+export const botFileMax = (file: BotFile) => file === "notes" ? 8_000 : 12_000;
 export const BOT_FILE_VERSIONS = 20;
 
-export const instructionsKey = (spaceId: string, projectId: string) => `spaces/${spaceId}/projects/${projectId}/INSTRUCTIONS.md`;
+export const instructionsKey = (spaceId: string, projectId: string, role?: InstructionRole) =>
+  `spaces/${spaceId}/projects/${projectId}/INSTRUCTIONS${role ? `.${role}` : ""}.md`;
+const fileKey = (spaceId: string, projectId: string, file: BotFile) => file === "notes" ? journalKey(spaceId, projectId)
+  : instructionsKey(spaceId, projectId, file === "instructions" ? undefined : file.slice("instructions-".length) as InstructionRole);
+
+/** The scripts bucket for a run a guest started: the Space's skills are not there to read, and nothing is written to
+ *  them. Everything else passes through. */
+export function guestSafeBucket(bucket: R2Bucket, spaceId: string): R2Bucket {
+  const closed = `spaces/${spaceId}/scripts/`;
+  const hidden = (key: unknown) => typeof key === "string" && key.startsWith(closed);
+  return new Proxy(bucket, {
+    get(target, property) {
+      const value = Reflect.get(target, property) as unknown;
+      if (typeof value !== "function") return value;
+      const call = value.bind(target) as (...args: unknown[]) => unknown;
+      if (property === "get" || property === "head") return async (key: string, ...rest: unknown[]) => hidden(key) ? null : call(key, ...rest);
+      if (property === "put") return async (key: string, ...rest: unknown[]) => hidden(key) ? null : call(key, ...rest);
+      if (property === "delete") return async (keys: string | string[]) => call([keys].flat().filter((key) => !hidden(key)));
+      // A listing of the whole Space (or of the skills) leaves them out.
+      if (property === "list") return async (options?: R2ListOptions) => {
+        const page = await call(options) as R2Objects;
+        return { ...page, objects: page.objects.filter((object) => !hidden(object.key)), delimitedPrefixes: page.delimitedPrefixes?.filter((prefix) => !hidden(prefix)) ?? [] };
+      };
+      return call;
+    },
+  });
+}
+
+/** Who a run is answering. `guest`: someone outside the Space, or anything they started. `shared`: a chat several
+ *  people read, where only what every member may see is used. Otherwise the signed-in account's Space role. */
+export async function instructionsFor(bucket: R2Bucket, spaceId: string, projectId: string, audience: { guest: boolean; shared?: boolean; role?: string | null | undefined }): Promise<string | undefined> {
+  const read = async (role?: InstructionRole) => (await (await bucket.get(instructionsKey(spaceId, projectId, role)))?.text())?.trim() ?? "";
+  // A guest never gets the main text, even when there is no guest text.
+  if (audience.guest) return await read("guest") || undefined;
+  const role = audience.shared ? undefined : INSTRUCTION_ROLES.find((one) => one !== "guest" && one === (audience.role === "editor" ? "member" : audience.role));
+  const [main, extra] = await Promise.all([read(), role ? read(role) : ""]);
+  return [main, extra].filter(Boolean).join("\n\n") || undefined;
+}
 const historyKey = (spaceId: string, projectId: string, file: BotFile) => `spaces/${spaceId}/projects/${projectId}/file-history/${file}.json`;
 
 export interface BotFileVersion { id: string; replaced_at: string; replaced_by: string; text: string }
@@ -39,9 +81,9 @@ export function activityLog(j: ProjectJournal): string {
 }
 
 export async function readBotFile(bucket: R2Bucket, spaceId: string, projectId: string, file: BotFile): Promise<{ text: string; hash: string }> {
-  const stored = await readTextWithHash(bucket, file === "instructions" ? instructionsKey(spaceId, projectId) : journalKey(spaceId, projectId));
+  const stored = await readTextWithHash(bucket, fileKey(spaceId, projectId, file));
   // Notes are versioned by what the person sees: the bot adding to its log must not refuse their save.
-  const text = file === "instructions" ? stored?.text ?? "" : editableNotes(parseJournal(stored?.text ?? ""));
+  const text = file === "notes" ? editableNotes(parseJournal(stored?.text ?? "")) : stored?.text ?? "";
   return { text, hash: await sha256Text(text) };
 }
 
@@ -56,8 +98,8 @@ export async function saveBotFile(bucket: R2Bucket, input: { spaceId: string; pr
   const { spaceId, projectId, file, baseHash, by } = input;
   let text = input.text.replace(/\r\n/g, "\n");
   if (text.includes("\u0000")) return { ok: false, reason: "text_invalid" };
-  if (text.length > BOT_FILE_MAX_CHARS[file]) return { ok: false, reason: "text_too_long" };
-  const key = file === "instructions" ? instructionsKey(spaceId, projectId) : journalKey(spaceId, projectId);
+  if (text.length > botFileMax(file)) return { ok: false, reason: "text_too_long" };
+  const key = fileKey(spaceId, projectId, file);
   // A second pass covers the bot appending to its log between our read and write.
   for (let attempt = 0; ; attempt++) {
     const stored = await readTextWithHash(bucket, key);

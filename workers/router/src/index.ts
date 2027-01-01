@@ -1259,7 +1259,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // Skills as SKILL.md files; owners and admins only, checked on the agents worker.
   /^\/spaces\/([^/]+)\/assistant\/skills\/(import|[^/]+\/(export|edit))$/,
   // Part 34: a bot's instructions and notes; the agents worker asks the spaces worker who may.
-  /^\/spaces\/([^/]+)\/projects\/[^/]+\/assistant\/bot-files(?:\/(instructions|notes))?$/,
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/assistant\/bot-files(?:\/(notes|instructions(?:-(?:owner|admin|member|viewer|guest))?))?$/,
   /^\/spaces\/([^/]+)\/assistant\/artifacts(\/[^/]+)?$/,
   // Planner/worker review previews and checked resolutions keep the project-scoped authorization
   // checks in Agents while resolving the caller through the product session.

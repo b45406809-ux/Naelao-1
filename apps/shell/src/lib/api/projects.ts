@@ -559,18 +559,21 @@ export function restoreDeletedBot(spaceId: string, botId: string, session: Sessi
 /** Part 34: a bot's instructions and notes. */
 export interface BotFileState { text: string; hash: string; max: number; versions: number }
 export interface BotFileVersion { id: string; replaced_at: string; text: string }
-export interface BotFiles { instructions: BotFileState; notes: BotFileState; log: string | null; role: string | null }
+export const INSTRUCTION_ROLES = ["owner", "admin", "member", "viewer", "guest"] as const;
+export type InstructionRole = (typeof INSTRUCTION_ROLES)[number];
+export type BotFile = "instructions" | `instructions-${InstructionRole}` | "notes";
+export interface BotFiles { instructions: BotFileState; roles: Record<InstructionRole, BotFileState>; notes: BotFileState; log: string | null; role: string | null }
 const botFilesPath = (spaceId: string, projectId: string) => `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/assistant/bot-files`;
 
 export async function getBotFiles(spaceId: string, projectId: string, session: SessionCredentials): Promise<BotFiles> {
   return apiFetch(botFilesPath(spaceId, projectId), { session });
 }
 
-export async function saveBotFile(spaceId: string, projectId: string, file: "instructions" | "notes", text: string, baseHash: string, session: SessionCredentials): Promise<{ text: string; hash: string }> {
+export async function saveBotFile(spaceId: string, projectId: string, file: BotFile, text: string, baseHash: string, session: SessionCredentials): Promise<{ text: string; hash: string }> {
   return apiFetch(`${botFilesPath(spaceId, projectId)}/${file}`, { method: "POST", body: JSON.stringify({ text, base_hash: baseHash }), session });
 }
 
-export async function getBotFileHistory(spaceId: string, projectId: string, file: "instructions" | "notes", session: SessionCredentials): Promise<{ history: BotFileVersion[] }> {
+export async function getBotFileHistory(spaceId: string, projectId: string, file: BotFile, session: SessionCredentials): Promise<{ history: BotFileVersion[] }> {
   return apiFetch(`${botFilesPath(spaceId, projectId)}/${file}`, { session });
 }
 

@@ -3,37 +3,45 @@
 // Part 34: what a bot is told (INSTRUCTIONS.md) and its notes (PROJECT.md), to read, change, bring in and take away.
 
 import * as React from "react";
-import { getBotFileHistory, getBotFiles, saveBotFile, type BotFiles } from "@/lib/api";
+import { getBotFileHistory, getBotFiles, INSTRUCTION_ROLES, saveBotFile, type BotFile, type BotFileState, type BotFiles, type InstructionRole } from "@/lib/api";
 import { t } from "@/lib/i18n/screens/panels-b";
 import { ApiError } from "@/lib/request";
 import { Markdown } from "../chat/Markdown";
 import { saveText } from "../chat/cards";
-import { Button, Dialog, Empty, Failed, Loading, More, Note, PanelHead, Segment, TextArea, useLoad } from "../kit";
+import { Button, Dialog, Empty, Failed, Loading, More, Note, PanelHead, Segment, Select, TextArea, useLoad } from "../kit";
 import { ImportCheck, Versions } from "./bots/BotFile";
 import { analyzeImport, joinBelow } from "./bots/botFileLogic";
 import { useAct, type Scope } from "./bots/parts";
 import type { PanelProps } from "./registry";
 
 type Which = "instructions" | "notes";
+type Who = "everyone" | InstructionRole;
+
+const who = (role: Who) => role === "everyone" ? t("panelsB.doc.everyone") : role === "guest" ? t("panelsB.doc.guests") : t(`panelsB.mem.role.${role}`);
+const stateOf = (files: BotFiles, id: BotFile): BotFileState => id === "instructions" || id === "notes" ? files[id] : files.roles[id.slice("instructions-".length) as InstructionRole];
+const withState = (files: BotFiles, id: BotFile, state: BotFileState): BotFiles => id === "instructions" || id === "notes" ? { ...files, [id]: state } : { ...files, roles: { ...files.roles, [id.slice("instructions-".length)]: state } };
 
 export default function Instructions({ spaceId, session, bot, small }: PanelProps) {
   const [which, setWhich] = React.useState<Which>("instructions");
+  const [role, setRole] = React.useState<Who>("everyone");
   const { data, error, reload, setData } = useLoad(async () => bot ? getBotFiles(spaceId, bot.id, session) : null, [spaceId, bot?.id]);
   if (!bot) return <Empty title={t("panelsB.doc.open")} />;
-  const text = data?.[which].text ?? "";
+  const id: BotFile = which === "notes" ? "notes" : role === "everyone" ? "instructions" : `instructions-${role}`;
   if (small) return <><PanelHead title={t("panelsB.doc.title")} />{error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading /> : <p className="n-grey n-small" style={{ overflowWrap: "anywhere" }}>{data.instructions.text.slice(0, 200) || t("panelsB.doc.noInstructions")}</p>}</>;
   return (
     <div className="n-stack">
       <PanelHead title={t("panelsB.doc.title")}><Segment label={t("panelsB.doc.show")} value={which} options={[{ value: "instructions", label: t("panelsB.doc.title") }, { value: "notes", label: t("panelsB.doc.notes") }]} onChange={setWhich} /></PanelHead>
+      {which === "instructions" && <label className="n-line" style={{ flexWrap: "nowrap" }}><span className="n-small n-grey">{t("panelsB.doc.for")}</span><Select value={role} onChange={(event) => setRole(event.target.value as Who)} style={{ width: "auto", maxWidth: "100%" }}>{(["everyone", ...INSTRUCTION_ROLES] as const).map((one) => <option key={one} value={one}>{who(one)}</option>)}</Select></label>}
       {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading rows={4} /> :
-        <File key={`${bot.id}:${which}`} spaceId={spaceId} session={session} botId={bot.id} botName={bot.name} which={which} files={data} text={text}
-          onSaved={(saved) => setData((before) => before ? { ...before, [which]: { ...before[which], ...saved, versions: Math.min(20, before[which].versions + (saved.hash === before[which].hash ? 0 : 1)) } } : before)} reload={reload} />}
+        <File key={`${bot.id}:${id}`} spaceId={spaceId} session={session} botId={bot.id} botName={bot.name} id={id} files={data}
+          onSaved={(saved) => setData((before) => { if (!before) return before; const old = stateOf(before, id); return withState(before, id, { ...old, ...saved, versions: Math.min(20, old.versions + (saved.hash === old.hash ? 0 : 1)) }); })} reload={reload} />}
     </div>
   );
 }
 
-function File({ spaceId, session, botId, botName, which, files, text, onSaved, reload }: Scope & { botId: string; botName: string; which: Which; files: BotFiles; text: string; onSaved: (saved: { text: string; hash: string }) => void; reload: () => Promise<void> }) {
-  const file = files[which];
+function File({ spaceId, session, botId, botName, id, files, onSaved, reload }: Scope & { botId: string; botName: string; id: BotFile; files: BotFiles; onSaved: (saved: { text: string; hash: string }) => void; reload: () => Promise<void> }) {
+  const file = stateOf(files, id), text = file.text;
+  const which: Which = id === "notes" ? "notes" : "instructions", role = id.startsWith("instructions-") ? id.slice("instructions-".length) : "";
   const { busy, error: failed, act } = useAct();
   // The hash the edit started from, so a change made meanwhile is noticed.
   const [edit, setEdit] = React.useState<{ text: string; base: string } | null>(null);
@@ -42,14 +50,14 @@ function File({ spaceId, session, botId, botName, which, files, text, onSaved, r
   const [trimmed, setTrimmed] = React.useState<{ text: string; base: string } | null>(null);
   const picker = React.useRef<HTMLInputElement>(null);
   const [history, setHistory] = React.useState<Array<{ id: string; at: string; text: string }> | null>(null);
-  const showHistory = () => act("history", async () => setHistory((await getBotFileHistory(spaceId, botId, which, session)).history.map((old) => ({ id: old.id, at: old.replaced_at, text: old.text }))));
-  const name = `${botName} ${which === "instructions" ? "AGENTS" : "PROJECT"}.md`;
+  const showHistory = () => act("history", async () => setHistory((await getBotFileHistory(spaceId, botId, id, session)).history.map((old) => ({ id: old.id, at: old.replaced_at, text: old.text }))));
+  const name = `${botName} ${which === "instructions" ? "AGENTS" : "PROJECT"}${role ? `.${role}` : ""}.md`;
 
   const save = async (next: string, base: string) => {
     await act("save", async () => {
       if (next.length > file.max) { throw new Error(t("panelsB.doc.tooLong", { max: file.max })); }
       try {
-        onSaved(await saveBotFile(spaceId, botId, which, next, base, session));
+        onSaved(await saveBotFile(spaceId, botId, id, next, base, session));
         setEdit(null); setTheirs(null); setTrimmed(null); setIncoming(null); setHistory(null);
       } catch (cause) {
         const body = cause instanceof ApiError ? cause.body as { current?: { text: string; hash: string }; text?: string } | undefined : undefined;
@@ -69,11 +77,12 @@ function File({ spaceId, session, botId, botName, which, files, text, onSaved, r
         <span className="n-line"><Button tone="dark" busy={busy === "save"} onClick={() => void save(theirs.mine, theirs.hash)}>{t("panelsB.doc.mine")}</Button><Button tone="line" onClick={() => { setTheirs(null); setEdit(null); void reload(); }}>{t("panelsB.doc.theirs")}</Button></span>
       </Note>}
       {edit ? <>
+        {role === "guest" && <Note tone="warn">{t("panelsB.doc.guestWarn")}</Note>}
         <TextArea autoFocus rows={16} aria-label={t(which === "notes" ? "panelsB.doc.notes" : "panelsB.doc.title")} value={edit.text} onChange={(event) => setEdit({ ...edit, text: event.target.value })} />
         <span className="n-small n-grey">{edit.text.length}/{file.max}</span>
         <span className="n-line"><Button tone="dark" busy={Boolean(busy)} disabled={edit.text.length > file.max} onClick={() => save(edit.text, edit.base)}>{t("panelsB.doc.save")}</Button><Button onClick={() => { setEdit(null); setTheirs(null); }}>{t("panelsB.doc.cancel")}</Button></span>
       </> : <>
-        {which === "instructions" && <p className="n-small n-grey" style={{ margin: 0 }}>{t("panelsB.doc.where")}</p>}
+        {role === "guest" ? <Note tone="warn">{t("panelsB.doc.guestWarn")}</Note> : which === "instructions" && <p className="n-small n-grey" style={{ margin: 0 }}>{t(role ? "panelsB.doc.roleAdds" : "panelsB.doc.where")}</p>}
         {which === "instructions" && !text ? <Empty title={t("panelsB.doc.noInstructions")}><span>{t("panelsB.doc.noInstructions.b")}</span></Empty> : <Markdown text={text} />}
         <span className="n-line">
           <Button tone="dark" onClick={() => setEdit({ text, base: file.hash })}>{t(which === "instructions" && !text ? "panelsB.doc.write" : "panelsB.doc.edit")}</Button>

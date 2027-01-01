@@ -48,4 +48,13 @@ describe("bot files routes (Part 34)", () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error_code: "file_changed", current: { text: "" } });
   });
+
+  it("D34.07: lists each role's file and saves guests' own, refusing other names", async () => {
+    const f = env(() => Response.json({ manage: true, log: false, agent_id: null }));
+    const body = await (await app.request(path, { headers: await headers() }, f.env)).json() as { roles: Record<string, unknown> };
+    expect(Object.keys(body.roles).sort()).toEqual(["admin", "guest", "member", "owner", "viewer"]);
+    const post = async (file: string) => (await app.request(`${path}/${file}`, { method: "POST", headers: await headers(), body: JSON.stringify({ text: "x", base_hash: "old" }) }, f.env)).status;
+    expect(await post("instructions-guest")).toBe(409);
+    expect(await post("instructions-root")).toBe(404);
+  });
 });

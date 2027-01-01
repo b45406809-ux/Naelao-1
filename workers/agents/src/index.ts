@@ -161,7 +161,7 @@ import {
 import { disconnectChannelStatements } from "./launchpad/channel-disconnect.js";
 import { PREBUILT_SCRIPTS } from "./script-engine/prebuilt/index.js";
 import { projectJournal } from "./script-engine/prebuilt/project-journal.js";
-import { activityLog, BOT_FILE_MAX_CHARS, botFileHistory, readBotFile, saveBotFile, savedNotes, type BotFile } from "./bot-files.js";
+import { activityLog, botFileHistory, botFileMax, INSTRUCTION_ROLES, isBotFile, readBotFile, saveBotFile, savedNotes, type BotFile } from "./bot-files.js";
 import { journalKey, parseJournal } from "./script-engine/project-journal.js";
 import type { PrebuiltOpContext } from "./script-engine/prebuilt/index.js";
 import { customAgentToConfig } from "./agent-templates.js";
@@ -13502,27 +13502,29 @@ async function requireBotFiles(c: Context<{ Bindings: AgentsEnv }>, spaceId: str
 app.get("/spaces/:spaceId/projects/:projectId/assistant/bot-files", async (c) => {
   const { spaceId, projectId } = c.req.param();
   const { log, agentId, bucket } = await requireBotFiles(c, spaceId, projectId);
-  const one = async (file: BotFile) => ({ ...await readBotFile(bucket, spaceId, projectId, file), versions: (await botFileHistory(bucket, spaceId, projectId, file)).length, max: BOT_FILE_MAX_CHARS[file] });
-  const [instructions, notes, journal, role] = await Promise.all([
+  const one = async (file: BotFile) => ({ ...await readBotFile(bucket, spaceId, projectId, file), versions: (await botFileHistory(bucket, spaceId, projectId, file)).length, max: botFileMax(file) });
+  const [instructions, notes, journal, role, ...perRole] = await Promise.all([
     one("instructions"), one("notes"),
     log ? readTextWithHash(bucket, journalKey(spaceId, projectId)) : null,
     // A bot with its own setup came with a role. The shared assistant's is the built-in one, which is never shown.
     agentId && agentId !== "naelao-agent" ? bucket.get(`spaces/${spaceId}/agents/${agentId}/system-prompt.md`).then((object) => object?.text() ?? null) : null,
+    ...INSTRUCTION_ROLES.map((who) => one(`instructions-${who}`)),
   ]);
-  return c.json({ instructions, notes, log: journal ? activityLog(parseJournal(journal.text)) : null, role }, 200, { "cache-control": "no-store" });
+  const roles = Object.fromEntries(INSTRUCTION_ROLES.map((who, index) => [who, perRole[index]]));
+  return c.json({ instructions, roles, notes, log: journal ? activityLog(parseJournal(journal.text)) : null, role }, 200, { "cache-control": "no-store" });
 });
 
 // Earlier texts are asked for when wanted: twenty of them would make every open slow on a phone.
 app.get("/spaces/:spaceId/projects/:projectId/assistant/bot-files/:file", async (c) => {
   const { spaceId, projectId, file } = c.req.param();
-  if (file !== "instructions" && file !== "notes") throw notFound("File");
+  if (!isBotFile(file)) throw notFound("File");
   const { bucket } = await requireBotFiles(c, spaceId, projectId);
   return c.json({ history: await botFileHistory(bucket, spaceId, projectId, file) }, 200, { "cache-control": "no-store" });
 });
 
 app.post("/spaces/:spaceId/projects/:projectId/assistant/bot-files/:file", async (c) => {
   const { spaceId, projectId, file } = c.req.param();
-  if (file !== "instructions" && file !== "notes") throw notFound("File");
+  if (!isBotFile(file)) throw notFound("File");
   const { userId, bucket } = await requireBotFiles(c, spaceId, projectId);
   const body = await c.req.json<{ text?: unknown; base_hash?: unknown }>().catch(() => null);
   if (!body || typeof body.text !== "string" || typeof body.base_hash !== "string") throw badRequest("text and base_hash are required");

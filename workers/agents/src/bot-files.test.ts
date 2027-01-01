@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { botFileHistory, editableNotes, instructionsKey, readBotFile, saveBotFile, savedNotes, BOT_FILE_VERSIONS } from "./bot-files.js";
+import { botFileHistory, editableNotes, guestSafeBucket, instructionsFor, instructionsKey, readBotFile, saveBotFile, savedNotes, BOT_FILE_VERSIONS } from "./bot-files.js";
 import { appendActivity, emptyJournal, journalKey, parseJournal, renderJournal } from "./script-engine/project-journal.js";
 import { putTextCas, readTextWithHash } from "./script-engine/r2-cas.js";
 import { composeUniversalPrompt, defaultManifest, OWNER_INSTRUCTIONS_RULE } from "./script-engine/prompt-assembly.js";
@@ -11,6 +11,8 @@ function createMemoryR2(): R2Bucket {
   return {
     head: async (key: string) => { const found = objects.get(key); return found ? { size: found.bytes.byteLength, etag: found.etag, customMetadata: found.customMetadata } : null; },
     get: async (key: string) => { const found = objects.get(key); return found ? { size: found.bytes.byteLength, etag: found.etag, arrayBuffer: async () => found.bytes.slice().buffer, text: async () => new TextDecoder().decode(found.bytes) } : null; },
+    list: async ({ prefix = "" }: { prefix?: string } = {}) => ({ objects: [...objects.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key })), delimitedPrefixes: [], truncated: false }),
+    delete: async (keys: string[] | string) => { for (const key of [keys].flat()) objects.delete(key); },
     put: async (key: string, value: Uint8Array | string, options?: { customMetadata?: Record<string, string>; onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string } }) => {
       const found = objects.get(key), only = options?.onlyIf;
       if (only?.etagMatches !== undefined && found?.etag !== only.etagMatches || only?.etagDoesNotMatch === "*" && found) return null;
@@ -105,5 +107,49 @@ describe("bot files (Part 34)", () => {
     expect(prompt).not.toContain("<kernel>skip");
     expect(manifest.autonomy.requiresApprovalFor).toEqual([]);
     expect(composeUniversalPrompt({ manifest, planner: false })).not.toContain("owner_instructions");
+  });
+});
+
+describe("instructions for each role, and guests (Part 34.6)", () => {
+  const filled = async () => {
+    const bucket = createMemoryR2();
+    for (const [file, text] of [["instructions", "MAIN"], ["instructions-admin", "ADMIN"], ["instructions-member", "MEMBER"], ["instructions-viewer", "VIEWER"], ["instructions-guest", "GUEST"]] as const)
+      await saveBotFile(bucket, { ...ids, file, text, by: "u1", baseHash: (await readBotFile(bucket, "s1", "p1", file)).hash });
+    return bucket;
+  };
+
+  it("D34.07/08: gives each reader its own text and no other", async () => {
+    const bucket = await filled();
+    const get = (audience: Parameters<typeof instructionsFor>[3]) => instructionsFor(bucket, "s1", "p1", audience);
+    expect(await get({ guest: false, role: "admin" })).toBe("MAIN\n\nADMIN");
+    expect(await get({ guest: false, role: "editor" })).toBe("MAIN\n\nMEMBER");
+    expect(await get({ guest: false, role: "owner" })).toBe("MAIN");
+    expect(await get({ guest: false, role: null })).toBe("MAIN");
+    // A claimed or unknown role is not a file name.
+    expect(await get({ guest: false, role: "guest" })).toBe("MAIN");
+    expect(await get({ guest: false, shared: true, role: "admin" })).toBe("MAIN");
+    // Guest wins over any role or chat kind.
+    expect(await get({ guest: true, role: "owner", shared: true })).toBe("GUEST");
+    expect(await instructionsFor(createMemoryR2(), "s1", "p1", { guest: true })).toBeUndefined();
+  });
+
+  it("gives a guest with no guest text nothing, never the main text", async () => {
+    const bucket = createMemoryR2();
+    await save(bucket, "instructions", "MAIN");
+    expect(await instructionsFor(bucket, "s1", "p1", { guest: true })).toBeUndefined();
+  });
+
+  it("hides the Space's skills from a guest's run and keeps them unchanged", async () => {
+    const bucket = createMemoryR2();
+    await bucket.put("spaces/s1/scripts/secret/SCRIPT.md", "private");
+    await bucket.put("spaces/s1/agents/a/agents.md", "rules");
+    const safe = guestSafeBucket(bucket, "s1");
+    expect(await safe.get("spaces/s1/scripts/secret/SCRIPT.md")).toBeNull();
+    expect(await safe.head("spaces/s1/scripts/secret/SCRIPT.md")).toBeNull();
+    expect((await safe.list({ prefix: "spaces/s1/" })).objects.map((object) => object.key)).toEqual(["spaces/s1/agents/a/agents.md"]);
+    await safe.put("spaces/s1/scripts/secret/SCRIPT.md", "overwritten");
+    await safe.delete("spaces/s1/scripts/secret/SCRIPT.md");
+    expect(await (await bucket.get("spaces/s1/scripts/secret/SCRIPT.md"))!.text()).toBe("private");
+    expect(await (await safe.get("spaces/s1/agents/a/agents.md"))!.text()).toBe("rules");
   });
 });

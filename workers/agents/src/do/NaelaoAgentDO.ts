@@ -240,7 +240,7 @@ import { deployedContainerCatalogue, deployedDynamicImages, deployedProjectRunti
 import { createVaultProxy } from "../script-engine/vault-proxy.js";
 import { initMemorySchema, buildMemoryStore, runMemoryMaintenance, notWakeNote } from "../script-engine/memory-os.js";
 import { buildProjectMemoryStore, buildHybridMemoryStore, roleRankFor } from "../script-engine/project-memory-client.js";
-import { instructionsKey } from "../bot-files.js";
+import { guestSafeBucket, instructionsFor } from "../bot-files.js";
 import { parseJournal, renderJournal, emptyJournal, journalKey, appendActivity, validateProjectDecisionRefs } from "../script-engine/project-journal.js";
 import { putBytesCas, putTextCas, readBytesWithHash, readTextWithHash } from "../script-engine/r2-cas.js";
 import { addProjectFile, isWorkflowFileWrite } from "../workflows/project-file.js";
@@ -9178,6 +9178,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ...(typeof body.context?.["person_text"] === "string" ? { personText: body.context["person_text"].slice(-4000) } : {}),
       ...(Array.isArray(vouched) ? { vouched: vouched.filter((item): item is string => typeof item === "string").slice(0, 100) } : {}),
     };
+    // Part 34: a guest's run reads no Space skills.
+    if (stranger) engineEnv.scriptsBucket = guestSafeBucket(engineEnv.scriptsBucket, spaceId);
     // An explicit file list bounds the worker exactly. An empty list is what a plain Delegate sends
     // when the planner names no files; it used to forbid every write, so a coding worker could not
     // create a single file and reported success with nothing on disk. Empty means the Project's
@@ -9361,6 +9363,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const script = PREBUILT_SCRIPTS[name];
       return script ? `${name}: ${script.description}` : name;
     });
+    // Part 34: nor the project notes.
+    if (stranger) config.scripts = { ...config.scripts, prebuilt: config.scripts.prebuilt.filter((name) => name !== "project-journal") };
     engineEnv.workerPrebuiltCapabilities = config.scripts.prebuilt.slice(0, 128);
     if (delegation) engineEnv.maxTier = Math.min(engineEnv.maxTier ?? 6, delegation.maxTier) as ExecutionTier;
     if (body.localMachineId) {
@@ -9815,10 +9819,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         },
       });
     }
-    // Part 34: what the person who looks after this bot wrote for it.
-    const ownerInstructions = projectId && this.env.SCRIPTS_R2
-      ? await this.env.SCRIPTS_R2.get(instructionsKey(spaceId, projectId)).then((object) => object?.text()).catch(() => undefined)
-      : undefined;
+    // Part 34: what the person who looks after this bot wrote for it, for whoever this run answers. The role is the
+    // signed-in account's own, read here; an unreadable one gets the main text, which every member may see.
+    const ownerInstructions = projectId && this.env.SCRIPTS_R2 ? await instructionsFor(this.env.SCRIPTS_R2, spaceId, projectId, {
+      guest: stranger,
+      shared: Boolean(sharedRun || body.groupExecution),
+      role: !stranger && userId && this.env.PLATFORM_DB ? await resolveEndUserSpaceRole(this.env.PLATFORM_DB, spaceId, userId).catch(() => null) : null,
+    }).catch(() => undefined) : undefined;
     const reasoner = new GatewayReasoner({
       ...(((this.env as { REASONER_MESSAGE_LAYOUT?: string }).REASONER_MESSAGE_LAYOUT) ? { messageLayout: (this.env as { REASONER_MESSAGE_LAYOUT?: string }).REASONER_MESSAGE_LAYOUT as string } : {}),
       ...(this.env.ENVIRONMENT === "test" && this.env.MODEL_GATEWAY ? {
@@ -16238,7 +16245,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               takeover("The member's customer-test access or pinned extension changed before the host answer was generated.");
               escalated++; continue;
             }
-            answer = await reasoner.answerExternal({ question: answerRequest.question,
+            // Part 34: a guest's answer gets the guest instructions and no other text of the Space's.
+            const guestInstructions = msg.project_id && this.env.SCRIPTS_R2
+              ? await instructionsFor(this.env.SCRIPTS_R2, spaceId, msg.project_id, { guest: true }).catch(() => undefined) : undefined;
+            answer = await reasoner.answerExternal({ question: answerRequest.question, ...(guestInstructions ? { guestInstructions } : {}),
               sources: [...publishedKnowledge.map(source => ({ title: source.title, content: source.content })), ...attachmentSources], maxOutputTokens: 320 });
           } catch {
             if (msg.project_id && channelReservation.enabled) {
