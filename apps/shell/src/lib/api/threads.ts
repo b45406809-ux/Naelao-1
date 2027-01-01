@@ -1059,13 +1059,17 @@ export function callProjectExtensionCanvasGadgetSave(spaceId: string, projectId:
 }
 
 export interface ExtensionDraft { draft_id: string; sha256: string; extension_id: string; name: string; created_at: string;
-  access: Array<{ kind: "screens" | "tables" | "screen_saves" | "stock_changes" | "workflow_tools" | "timer" | "channels" | "chat_saves" | "apps" | "events" | "public_forms"; values: string[] }>;
+  access: Array<{ kind: "screens" | "tables" | "screen_saves" | "stock_changes" | "workflow_tools" | "timer" | "channels" | "chat_saves" | "apps" | "events" | "public_forms" | "member_site"; values: string[] }>;
   /** Accounts to pick before adding, when it reads connected apps. */
   apps?: Array<{ id: string; app: string; purpose: string; required: boolean; options: Array<{ id: string; label: string }> }> }
 const draftsPath = (spaceId: string, projectId: string) => `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/extension-drafts`;
 /** Add-ons a bot wrote for this project that nobody has added yet. Empty where the host has the feature off. */
 export function listExtensionDrafts(spaceId: string, projectId: string, session: SessionCredentials) {
-  return apiFetch<{ drafts: ExtensionDraft[] }>(draftsPath(spaceId, projectId), { session, cache: "no-store" });
+  return apiFetch<{ drafts: ExtensionDraft[]; built_in?: string[] }>(draftsPath(spaceId, projectId), { session, cache: "no-store" });
+}
+/** Readies an add-on Naelao built. It still waits in the list for the person to look and add it. */
+export function draftBuiltInExtension(spaceId: string, projectId: string, name: string, session: SessionCredentials) {
+  return apiFetch<unknown>(`${draftsPath(spaceId, projectId)}/built-in/${name}`, { method: "POST", session, body: "{}" });
 }
 export function installExtensionDraft(spaceId: string, projectId: string, draft: ExtensionDraft, session: SessionCredentials, apps: Record<string, string> = {}) {
   return apiFetch<unknown>(`${draftsPath(spaceId, projectId)}/${draft.draft_id}/install`, { method: "POST", session, body: JSON.stringify({ sha256: draft.sha256, apps }) });
@@ -1086,6 +1090,30 @@ export function publishPublicForm(spaceId: string, projectId: string, installati
 }
 export function removePublicForm(spaceId: string, projectId: string, installationId: string, form: PublicForm, session: SessionCredentials) {
   return apiFetch<unknown>(`${formsPath(spaceId, projectId, installationId)}/${form.gadget_id}/${form.form_id}`, { method: "DELETE", session, body: "{}" });
+}
+
+export interface MemberSiteProduct { id: string; name: string; description: string; priceCents: number; billing: "once" | "monthly" }
+export interface MemberSite { title: string; intro: string; ready: boolean; checkout: "test" | "whop" | "none"; url: string | null; changed: boolean;
+  products: MemberSiteProduct[]; problem?: string; members: Array<{ id: string; email: string; product_id: string; status: "active" | "ended" | "refunded" }> }
+const sitePath = (spaceId: string, projectId: string, installationId: string) =>
+  `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/extensions/${encodeURIComponent(installationId)}/site`;
+export function getMemberSite(spaceId: string, projectId: string, installationId: string, session: SessionCredentials) {
+  return apiFetch<MemberSite>(sitePath(spaceId, projectId, installationId), { session, cache: "no-store" });
+}
+export function publishMemberSite(spaceId: string, projectId: string, installationId: string, site: Pick<MemberSite, "title" | "intro" | "products">, session: SessionCredentials) {
+  return apiFetch<{ url: string }>(sitePath(spaceId, projectId, installationId), { method: "POST", session, body: JSON.stringify({ title: site.title, intro: site.intro, products: site.products }) });
+}
+export function removeMemberSite(spaceId: string, projectId: string, installationId: string, session: SessionCredentials) {
+  return apiFetch<unknown>(sitePath(spaceId, projectId, installationId), { method: "DELETE", session, body: "{}" });
+}
+export function previewMemberCheckout(spaceId: string, projectId: string, installationId: string, product: string, session: SessionCredentials) {
+  return apiFetch<{ html: string }>(`${sitePath(spaceId, projectId, installationId)}/preview?product=${encodeURIComponent(product)}`, { session, cache: "no-store" });
+}
+export function removeSiteMember(spaceId: string, projectId: string, installationId: string, member: string, productId: string, session: SessionCredentials) {
+  return apiFetch<unknown>(`${sitePath(spaceId, projectId, installationId)}/members/remove`, { method: "POST", session, body: JSON.stringify({ member, product_id: productId }) });
+}
+export function startSitePayments(spaceId: string, projectId: string, installationId: string, session: SessionCredentials) {
+  return apiFetch<{ url: string }>(`${sitePath(spaceId, projectId, installationId)}/payments`, { method: "POST", session, body: "{}" });
 }
 
 /** AVOS plan step 5 — the capability-firewall archetype presets a custom agent can opt into. */

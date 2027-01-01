@@ -1,3 +1,4 @@
+import { EXTENSION_SITE_COLUMNS } from "./extension-site.js";
 import type { ExtensionManifest } from "./extensions.js";
 import { validateExtensionManifest } from "./extensions.js";
 import { isTimedWorkflowSchedule, TIMED_WORKFLOW_TOOLS } from "./extension-timers.js";
@@ -6,7 +7,7 @@ import { isTimedWorkflowSchedule, TIMED_WORKFLOW_TOOLS } from "./extension-timer
  * these, so a package that passes on your machine is not refused for its shape when you install it. */
 const PROJECT_WORKFLOW_CAPABILITIES = ["group.read", "group.post", "group.members", "group.write_file"];
 export const PROJECT_INSTALL_CAPABILITIES = Object.freeze(["extension.project_canvas", "extension.gadget.read", "extension.gadget.write",
-  "extension.gadget.business_action", "extension.workflow", "extension.workflow.schedule", "channel.invoke", "extension.channel.save", "extension.public.form", "extension.apps.read", "events.subscribe", ...PROJECT_WORKFLOW_CAPABILITIES]);
+  "extension.gadget.business_action", "extension.workflow", "extension.workflow.schedule", "channel.invoke", "extension.channel.save", "extension.public.form", "extension.member.site", "extension.apps.read", "events.subscribe", ...PROJECT_WORKFLOW_CAPABILITIES]);
 
 /** Throws `Error(code)` for the first rule the manifest breaks. */
 export function checkProjectInstallRules(manifest: ExtensionManifest): void {
@@ -44,6 +45,17 @@ export function checkProjectInstallRules(manifest: ExtensionManifest): void {
     for (const form of item.forms) if ([form.table, ...form.fields.map(field => field.name), "outside_content"]
       .some(name => !new RegExp(`\\b${name}\\b`, "i").test(schema))) throw new Error("extension_form_columns_missing");
     requiredCapabilities.add("extension.public.form");
+  }
+  const sites = bundle.primitives.filter(item => item.kind === "gadget" && item.site !== undefined);
+  if (sites.length > 1) throw new Error("extension_site_only_one");
+  for (const item of sites) if (item.kind === "gadget" && item.site) {
+    const schema = [item.schemaSql ?? "", ...(item.migrations ?? []).map(migration => migration.up)].join("\n");
+    for (const [name, columns] of Object.entries(EXTENSION_SITE_COLUMNS)) {
+      const table = item.site.tables[name as keyof typeof EXTENSION_SITE_COLUMNS];
+      const definition = new RegExp(`CREATE TABLE\\s+(?:IF NOT EXISTS\\s+)?${table}\\s*\\(([\\s\\S]*?)\\)\\s*(?:;|$)`, "i").exec(schema)?.[1];
+      if (!definition || columns.some(column => !new RegExp(`\\b${column}\\b`, "i").test(definition))) throw new Error("extension_site_columns_missing");
+    }
+    requiredCapabilities.add("extension.member.site");
   }
   const callsApps = bundle.primitives.some(item => item.kind === "workflow" && item.toolNames.includes("extension.app.call"));
   if (callsApps !== Boolean(bundle.apps?.length)) throw new Error("extension_apps_and_workflow_must_match");
@@ -128,9 +140,12 @@ const HINTS: Readonly<Record<string, string>> = {
   project_bundle_primitive_not_supported: "A Project install takes canvas, gadget, channel and workflow parts only. Remove containers, daemons, commands and any declaredPermissions other than events.subscribe.",
   workflow_schedule_invalid: "schedule is a five-field UTC cron that runs at most every 15 minutes: the minute is one number, or */15 to */59.",
   workflow_schedule_tools_not_allowed: "A scheduled workflow may only use its own tables, notify.owner, search and document tools. It may read the apps declared in bundle.apps, and cannot send or change anything, because nobody is there to approve.",
-  project_bundle_capability_declaration_mismatch: "capabilityRequirements must list exactly what the parts need: extension.project_canvas (canvas or gadget), extension.gadget.read (canvas gadgetReads), extension.gadget.write (canvas gadgetWrites), extension.gadget.business_action, extension.workflow, extension.workflow.schedule (a workflow schedule), channel.invoke, extension.channel.save (channel saves), extension.public.form (gadget forms), extension.apps.read (bundle apps), events.subscribe, and each group.* tool a workflow names.",
+  project_bundle_capability_declaration_mismatch: "capabilityRequirements must list exactly what the parts need: extension.project_canvas (canvas or gadget), extension.gadget.read (canvas gadgetReads), extension.gadget.write (canvas gadgetWrites), extension.gadget.business_action, extension.workflow, extension.workflow.schedule (a workflow schedule), channel.invoke, extension.channel.save (channel saves), extension.public.form (gadget forms), extension.member.site (a gadget site), extension.apps.read (bundle apps), events.subscribe, and each group.* tool a workflow names.",
   channel_saves_target_invalid: "A channel's saves must name a gadget of this extension. Phone channels cannot save yet.",
   extension_form_columns_missing: "The table named in a form needs every listed field and an outside_content TEXT column, which the host fills in.",
+  invalid_extension_site: "A gadget's site: a title, an optional intro and tables { products, lessons, chat, progress, members }, each a different table.",
+  extension_site_only_one: "An extension may have one site.",
+  extension_site_columns_missing: "The site's tables need these columns: products(id, name, description, price_cents, billing), lessons(id, product_id, section, position, title, body, video_url), chat(id, product_id, author, body, outside_content), progress(id, member, lesson_id, outside_content), members(id, email, product_id, status, outside_content).",
   invalid_extension_forms: "A gadget's forms: 1 to 3, each with a unique id, a title, an optional intro, a table and 1 to 12 fields.",
   invalid_extension_form_field: "A form field needs name, label and type (text, long_text, email, phone, number, yes_no or choice). Only choice takes options.",
   extension_form_asks_for_secret: "A public form may not ask for passwords, card or bank numbers, codes, keys or identity numbers.",

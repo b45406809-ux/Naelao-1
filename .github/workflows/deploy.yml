@@ -283,6 +283,13 @@ jobs:
           FORMS_TURNSTILE_SECRET_KEY: ${{ secrets.FORMS_TURNSTILE_SECRET_KEY }}
         run: node infra/scripts/deploy-forms-staging.mjs
 
+      - name: Check Whop seller accounts (staging, sandbox)
+        if: env.TARGET == 'staging'
+        continue-on-error: true
+        env:
+          WHOP_API_KEY: ${{ secrets.WHOP_API_KEY }}
+        run: node infra/scripts/probe-whop-sellers.mjs
+
       - name: Deploy shell and dashboard (Pages)
         if: github.event_name == 'push' || inputs.frontends
         run: infra/scripts/deploy-frontends.sh "$TARGET"

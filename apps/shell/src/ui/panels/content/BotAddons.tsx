@@ -4,7 +4,7 @@ import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import {
   callProjectExtensionStorageUsage, getProjectExtensionAgentMaintenance, grantProjectExtensionAgentMaintenance, hasReviewableProjectExtensionResources, installRuntime, listChannelExtensionInstallations, listContainerInstallations, listRuntimeCatalogue,
-  discardExtensionDraft, installExtensionDraft, listExtensionDrafts, recoverStagedProjectExtensionUpdate, removeChannelExtension, revokeProjectExtensionAgentMaintenance, setProjectExtensionEnabled, type ContainerInstallation, type ExtensionDraft,
+  discardExtensionDraft, draftBuiltInExtension, installExtensionDraft, listExtensionDrafts, recoverStagedProjectExtensionUpdate, removeChannelExtension, revokeProjectExtensionAgentMaintenance, setProjectExtensionEnabled, type ContainerInstallation, type ExtensionDraft,
 } from "@/lib/api";
 import { Bar, Button, Failed, Loading, Menu, More, Note, Pill, Row, Rows, Select, Switch, useFeedback, useLoad, Field } from "../../kit";
 import { useShell } from "../../shell/ShellData";
@@ -13,6 +13,7 @@ import { useAct, type Scope } from "../bots/parts";
 import { Versions } from "../reach/channels/Addons";
 import { AddonAccess } from "./AddonAccess";
 import { PublicForms } from "./PublicForms";
+import { MemberSite } from "./MemberSite";
 import { runtimeChoices, setupWords, type RuntimeChoice } from "./addon-access";
 import { whenWords } from "./jobs";
 import { botApps, niceName, readStorage } from "./addons";
@@ -54,7 +55,7 @@ function List({ spaceId, session, botId }: Where) {
     await reload();
   }, st("content.bot.updateFinished"));
   return <>
-    <Drafts spaceId={spaceId} session={session} botId={botId} onAdded={reload} />
+    <Drafts spaceId={spaceId} session={session} botId={botId} onAdded={reload} installed={data.list.map((item) => item.other?.instance.extension_id ?? "")} />
     {data.list.length === 0 && <span className="n-grey">{st("content.bot.none")}</span>}
     {data.list.map(({ id, name, other, full, apps }) => { const status = other?.instance.status, wants = full?.manifest.resourceRequirements ?? [], version = other?.manifest.bundle?.version, distrusted = other?.instance.publisher_trusted === false; return (
       <Later key={id} title={name}>
@@ -69,6 +70,7 @@ function List({ spaceId, session, botId }: Where) {
           {problem && <Note tone="bad">{problem}</Note>}
         </>}
         {data.manage && full?.manifest.capabilityRequirements?.includes("extension.public.form") && <PublicForms spaceId={spaceId} session={session} botId={botId} installId={id} />}
+        {data.manage && full?.manifest.capabilityRequirements?.includes("extension.member.site") && <MemberSite spaceId={spaceId} session={session} botId={botId} installId={id} />}
         {data.manage && hasReviewableProjectExtensionResources(wants) && <AddonAccess spaceId={spaceId} session={session} botId={botId} installId={id} name={name} requirements={wants} />}
         <Suggesters spaceId={spaceId} session={session} botId={botId} installId={id} />
         {apps.map((app) => <Room key={app.appId} spaceId={spaceId} session={session} botId={botId} installId={id} {...app} />)}
@@ -79,13 +81,18 @@ function List({ spaceId, session, botId }: Where) {
 }
 
 /** Add-ons a bot wrote that wait for a person: what each will be able to do, then one tap to add it. */
-function Drafts({ spaceId, session, botId, onAdded }: Where & { onAdded: () => Promise<void> }) {
+function Drafts({ spaceId, session, botId, onAdded, installed }: Where & { onAdded: () => Promise<void>; installed: string[] }) {
   const { say } = useFeedback();
   const { busy, error, act } = useAct();
   // Only owners and admins may see drafts, and a host may not offer them at all: either way there is nothing to show.
-  const { data, reload } = useLoad(() => listExtensionDrafts(spaceId, botId, session).catch(() => ({ drafts: [] })), [spaceId, session, botId]);
+  const { data, reload } = useLoad(() => listExtensionDrafts(spaceId, botId, session).catch(() => ({ drafts: [] as ExtensionDraft[], built_in: [] as string[] })), [spaceId, session, botId]);
   const [picked, setPicked] = React.useState<Record<string, Record<string, string>>>({});
-  if (!data?.drafts.length) return null;
+  // Naelao's own add-ons wait to be asked for, and are not offered twice.
+  const offer = data?.built_in?.includes("courses") && !installed.includes("ext_courses") && !data.drafts.some((draft) => draft.extension_id === "ext_courses");
+  const courses = offer && <Row title={st("content.courses.add")} sub={st("content.courses.addSub")}>
+    <Button size="small" tone="line" busy={busy === "courses"} disabled={Boolean(busy)} onClick={() => void act("courses", async () => { await draftBuiltInExtension(spaceId, botId, "courses", session); await reload(); })}>{st("content.add")}</Button>
+  </Row>;
+  if (!data?.drafts.length) return courses ? <>{courses}{error && <Note tone="bad">{error}</Note>}</> : null;
   return <Rows label={st("content.draft.title")}>
     <p className="n-small n-grey">{st("content.draft.sub")}</p>
     {data.drafts.map((draft) => <Later key={draft.draft_id} title={niceName(draft.extension_id)}>

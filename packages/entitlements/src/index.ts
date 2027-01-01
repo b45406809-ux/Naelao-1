@@ -11,6 +11,8 @@ export interface PlanLimits {
   readonly extension_storage_mb: number;
   /** Published extension forms, and answers each one takes per day. Draft numbers. */
   readonly public_forms: number;
+  /** Published members' sites per Space (draft numbers). */
+  readonly member_sites: number;
   readonly public_form_daily_submissions: number;
   readonly monthly_sessions: number;
   readonly monthly_tokens: number;
@@ -63,6 +65,7 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     kb_storage_mb: 100,
     extension_storage_mb: 10,
     public_forms: 1,
+    member_sites: 1,
     public_form_daily_submissions: 50,
     monthly_sessions: 500,
     monthly_tokens: 12_500_000,
@@ -94,6 +97,7 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     kb_storage_mb: 1_000,
     extension_storage_mb: 50,
     public_forms: 5,
+    member_sites: 5,
     public_form_daily_submissions: 500,
     monthly_sessions: 10_000,
     monthly_tokens: 250_000_000,
@@ -119,6 +123,7 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     kb_storage_mb: 10_000,
     extension_storage_mb: 100,
     public_forms: 20,
+    member_sites: 20,
     public_form_daily_submissions: 2000,
     monthly_sessions: 100_000,
     monthly_tokens: 2_500_000_000,
@@ -144,6 +149,7 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     kb_storage_mb: 100_000,
     extension_storage_mb: 100,
     public_forms: 20,
+    member_sites: 20,
     public_form_daily_submissions: 2000,
     monthly_sessions: 1_000_000,
     monthly_tokens: 25_000_000_000,
