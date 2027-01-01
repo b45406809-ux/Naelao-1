@@ -178,6 +178,14 @@ to worker Bots, in the manner of Grok's voice agents. It wins over older D13 tex
 planner between speech to text and text to speech on a live call. Design only; it adds no leaf to the
 wave counts and authorizes no code, spend or deploy.
 
+#### Partner program (owner direction 2027-01-01)
+
+Part 33 records a partner program: experts, alone or with a forward-deployed engineer (FDE), build a
+template for their field, set their own price and sell it as their own AI business. The customer pays
+one price set by the partner, with a Naelao plan included. Design only; it adds no leaf to the wave
+counts, does not change the Part 12 wave order and authorizes no code, account, payment flow, outward
+message, spend, flag or deploy.
+
 #### Browser approval and delegated-worker resume (owner direction 2026-12-20)
 
 A delegated browser worker that needs a person's approval must put that approval where the person
@@ -2416,7 +2424,7 @@ All through staging-only seed tooling (a seed route behind `SEED_TOOLING_ENABLED
 |---|---|---|
 | Planner-first framing | `script-engine/planner-first.ts` | protocol tells the planner to use **Bash** `naelao goal plan` (`planner-first.ts:29-33`) but NPR8 hides Bash from planners (`tool-surface.ts:187-192` `PLANNER_INTERNAL_OPERATIONS` includes "Bash"; plan doc NPR8 row). Prompt/tool contradiction. |
 | Planner tools (NPR8) | `tool-surface.ts` `registerPlannerTools` (~1255), `PLANNER_SHELL_COMMANDS` (`:87-91`) | Read/Glob/Grep/Delegate/Discover/AskUser + `Naelao` coordination tool |
-| Roster | `script-engine/worker-roster.ts` | 6 workers (coder, researcher, data, browser, comms, writer); NPR4 enforcement via `constrainRosterCapabilities` |
+| Roster | `script-engine/worker-roster.ts` | 7 workers (coder, researcher, data, browser, apps, comms, writer); NPR4 enforcement via `constrainRosterCapabilities` |
 | Plan op | `prebuilt/goal-planner.ts` (`workers.*`, `engine.plan_and_delegate_goal`) | ≤12 tasks, alias-tolerant parsing, cycle and communication-cycle checks |
 | DAG engine | `script-engine/goal-dag.ts` (849 lines) | journal, progressive routing, fixers ≤2, escalations, budget hold |
 | Expansion | `goal-expansion.ts`, `goal-expansion-admission.ts` | one-level, `MAX_GOAL_EXPANSION_TASKS` |
@@ -2452,7 +2460,8 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
   - P2.b *Brief* — `workerBrief` (`:53-62`). T: T0 brief < 1,200 chars; no secrets.
   - P2.c *Capability constraint* — `constrainRosterCapabilities` (`:65-77`). T: T0 resumed contract cannot add prebuilts; T0 unknown custom role without allowlist fails closed (NPR4).
   - P2.d *Custom worker build* — `workers.build` (`goal-planner.ts:225-236`). F: unknown tools rejected only when `ctx.commands` present. T: T0 `ctx.commands` undefined → reject (fail closed) instead of accept.
-  - P2.e *Owner-defined workers per bot (missing)* — C: owner saves a custom worker (name, tools, skills, model tier) to the bot; appears in roster for that bot only; template builders can ship workers. Default: 6 built-ins + bot's own. Ruling R-B7.
+  - P2.e *Owner-defined workers per bot (missing)* — C: owner saves a custom worker (name, tools, skills, model tier) to the bot; appears in roster for that bot only; template builders can ship workers. Default: 7 built-ins + bot's own. Ruling R-B7.
+  - P2.f *One-off workers* — C: the planner names a built-in worker when one fits; only when none does, `workers.build` takes a name, tools, skills and up to 2,000 characters of extra instructions added to the standard brief (approvals and permissions stay host-enforced). A made-up role without tools is refused.
 
 - **D07.P3 Plan parsing and validation**
   - P3.a *Alias tolerance* (`parseTasks`, `taskDependencies`) — T: T0 `depends_on`, `dependsOn`, `deps`, `after`, comma string. Property test: random alias combos produce identical normalised DAG.
@@ -2952,7 +2961,7 @@ Scenario to beat: "fresh owner installs a template and gets a working customer-c
 - Ruling R-B4: Owner-taught facts do not decay; only automatic notes decay, using non-compounding math — owners expect told facts to persist; current decay would delete them in ~2–3 days — cost if wrong: stale facts linger (mitigated by supersede-with-history and the memory panel).
 - Ruling R-B5: On bot transfer, `owner_only` facts are excluded by default; the giving owner can choose to include them — protects the previous owner's private information — cost if wrong: the new owner loses context and re-teaches.
 - Ruling R-B6: Automatic fact extraction is on for owner chats and off for customer chats until the owner enables it; Space admins can disable it Space-wide — balances usefulness, cost (caller pays) and privacy — cost if wrong: customer-memory value is delayed.
-- Ruling R-B7: The roster = 6 built-in workers + workers the bot owner or template builder defines for that bot; no Space-wide custom workers in v1 — keeps capabilities attributable to one owner (decision 2) — cost if wrong: Space admins duplicate workers across bots.
+- Ruling R-B7: The roster = 7 built-in workers + workers the bot owner or template builder defines for that bot; no Space-wide custom workers in v1 — keeps capabilities attributable to one owner (decision 2) — cost if wrong: Space admins duplicate workers across bots.
 - Ruling R-B8: Goals estimated over 60 s run asynchronously and notify the owner on completion; owners can force synchronous — avoids 900 s token expiry and blocked chats — cost if wrong: short tasks feel less immediate (threshold changeable by Space admin).
 - Ruling R-B9 (applied 2026-12-27): the condition below was met, so the Knowledge default is now `baai/bge-m3`. XQuAD nDCG@10: 0.974 against 0.528 over nine languages, 0.989 against 0.968 in English, same price and vector size (docs/quality/memory-bench.md, NMB-5). Older documents are re-embedded in place by the knowledge worker's schedule — cost if wrong: one more re-embed. Original ruling: Knowledge embedding default stays `bge-large-en-v1.5` until NMB-5 shows a multilingual OpenRouter model gains ≥ 5 nDCG points at ≤ 2× cost — avoids unmeasured switches — cost if wrong: non-English users get weaker dense retrieval meanwhile (lexical FTS and Unicode tokenizer fixes still help).
 - Ruling R-B10: Marketplace reviews require a fork or license in the reviewing tenant — stops review bombing — cost if wrong: fewer reviews on new listings.
@@ -4619,6 +4628,7 @@ Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 
 
 - **D10.M11.1 One set of plans** — every template uses these plans. A template never sets a subscription plan, price
   or markup. Per-template plan classes stay in code behind `TEMPLATE_PLANS_ENABLED` (off).
+  A partner's offer price (Part 33) is not a template setting: the customer gets one of these plans unchanged.
 - **D10.M11.2 Plan limits and included usage** — the plan decides what an account can do; credits never raise a
   limit in the table. Included usage refills by itself. The screen shows the share used and when it refills
   ("60% used, refills in 2 hours"), not credits. A model or decision call is admitted only while charged use plus
@@ -12635,3 +12645,347 @@ Later ideas, not to be built yet:
 3. Money: the budget is a cap on the normal usage, then extra credits if switched on. With the draft Growth
    window of 75 credits per 5 hours, a 100-credit run pauses partway unless extra credits are on.
 4. Name: Deep Solve.
+
+## Part 33 — Partner program: experts sell their own AI businesses
+
+**Owner direction · 2027-01-01 · design only, nothing built.** Naelao finds experts and forward-deployed
+engineers (FDEs) and partners them in fields such as law and finance. A partner builds a template with the SDK, sets their own price and runs it as their own AI-native
+company that helps other companies in the niche. This part adds no leaf to the wave counts, does not
+change the Part 12 wave order and authorizes no live payment, outward message, spend, flag or deploy.
+On 2027-01-01 the owner made it the next big build; code starts on a branch and reaches staging only
+when the current staging work is finished. The Whop template (business templates plan) still comes
+last.
+
+**Confirmed by the owner:**
+
+1. The partner program itself, with experts and FDEs, templates built with the SDK and the partner's
+   own pricing.
+2. The customer pays **one price set by the partner, with Naelao's plan included** (2027-01-01).
+3. Naelao keeps 10% of what partners charge (2026-12-31).
+4. Whop is the payment system (2026-12-31).
+5. Each customer's data stays in their own Space.
+6. Staging only and no live payments until the owner says otherwise.
+7. The 10% is taken only on what is left after the included plan price (2027-01-01).
+8. Accounting or bookkeeping is the first field, while Whop is asked about software for law firms
+   (2027-01-01).
+9. When a partner leaves, their customers keep what they paid for, then choose a Naelao plan or Free
+   (2027-01-01).
+
+10. The first partners are **AI agencies and consultants in the United States who already run AI for
+    clients**, then experts, then influencers (2027-01-01). Accounting or bookkeeping stays the first
+    field.
+11. The partner program is the next big build, after the current staging work (2027-01-01).
+
+**Everything else in this part is proposed** and not yet confirmed.
+
+For partner offers this part answers questions 8 and 9 of the
+[operator templates specification](naelao-subspace-linked-projects-and-operator-templates-spec.md).
+That specification's operator, who runs client work inside their own Space, is a different model and
+is not changed here.
+
+### 33.1 Words
+
+| Word | Meaning |
+|---|---|
+| Partner | An approved expert or company that sells an offer. |
+| FDE | A forward-deployed engineer who builds or sets up with the partner. |
+| Offer | The partner's product: a template, a name, a page, a monthly price, an optional setup fee and the Naelao plan inside it. |
+| Customer | A business that buys an offer. |
+| Customer Space | The Space created for that customer and offer. The customer owns it. |
+
+A partner brings the field knowledge, local rules and customers. Naelao gives bots, approvals, billing
+and hosting. The aim is many niche companies run by partners, not one Naelao product per field.
+
+### 33.2 What exists today (code read 2027-01-01, not live-tested)
+
+| Area | Exists | Missing |
+|---|---|---|
+| Templates | Certify, list, admin review, copy into another customer's account (`workers/marketplace`); a template carries bots, setup questions, starting facts, files, paused schedules, required extensions and credentials | Workflows and connected-account needs |
+| Extensions | SDK, signed releases, install review, owner approval for updates, spend budgets | Install by another organisation. A template that requires a partner's own extension therefore does not work for their customers |
+| Template sales | One-time license checkout | Monthly partner offers, setup fees, seller payouts (D10.M11.4) |
+| Connected accounts | Part 28 design; per-Bot access and several accounts per app partly built | Choosing a Connection at install (P28.16) |
+| Seller money | `partner-portal.ts` (Lemon Squeezy), `payout-reconciliation.ts` (Stripe transfers), `settlement.ts` (25%, later 20% and 5%) | These do not match Whop or 10%. Do not build partner money on them; removing them needs an owner ruling |
+| Plans | One plan per account | A plan that belongs to one Customer Space and is paid for by someone else |
+
+Reuse the listing, certificate, review, price-floor check and idempotent payment-event code. Do not
+start a second marketplace.
+
+### 33.3 Joining (proposed)
+
+1. **Apply** in the app: who you are, country, field, what you will sell, proof of experience, and for
+   regulated work the licence, the licensing body and the licensed person's name.
+2. **Review** by Naelao (at first the owner). States: applied, approved, listed, suspended, left.
+3. **Identity and payouts:** the partner completes Whop's identity check through a Whop link.
+4. **Agree** the partner terms: data, refunds, the notice period in 33.8, regulated work and quality.
+5. An offer is listed only after its template passes certification and a Naelao review of what it can
+   read, send, change and spend.
+
+Start with two or three partners the owner can talk to, in different fields, and build each first
+template with them. Open applications after one of them has paying customers.
+
+Start with agencies: they have clients and know the problem. Aim first at an agency with about 10
+clients (33.4a).
+
+### 33.4 Building and the partner's front (proposed)
+
+- **Two ways to build:** the partner uses the SDK and templates, or an FDE builds with them. Many experts
+  do not code, so the second way is expected to be common. An FDE is a paid service billed to the
+  partner (D10.M11.5), not part of any plan.
+- The partner builds and tests in their own Space on their own plan.
+- The partner chooses their name, logo, page, monthly price, setup fee and which plan (Growth or
+  Business, never Free) each offer includes. The page is hosted by Naelao and says "runs on Naelao". A
+  custom domain can come later.
+- A screen for this is a session with panels in `apps/shell/src/ui`, not a new page type.
+
+### 33.4a An agency with about 10 clients (audience confirmed; the design is proposed)
+
+| Need | Design |
+|---|---|
+| Clients kept apart | One Customer Space per client. No data, memory, file, secret or connected account is shared between them, and installing the same template twice shares nothing |
+| A spending cap per client | Beside the plan's own limits, the partner may set a lower monthly usage cap for each client. At 80% both are told; at the cap, runs wait. The partner can never raise a plan limit with it. The client sees the cap |
+| One place for all clients | A Clients panel: each client's state (working, needs attention, stopped), last good run, failures, approvals waiting, usage against the cap and installed version |
+| Know before the client does | Alerts to the partner in the app and by email when a run fails, **a scheduled run does not happen or finish in time**, a connected account expires or is refused, an approval waits too long, a cap is near or hit, or a payment fails |
+| Client-specific work | A private offer for one client, with its own price and version. Edits inside a client's Space need that client's invitation (33.7) |
+
+The panel and the alerts carry only facts about health: the client, the template's own item name, a
+fixed error kind and a time. They carry no message, prompt, file, result, error text or name the client
+created. The client is told this when buying. Seeing anything more needs the client's invitation (33.7).
+
+### 33.5 What is charged (one price and the split confirmed; the other rules are proposed)
+
+- The customer sees one monthly price and one optional setup fee, in US dollars at first.
+- Naelao takes the included plan at its normal price (D10.M11) **plus 10% of the rest**, and 10% of the
+  setup fee. The 10% is on the rest, not on the whole price (confirmed 2027-01-01).
+- The partner gets the remainder and pays Whop's processing, currency and dispute fees (the same rule as
+  D10.M11.4).
+- A price must cover the plan, the cut and the expected fees. A lower price is refused.
+
+Example: $200 a month with Growth ($29) inside. Naelao gets $29 + $17.10 = $46.10. The partner gets
+$153.90 before Whop's fees (a US domestic card is 2.7% + $0.30, about $5.70 here; foreign cards and
+currency conversion cost more).
+
+- **Plan limits** apply to each Customer Space separately. If the customer also has their own Naelao
+  plan, it is separate and neither changes the other.
+- **Extra usage** beyond the included windows is off by default. The partner may turn it on with a
+  monthly cap per customer, paid from the partner's prepaid credit packs (D10.M11.3). When the packs or
+  the cap run out, extra usage stops and included usage continues. The customer is never billed more
+  than the offer price without agreeing to a new price.
+- A partner's price rise applies only after notice and the customer's yes.
+
+### 33.6 How the money moves (proposed, must be proved first)
+
+Each partner gets a Whop connected account under Naelao's Whop platform account. The customer pays the
+partner's account, and Naelao takes its share as an application fee at the moment of payment. Whop pays
+the partner; Naelao never holds the partner's money. A signed Whop payment event creates or renews the
+Customer Space's plan.
+
+What Whop's documentation says (read 2027-01-01):
+
+| Point | Finding |
+|---|---|
+| Connected accounts and identity check | Supported: create the account by API and send an onboarding link ([enroll](https://docs.whop.com/developer/platforms/enroll-connected-accounts)) |
+| Platform share | `application_fee_amount` on a direct charge. The connected account is the merchant, pays Whop's fees and handles refunds and disputes ([collect payments](https://docs.whop.com/developer/platforms/collect-payments-for-connected-accounts)) |
+| Payout countries | 170+, including more than 40 African ones such as Nigeria, Kenya, Ghana, South Africa, Zimbabwe, Egypt, Morocco, Rwanda, Tanzania and Uganda. Methods differ by country. No crypto payouts in Egypt, Kenya or Ghana ([set up payouts](https://docs.whop.com/manage-your-business/manage-payouts/set-up-payouts)) |
+| Blocked countries | A third-party directory lists Burundi, Central African Republic, Comoros, DR Congo, Eritrea, Lesotho, Libya, Somalia, South Sudan and Sudan as blocked, and no identity check in Mozambique ([directory](https://www.tagada.io/processors/whop/supported-countries)). Not checked against Whop's own sanctions list |
+| **Regulated services** | Whop **prohibits** "professional legal advice, representation, or attorney services", medical and health services, and unlicensed financial and investment services ([prohibited](https://docs.whop.com/trust-and-safety/trust-safety-overview/what-is-not-allowed-on-whop)). Accounting and tax are not mentioned |
+
+**Not confirmed:**
+
+- That the application fee is taken on every **monthly renewal**. The documented example is a one-time
+  payment.
+- That Whop accepts Naelao as a platform, and that a connected account can be opened and verified in each
+  partner's country (payout support may not mean this).
+- Local bank payout fees and currencies per African country.
+- Whether the fee comes back automatically on a refund, and the sandbox behaviour of all of the above.
+- Whether selling software to law firms is allowed when selling legal advice is not.
+- Holds or reserves on partner funds, sales tax handling for partner sales, and Whop's developer terms.
+
+**Fallback** if renewals cannot carry the fee: the partner still sells through Whop and Naelao charges
+the partner monthly for each active customer. Collecting everything as Naelao and transferring the
+partner's share is not proposed, because Naelao would then be the seller and carry refunds, disputes and
+the legal responsibility for the partner's service.
+
+Refunds: the partner sets a refund policy no weaker than Naelao's minimum and handles the refund. Naelao
+returns its 10% on the refunded amount. The plan price is returned only if the refunded month was not
+used. A chargeback's dispute fee is the partner's.
+
+### 33.7 The customer's Space and what a partner can see (proposed)
+
+- Buying an offer creates a new Customer Space owned by the customer, with the template installed at one
+  fixed version.
+- By default the partner sees only: the customer's name, offer, plan, payment state, installed version,
+  share of usage used and the content-free health facts in 33.4a.
+- The partner sees chats, files, memory or connected accounts only after the customer invites them as a
+  member (Parts 24 and 28), with a role, an end date and one-tap removal. This is how FDE setup works too.
+  Access is in the audit log (Part 30).
+- A template never depends on a partner's own login or connected account for a customer's work. The
+  customer connects their own (P28.16). A template that calls a partner's outside service must say so at
+  install.
+
+### 33.8 When payment stops or a partner leaves (partner leaving confirmed; the rest proposed)
+
+Nothing is deleted in any case. The customer can always open, export and keep their Space.
+
+| Event | What happens |
+|---|---|
+| Customer's payment fails | Retries, then after 7 days the Space moves to Free limits. Schedules over the limit pause |
+| Customer cancels | Paid features run to the end of the period, then Free limits |
+| Partner leaves | 30 days' notice and no new sales. Each customer keeps the installed version. At the end of the paid period they choose: continue on a Naelao plan at Naelao's price, or stay on Free |
+| Partner suspended or removed | New sales and updates stop at once. Customers are told why in plain words and get the same choice |
+| Whop closes the partner's account | Same as suspended. Paid periods are honoured |
+| Harmful template version | Naelao can pause that version's actions in every Customer Space and say so; data stays readable |
+
+Rules: the customer's right to use the installed version does not end with the partner. The customer's
+payment does not move to Naelao without a new yes. Steps that need the partner's professional review
+(33.10) pause; they never run unreviewed.
+
+### 33.9 Updates (proposed)
+
+- The partner publishes a new version; it passes certification and review again.
+- A version that adds a permission, action, connection, outward send or spend waits for the customer's
+  yes, reusing the existing extension update review. Other fixes apply by themselves; the customer can
+  turn that off and can go back a version.
+- The customer's own data, settings and edits are kept. A conflict is shown, never overwritten.
+
+### 33.10 Regulated fields (proposed, needs a lawyer before launch)
+
+- The partner, not Naelao, provides the professional service and is responsible for it. Each regulated
+  offer names the licensed person, licence, body and countries, and the customer sees this before buying.
+- Approval checks the licence and repeats each year. A lapsed licence pauses new sales.
+- Advice or filings that the local rules require a professional to sign go through an approval step. The
+  customer sends only that item to the professional for review; it does not open the rest of the Space.
+- Offers say what they do not do. No offer may promise a legal or financial result.
+- Law, finance and health are not listed until Whop confirms in writing that the offer is allowed (33.6).
+- Partner terms, customer terms and each country's data protection rules are **not checked**. A lawyer
+  reviews them before the first paying customer; that spend is the owner's decision.
+
+### 33.11 What is built first (proposed order)
+
+P33.02 and P33.03 do not depend on Whop's answer and may be built on a branch now. Nothing is pushed to
+the default branch or staging before the current staging work is finished.
+
+1. **P33.01 Prove Whop** in the sandbox: connected account, identity check from an African test identity
+   if the sandbox allows it, monthly renewal with the application fee, refund and events. Ask Whop in
+   writing about regulated fields and platform approval. The result can change 33.5 and 33.6.
+2. **P33.02 Install across organisations:** a partner's signed, reviewed extension release can be
+   installed by another customer, with permissions shown, updates, revocation and no shared data.
+3. **P33.03 Templates that carry workflows and Connection needs** (P28.16), so one install produces a
+   working business.
+4. **P33.04 Partners:** apply, review, identity check, states.
+5. **P33.05 Offers and money:** partner page, price floor, checkout, setup fee, Customer Space with its
+   own plan, extra usage, refunds and one idempotent ledger.
+6. **P33.06 Lifecycle:** every row of 33.8, and updates (33.9).
+7. **P33.07 Partner and customer screens**: the Clients panel, per-client caps and alerts (33.4a), and what
+   the partner can see (33.7).
+8. **P33.08 First partners by hand,** then open applications.
+
+P33.02 and P33.03 come before any selling, because the program depends on them.
+
+**Built on a branch, 2027-01-01** (tested locally only; not on the default branch or staging).
+
+- P33.02, off unless `PARTNER_RELEASES_ENABLED` is `"true"` (set nowhere): submit from the partner's Space
+  (`/spaces/:id/partner-releases`), operator listing (`/platform/partner-releases`), catalog and import in the customer's Space (`/spaces/:id/partner-catalog`), then the
+  ordinary install review and install. Migration `0389_partner_releases`.
+- P33.03: a template export can name the apps a customer must connect (`requiredApps`: app, read or write,
+  purpose) and chosen instruction workflows (`scheduledJobIds`). Only a workflow's name, time and
+  instruction travel; it arrives paused with nothing approved. The install preview shows each app and
+  whether the Space has it. No login, account or connection id can be carried.
+
+*Rulings, until someone shows a safe way:*
+
+- A partner release holds **plain pages and data tables only**. No scripts, channel handlers, connections,
+  shared files, dependencies, links or outside addresses. Reason: a partner's script or handler could send a
+  client's data out. Cost if wrong: partner products are less capable until sandboxing is proved.
+- Still to build: install-side screens, pausing installed copies of a harmful release (33.8) and updates to
+  installed releases.
+
+**Built next, 2027-01-01** (same branch, same flag, tested locally only). On the coordinator's ask the
+agency's alerts and client view came first.
+
+- P33.04 partner approval without screens: a Space applies, a platform operator approves, rejects or
+  suspends, and only an approved partner's releases can be submitted or installed. Law, finance and health
+  applications cannot be approved yet. No identity check (it waits on Whop).
+- Linking a client: the partner makes a code (14 days), the client's admin sees who is asking and what is
+  shared, then accepts. Either side can end it. Nothing is visible before that.
+- Clients panel (`/clients`, also needs `NEXT_PUBLIC_PARTNER_CLIENTS="true"` when the shell is built):
+  working, needs a look, stopped or invited; last good run; failed, missed (over an hour late) and stopped
+  schedules; credits this month. No names, chats, files, results or error text.
+- Alerts to the partner's Space inbox, and by email to the person who applied, once per problem. Only
+  scheduled work is watched: not failed chats, broken connections or waiting approvals.
+- Monthly limit per client in credits: both are told at 80% and at the limit, and model calls are refused at
+  the limit even where extra usage is on. Billing needs `PARTNER_RELEASES_ENABLED` too. Container, email and
+  voice spend counts toward the total shown but is not stopped by this limit.
+- All of it is in migration `0389_partner_releases`.
+
+**Security review, 2027-01-01** (same branch). Changed after it:
+
+- A partner's releases are visible only to Spaces that accepted that partner, not to every customer, and a
+  release can be marked for one client.
+- Alerts no longer carry the client's job id; the alert email goes only to a current owner or admin.
+- A partner who leaves loses every client link. Naelao's own extension names cannot be submitted. Dynamic
+  pages are refused.
+- Nothing in an installed extension changes without the client: a new version is only offered, and their
+  admin imports it and approves the install. A partner has no route into a client's chats, files, memory,
+  accounts or secrets.
+- Revoking or suspending stops new imports only: when a partner leaves or stops paying, installed copies keep
+  working, because clients keep what they paid for.
+
+**Emergency pause, 2027-01-01** (same branch), for a harmful release. The Naelao team presses "Pause everywhere" on
+the dashboard's Partners page. At once, in every Space, the release's screen shows a notice, it takes no writes,
+and bots get none of the publisher's actions, only reading of the saved records. Nothing is deleted. It cannot be
+installed or offered while paused. Spaces holding a copy get a notice in their inbox, which can be sent again.
+The team can turn it back on.
+
+### 33.15 The partner program is a Space template (owner direction, 2027-01-01)
+
+The agency's tools are not app screens. They are a "Partner" Space template built from extensions, bots and
+schedules, the way an outside developer would build it with the SDK and public API. This replaces the Clients panel
+and the built-in break alerts described above.
+
+**In the template**
+
+- **Agency desk** project: its bot adds a client (creates the client's project, makes the invite code), answers
+  questions across clients and keeps the board.
+- **One project per client**, made from the template's pattern: its bot holds that client's notes. When the
+  client's scheduled work fails, is missed or stops, or spending reaches 80% or 100% of the limit, the host raises
+  `partner.client_problem` and the project's trigger emails the agency at once, with no model call. Each problem
+  once. Any extension or API caller can use the same event and triggers.
+- **Weekly summary**: an optional schedule on the desk, off until the agency turns it on.
+- **Client board**: for now a file the desk bot keeps up to date. It becomes a small app once extension screens can
+  read their own saved data (being built separately).
+
+A client project gets only what the client agreed to share: which scheduled work failed, when, and credits used.
+Never chats, files, memory, accounts or secrets. The client's own data and bots stay in the client's Space.
+
+**Stays in the core**, because a template cannot be trusted to enforce it, and is offered through the public API and
+SDK to any extension: safe installs across customers, the client's consent, the spending limit's enforcement, and
+the team's partner approval and emergency pause. The client's accept/stop control and the partner application move
+into Settings.
+
+**Gaps found, to be fixed in the SDK and API rather than privately**
+
+1. Fixed: `partner.clients`, `partner.invite`, `partner.set_limit` and `partner.remove` for bots and workflows.
+2. Fixed: the `partner.client_problem` event, and its facts reaching a trigger's script.
+3. Fixed: blueprint `projectPatterns` (a project added once per client, with its triggers, which may only tell the
+   owner) and `project.create_from_template`.
+4. Open: a template can only bring Naelao's own extensions, so a partner's own microapp cannot ride in a template yet.
+
+### 33.12 Accept
+
+- Two test organisations: one publishes, the other installs and runs a workflow with its own Connection.
+- Partner and customer cannot read each other's data through any route, including after an FDE's access
+  ends.
+- A partner's extension in client A's Space cannot read or send anything of client B's, and sends
+  nothing of client A's to the partner unless an address was declared and approved at install.
+- A scheduled run that never starts alerts the partner within its grace time.
+- A renewal event delivered twice charges and grants once; the split matches 33.5 to the cent.
+- Every 33.8 event keeps the customer's data readable and exportable.
+- An update that adds a permission does nothing until approved.
+- T0 with a fake Whop; T2 on staging with sandbox money and made-up data only.
+
+### 33.13 Owner choices (confirmed 2027-01-01)
+
+1. The 10% is on what is left after the plan price. On $200 with Growth inside, Naelao gets $46.10.
+2. Accounting or bookkeeping goes first, and Whop is asked whether software for law firms is allowed.
+3. When a partner leaves, customers keep the paid period, then choose a Naelao plan or Free. All data is
+   kept. No extra month at Naelao's cost.

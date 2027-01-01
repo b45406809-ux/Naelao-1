@@ -353,3 +353,25 @@ describe("Naelao Email organization erasure call (D-064)", () => {
     await expect(eraseNaelaoEmailForOrg({ db: db(false), platformSecret: "s".repeat(32), orgId: "org-a" })).resolves.toEqual({ rounds: 0, objectsDeleted: 0 });
   });
 });
+
+describe("partner release erasure", () => {
+  it("deletes a deleted partner Space's offered copies and rows, and nothing in customers' Spaces", async () => {
+    const deleted: string[] = [], runs: Array<{ sql: string; values: unknown[] }> = [];
+    const db = {
+      prepare(sql: string) {
+        let values: unknown[] = [];
+        const statement = {
+          bind: (...next: unknown[]) => { values = next; return statement; },
+          all: async () => sql.includes("FROM partner_releases") ? { results: [{ id: "rel-1", artifact_paths_json: '["./a.html"]' }] } : { results: [] },
+          run: async () => { runs.push({ sql, values }); return { success: true, meta: { changes: 0 } }; },
+        };
+        return statement;
+      },
+      batch: async () => [],
+    };
+    const bucket = { delete: async (keys: string | string[]) => { deleted.push(...[keys].flat()); } };
+    await eraseSpaceD1Records(db as never, "partner-space", bucket as never);
+    expect(deleted).toEqual(["partner-releases/rel-1/a.html"]);
+    expect(runs).toContainEqual({ sql: "DELETE FROM partner_releases WHERE publisher_space_id = ?", values: ["partner-space"] });
+  });
+});

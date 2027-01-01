@@ -402,6 +402,10 @@ export interface SpaceBlueprint {
   /** Optional SHA-256 digest pins over each canonical installed extension manifest. */
   requiredExtensionDigests?: Record<string, string>;
   requiredCredentials: BlueprintCredential[];
+  /** Apps the customer connects with their own account after installing. Names and access only (Part 33). */
+  requiredApps?: import("./blueprint-workflows.js").BlueprintRequiredApp[];
+  /** Projects added after activation, as often as needed, through project templates (Part 33). */
+  projectPatterns?: import("./blueprint-patterns.js").BlueprintProjectPattern[];
 }
 
 export interface ExecutionTelemetry {

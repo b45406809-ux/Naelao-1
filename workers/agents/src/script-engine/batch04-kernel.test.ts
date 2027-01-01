@@ -257,7 +257,7 @@ describe("Batch 04 universal kernel", () => {
     } }));
     const plan = { objective: "write a report", tasks: [
       { id: "write", title: "Write report", subtask_spec: "Create report.txt", assigned_role: "DEV_OPERATOR", acceptance_criteria: ["artifact exists"], evidence_checks: [{ criterion: "artifact exists", operation: "workspace.exists:report.txt" }], file_paths: ["report.txt"], communication_recipients: ["review"], budget_tokens: 128 },
-      { id: "review", title: "Review report", subtask_spec: "Review report.txt", assigned_role: "REVIEWER", file_paths: ["report.txt"], budget_tokens: 128 },
+      { id: "review", title: "Review report", subtask_spec: "Review report.txt", assigned_role: "worker", file_paths: ["report.txt"], budget_tokens: 128 },
     ] };
     const env: ScriptEngineEnv = {
       scriptsBucket: { list: vi.fn(async () => ({ objects: [], truncated: false })) } as unknown as R2Bucket,

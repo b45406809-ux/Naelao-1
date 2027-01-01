@@ -9,7 +9,7 @@ import { Markdown } from "../chat/Markdown";
 import { Button, Dialog, Empty, Failed, Input, Loading, More, Note, PanelHead, Ring, Row, Rows, Segment, useLoad } from "../kit";
 import { useEngine } from "../shell/SessionContext";
 import { HelperTeam } from "./bots/HelperTeam";
-import { canStop, resultText, shortTime, workState } from "./bots/logic";
+import { canStop, resultText, shortTime, workState, workTrees, type WorkNode, type WorkTree } from "./bots/logic";
 import { useAct, type Scope } from "./bots/parts";
 import type { PanelProps } from "./registry";
 import { t } from "@/lib/i18n/screens/panels-a";
@@ -42,7 +42,7 @@ function AtWork({ spaceId, session, projectId, thread, small, onTeam }: Scope & 
     return { helpers, goals, talks, usage };
   }, [spaceId, sessionId, agentId, thread?.id]);
   const active = engine.isLoading || Boolean(data?.helpers.some((one) => canStop(one.status)));
-  React.useEffect(() => { if (!active) return; const timer = window.setInterval(() => void reload(), 5000); return () => window.clearInterval(timer); }, [active, reload]);
+  React.useEffect(() => { if (!active) return; const timer = window.setInterval(() => void reload(), 3000); return () => window.clearInterval(timer); }, [active, reload]);
   React.useEffect(() => { if (!engine.isLoading) void reload(); }, [engine.isLoading, reload]);
   if (error && !data) return <Failed onRetry={() => void reload()}>{error}</Failed>;
   if (!data) return <Loading />;
@@ -50,12 +50,46 @@ function AtWork({ spaceId, session, projectId, thread, small, onTeam }: Scope & 
   const picked = data.helpers.find((one) => one.id === open);
   return (
     <div>
-      <Rows>{data.helpers.slice(0, small ? 5 : undefined).map((one) => { const state = workState(one.status); return <Row key={one.id} lead={<Ring state={state.ring} />} title={one.goal} sub={one.error || one.progress_note || state.label} onOpen={() => setOpen(one.id)}><span className="n-small n-grey">{state.label}</span></Row>; })}</Rows>
+      {workTrees(data.helpers, data.goals).slice(0, small ? 1 : 5).map((tree) => <Tree key={tree.runId} tree={tree} onOpen={setOpen} />)}
       {!small && data.talks.length > 0 && <Rows label={t("panelsA.helpers.advice")}>{data.talks.map((one) => <Row key={one.id} title={one.title ?? t("panelsA.helpers.question")} sub={shortTime(one.updated_at)} onOpen={() => setTalk(one)} />)}</Rows>}
       {!small && data.goals.map((goal) => <More key={goal.id} title={t("panelsA.helpers.split", { count: goal.tasks.length })}><Goal goal={goal} /></More>)}
       {picked && <HelperDialog spaceId={spaceId} session={session} helper={picked} scope={{ sessionId, ...(agentId ? { agentId } : {}) }} used={data.usage.find((one) => one.worker_id === picked.id)?.cost_credits} onClose={() => setOpen(null)} reload={reload} />}
       {talk && <TalkDialog spaceId={spaceId} session={session} thread={talk} onClose={() => setTalk(null)} />}
     </div>
+  );
+}
+
+/** One request drawn as a tree: the planner on top, its workers under it, theirs under them. */
+export function Tree({ tree, onOpen }: { tree: WorkTree; onOpen: (id: string) => void }) {
+  const state = workState(tree.status), name = t("panelsA.helpers.planner");
+  const box = React.useRef<HTMLDivElement>(null);
+  // A wide tree starts with the planner in view.
+  React.useEffect(() => { const el = box.current; if (el) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2 * (getComputedStyle(el).direction === "rtl" ? -1 : 1); }, []);
+  return (
+    <div ref={box} className="n-tree" role="group" aria-label={name}>
+      <ul>
+        <li>
+          <div className={`n-node ${state.ring}`}><span className="n-node-top"><Ring state={state.ring} /><strong>{name}</strong></span><small>{state.label}</small></div>
+          {tree.nodes.length > 0 && <Branch nodes={tree.nodes} onOpen={onOpen} />}
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+function Branch({ nodes, onOpen }: { nodes: WorkNode[]; onOpen: (id: string) => void }) {
+  return (
+    <ul>
+      {nodes.map((node) => { const state = workState(node.status), helper = node.helper; const inside = <>
+        <span className="n-node-top"><Ring state={state.ring} /><strong>{node.title}</strong></span>
+        <small>{[node.note || state.label, node.after.length ? t("panelsA.helpers.after", { list: node.after.join(", ") }) : ""].filter(Boolean).join(" · ")}</small>
+      </>; return (
+        <li key={node.id}>
+          {helper ? <button type="button" className={`n-node ${state.ring}`} title={node.title} onClick={() => onOpen(helper.id)}>{inside}</button> : <div className={`n-node ${state.ring}`} title={node.title}>{inside}</div>}
+          {node.children.length > 0 && <Branch nodes={node.children} onOpen={onOpen} />}
+        </li>
+      ); })}
+    </ul>
   );
 }
 
