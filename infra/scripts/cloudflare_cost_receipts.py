@@ -37,7 +37,7 @@ BUDGET_FILE = Path(__file__).resolve().parents[1] / "release" / "owner-budget.js
 CF_ACCOUNT = "(cloudflare account)"
 NOT_COUNTED = [
     "OpenRouter calls made outside the product (tests and evaluations that call it directly)",
-    "paid services that record no usage_events, such as web search",
+    "paid services that record no usage_events",
 ]
 CF_NOT_COUNTED = [
     "Cloudflare Email Sending, Images, Calls, Workflows steps and storage, Workers Logs and zone plans",
