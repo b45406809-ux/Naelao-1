@@ -29,6 +29,7 @@ export const SYSTEM = {
 "panelsA.activity.notLoaded": ["Activity did not load.","لم يتم تحميل النشاط.","No se cargó la actividad.","L’activité ne s’est pas chargée.","A atividade não carregou.","Активность не загрузилась.","动态未能加载。","गतिविधि लोड नहीं हुई।","কার্যকলাপ লোড হয়নি।","سرگرمی لوڈ نہیں ہوئی۔"],
 "panelsA.activity.notLoadedError": ["Activity did not load. {error}","لم يتم تحميل النشاط. {error}","No se cargó la actividad. {error}","L’activité ne s’est pas chargée. {error}","A atividade não carregou. {error}","Активность не загрузилась. {error}","动态未能加载。{error}","गतिविधि लोड नहीं हुई। {error}","কার্যকলাপ লোড হয়নি। {error}","سرگرمی لوڈ نہیں ہوئی۔ {error}"],
 "panelsA.activity.nothing": ["Nothing happened yet.","لم يحدث شيء بعد.","Aún no ha pasado nada.","Rien ne s’est encore passé.","Nada aconteceu ainda.","Пока ничего не произошло.","还没有任何动态。","अभी तक कुछ नहीं हुआ।","এখনও কিছু ঘটেনি।","ابھی تک کچھ نہیں ہوا۔"],
+"panelsA.activity.closed": ["No longer waiting","لم يعد في الانتظار","Ya no espera","N’attend plus","Não aguarda mais","Уже не ждёт","不再等待","अब इंतज़ार नहीं","আর অপেক্ষায় নেই","اب انتظار نہیں"],
 "panelsA.activity.needsYou": ["Needs you","يحتاج إليك","Te necesita","Vous attend","Precisa de você","Нужны вы","待您处理","आपका इंतज़ार","আপনাকে দরকার","آپ کی ضرورت"],
 "panelsA.activity.problems": ["Problems","المشكلات","Problemas","Problèmes","Problemas","Проблемы","问题","समस्याएँ","সমস্যা","مسائل"],
 "panelsA.activity.alerts": ["Alerts","التنبيهات","Alertas","Alertes","Alertas","Оповещения","提醒","अलर्ट","সতর্কতা","الرٹس"],

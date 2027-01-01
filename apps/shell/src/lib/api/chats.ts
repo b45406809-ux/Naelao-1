@@ -329,6 +329,11 @@ export async function listSessions(
   });
 }
 
+/** One session's record. Answers 404 for a deleted one, or one that is not the caller's. */
+export function getSession(spaceId: string, sessionId: string, session: SessionCredentials): Promise<unknown> {
+  return apiFetch(`/v1/spaces/${spaceId}/sessions/${encodeURIComponent(sessionId)}`, { session });
+}
+
 export async function getMessages(spaceId: string, sessionId: string, session: SessionCredentials): Promise<Message[]> {
   // Ask for a deep tail explicitly. The server returns the NEWEST `limit` messages, and this client
   // has no "load older" affordance, so whatever is not in this one response is unreachable in the

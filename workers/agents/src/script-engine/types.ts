@@ -1420,6 +1420,8 @@ export interface ScriptEngineEnv {
   auditedAccounts?: Set<string>;
   /** The person this run acts for in private; their own app accounts answer only then. */
   privateConnectionUser?: string;
+  /** With no asking person: whose view of other chats the run has (a schedule's creator). See chat-reader.ts. */
+  chatReaderUserId?: string;
   /** Tools the person's app declared for this run (AG-UI client or canvas micro-app). Shown to the
    *  bot as `app.<name>`; calling one pauses the run until the app answers. */
   appTools?: Array<{ name: string; description: string; parameters?: Record<string, unknown> }>;

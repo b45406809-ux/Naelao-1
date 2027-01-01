@@ -40,6 +40,12 @@ export async function listApprovals(spaceId: string, session: SessionCredentials
   return (res.approvals ?? []).filter((a) => a.status === "pending");
 }
 
+/** The ids still waiting in this space, or null when there are more than one page of them. */
+export async function openApprovalIds(spaceId: string, session: SessionCredentials): Promise<Set<string> | null> {
+  const res = await apiFetch<{ approvals?: PendingApproval[]; has_more?: boolean }>(`/v1/spaces/${spaceId}/sessions/inbox/approvals`, { session });
+  return res.has_more || !res.approvals ? null : new Set(res.approvals.filter((a) => a.status === "pending").map((a) => a.id));
+}
+
 /** An approval tagged with its Space — see listAllApprovals's own header for
  *  why this exists. */
 export interface PendingApprovalWithSpace extends PendingApproval {
