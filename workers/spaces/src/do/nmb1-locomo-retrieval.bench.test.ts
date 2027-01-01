@@ -10,6 +10,8 @@ import { excerptFor, searchMessages } from "./message-search.js";
 type Turn = { speaker: string; dia_id: string; text?: string; blip_caption?: string };
 type Sample = { conversation: Record<string, unknown>; qa: Array<{ question: string; answer?: unknown; evidence?: string[]; category: number }> };
 const path = process.env["LOCOMO_PATH"];
+// Facts pulled from each message ("<conversation>/<dia_id>" to entities), indexed beside its text (NMB_FACTS).
+const facts = process.env["NMB_FACTS"] ? (JSON.parse(readFileSync(process.env["NMB_FACTS"], "utf8")) as Record<string, Array<{ text?: string }>>) : undefined;
 // A second ranking (message ids per question, for a fixed set of questions) to answer from, next to word search.
 const other = process.env["NMB_IDS"] ? (JSON.parse(readFileSync(process.env["NMB_IDS"], "utf8")) as Record<string, Record<string, string[]>>)["locomo"] : undefined;
 const KINDS: Record<number, string> = { 1: "several messages", 2: "time", 3: "open", 4: "single fact" };
@@ -30,7 +32,7 @@ it.skipIf(!path)("NMB-1 LoCoMo retrieval", async () => {
       await post("/sessions", { id: `s${s}`, space_id: "space", tenant_id: "t", thread_id: `t${s}`, end_user_id: "u" });
       for (const [n, turn] of (sample.conversation[`session_${s}`] as Turn[]).entries()) {
         storage.sql.exec("INSERT INTO messages(id,session_id,role,content,created_at) VALUES(?,?,'user',?,?)", turn.dia_id, `s${s}`,
-          `${turn.speaker}: ${turn.text ?? ""}${turn.blip_caption ? ` [photo: ${turn.blip_caption}]` : ""}`, s * 1000 + n);
+          `${turn.speaker}: ${turn.text ?? ""}${turn.blip_caption ? ` [photo: ${turn.blip_caption}]` : ""}${(facts?.[`${index}/${turn.dia_id}`] ?? []).map((f) => ` ${f.text ?? ""}`).join("")}`, s * 1000 + n);
       }
     }
     for (const [q, qa] of sample.qa.entries()) {
