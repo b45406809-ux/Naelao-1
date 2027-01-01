@@ -14,11 +14,12 @@ const path = process.env["LONGMEMEVAL_PATH"];
 it.skipIf(!path)("NMB-2 LongMemEval retrieval", async () => {
   const items = JSON.parse(readFileSync(path!, "utf8")) as Item[];
   const forQa: unknown[] = [];
+  const ranks: Record<string, unknown> = {};
   const totals = new Map<string, { n: number; chats5: number; chats10: number; turns10: number; turnsN: number }>();
   for (const item of items) {
     // "_abs" questions ask about things never said, so there is nothing to find.
     const neverSaid = item.question_id.endsWith("_abs");
-    if (neverSaid && !process.env["NMB_QA_OUT"]) continue;
+    if (neverSaid && !process.env["NMB_QA_OUT"] && !process.env["NMB_RANK_OUT"]) continue;
     const storage = createDOStorage();
     applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
     const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "nmb2" } as never);
@@ -39,6 +40,8 @@ it.skipIf(!path)("NMB-2 LongMemEval retrieval", async () => {
     const found = searchMessages(storage.sql as never, "s0", "u", item.question, 10);
     forQa.push({ type: neverSaid ? "never said" : item.question_type, question: `(Asked on ${item.question_date}) ${item.question}`, answer: neverSaid ? null : String(item.answer),
       found: found.map((row) => `[${item.haystack_dates[Number(String(row["session_id"]).slice(1))]}] ${row["role"]}: ${row["content"]}`) });
+    if (process.env["NMB_RANK_OUT"]) ranks[item.question_id] = { type: neverSaid ? "never said" : item.question_type, wanted: [...wantedTurns], chats: [...wantedChats],
+      words: searchMessages(storage.sql as never, "s0", "u", item.question, 100).map((row) => row["message_id"]) };
     if (neverSaid) continue;
     const chats = (k: number) => { const got = new Set(found.slice(0, k).map((row) => row["session_id"])); return [...wantedChats].filter((id) => got.has(id)).length / wantedChats.size; };
     const ids = new Set(found.map((row) => row["message_id"]));
@@ -50,6 +53,7 @@ it.skipIf(!path)("NMB-2 LongMemEval retrieval", async () => {
     }
   }
   for (const [key, r] of totals) process.stdout.write(`NMB2 ${key}: n=${r.n} chats@5=${(r.chats5 / r.n).toFixed(3)} chats@10=${(r.chats10 / r.n).toFixed(3)} messages@10=${(r.turns10 / r.turnsN).toFixed(3)}\n`);
+  if (process.env["NMB_RANK_OUT"]) writeFileSync(process.env["NMB_RANK_OUT"], JSON.stringify(ranks));
   if (process.env["NMB_QA_OUT"]) writeFileSync(process.env["NMB_QA_OUT"], JSON.stringify(forQa));
   expect(totals.get("all")!.n).toBeGreaterThan(400);
 }, 3_000_000);

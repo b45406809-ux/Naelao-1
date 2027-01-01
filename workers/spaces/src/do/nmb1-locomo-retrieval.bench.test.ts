@@ -15,6 +15,7 @@ const KINDS: Record<number, string> = { 1: "several messages", 2: "time", 3: "op
 it.skipIf(!path)("NMB-1 LoCoMo retrieval", async () => {
   const samples = JSON.parse(readFileSync(path!, "utf8")) as Sample[];
   const forQa: unknown[] = [];
+  const ranks: Record<string, unknown> = {};
   const totals = new Map<string, { n: number; at5: number; at10: number }>();
   for (const [index, sample] of samples.entries()) {
     const storage = createDOStorage();
@@ -30,7 +31,9 @@ it.skipIf(!path)("NMB-1 LoCoMo retrieval", async () => {
           `${turn.speaker}: ${turn.text ?? ""}${turn.blip_caption ? ` [photo: ${turn.blip_caption}]` : ""}`, s * 1000 + n);
       }
     }
-    for (const qa of sample.qa) {
+    for (const [q, qa] of sample.qa.entries()) {
+      if (process.env["NMB_RANK_OUT"]) ranks[`${index}:${q}`] = { type: qa.category === 5 ? "never said" : KINDS[qa.category], wanted: [...new Set((qa.evidence ?? []).flatMap((e) => e.match(/D\d+:\d+/g) ?? []))],
+        words: searchMessages(storage.sql as never, "s1", "u", qa.question, 100).map((row) => row["message_id"]) };
       if (process.env["NMB_QA_OUT"]) forQa.push({ type: qa.category === 5 ? "never said" : KINDS[qa.category], question: qa.question, answer: qa.category === 5 ? null : String(qa.answer),
         found: searchMessages(storage.sql as never, "s1", "u", qa.question, 10).map((row) => `[${sample.conversation[`${String(row["session_id"]).replace("s", "session_")}_date_time`]}] ${row["content"]}`) });
       const wanted = [...new Set((qa.evidence ?? []).flatMap((e) => e.match(/D\d+:\d+/g) ?? []))];
@@ -45,6 +48,7 @@ it.skipIf(!path)("NMB-1 LoCoMo retrieval", async () => {
     }
   }
   for (const [key, row] of totals) process.stdout.write(`NMB1 ${key}: n=${row.n} recall@5=${(row.at5 / row.n).toFixed(3)} recall@10=${(row.at10 / row.n).toFixed(3)}\n`);
+  if (process.env["NMB_RANK_OUT"]) writeFileSync(process.env["NMB_RANK_OUT"], JSON.stringify(ranks));
   if (process.env["NMB_QA_OUT"]) writeFileSync(process.env["NMB_QA_OUT"], JSON.stringify(forQa));
   expect(totals.get("all")!.n).toBeGreaterThan(1000);
 }, 300_000);

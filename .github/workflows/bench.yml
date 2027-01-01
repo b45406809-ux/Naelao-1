@@ -36,10 +36,10 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           mkdir -p "$RUNNER_TEMP/out"
-          node scripts/bench/bfcl-generate.mjs "$RUNNER_TEMP/gorilla/berkeley-function-call-leaderboard/bfcl_eval/data" "$RUNNER_TEMP/out/bfcl.json"
+          node scripts/bench/bfcl-generate.mjs "$RUNNER_TEMP/gorilla/berkeley-function-call-leaderboard/bfcl_eval/data" "$RUNNER_TEMP/out" "$(cat scripts/bench/bfcl-models.txt)"
       - name: BFCL score
         if: contains(env.JOBS, 'bfcl')
-        run: python3 -I scripts/bench/bfcl-score.py "$RUNNER_TEMP/gorilla/berkeley-function-call-leaderboard" "$RUNNER_TEMP/out/bfcl.json"
+        run: for f in "$RUNNER_TEMP"/out/bfcl-*.json; do python3 -I scripts/bench/bfcl-score.py "$RUNNER_TEMP/gorilla/berkeley-function-call-leaderboard" "$f"; done
       - name: Meaning rankings for the memory benchmarks
         if: contains(env.JOBS, 'embed')
         env:
