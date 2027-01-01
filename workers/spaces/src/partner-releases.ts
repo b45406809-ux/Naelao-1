@@ -21,6 +21,7 @@ export interface PartnerReleaseEnv {
   SCRIPTS_R2?: R2Bucket;
   PARTNER_RELEASES_ENABLED?: string;
   PLATFORM_OPERATOR_ORG_IDS?: string;
+  NAELAO_DASHBOARD_TENANT_ID?: string;
 }
 
 /** A release the host has already verified in the partner's own Space. */
@@ -91,8 +92,12 @@ export function registerPartnerReleaseRoutes<T extends PartnerReleaseEnv>(app: H
     app.use(path, requireInternalHmac(c => (c as unknown as { env: T }).env.PLATFORM_SECRET ?? ""));
     app.use(path, async (c, next) => (c.env as T).PARTNER_RELEASES_ENABLED === "true" ? next() : c.json({ error_code: "not_found" }, 404));
   }
-  const operator = (c: Context<{ Bindings: T }>) => canEditPlanClasses(c.env, c.req.header("x-naelao-tenant-id") ?? "",
-    c.req.header("x-naelao-role") ?? "");
+  // A platform operator, or an owner or admin of the Naelao team (who already run the team dashboard).
+  const operator = (c: Context<{ Bindings: T }>) => {
+    const tenant = c.req.header("x-naelao-tenant-id") ?? "", role = c.req.header("x-naelao-role") ?? "";
+    return canEditPlanClasses(c.env, tenant, role)
+      || (!!tenant && tenant === c.env.NAELAO_DASHBOARD_TENANT_ID && (role === "owner" || role === "admin"));
+  };
 
   registerPartnerAccountRoutes<T>(app, { adminSpace: (c, spaceId) => host.adminSpace(c, spaceId), operator });
   registerPartnerClientRoutes<T>(app, { adminSpace: (c, spaceId) => host.adminSpace(c, spaceId) });

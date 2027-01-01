@@ -11,6 +11,12 @@ export interface PartnerLink { id: string; partner: string; linked_at: number; c
 
 const path = (spaceId: string, rest: string) => `/spaces/${encodeURIComponent(spaceId)}/${rest}`;
 
+export interface PartnerAccount { name: string; status: "applied" | "approved" | "rejected" | "suspended" | "left" }
+export interface PartnerApplication { name: string; country: string; field: string; offering: string; experience: string }
+export const getPartnerAccount = (spaceId: string, session: SessionCredentials) =>
+  apiFetch<{ account: PartnerAccount | null }>(path(spaceId, "partner-account"), { session }).then((body) => body.account);
+export const applyAsPartner = (spaceId: string, session: SessionCredentials, application: PartnerApplication) =>
+  apiFetch<unknown>(path(spaceId, "partner-account"), { session, method: "POST", body: JSON.stringify(application) });
 export const listPartnerClients = (spaceId: string, session: SessionCredentials) =>
   apiFetch<{ clients: PartnerClient[] }>(path(spaceId, "partner-clients"), { session }).then((body) => body.clients);
 export const invitePartnerClient = (spaceId: string, session: SessionCredentials, label: string) =>

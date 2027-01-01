@@ -103,7 +103,7 @@ async function setup(options: { manifest?: ReturnType<typeof makeManifest>; html
     return Response.json({ installations: [] });
   } }) };
   const env = { PLATFORM_SECRET: secret, PLATFORM_DB: platform, SPACE_DO: spaceDo, SCRIPTS_R2: r2,
-    PARTNER_RELEASES_ENABLED: options.enabled === false ? "false" : "true", PLATFORM_OPERATOR_ORG_IDS: "tenant-ops" };
+    PARTNER_RELEASES_ENABLED: options.enabled === false ? "false" : "true", PLATFORM_OPERATOR_ORG_IDS: "tenant-ops", NAELAO_DASHBOARD_TENANT_ID: "tenant-team" };
 
   const call = async (method: string, path: string, body?: unknown, who: { tenant?: string; role?: string; user?: string } = {}) => {
     const tenant = who.tenant ?? "tenant-1";
@@ -279,6 +279,15 @@ describe("partner approval (P33.04)", () => {
     const t = await setup({ approved: false });
     await apply(t, { ...application, field });
     expect((await review(t, "approved")).body.error_code).toBe("partner_regulated_field_closed");
+  });
+
+  it("lets the Naelao team's owner or admin review, and nobody else in it", async () => {
+    const t = await setup({ approved: false });
+    await apply(t);
+    const decide = (who: Record<string, string>) => t.call("PATCH", "/platform/partners/partner", { status: "approved" }, who);
+    expect((await decide({ tenant: "tenant-team", role: "member" })).status).toBe(403);
+    expect((await decide({ tenant: "tenant-1", role: "owner" })).status).toBe(403);
+    expect((await decide({ tenant: "tenant-team", role: "admin" })).status).toBe(200);
   });
 
   it("refuses bad applications and non-admins", async () => {

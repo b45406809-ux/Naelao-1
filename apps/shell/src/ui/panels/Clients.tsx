@@ -7,6 +7,7 @@ import { acceptPartnerLink, endPartnerLink, invitePartnerClient, listPartnerClie
 import { roleAtLeast } from "@/lib/roles";
 import { Button, Empty, Failed, Field, Input, Loading, Menu, More, Note, PanelHead, Pill, Row, Rows, plainError, useFeedback, useLoad } from "../kit";
 import { useShell } from "../shell/ShellData";
+import { PartnerApply } from "./people/PartnerApply";
 import type { PanelProps } from "./registry";
 
 const stateName = (state: PartnerClient["state"]) => state === "working" ? t("panelsB.cli.working") : state === "invited" ? t("panelsB.cli.invited") : state === "stopped" ? t("panelsB.cli.stopped") : t("panelsB.cli.attention");
@@ -100,6 +101,7 @@ export default function Clients({ spaceId, session, small }: PanelProps) {
               </form>
             </More>
             {error ? <Note tone="bad">{error}</Note> : null}
+            {list ? null : <PartnerApply spaceId={spaceId} session={session} />}
           </>}
         </div>
       )}
