@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import type { Env } from "./env.js";
 import { storeDeadLetter } from "./dead-letter.js";
 import { isDunningEventMessage } from "@naelao/types";
@@ -104,7 +105,7 @@ export async function queue(
 
       }
     } catch (err) {
-      console.error(`[queue] error processing message ${message.id} type=${body.type}:`, err);
+      console.error(`[queue] error processing message ${message.id} type=${body.type}:`, errorLabel(err));
       message.retry();
     }
   });

@@ -15,3 +15,4 @@ export {
   type DeskSession,
 } from "./desk-drop-cookie.js";
 export * from "./composio.js";
+export * from "./log-safe.js";

@@ -1,4 +1,5 @@
 import { createLogger } from "@naelao/logger";
+import { errorLabel } from "./log-safe.js";
 import type { ApiError } from "@naelao/types";
 
 // R-D19-1: error logs go through the PII scrubber; never console.error a raw error here.
@@ -7,8 +8,8 @@ const log = createLogger("http");
 /** The scrubber keeps only name and message of an Error, so the stack is passed as its own string. */
 function errorFields(err: unknown): Record<string, unknown> {
   return err instanceof Error
-    ? { error_name: err.name, error_message: err.message, stack: err.stack }
-    : { error_name: typeof err, error_value: err };
+    ? { error_name: err.name, error: errorLabel(err), stack: err.stack?.split("\n").filter((line) => /^\s+at /.test(line)).join("\n") }
+    : { error_name: typeof err };
 }
 
 export class HttpError extends Error {

@@ -1,6 +1,7 @@
 // 11.G2: account deletion with a 30-day grace period. Nothing is erased until `execute_after`; until the cron has
 // taken the row the owner can cancel. Then, in order: legacy runtime data, export files, the account itself (the
 // existing DELETE /product-users/me, passed in as `eraseAccount`). Every step is safe to repeat.
+import { errorLabel } from "@naelao/http";
 import { callStore, memberSpaces, sessionMemory, type DataExportDeps, type DataExportEnv, type StoreIndex } from "./data-export-job.js";
 
 export const DELETION_GRACE_MS = 30 * 86_400_000;
@@ -92,7 +93,7 @@ export async function sweepAccountDeletions<E extends DataExportEnv>(env: E, dep
       await env.PLATFORM_DB.prepare("UPDATE account_deletions SET status = 'completed', completed_at = ?, next_attempt_at = NULL WHERE product_space_id = ? AND end_user_id = ? AND tenant_id = ?")
         .bind(at, row.product_space_id, row.end_user_id, row.tenant_id).run();
     } catch (error) {
-      console.error("account_deletion_failed", error instanceof Error ? error.message : "unknown");
+      console.error("account_deletion_failed", errorLabel(error));
     }
   }
 }

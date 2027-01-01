@@ -1,4 +1,5 @@
 // G-BE02: Platform Admin Worker — tenant management, feature flags, stats
+import { errorLabel } from "@naelao/http";
 import { Hono } from "hono";
 import { errorResponse, parseBoundedInteger, requestId } from "@naelao/http";
 import { incidents } from "./incidents";
@@ -52,7 +53,7 @@ export async function queue(
 
       message.ack();
     } catch (err) {
-      console.error("[admin/dlq] Failed to write platform_failure record:", err);
+      console.error("[admin/dlq] Failed to write platform_failure record:", errorLabel(err));
       message.retry();
     }
   });
@@ -332,7 +333,7 @@ app.get("/admin/audit", async (c) => {
     const result = await (c.env.ANALYTICS as unknown as { query: (sql: string, ...params: unknown[]) => Promise<{ results: unknown[] }> }).query(queryText, ...params);
     return c.json({ data: result.results, count: result.results.length });
   } catch (err) {
-    console.error("[admin/audit] AE query error:", err);
+    console.error("[admin/audit] AE query error:", errorLabel(err));
     return c.json({ error_code: "internal_error", message: "Failed to query audit log" }, 500);
   }
 });
@@ -379,7 +380,7 @@ app.post("/admin/products/:spaceId/suspend", async (c) => {
   await c.env.PLATFORM_DB.prepare(
     "INSERT INTO platform_failures (id, message_type, payload_json, failure_reason, failed_at, retry_count, reviewed) VALUES (?, ?, ?, ?, datetime('now'), 0, 0)"
   ).bind(crypto.randomUUID(), "admin_product_suspend", JSON.stringify({ space_id: spaceId }), `Admin suspend: ${reason}`).run().catch(() => {});
-  console.warn(`[admin] PRODUCT SUSPENDED space=${spaceId} reason=${reason}`);
+  console.warn(`[admin] PRODUCT SUSPENDED space=${spaceId}`);
   await recordAdminAuditEvent(c, product.tenant_id, "space", spaceId, "suspend");
   return c.json({ ok: true, suspended: true });
 });

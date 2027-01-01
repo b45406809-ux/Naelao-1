@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { isNaelaoAddress, receiveAssistantEmail } from "./communications/inbound.js";
 import { registerSessionMemoryRoutes } from "./session-memory.js";
 import { explicitRunModel, readBotModel } from "./bot-model.js";
@@ -5478,7 +5479,7 @@ app.post("/internal/spaces/:spaceId/shared-projects/:projectId/scheduled-reply",
   // A run made in someone's name while they are away leaves a record, without the message.
   await writeAudit(c.env.PLATFORM_DB, { tenantId, eventType: "shared_project.scheduled_reply", actorId: userId, actorRole: callerRole,
     resourceType: "shared_project", resourceId: projectId, action: "run", metadata: { space_id: spaceId, bot_id: botId, status: result.status } })
-    .catch((error) => console.error("[project-schedule] audit failed:", error instanceof Error ? error.message : String(error)));
+    .catch((error) => console.error("[project-schedule] audit failed:", errorLabel(error)));
   return c.json(result.body, result.status as 201);
 });
 
@@ -5946,11 +5947,11 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
       tenantId: body.tenantId, spaceId: body.spaceId, sessionId: body.sessionId, agentId: body.agentId, runId: body.taskId, body: result, status: doResponse.status,
     });
     // A failed run used to leave only its status in the logs.
-    if (doResponse.status >= 500) console.error(JSON.stringify({ event: "agent_task_run_failed", taskId, status: doResponse.status, detail: JSON.stringify(result).slice(0, 300) }));
+    if (doResponse.status >= 500) console.error(JSON.stringify({ event: "agent_task_run_failed", taskId, status: doResponse.status, error_code: errorLabel((result as { error_code?: unknown })?.error_code ?? "") }));
     return c.json(result, doResponse.status as 200 | 201 | 400 | 402 | 403 | 404 | 422 | 500 | 503);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    console.error(JSON.stringify({ event: "agent_task_run_failed", taskId, status: 500, detail: message.slice(0, 300) }));
+    console.error(JSON.stringify({ event: "agent_task_run_failed", taskId, status: 500, error: errorLabel(err) }));
     await saveUsageLimitReply(c.env, {
       tenantId: body.tenantId, spaceId: body.spaceId, sessionId: body.sessionId, agentId: body.agentId, runId: body.taskId, body: null, status: 500,
     });
@@ -9122,7 +9123,7 @@ app.post("/connectors/:platform/webhook/:spaceId", async (c) => {
       // Not admitted at all, so nothing was done and a retry is safe.
       if (run.status === 409 || run.status === 429 || run.status === 503) throw new WebhookNotAccepted(run.status);
     } catch (err) {
-      console.error(`[connectors/webhook] wake failed platform=${platform} space=${spaceId}:`, (err as Error).message);
+      console.error(`[connectors/webhook] wake failed platform=${platform} space=${spaceId}:`, errorLabel(err));
       throw err;
     }
   });
@@ -9949,7 +9950,7 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
       }),
     }), c.env.PLATFORM_SECRET));
   } catch (err) {
-    console.error(`[channels] platform inbound forward failed channel=${channel}:`, (err as Error).message);
+    console.error(`[channels] platform inbound forward failed channel=${channel}:`, errorLabel(err));
     return c.json({ error_code: "channel_forward_unavailable" }, 503);
   }
   return c.json({ ok: true });
@@ -10149,7 +10150,7 @@ async function replyOnPlatformChannel(
       });
     }
   } catch (err) {
-    console.error(`[channels] pairing reply failed on ${channel}:`, (err as Error).message);
+    console.error(`[channels] pairing reply failed on ${channel}:`, errorLabel(err));
   }
 }
 
@@ -10427,7 +10428,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
           : link?.extension_instance_id ? { extensionScope: { projectId: link.project_id,
             installationId: link.extension_instance_id, providerConnectionId: null } } : {}) });
     } catch (error) {
-      console.error(`[channels] attachment storage failed channel=${channel} space=${spaceId}:`, error instanceof Error ? error.message : String(error));
+      console.error(`[channels] attachment storage failed channel=${channel} space=${spaceId}:`, errorLabel(error));
       return c.json({ error_code: "channel_attachment_storage_unavailable" }, 503);
     }
   } else if (hasChannelMedia && !c.env.SCRIPTS_R2) {
@@ -10460,7 +10461,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
       }),
     }), c.env.PLATFORM_SECRET));
   } catch (err) {
-    console.error(`[channels] inbound forward failed channel=${channel} space=${spaceId}:`, (err as Error).message);
+    console.error(`[channels] inbound forward failed channel=${channel} space=${spaceId}:`, errorLabel(err));
     return c.json({ error_code: "channel_forward_unavailable" }, 503);
   }
   // A slash command must be answered in Discord's own shape or Discord shows "the application did not respond".
@@ -13892,7 +13893,7 @@ async function recordScheduledJobRun(
        )`
     ).bind(row.id, row.id, SCHEDULED_JOB_RUN_HISTORY_LIMIT).run();
   } catch (err) {
-    console.error(`[scheduled-jobs] failed to record run history for job=${row.id}:`, (err as Error).message);
+    console.error(`[scheduled-jobs] failed to record run history for job=${row.id}:`, errorLabel(err));
   }
 }
 
@@ -13969,7 +13970,7 @@ async function recordScheduledJobFailure(env: AgentsEnv, row: ScheduledJobRow, n
       }), env.PLATFORM_SECRET));
     }
   } catch (err) {
-    console.error(`[scheduled-jobs] failed to record failure for job=${row.id} space=${row.space_id}:`, (err as Error).message);
+    console.error(`[scheduled-jobs] failed to record failure for job=${row.id} space=${row.space_id}:`, errorLabel(err));
   }
 }
 
@@ -14082,7 +14083,7 @@ async function enqueueAgentTicks(env: AgentsEnv): Promise<void> {
           // failure right away so it auto-disables like any other broken job, rather than
           // silently never enqueueing (which would look identical to "not due yet" from the
           // outside).
-          console.error(`[agent-ticks] cron check failed job=${row.id} space=${row.space_id}:`, (err as Error).message);
+          console.error(`[agent-ticks] cron check failed job=${row.id} space=${row.space_id}:`, errorLabel(err));
           await recordScheduledJobFailure(
             env,
             { id: row.id, space_id: row.space_id, tenant_id: row.tenant_id, project_id: row.project_id, cron_expression: row.cron_expression, script_name: "", params: "{}", agent_id: null, goal: null, quiet_hours_start: row.quiet_hours_start, quiet_hours_end: row.quiet_hours_end, quiet_hours_timezone: row.quiet_hours_timezone, approved_actions_json: "[]", max_run_credits: 0, last_run_at: row.last_run_at, created_at: row.created_at, updated_at: row.created_at, consecutive_failures: row.consecutive_failures ?? 0 },
@@ -14140,7 +14141,7 @@ async function enqueueAgentTicks(env: AgentsEnv): Promise<void> {
     const { enqueueUserDailyDigests } = await import("./user-daily-digest.js");
     for (const body of await enqueueUserDailyDigests(env)) messages.push({ body: { ...body, request_id: crypto.randomUUID() } });
   } catch (err) {
-    console.warn("[agent-ticks] user daily digest roster deferred:", (err as Error).message);
+    console.warn("[agent-ticks] user daily digest roster deferred:", errorLabel(err));
   }
 
   // Daily, deterministic Space Project Steward portfolio review. It runs as a platform service
@@ -14183,11 +14184,11 @@ async function enqueueAgentTicks(env: AgentsEnv): Promise<void> {
     try {
       await tracedQueue(env.AGENT_TICKS).sendBatch(chunk);
     } catch (err) {
-      console.error(`[agent-ticks] sendBatch failed (messages ${i}-${i + chunk.length}):`, (err as Error).message);
+      console.error(`[agent-ticks] sendBatch failed (messages ${i}-${i + chunk.length}):`, errorLabel(err));
     }
   }
   await enqueueExtensionJobOutbox(env as unknown as ExtensionJobEnvironment, 100).catch(error => {
-    console.warn("[agent-ticks] extension job outbox deferred:", (error as Error).message);
+    console.warn("[agent-ticks] extension job outbox deferred:", errorLabel(error));
   });
 }
 
@@ -14353,7 +14354,7 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
             { httpMetadata: { contentType: "application/json" } },
           );
         } catch (error) {
-          console.error(`[project-steward] report archive failed space=${msg.spaceId}:`, (error as Error).message);
+          console.error(`[project-steward] report archive failed space=${msg.spaceId}:`, errorLabel(error));
         }
       }
     } catch (error) {
@@ -14565,7 +14566,7 @@ async function handleAgentTicksQueue(batch: MessageBatch<AgentTickMessage>, env:
       message.ack();
     } catch (err) {
       console.error(JSON.stringify({ event: "agent_tick_failed", request_id: message.body.request_id ?? null,
-        kind: message.body.kind, space_id: message.body.spaceId, error: (err as Error).message }));
+        kind: message.body.kind, space_id: message.body.spaceId, error: errorLabel(err) }));
       // Let CF Queues retry (up to max_retries in wrangler.toml) before landing in the DLQ.
       message.retry();
     }
@@ -14582,7 +14583,7 @@ async function handleWorkerQueue(batch: MessageBatch<AgentTickMessage | ChannelS
       if (await queueBudgetStopped(env, queueMessageId, `channel:${message.type}`)) return;
       await dispatchChannelSessionMessage(env, message, queueMessageId);
     },
-    logError: (message, error) => console.error(message, error),
+    logError: (message, error) => console.error(message, errorLabel(error)),
   });
 }
 
@@ -14869,7 +14870,7 @@ async function expireEmailIngressData(env: AgentsEnv): Promise<void> {
     const ocrUsageExpiredAt = new Date(Date.now() - 30 * 86_400_000).toISOString();
     await env.PLATFORM_DB.prepare("DELETE FROM email_attachment_ocr_usage WHERE created_at <= ?").bind(ocrUsageExpiredAt).run();
   } catch (error) {
-    console.error("email ingress retention sweep failed", error instanceof Error ? error.message : String(error));
+    console.error("email ingress retention sweep failed", errorLabel(error));
   }
 }
 

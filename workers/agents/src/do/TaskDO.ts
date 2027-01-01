@@ -19,6 +19,7 @@
  * for any already-provisioned TaskDO instances, so it's deferred rather than done speculatively.
  */
 
+import { errorLabel } from "@naelao/http";
 import { DurableObject } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
 import { checkSsrf } from "@naelao/security";
@@ -512,7 +513,7 @@ export class TaskDO extends DurableObject {
       });
       await response.body?.cancel().catch(() => undefined);
     } catch (err) {
-      console.error(`[TaskDO] Callback failed for task ${taskId}: ${err instanceof Error ? err.message : "unknown_error"}`);
+      console.error(`[TaskDO] Callback failed for task ${taskId}: ${errorLabel(err)}`);
     }
   }
 

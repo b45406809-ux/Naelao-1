@@ -1,6 +1,7 @@
 // D05.M2.5 / 11.G2: what agent session DOs remember about one person (Memory OS notes, facts, summaries, wiki and
 // their vectors), and their chat transcripts and run history, for data export and account erasure. `POST /internal/session-memory` finds the DOs; each DO
 // answers on the same path through `handleSessionMemory`. Both are signed, internal calls only.
+import { errorLabel } from "@naelao/http";
 import { getDOName } from "@naelao/crypto";
 import { actorAddress } from "@naelao/agent-sdk";
 import { mintInternalToken, signInternalRequest, verifyInternalRequest } from "@naelao/http";
@@ -128,7 +129,7 @@ export function registerSessionMemoryRoutes<E extends RouteEnv>(app: Hono<{ Bind
         }
       }
     } catch (error) {
-      console.error("session_memory_failed", error instanceof Error ? error.message : "unknown");
+      console.error("session_memory_failed", errorLabel(error));
       return c.json({ error_code: "session_memory_unavailable" }, 502);
     }
     return c.json({ data });

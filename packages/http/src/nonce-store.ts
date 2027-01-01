@@ -1,3 +1,4 @@
+import { safePath } from "./log-safe.js";
 // D14-07: each internal token nonce is taken once per receiving worker (spec D14.M5.1). The store is one
 // Durable Object class, hosted by the analytics worker and bound by every worker that verifies internal tokens
 // as INTERNAL_NONCES. A worker without the binding (production, local, tests) does not check.
@@ -56,7 +57,7 @@ export async function takeNonce(request: Request, token: string, env?: ReplayEnv
   if (!bindings?.INTERNAL_NONCES || !nonce || taken.has(request)) return true;
   taken.add(request);
   const receiver = bindings.INTERNAL_RECEIVER ?? "unknown";
-  const path = new URL(request.url).pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}|[^/]{24,}/gi, ":id");
+  const path = safePath(new URL(request.url).pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}|[^/]{24,}/gi, ":id"));
   let answer: string;
   try {
     const shard = bindings.INTERNAL_NONCES.get(bindings.INTERNAL_NONCES.idFromName(nonce.slice(0, 2)));

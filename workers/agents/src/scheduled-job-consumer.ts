@@ -4,6 +4,7 @@
  * `case "scheduled_job"` moved verbatim (dedented), with the index-local helpers and wakePolicy
  * passed in through `deps` and `Date.now()` for the sweep instant routed through `deps.now`.
  */
+import { errorLabel } from "@naelao/http";
 import { cronDueAtInZone } from "@naelao/events";
 import { oneTimeSchedule } from "./scheduled-job-sweep.js";
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
@@ -170,7 +171,7 @@ export async function releaseScheduledRunAllowance(
       body: JSON.stringify({ reservation_id: input.reservationId }),
     }), env.PLATFORM_SECRET));
   } catch (error) {
-    console.error(`[scheduled-jobs] plan hold release failed reservation=${input.reservationId}:`, (error as Error).message);
+    console.error(`[scheduled-jobs] plan hold release failed reservation=${input.reservationId}:`, errorLabel(error));
   }
 }
 
@@ -479,7 +480,7 @@ export async function handleScheduledJobMessage(
     }
   } catch (err) {
     const message = (err as Error).message;
-    console.error(`[scheduled-jobs] job failed id=${row.id} space=${row.space_id}:`, message);
+    console.error(`[scheduled-jobs] job failed id=${row.id} space=${row.space_id}:`, errorLabel(err));
     if (directEffectMayHaveStarted) {
       directAttemptReceipt = { ...directAttemptReceipt, outcome: "unknown", error: message.slice(0, 2000) };
       const receipt = JSON.stringify(directAttemptReceipt);
@@ -489,7 +490,7 @@ export async function handleScheduledJobMessage(
           durationMs: Date.now() - dispatchStarted, attemptReceipt: receipt,
         });
       } catch (persistError) {
-        console.error(`[scheduled-jobs] unknown receipt update failed job=${row.id}:`, (persistError as Error).message);
+        console.error(`[scheduled-jobs] unknown receipt update failed job=${row.id}:`, errorLabel(persistError));
       }
       claimStatus = "outcome_unknown";
     } else {

@@ -42,8 +42,9 @@ describe("HTTP error responses", () => {
     expect(response.status).toBe(500);
     expect(log).toHaveBeenCalledTimes(1);
     expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({
-      event: "unhandled_error", request_id: "req-2", status: 500, error_name: "Error", error_message: "sensitive upstream credential",
+      event: "unhandled_error", request_id: "req-2", status: 500, error_name: "Error", error: "Error",
     });
+    expect(String(log.mock.calls[0]?.[0])).not.toContain("sensitive");
     await expect(response.json()).resolves.toEqual({
       error_code: "internal_error",
       message: "An unexpected error occurred",

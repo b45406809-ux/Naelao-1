@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { LemonSqueezyProvider } from "@naelao/billing-core";
 import type { NormalizedBillingEvent } from "@naelao/billing-core";
 import { requireInternalHmac } from "@naelao/http";
@@ -293,7 +294,7 @@ export function registerMarketplaceLicenseRoutes(app: Hono<{ Bindings: BillingEn
         } catch (error) {
           await c.env.PLATFORM_DB.prepare("UPDATE marketplace_listings SET ls_license_provisioning_token = NULL, ls_license_provisioning_started_at = NULL WHERE id = ? AND ls_license_provisioning_token = ?")
             .bind(listing.id, token).run();
-          console.error("marketplace license product provisioning failed", (error as Error).message.slice(0, 300));
+          console.error("marketplace license product provisioning failed", errorLabel(error));
           return c.json({ error_code: "license_product_unavailable" }, 503);
         }
       } else {
