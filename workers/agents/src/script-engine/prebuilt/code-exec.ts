@@ -138,8 +138,9 @@ export async function run(args, ctx) {
     python = join(venv, "bin", "python3");
     if (!existsSync(join(venv, ".installed"))) {
       try {
-        execFileSync("python3", ["-m", "venv", venv], { timeout: timeoutMs, encoding: "utf8" });
-        execFileSync(join(venv, "bin", "pip"), ["install", "--quiet", ...deps], { timeout: timeoutMs, encoding: "utf8" });
+        // Installing takes longer than running, so it has its own limit.
+        execFileSync("python3", ["-m", "venv", venv], { timeout: 120000, encoding: "utf8" });
+        execFileSync(join(venv, "bin", "pip"), ["install", "--quiet", ...deps], { timeout: 120000, encoding: "utf8" });
         writeFileSync(join(venv, ".installed"), "", "utf8");
       } catch (error) {
         rmSync(venv, { recursive: true, force: true });
@@ -715,9 +716,9 @@ export const codeExec: PrebuiltScript = {
     "code.execute_python":
       "code (string, REQUIRED — a Python script body). input (object, optional — " +
       "available as args in Python). timeout (number, optional seconds, greater than 0 " +
-      "and at most 30, default 30). Pure computation in a fresh Python/Wasm isolate; " +
-      "no project filesystem, network or pip installs. For native dependencies/files use " +
-      "an explicitly authorized container or local-machine command.",
+      "and at most 30, default 30). install_deps (string array, optional — PyPI packages; the " +
+      "script then runs on the cloud computer, if this bot may use it). Without it, pure " +
+      "computation in a fresh Python/Wasm isolate with no project filesystem or network.",
     "code.run_js":
       "code (string, REQUIRED — an exported async run(args, ctx) module). args (object, optional). " +
       "capabilities (string array, max 64; explicit tool:<operation> names). Naelao agents use the virtual CLI. " +
@@ -730,6 +731,12 @@ export const codeExec: PrebuiltScript = {
       if (typeof a["code"] !== "string" || !a["code"].trim()) throw new Error("code is required: provide a non-empty Python script");
       if (a["timeout"] !== undefined && (typeof a["timeout"] !== "number" || !Number.isFinite(a["timeout"]) || a["timeout"] <= 0 || a["timeout"] > 30))
         throw new Error("python_timeout_invalid: timeout must be greater than 0 and at most 30 seconds");
+      // D08.8.5: packages are installed only on the cloud computer, which can download them and send
+      // nothing out. A shared project's run has no such computer.
+      if (Array.isArray(a["install_deps"]) && a["install_deps"].length && c.env.maxTier !== undefined && !c.env.groupWorkspaceId) {
+        if (c.env.maxTier < 6) throw new Error(`${CLOUD_COMPUTER_OFF} (container_execution_ceiling_exceeded: execution ceiling (${c.env.maxTier}))`);
+        return runTier(c, "code-exec.execute_python_packages", PYTHON_HARNESS, 6, a, undefined, undefined, { wallMs: 180_000 });
+      }
       return runTier(c, "code-exec.execute_python", PYTHON_HARNESS, 2, a);
     },
     "code.execute_bash": runBash,
