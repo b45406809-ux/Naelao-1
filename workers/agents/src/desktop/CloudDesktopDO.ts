@@ -126,7 +126,9 @@ export class CloudDesktopDO extends DurableObject<Env> {
       await this.ctx.storage.put("session", session);
       await reserveWorkflowBudget(env, scope.tenantId, scope.spaceId, session.reservationId, `desktop:${scope.spaceId}:${scope.projectId}`,
         Math.ceil(executionProfileCreditsPerHour(DESKTOP_PROFILE) * MAX_SESSION_MS / 3_600_000), now + MAX_SESSION_MS + IDLE_MS,
-        { projectId: scope.projectId, runtimeTier: 5, originatorUserId: call.userId });
+        { projectId: scope.projectId, runtimeTier: 5, originatorUserId: call.userId }).catch((error: unknown) => {
+        throw error instanceof Error && error.message.endsWith("(402)") ? new Error("desktop_no_credits") : error;
+      });
       const egress = (this.ctx as unknown as { exports?: { DesktopEgress?: (options: { props: Record<string, never> }) => unknown } }).exports?.DesktopEgress?.({ props: {} });
       if (!egress) throw new Error("desktop_not_available");
       // No direct internet: every web request goes through DesktopEgress, and nothing else leaves at all.

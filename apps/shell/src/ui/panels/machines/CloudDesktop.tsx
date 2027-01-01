@@ -12,6 +12,7 @@ const STATUS_MS = 5_000;
 export function desktopProblem(error: string | undefined): string {
   if (error === "desktop_plan_required") return t("machines.deskPlan");
   if (error === "desktop_all_in_use") return t("machines.deskBusy");
+  if (error === "desktop_no_credits") return t("machines.deskNoCredits");
   if (error === "desktop_network_off") return t("machines.deskNoNetwork");
   if (error === "desktop_take_control_first") return t("machines.deskTakeFirst");
   return t("machines.deskUnreachable");

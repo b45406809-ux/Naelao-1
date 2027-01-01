@@ -121,6 +121,15 @@ describe("cloud desktop", () => {
     expect(budget.finalize).toHaveBeenCalledWith(expect.anything(), "t", expect.any(String), "release");
   });
 
+  it("holds an hour of credits before starting, and says so when there are not enough", async () => {
+    const h = harness();
+    budget.reserve.mockRejectedValueOnce(new Error("workflow budget reservation failed (402)"));
+    expect(await h.call("/start")).toMatchObject({ ok: false, error: "desktop_no_credits" });
+    expect(h.container.start).not.toHaveBeenCalled();
+    await h.call("/start");
+    expect((budget.reserve.mock.calls.at(-1) as unknown[])[5]).toBe(15);
+  });
+
   it("is wiped by a stop: the next start is a fresh computer from the image, with no snapshot", async () => {
     const h = harness();
     await h.call("/start"); await h.call("/control", { control: "take" }); await h.call("/stop");
