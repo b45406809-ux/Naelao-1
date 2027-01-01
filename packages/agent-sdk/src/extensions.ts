@@ -1091,7 +1091,9 @@ export interface ContainerContract extends ExtensionContractBase {
   webContainerCompatible?: boolean;
 }
 export interface LinterContract extends ExtensionContractBase { kind: "linter"; mode: "deterministic" | "semantic"; entry: string; failureMode: "warn" | "block"; }
-export interface WorkflowContract extends ExtensionContractBase { kind: "workflow"; executionMode: ExecutionMode; entry: string; steps: readonly string[]; toolNames: readonly string[]; }
+export interface WorkflowContract extends ExtensionContractBase { kind: "workflow"; executionMode: ExecutionMode; entry: string; steps: readonly string[]; toolNames: readonly string[];
+  /** UTC cron. The workflow then also runs on this timer. Needs `extension.workflow.schedule`. */
+  schedule?: string; }
 /** Narrow API available only to an internal project-member Durable Workflow role.
  * `toolNames` declares the workflow capability; the worker role's `gadgetActions` further limits
  * each operation to specific Gadget IDs and schema-declared tables. External channel handlers
@@ -1165,7 +1167,7 @@ const CONTRACT_BASE_KEYS = new Set(["schemaVersion", "kind", "id", "version", "p
 function contractAssert(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(`invalid_extension_contract:${message}`); }
 function rejectUnknownContractKeys(raw: Record<string, unknown>, allowed: Set<string>): void { for (const key of Object.keys(raw)) contractAssert(allowed.has(key), `unknown_field:${key}`); }
 function validateContractBase(raw: Record<string, unknown>, kind: ExtensionPrimitiveKind): void {
-  const specific = kind === "gadget" ? ["scope", "schemaSql", "migrations", "businessActions"] : kind === "canvas" ? ["layout", "component", "dynamicPage", "gadgetReads", "gadgetWrites"] : kind === "channel" ? ["provider", "connectionId", "handlerScript", "context", "inboundEvents", "outboundEvents", "knowledgeCollections", "attachmentAccess", "session"] : kind === "container" ? ["image", "resources", "exportedBinaries", "parallelExecution", "mounts", "networkPolicy", "webContainerCompatible"] : kind === "linter" ? ["mode", "entry", "failureMode"] : ["executionMode", "entry", "steps", "toolNames"];
+  const specific = kind === "gadget" ? ["scope", "schemaSql", "migrations", "businessActions"] : kind === "canvas" ? ["layout", "component", "dynamicPage", "gadgetReads", "gadgetWrites"] : kind === "channel" ? ["provider", "connectionId", "handlerScript", "context", "inboundEvents", "outboundEvents", "knowledgeCollections", "attachmentAccess", "session"] : kind === "container" ? ["image", "resources", "exportedBinaries", "parallelExecution", "mounts", "networkPolicy", "webContainerCompatible"] : kind === "linter" ? ["mode", "entry", "failureMode"] : ["executionMode", "entry", "steps", "toolNames", "schedule"];
   rejectUnknownContractKeys(raw, new Set([...CONTRACT_BASE_KEYS, ...specific]));
   contractAssert(raw.schemaVersion === "1.0", `unsupported_schema_version:${String(raw.schemaVersion)}`);
   contractAssert(raw.kind === kind, `kind_mismatch:${kind}`);

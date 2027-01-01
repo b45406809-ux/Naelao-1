@@ -6,7 +6,8 @@
     "extension.project_canvas",
     "extension.gadget.read",
     "extension.workflow",
-    "extension.gadget.write"
+    "extension.gadget.write",
+    "extension.workflow.schedule"
   ],
   "gadgets": [],
   "daemons": [],
@@ -76,7 +77,8 @@
         "toolNames": [
           "extension.gadget.list",
           "notify.owner"
-        ]
+        ],
+        "schedule": "0 */4 * * *"
       }
     ],
     "workerRoles": [

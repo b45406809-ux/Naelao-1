@@ -79,6 +79,7 @@ import { registerPlanClassRoutes } from "./routes/plan-classes.js";
 import { memberIds, noticesForViewer, type ViewerNoticeRow } from "./notification-privacy.js";
 import { registerNotificationKindRoutes, registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
 import { insertScheduledJobRow } from "./scheduled-job-dao.js";
+import { ensureExtensionTimers } from "./extension-timers.js";
 import { registerBotAppGrantRoutes } from "./routes/bot-app-grants.js";
 import { applyScheduledJobEdit, outboundRules, recordInitialScheduledJobRevision, refreshScheduledJobNextRunAt, registerScheduledJobRevisionRoutes, scheduledJobNextRunAt, isIanaTimeZone } from "./routes/scheduled-job-revisions.js";
 import { registerWorkflowTemplateRoutes, resolveWorkflowTemplateJob } from "./routes/workflow-templates.js";
@@ -169,6 +170,8 @@ export interface Env {
   REFERENCE_TEMPLATES_ENABLED?: string;
   /** "true" lets an extension screen save rows in its own tables. Off in production. */
   EXTENSION_SCREEN_WRITES_ENABLED?: string;
+  /** "true" lets an extension's workflow run on a timer. Off in production. */
+  EXTENSION_TIMERS_ENABLED?: string;
   /** Plan classes: refuse settings above the Space's plan (402). Off = shadow: save, log `plan_gating_shadow`, return `plan_warnings`. */
   PLAN_GATING_ENFORCED?: string;
   /** Off: every template uses the shared account plans (owner, 2026-12-31). "true" restores per-template plan classes. */
@@ -7009,13 +7012,19 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
     }), c.env.PLATFORM_SECRET));
     if (!activation.ok) return stagedFailure("extension_runtime_activation_failed", 503, await readBoundedResponseText(activation, 8 * 1024).catch(() => ""));
   }
+  // Timed workflows get their schedule once the installation is live. A failure here is reported, not undone.
+  const timers = c.env.EXTENSION_TIMERS_ENABLED === "true" && !requiresResourceApproval && typeof installedResult.installationId === "string" && identity.userId
+    ? await ensureExtensionTimers(c.env, { tenantId: identity.tenantId, spaceId, projectId, installationId: installedResult.installationId, userId: identity.userId, manifest })
+      .catch(error => { console.error("[extension-timers] not created:", errorLabel(error)); return [{ workflow_id: "*", job_id: "", status: "failed" as const }]; })
+    : [];
   if (canvases[0] && !requiresResourceApproval) {
     const update = await traced(stub).fetch(await upgradeInternalRequest(new Request(`http://space-do/projects/${encodeURIComponent(projectId)}?tenant_id=${encodeURIComponent(identity.tenantId)}`, { method: "PATCH", headers: { "content-type": "application/json" },
       body: JSON.stringify({ viewport_config: { component: "CanvasMount", resourceId: runtimeAppId(canvases[0].id) } }) }), c.env.PLATFORM_SECRET));
-    if (!update.ok) return c.json({ installed: true, ...installedResult, canvas_mount_warning: "The extension is installed and active, but this Canvas could not be selected as the project default. Select it from the project Canvas menu." }, 201);
+    if (!update.ok) return c.json({ installed: true, ...installedResult, ...(timers.length ? { timers } : {}), canvas_mount_warning: "The extension is installed and active, but this Canvas could not be selected as the project default. Select it from the project Canvas menu." }, 201);
   }
   if (requiresResourceApproval) return c.json({ ...installedResult, installed: true, status: "staging", resource_approval_required: true }, installed.status as 200 | 201,
     { "cache-control": "private, no-store" });
+  if (timers.length) return c.json({ ...await readBoundedResponseJson<Record<string, unknown>>(installed, 2 * 1024 * 1024), timers }, installed.status as 200 | 201);
   return new Response(installed.body, { status: installed.status, headers: { "content-type": installed.headers.get("content-type") ?? "application/json" } });
 });
 

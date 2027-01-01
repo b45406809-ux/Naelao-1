@@ -47,6 +47,7 @@ export function summarizeExtensionForActivation(manifest: ExtensionManifest): Ex
       permission_grants: primitive.permissions.flatMap(permission => permission.actions.map(action => ({ scope: permission.scope, resource: permission.resource, action })))
         .sort((a, b) => `${a.scope}:${a.resource}:${a.action}`.localeCompare(`${b.scope}:${b.resource}:${b.action}`)),
       ...("toolNames" in primitive ? { tools: [...primitive.toolNames].sort() } : {}),
+      ...("schedule" in primitive && primitive.schedule ? { schedule: primitive.schedule } : {}),
       ...("scope" in primitive ? { scope: primitive.scope } : {}),
       ...("provider" in primitive ? { provider: primitive.provider } : {}),
       ...("inboundEvents" in primitive ? { inbound_events: [...primitive.inboundEvents].sort() } : {}),

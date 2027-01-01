@@ -188,6 +188,7 @@ export * from "./browser-runtime.js";
 export * from "./assistant-channels.js";
 export * from "./extensions.js";
 export * from "./project-install-rules.js";
+export * from "./extension-timers.js";
 export * from "./group-extension-client.js";
 export * from "./extension-publisher-signatures.js";
 export * from "./types.js";

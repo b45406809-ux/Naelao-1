@@ -441,6 +441,8 @@ export interface AgentsEnv extends Cloudflare.Env {
   QA_SEED_ENABLED?: string;
   /** D09.8.9: enqueue due scheduled jobs every minute instead of in the hourly pass. Staging only so far. */
   SCHEDULE_MINUTE_SWEEP?: string;
+  /** "true" runs extension workflows on their timers. Off in production. */
+  EXTENSION_TIMERS_ENABLED?: string;
   QA_SEED_SECRET?: string;
   /** MS-18 / D8: per-goal credit ceiling and its raise route; off = the route answers not-found. */
   GOAL_CREDIT_CEILING_ENABLED?: string;

@@ -44,6 +44,17 @@ describe("support desk example", () => {
       expect(checkProjectExtension({ manifest: edit(canvas), artifacts })).toMatchObject({ ok: false });
   });
 
+  it("allows a timer only on a workflow that cannot send anything", () => {
+    const edit = (workflow: object, capabilities: string[] = []) => ({ ...manifest, capabilityRequirements: [...manifest.capabilityRequirements, ...capabilities],
+      bundle: { ...manifest.bundle, primitives: manifest.bundle.primitives.map((part: { kind: string }) => part.kind === "workflow" ? { ...part, ...workflow } : part) } });
+    const code = (input: unknown) => { const result = checkProjectExtension({ manifest: input, artifacts }); return result.ok ? "ok" : result.problem.code; };
+    expect(code(edit({ schedule: "0 * * * *" }))).toBe("ok");
+    expect(code(edit({ schedule: "*/20 8-18 * * 1-5" }))).toBe("ok");
+    expect(code(edit({ schedule: "* * * * *" }))).toBe("workflow_schedule_invalid");
+    expect(code(edit({ schedule: "0,30 * * * *" }))).toBe("workflow_schedule_invalid");
+    expect(code(edit({ schedule: "0 * * * *", toolNames: ["mcp.call"] }))).toBe("workflow_schedule_tools_not_allowed");
+  });
+
   it("runs its workflow offline", async () => {
     const notified: unknown[] = [];
     const run = await runWorkflowOffline({ manifest, workflowId: "chase", execute,

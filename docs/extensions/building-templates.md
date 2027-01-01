@@ -15,6 +15,7 @@ A folder with `manifest.json` and the files it names.
 | `canvas` with `gadgetWrites` | A screen that saves rows | also `extension.gadget.write`, on the screen and the manifest |
 | `gadget` with `businessActions` | Approved stock actions | `extension.gadget.business_action` |
 | `workflow` | A script with `export async function execute(step, ctx)` | `extension.workflow` |
+| `workflow` with `schedule` | Also runs on a timer | `extension.workflow.schedule` |
 | `channel` | Replies on a chat provider | `channel.invoke` |
 | `widgetSubscriptions` | A widget fed by events | `events.subscribe` |
 
@@ -62,6 +63,14 @@ A refusal has an `error_code` and, where we can tell what to change, a `hint`.
 - `ctx.tools.call` answers `{ ok, output }`. `ctx.search.web` answers the output itself.
 - Calls that need approval are refused inside a workflow.
 
+## Timed workflows
+
+Add `"schedule": "0 * * * *"` (UTC cron, at most every 15 minutes) to a workflow. Installing creates an ordinary
+schedule that counts against the plan, can be paused or deleted by the owner, and runs with no model unless the
+workflow asks for one through a document tool. Nobody is there to approve, so it may only use its own tables,
+`notify.owner`, `search` and document tools. It cannot send or reach connected accounts. The host switches this on with
+`EXTENSION_TIMERS_ENABLED`.
+
 ## Writing screens
 
 A screen is sandboxed and asks the app by `postMessage`. To read a declared table, send
@@ -75,5 +84,4 @@ tables can be reached, viewers cannot save, and each plan caps how much one exte
 
 ## Not possible yet
 
-Running a workflow on a timer, connecting Gmail, calendar or
-accounting apps at install, saving records from a customer chat, public forms, and installing from the phone.
+Connecting Gmail, calendar or accounting apps at install, saving records from a customer chat, public forms, and installing from the phone.

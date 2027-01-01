@@ -4,6 +4,7 @@
  * `case "scheduled_job"` moved verbatim (dedented), with the index-local helpers and wakePolicy
  * passed in through `deps` and `Date.now()` for the sweep instant routed through `deps.now`.
  */
+import { EXTENSION_WORKFLOW_JOB, fireExtensionWorkflow } from "./scheduled-extension-workflow.js";
 import { scheduledRunEnd } from "./scheduled-run-chat.js";
 import { hasLeftSpace } from "./connectors/private-run.js";
 import { errorLabel } from "@naelao/http";
@@ -386,6 +387,10 @@ export async function handleScheduledJobMessage(
           ...(wakePolicy.airGappedOnly ? { airGappedOnly: true } : {}),
           ...(row.created_by_user_id ? { sessionOwnerId: row.created_by_user_id } : {}),
         })
+      : row.script_name === EXTENSION_WORKFLOW_JOB
+      ? await fireExtensionWorkflow(env, { tenantId: row.tenant_id, spaceId: row.space_id, projectId: row.project_id,
+          agentId: row.agent_id, params: directParams!, runId: serviceIdentity.runId, createdBy: row.created_by_user_id,
+          lastRunAt: row.last_run_at, now, airGappedOnly: wakePolicy.airGappedOnly === true })
       : await fireScriptDirectly(env, {
           spaceId: row.space_id,
           tenantId: row.tenant_id,
