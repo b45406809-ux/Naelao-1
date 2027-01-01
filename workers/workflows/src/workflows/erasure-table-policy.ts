@@ -102,6 +102,7 @@ export const ERASURE_TABLE_POLICY: Readonly<Record<string, ErasureTablePolicy>> 
 
 /** Tables deleted by `tenant_id = ?` during organization erasure (no space_id, or not Space-owned). */
 export const TENANT_ERASURE_TABLES = [
+  "night_learning_cases", "night_learning_settings", "night_learning_tips",
   "public_api_chats",
   "public_api_runs",
   "billing_dunning_outbox", "builder_password_reset_email_outbox", "dunning_notification_attempts",
