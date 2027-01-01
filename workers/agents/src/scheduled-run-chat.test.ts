@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { issueDelegationContract, verifyDelegationContract, type DelegationContract } from "./script-engine/delegation-contract.js";
 import { scheduledRunEnd } from "./scheduled-run-chat.js";
 import { scheduledRunActionDecision } from "./scheduled-job-consumer.js";
 import { restrictAutonomousServiceApprovalPlan, SCHEDULED_RUN_UNASKED } from "./script-engine/assistant-access.js";
@@ -26,13 +27,28 @@ describe("what a scheduled run may do unasked", () => {
   const plan = restrictAutonomousServiceApprovalPlan({ approvalMode: "gate_unless_listed", requiresApprovalFor: [] }, true, ["mail.send", "tools.search"], [], SCHEDULED_RUN_UNASKED);
   it("runs lookups and the sandbox shell, and asks for anything that reaches outside", () => {
     for (const action of ["Bash", "Read", "Glob", "Discover", "tools.search"]) expect(plan.requiresApprovalFor).toContain(action);
-    for (const action of ["mail.send", "Bash.platform_commands", "Bash.network", "mcp.call", "Delegate", "browser.click"]) expect(plan.requiresApprovalFor).not.toContain(action);
+    for (const action of ["mail.send", "Bash.platform_commands", "Bash.network", "mcp.call", "engine.plan_and_delegate_goal", "agent.send", "browser.click"]) expect(plan.requiresApprovalFor).not.toContain(action);
   });
 
-  it("passes an unapproved action on to the ordinary rules, but keeps hand-offs refused", () => {
+  it("passes an unapproved action on to the ordinary rules, but keeps hand-offs that drop the rules refused", () => {
     const grants = { approvedActions: ["notify.owner"], maxRunCredits: 0 };
     expect(scheduledRunActionDecision(grants, "notify.owner")).toEqual({ allow: true, granted: true });
     expect(scheduledRunActionDecision(grants, "mail.send")).toEqual({ allow: true, granted: false });
-    expect(scheduledRunActionDecision(grants, "Delegate").allow).toBe(false);
+    expect(scheduledRunActionDecision(grants, "Delegate")).toEqual({ allow: true, granted: false });
+    expect(scheduledRunActionDecision(grants, "agent.send").allow).toBe(false);
+  });
+});
+
+describe("a helper of a scheduled run", () => {
+  const contract: DelegationContract = { tenantId: "t", spaceId: "s", projectId: "p", actorId: "system", agentId: "worker",
+    rootRunId: "r", parentRunId: "r", parentDoId: "do", workerId: "w", depth: 2, planner: false, maxTokens: 10, maxSteps: 1,
+    model: "m", role: "DEV_OPERATOR", maxTier: 1, localOnly: false,
+    schedule: { jobId: "job-1", revision: "rev-1", projectId: "p", agentId: "naelao-agent" } };
+  it("cannot drop or swap the schedule it inherited", async () => {
+    const token = await issueDelegationContract(contract, "secret-for-this-test-only");
+    await expect(verifyDelegationContract(contract, token, "secret-for-this-test-only")).resolves.toBeUndefined();
+    const { schedule, ...without } = contract;
+    await expect(verifyDelegationContract(without, token, "secret-for-this-test-only")).rejects.toThrow();
+    await expect(verifyDelegationContract({ ...contract, schedule: { ...schedule!, jobId: "job-2" } }, token, "secret-for-this-test-only")).rejects.toThrow();
   });
 });
