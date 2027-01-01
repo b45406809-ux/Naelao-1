@@ -4,14 +4,14 @@
 
 import { t } from "@/lib/i18n/screens/people";
 import * as React from "react";
-import { activateSpaceTemplate, apiFetch, getMessages, listAssistantChannels, listAssistantFiles, listSpaceMembers, listSpaceTemplates, listThreads } from "@/lib/api";
-import { notifyBotListChanged } from "@/lib/bot-list-events";
+import { apiFetch, getMessages, listAssistantChannels, listAssistantFiles, listSpaceMembers, listSpaceTemplates, listThreads } from "@/lib/api";
 import { onboardingStepsFromAccount, summarizeOnboarding, type OnboardingStep } from "@/lib/onboarding-checklist";
 import { Icon } from "../../icons";
 import { roleAtLeast } from "@/lib/roles";
 import { Bar, Button, Note, PanelHead, Row, Rows, plainError, useLoad } from "../../kit";
 import { opening } from "../../shell/session-common";
 import { useShell } from "../../shell/ShellData";
+import { installStarter } from "./starter-install";
 import { STARTERS, starterBots, starterTitle, watchFirstSuccess, type Starter } from "./starters";
 
 type StepKey = `people.step.${"bot" | "botWhy" | "hire" | "ask" | "askWhy" | "start" | "read" | "readWhy" | "add" | "link" | "linkWhy" | "linkButton" | "invite" | "inviteWhy" | "inviteButton"}`;
@@ -68,8 +68,7 @@ export function Starters({ more = false }: { more?: boolean }) {
   const pick = async (starter: Starter) => {
     setBusy(starter.id); setError("");
     try {
-      await activateSpaceTemplate(spaceId, starter.id, session);
-      notifyBotListChanged({ spaceId, viewerId: session.endUserId });
+      await installStarter(spaceId, starter.id, session);
     } catch (cause) { setError(plainError(cause)); } finally { setBusy(null); }
   };
   const offer = (more || !installed.length) && space?.space_status === "active" && roleAtLeast(space.role, "admin");

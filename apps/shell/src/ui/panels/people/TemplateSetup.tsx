@@ -24,7 +24,9 @@ const label = (id: string) => plainName(id);
 export function TemplateSetup({ space, blueprintId, spaces, session, onBack, onReady }: { space: { id: string; name: string }; blueprintId: string; spaces: SpaceSummary[]; session: SessionCredentials; onBack: () => void; onReady: (projectIds: string[]) => void }) {
   const { busy, error, act } = useAct();
   const view = useLoad(async () => {
-    const [preview, draft] = await Promise.all([previewSpaceTemplateActivation(space.id, blueprintId, session), getSpaceTemplateSetupDraft(space.id, blueprintId, session).catch(() => null)]);
+    const preview = await previewSpaceTemplateActivation(space.id, blueprintId, session);
+    // Only a template with questions can have saved answers; asking for a built-in one is refused.
+    const draft = preview.setup_fields.length ? await getSpaceTemplateSetupDraft(space.id, blueprintId, session).catch(() => null) : null;
     return { preview, draft };
   }, [space.id, blueprintId]);
   const [values, setValues] = React.useState<SpaceTemplateSetupValues | null>(null), [parts, setParts] = React.useState<Record<string, string>>({}), [folders, setFolders] = React.useState<Record<string, Record<string, string>>>({});

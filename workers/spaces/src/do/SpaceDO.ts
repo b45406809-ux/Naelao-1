@@ -16,7 +16,7 @@ import { parseScratchpadCiphertext } from "@naelao/agent-sdk";
 import { parseArtifactLinters, lintArtifact } from "@naelao/agent-sdk";
 import { normalizeWorkspacePath } from "../../../agents/src/script-engine/workspace-paths.js";
 import { writeAgentConfig } from "../../../agents/src/script-engine/agent-config.js";
-import { DEFAULT_NAELAO_AGENT } from "../../../agents/src/script-engine/profiles.js";
+import { templateBotAgentConfig } from "../../../agents/src/script-engine/profiles.js";
 import { DurableObject } from "cloudflare:workers";
 import { SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQL, SESSION_ENDED_STATUSES, boardRoleRank, clearSessionActivityBoard, deleteSessionActivity, deleteSessionActivityEverywhere, deleteSessionActivityForOwner, listVisibleSessionActivity, parseSessionActivity, upsertSessionActivity } from "./session-activity.js";
 import { applyMigrations, execute, queryAll, queryOne, validateMigrationSequence } from "@naelao/db";
@@ -9248,7 +9248,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         agentIds.set(ids.get(project.id ?? project.name)!, agentId);
         if (!this.env.SCRIPTS_R2) continue;
         stagedKeys.push(...["agents.md", "system-prompt.md", "scripts.json", "skills.json"].map((name) => `spaces/${targetSpaceId}/agents/${agentId}/${name}`));
-        await writeAgentConfig(this.env.SCRIPTS_R2, targetSpaceId, agentId, { ...DEFAULT_NAELAO_AGENT.config, systemPrompt: project.systemPrompt });
+        await writeAgentConfig(this.env.SCRIPTS_R2, targetSpaceId, agentId, templateBotAgentConfig(project.name, project.systemPrompt));
       }
       let taskCount = 0;
       this.ctx.storage.transactionSync(() => {

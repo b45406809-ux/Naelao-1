@@ -3,6 +3,7 @@ import { validateCronExpression } from "@naelao/events";
 import { evaluateBlueprintSecurity } from "@naelao/security";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { composeUniversalPrompt, defaultManifest } from "../../agents/src/script-engine/prompt-assembly.js";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite.js";
 import { activateBlueprintStarter, previewBlueprintActivation, recordFirstSuccess } from "./blueprint-activation.js";
 import { loadCertifiedBlueprint } from "./certified-blueprint.js";
@@ -60,6 +61,13 @@ describe.each(BUSINESS_BOT_SPACE_TEMPLATES)("11.G10 journey: $id", (template) =>
     const directory = `spaces/space-1/agents/${bot.rows("agent_definitions")[0]!.args[0]}/`;
     expect(bot.objects.get(`${directory}system-prompt.md`)).toBe(project.systemPrompt);
     expect(JSON.parse(bot.objects.get(`${directory}scripts.json`)!).prebuilt.length).toBeGreaterThan(0);
+    // What the model reads: the bot's own name, role and instructions, and never the Space Assistant's identity.
+    const prompt = composeUniversalPrompt({ planner: true, manifest: { ...defaultManifest("worker"), prompts: {
+      systemPrompt: bot.objects.get(`${directory}system-prompt.md`)!, instructions: "Follow the configured agent rules.",
+      userCustomInstructions: bot.objects.get(`${directory}agents.md`)! } } });
+    expect(prompt).toContain(`Name: ${project.name}`);
+    expect(prompt).toContain(project.systemPrompt!.split(".")[0]);
+    expect(prompt).not.toContain("Space Assistant");
     const channels = resolveAssistantChannels("project_assistant", bot.stored.get(`channels:template-project:${bot.result.projectIds[0]}`) as never);
     expect(channels.enabled).toMatchObject({ chat: true, phone: false, whatsapp: false });
 

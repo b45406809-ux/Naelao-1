@@ -2870,9 +2870,12 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // handleScriptRun/loadAgentConfig expects. A caller that passes something else entirely
   // (not one of this space's registered ids) simply hits handleScriptRun's own
   // "agent not provisioned" 404, same as today.
-  const agentId = body.agent_definition_id?.startsWith(`${spaceId}:`)
-    ? body.agent_definition_id.slice(spaceId.length + 1)
-    : (body.agent_definition_id ?? "naelao-agent");
+  // A run that names no agent is answered by the bot's own (public API, direct app calls), not the Space Assistant.
+  const requestedAgentId = body.agent_definition_id
+    ?? (await resolveMentionRoster(c.env, tenantId, spaceId, verifiedProjectId)).defaultAgentId;
+  const agentId = requestedAgentId?.startsWith(`${spaceId}:`)
+    ? requestedAgentId.slice(spaceId.length + 1)
+    : (requestedAgentId || "naelao-agent");
 
   // §A1 Harness Excellence Phase HX2: implicit signals — cheap, regex-based frustration/
   // agent-forgot detection on the incoming goal text, alongside the existing moderation checks
