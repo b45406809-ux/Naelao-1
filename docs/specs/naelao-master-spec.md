@@ -178,6 +178,14 @@ to worker Bots, in the manner of Grok's voice agents. It wins over older D13 tex
 planner between speech to text and text to speech on a live call. Design only; it adds no leaf to the
 wave counts and authorizes no code, spend or deploy.
 
+#### Partner program (owner direction 2027-01-01)
+
+Part 33 records a partner program: experts, alone or with a forward-deployed engineer (FDE), build a
+template for their field, set their own price and sell it as their own AI business. The customer pays
+one price set by the partner, with a Naelao plan included. Design only; it adds no leaf to the wave
+counts, does not change the Part 12 wave order and authorizes no code, account, payment flow, outward
+message, spend, flag or deploy.
+
 #### Browser approval and delegated-worker resume (owner direction 2026-12-20)
 
 A delegated browser worker that needs a person's approval must put that approval where the person
@@ -4615,6 +4623,7 @@ Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 
 
 - **D10.M11.1 One set of plans** — every template uses these plans. A template never sets a subscription plan, price
   or markup. Per-template plan classes stay in code behind `TEMPLATE_PLANS_ENABLED` (off).
+  A partner's offer price (Part 33) is not a template setting: the customer gets one of these plans unchanged.
 - **D10.M11.2 Plan limits and included usage** — the plan decides what an account can do; credits never raise a
   limit in the table. Included usage refills by itself. The screen shows the share used and when it refills
   ("60% used, refills in 2 hours"), not credits. A model or decision call is admitted only while charged use plus
@@ -12464,3 +12473,228 @@ Scripted voices do not prove real speech, especially Shona or a phone line; say 
 2. Approve by tapping only, never by saying "yes".
 3. Calls inside the app first, then phone numbers.
 4. Charge calls at cost plus the usual 30%, not the flat 4 credits a minute.
+
+## Part 33 — Partner program: experts sell their own AI businesses
+
+**Owner direction · 2027-01-01 · design only, nothing built.** Naelao finds experts and forward-deployed
+engineers (FDEs) and partners them in fields such as law and finance, starting outside the United
+States. A partner builds a template with the SDK, sets their own price and runs it as their own AI-native
+company that helps other companies in the niche. This part adds no leaf to the wave counts, does not
+change the Part 12 wave order and authorizes no code, account, payment flow, outward message, spend,
+flag or deploy. It is built after the current work. The Whop template (business templates plan) still
+comes last.
+
+**Confirmed by the owner:**
+
+1. The partner program itself, with experts and FDEs, templates built with the SDK and the partner's
+   own pricing.
+2. The customer pays **one price set by the partner, with Naelao's plan included** (2027-01-01).
+3. Naelao keeps 10% of what partners charge (2026-12-31).
+4. Whop is the payment system (2026-12-31).
+5. Each customer's data stays in their own Space.
+6. Staging only and no live payments until the owner says otherwise.
+
+**Everything else in this part is proposed** and not yet confirmed.
+
+For partner offers this part answers questions 8 and 9 of the
+[operator templates specification](naelao-subspace-linked-projects-and-operator-templates-spec.md).
+That specification's operator, who runs client work inside their own Space, is a different model and
+is not changed here.
+
+### 33.1 Words
+
+| Word | Meaning |
+|---|---|
+| Partner | An approved expert or company that sells an offer. |
+| FDE | A forward-deployed engineer who builds or sets up with the partner. |
+| Offer | The partner's product: a template, a name, a page, a monthly price, an optional setup fee and the Naelao plan inside it. |
+| Customer | A business that buys an offer. |
+| Customer Space | The Space created for that customer and offer. The customer owns it. |
+
+A partner brings the field knowledge, local rules and customers. Naelao gives bots, approvals, billing
+and hosting. The aim is many niche companies run by partners, not one Naelao product per field.
+
+### 33.2 What exists today (code read 2027-01-01, not live-tested)
+
+| Area | Exists | Missing |
+|---|---|---|
+| Templates | Certify, list, admin review, copy into another customer's account (`workers/marketplace`); a template carries bots, setup questions, starting facts, files, paused schedules, required extensions and credentials | Workflows and connected-account needs |
+| Extensions | SDK, signed releases, install review, owner approval for updates, spend budgets | Install by another organisation. A template that requires a partner's own extension therefore does not work for their customers |
+| Template sales | One-time license checkout | Monthly partner offers, setup fees, seller payouts (D10.M11.4) |
+| Connected accounts | Part 28 design; per-Bot access and several accounts per app partly built | Choosing a Connection at install (P28.16) |
+| Seller money | `partner-portal.ts` (Lemon Squeezy), `payout-reconciliation.ts` (Stripe transfers), `settlement.ts` (25%, later 20% and 5%) | These do not match Whop or 10%. Do not build partner money on them; removing them needs an owner ruling |
+| Plans | One plan per account | A plan that belongs to one Customer Space and is paid for by someone else |
+
+Reuse the listing, certificate, review, price-floor check and idempotent payment-event code. Do not
+start a second marketplace.
+
+### 33.3 Joining (proposed)
+
+1. **Apply** in the app: who you are, country, field, what you will sell, proof of experience, and for
+   regulated work the licence, the licensing body and the licensed person's name.
+2. **Review** by Naelao (at first the owner). States: applied, approved, listed, suspended, left.
+3. **Identity and payouts:** the partner completes Whop's identity check through a Whop link.
+4. **Agree** the partner terms: data, refunds, the notice period in 33.8, regulated work and quality.
+5. An offer is listed only after its template passes certification and a Naelao review of what it can
+   read, send, change and spend.
+
+Start with two or three partners the owner can talk to, in different fields, and build each first
+template with them. Open applications after one of them has paying customers.
+
+### 33.4 Building and the partner's front (proposed)
+
+- **Two ways to build:** the partner uses the SDK and templates, or an FDE builds with them. Many experts
+  do not code, so the second way is expected to be common. An FDE is a paid service billed to the
+  partner (D10.M11.5), not part of any plan.
+- The partner builds and tests in their own Space on their own plan.
+- The partner chooses their name, logo, page, monthly price, setup fee and which plan (Growth or
+  Business, never Free) each offer includes. The page is hosted by Naelao and says "runs on Naelao". A
+  custom domain can come later.
+- A screen for this is a session with panels in `apps/shell/src/ui`, not a new page type.
+
+### 33.5 What is charged (one price confirmed; the split is proposed)
+
+- The customer sees one monthly price and one optional setup fee, in US dollars at first.
+- Naelao takes the included plan at its normal price (D10.M11) **plus 10% of the rest**, and 10% of the
+  setup fee. Whether the 10% is on the rest or on the whole price is owner choice 33.13.1.
+- The partner gets the remainder and pays Whop's processing, currency and dispute fees (the same rule as
+  D10.M11.4).
+- A price must cover the plan, the cut and the expected fees. A lower price is refused.
+
+Example: $200 a month with Growth ($29) inside. Naelao gets $29 + $17.10 = $46.10. The partner gets
+$153.90 before Whop's fees (a US domestic card is 2.7% + $0.30, about $5.70 here; foreign cards and
+currency conversion cost more).
+
+- **Plan limits** apply to each Customer Space separately. If the customer also has their own Naelao
+  plan, it is separate and neither changes the other.
+- **Extra usage** beyond the included windows is off by default. The partner may turn it on with a
+  monthly cap per customer, paid from the partner's prepaid credit packs (D10.M11.3). When the packs or
+  the cap run out, extra usage stops and included usage continues. The customer is never billed more
+  than the offer price without agreeing to a new price.
+- A partner's price rise applies only after notice and the customer's yes.
+
+### 33.6 How the money moves (proposed, must be proved first)
+
+Each partner gets a Whop connected account under Naelao's Whop platform account. The customer pays the
+partner's account, and Naelao takes its share as an application fee at the moment of payment. Whop pays
+the partner; Naelao never holds the partner's money. A signed Whop payment event creates or renews the
+Customer Space's plan.
+
+What Whop's documentation says (read 2027-01-01):
+
+| Point | Finding |
+|---|---|
+| Connected accounts and identity check | Supported: create the account by API and send an onboarding link ([enroll](https://docs.whop.com/developer/platforms/enroll-connected-accounts)) |
+| Platform share | `application_fee_amount` on a direct charge. The connected account is the merchant, pays Whop's fees and handles refunds and disputes ([collect payments](https://docs.whop.com/developer/platforms/collect-payments-for-connected-accounts)) |
+| Payout countries | 170+, including more than 40 African ones such as Nigeria, Kenya, Ghana, South Africa, Zimbabwe, Egypt, Morocco, Rwanda, Tanzania and Uganda. Methods differ by country. No crypto payouts in Egypt, Kenya or Ghana ([set up payouts](https://docs.whop.com/manage-your-business/manage-payouts/set-up-payouts)) |
+| Blocked countries | A third-party directory lists Burundi, Central African Republic, Comoros, DR Congo, Eritrea, Lesotho, Libya, Somalia, South Sudan and Sudan as blocked, and no identity check in Mozambique ([directory](https://www.tagada.io/processors/whop/supported-countries)). Not checked against Whop's own sanctions list |
+| **Regulated services** | Whop **prohibits** "professional legal advice, representation, or attorney services", medical and health services, and unlicensed financial and investment services ([prohibited](https://docs.whop.com/trust-and-safety/trust-safety-overview/what-is-not-allowed-on-whop)). Accounting and tax are not mentioned |
+
+**Not confirmed:**
+
+- That the application fee is taken on every **monthly renewal**. The documented example is a one-time
+  payment.
+- That Whop accepts Naelao as a platform, and that a connected account can be opened and verified in each
+  partner's country (payout support may not mean this).
+- Local bank payout fees and currencies per African country.
+- Whether the fee comes back automatically on a refund, and the sandbox behaviour of all of the above.
+- Whether selling software to law firms is allowed when selling legal advice is not.
+- Holds or reserves on partner funds, sales tax handling for partner sales, and Whop's developer terms.
+
+**Fallback** if renewals cannot carry the fee: the partner still sells through Whop and Naelao charges
+the partner monthly for each active customer. Collecting everything as Naelao and transferring the
+partner's share is not proposed, because Naelao would then be the seller and carry refunds, disputes and
+the legal responsibility for the partner's service.
+
+Refunds: the partner sets a refund policy no weaker than Naelao's minimum and handles the refund. Naelao
+returns its 10% on the refunded amount. The plan price is returned only if the refunded month was not
+used. A chargeback's dispute fee is the partner's.
+
+### 33.7 The customer's Space and what a partner can see (proposed)
+
+- Buying an offer creates a new Customer Space owned by the customer, with the template installed at one
+  fixed version.
+- By default the partner sees only: the customer's name, offer, plan, payment state, installed version,
+  share of usage used and error counts without content.
+- The partner sees chats, files, memory or connected accounts only after the customer invites them as a
+  member (Parts 24 and 28), with a role, an end date and one-tap removal. This is how FDE setup works too.
+  Access is in the audit log (Part 30).
+- A template never depends on a partner's own login or connected account for a customer's work. The
+  customer connects their own (P28.16). A template that calls a partner's outside service must say so at
+  install.
+
+### 33.8 When payment stops or a partner leaves (proposed)
+
+Nothing is deleted in any case. The customer can always open, export and keep their Space.
+
+| Event | What happens |
+|---|---|
+| Customer's payment fails | Retries, then after 7 days the Space moves to Free limits. Schedules over the limit pause |
+| Customer cancels | Paid features run to the end of the period, then Free limits |
+| Partner leaves | 30 days' notice and no new sales. Each customer keeps the installed version. At the end of the paid period they choose: continue on a Naelao plan at Naelao's price, or stay on Free |
+| Partner suspended or removed | New sales and updates stop at once. Customers are told why in plain words and get the same choice |
+| Whop closes the partner's account | Same as suspended. Paid periods are honoured |
+| Harmful template version | Naelao can pause that version's actions in every Customer Space and say so; data stays readable |
+
+Rules: the customer's right to use the installed version does not end with the partner. The customer's
+payment does not move to Naelao without a new yes. Steps that need the partner's professional review
+(33.10) pause; they never run unreviewed.
+
+### 33.9 Updates (proposed)
+
+- The partner publishes a new version; it passes certification and review again.
+- A version that adds a permission, action, connection, outward send or spend waits for the customer's
+  yes, reusing the existing extension update review. Other fixes apply by themselves; the customer can
+  turn that off and can go back a version.
+- The customer's own data, settings and edits are kept. A conflict is shown, never overwritten.
+
+### 33.10 Regulated fields (proposed, needs a lawyer before launch)
+
+- The partner, not Naelao, provides the professional service and is responsible for it. Each regulated
+  offer names the licensed person, licence, body and countries, and the customer sees this before buying.
+- Approval checks the licence and repeats each year. A lapsed licence pauses new sales.
+- Advice or filings that the local rules require a professional to sign go through an approval step. The
+  customer sends only that item to the professional for review; it does not open the rest of the Space.
+- Offers say what they do not do. No offer may promise a legal or financial result.
+- Law, finance and health are not listed until Whop confirms in writing that the offer is allowed (33.6).
+- Partner terms, customer terms and each country's data protection rules are **not checked**. A lawyer
+  reviews them before the first paying customer; that spend is the owner's decision.
+
+### 33.11 What is built first (proposed order)
+
+Nothing starts before the current work is done and the owner schedules it.
+
+1. **P33.01 Prove Whop** in the sandbox: connected account, identity check from an African test identity
+   if the sandbox allows it, monthly renewal with the application fee, refund and events. Ask Whop in
+   writing about regulated fields and platform approval. The result can change 33.5 and 33.6.
+2. **P33.02 Install across organisations:** a partner's signed, reviewed extension release can be
+   installed by another customer, with permissions shown, updates, revocation and no shared data.
+3. **P33.03 Templates that carry workflows and Connection needs** (P28.16), so one install produces a
+   working business.
+4. **P33.04 Partners:** apply, review, identity check, states.
+5. **P33.05 Offers and money:** partner page, price floor, checkout, setup fee, Customer Space with its
+   own plan, extra usage, refunds and one idempotent ledger.
+6. **P33.06 Lifecycle:** every row of 33.8, and updates (33.9).
+7. **P33.07 Partner and customer screens** and what the partner can see (33.7).
+8. **P33.08 First partners by hand,** then open applications.
+
+P33.02 and P33.03 come before any selling, because the program depends on them.
+
+### 33.12 Accept
+
+- Two test organisations: one publishes, the other installs and runs a workflow with its own Connection.
+- Partner and customer cannot read each other's data through any route, including after an FDE's access
+  ends.
+- A renewal event delivered twice charges and grants once; the split matches 33.5 to the cent.
+- Every 33.8 event keeps the customer's data readable and exportable.
+- An update that adds a permission does nothing until approved.
+- T0 with a fake Whop; T2 on staging with sandbox money and made-up data only.
+
+### 33.13 Owner choices (open)
+
+1. **Is the 10% on what is left after the plan price, or on the whole price?** *Proposed:* on what is
+   left, so Naelao takes no cut of its own plan. On $200 with Growth inside: $46.10 or $49.
+2. **Which field goes first, given Whop bans professional legal advice?** *Proposed:* accounting or
+   bookkeeping first, and ask Whop whether software for law firms is allowed.
+3. **When a partner leaves, what do their customers get?** *Proposed:* the paid period, then their choice
+   of a Naelao plan or Free, with all data kept. The other option is a further month at Naelao's cost.
