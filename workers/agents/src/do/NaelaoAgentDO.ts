@@ -7112,6 +7112,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (status === "done" || status === "failed") {
       if (!await this.continueParkedPlanner(id, saved, status, output, body.error))
         await this.publishLateWorkerReceipt(id, saved, status, output, body.error);
+    } else {
+      await this.publishLateWorkerReceipt(id, saved, status!, output, body.error);
     }
     return Response.json({ ok: true });
   }
@@ -7120,10 +7122,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * A worker that was suspended on an approval finishes after the planner already ended its turn with
    * "waiting on you" (D-086). Nothing is waiting on the receipt, so publish it to the original chat as
    * one deterministic message, once per worker attempt. Skipped while the planner run is still live
-   * (it will answer itself) and for workers that never had a resumed continuation.
+   * (it will answer itself) and for workers that never had a resumed continuation. A resumed worker that stops to ask
+   * again is said too: otherwise the chat goes quiet after the person's approval.
    */
   private async publishLateWorkerReceipt(
-    workerId: string, saved: Record<string, unknown>, status: "done" | "failed", output: unknown, error: string | undefined,
+    workerId: string, saved: Record<string, unknown>, status: string, output: unknown, error: string | undefined,
   ): Promise<void> {
     try {
       const row = this.ctx.storage.sql.exec<{ parent_run_id: string; resume_run_id: string | null; attempt: number }>(
@@ -7136,11 +7139,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const agentId = typeof saved["plannerAgentId"] === "string" ? saved["plannerAgentId"] : "";
       if (!sessionId || !spaceId || !tenantId || !agentId) return;
       const text = typeof output === "string" ? output : output === undefined || output === null ? "" : JSON.stringify(output);
-      const message = status === "done"
+      const waiting = status !== "done" && status !== "failed";
+      const message = waiting ? "The step you approved ran, but the task is not finished: it is waiting for you again. Look in Needs you."
+        : status === "done"
         ? `The step you approved has finished.${text.trim() ? `\n\n${text.trim().slice(0, 4000)}` : ""}`
         : `The step you approved ran, but the worker did not finish: ${String(error ?? "unknown error").slice(0, 500)}`;
       await this.writeAgentAnswerToSession(sessionId, spaceId, tenantId, message, agentId,
-        { worker_id: workerId, late_worker_receipt: true }, `${row.parent_run_id}:worker:${workerId}:a${row.attempt}`);
+        { worker_id: workerId, late_worker_receipt: true },
+        // Each stop to ask has its own key, so it does not use up the one the finished result is posted under.
+        `${row.parent_run_id}:worker:${workerId}:a${row.attempt}${waiting ? `:waiting:${row.resume_run_id}` : ""}`);
     } catch { /* the worker's own result is already stored; the chat message is a courtesy */ }
   }
 
