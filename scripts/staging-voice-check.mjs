@@ -2,7 +2,7 @@
 // The caller's voice is made on this machine (ffmpeg's flite), so no key is needed here and no test route exists.
 // Needs VOICE_REALTIME="on" on naelao-agents-staging. Run: NODE_USE_ENV_PROXY=1 node scripts/staging-voice-check.mjs
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
 
 const HUB = "https://naelao-router-staging.crzzphillip.workers.dev";
 const PRODUCT = "5e6dd7ed-966d-40a6-8021-1cb90bd9c21e";
@@ -20,16 +20,12 @@ async function call(method, path, body) {
 }
 const speech = (text) => execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `flite=text='${text.replace(/'/g, "")}':voice=slt`, "-ar", String(RATE), "-ac", "1", "-f", "s16le", "-"], { maxBuffer: 8 << 20 });
 
-session = await call("POST", `/v1/spaces/${PRODUCT}/end-users/signup`, { email: `qa-voice-${randomBytes(5).toString("hex")}@example.com`, password: randomBytes(18).toString("base64url") });
-await call("POST", `/v1/spaces/${PRODUCT}/spaces`, { name: "Voice call check" });
-let space;
-for (let i = 0; i < 40 && !space; i += 1) {
-  await wait(3000);
-  const made = (await call("GET", `/v1/spaces/${PRODUCT}/my-spaces`)).data?.[0];
-  if (made && (made.status === undefined ? i > 14 : made.status === "active")) space = made.id;
-}
-if (!space) throw new Error("no active space after two minutes");
-await call("PATCH", `/v1/spaces/${space}/assistant-voice`, { preferences: { enabled: true, maxCallMinutes: 5 }, revision: 0 });
+// A kept made-up account (its plan allows voice calls; the Free plan allows none). Its file is not in the repository.
+const account = JSON.parse(await readFile(process.env.VOICE_ACCOUNT ?? "/mnt/project-files/qa/staging-voice-test-account.json", "utf8"));
+session = await call("POST", `/v1/spaces/${PRODUCT}/end-users/login`, { email: account.email, password: account.password });
+const space = account.space_id;
+const voice = await call("GET", `/v1/spaces/${space}/assistant-voice`);
+await call("PATCH", `/v1/spaces/${space}/assistant-voice`, { preferences: { enabled: true, maxCallMinutes: 5 }, revision: voice.revision ?? 0 });
 const chat = await call("POST", `/v1/spaces/${space}/sessions`, {});
 
 /** One call. Says each line in turn, waiting for the bot to finish, then hangs up. */
