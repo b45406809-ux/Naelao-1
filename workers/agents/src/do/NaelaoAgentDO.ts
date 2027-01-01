@@ -534,6 +534,11 @@ const RUN_WALL_CLOCK_MS = 10 * 60 * 1000;
 type LiveRunStepRow = Omit<TraceStep, "ts"> & { ts: number; partial?: boolean };
 
 /** P30.08: what is saved or logged about a run goes through this. What the run itself holds does not. */
+/** Every built-in operation, by the name a run records it under. */
+function knownOperations(): ReadonlySet<string> {
+  return new Set(Object.values(PREBUILT_SCRIPTS).flatMap((script) => Object.keys(script.operations).flatMap((name) => name.includes(".") ? [name] : [name, `mcp.${name}`])));
+}
+
 function forRecord<T>(env: object, value: T): T {
   return scrubSecrets(value, secretValuesOf(env));
 }
@@ -10109,7 +10114,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         && !isSubAgent && !sharedRun && !verifiedGroupExecution && !verifiedGroupMemberInvocation && !body.context?.["trigger"]
         ? { tenantId, spaceId, botId: projectId ?? "", userId } : undefined;
       let privateChat: Promise<boolean> | undefined;
-      const learnerPrivate = () => privateChat ??= isPrivateChatOf(this.env, { tenantId: tenantId!, spaceId, sessionId: sessionId!, userId: userId! });
+      const learnerPrivate = () => privateChat ??= isPrivateChatOf(this.env, { tenantId: tenantId!, spaceId, sessionId: sessionId!, userId: userId!, needsThread: true });
       if (learner) {
         const tips = await tipsForContext(this.env.PLATFORM_DB!, learner, learnerPrivate).catch(() => "");
         if (tips) memoryContext = memoryContext ? `${memoryContext}\n\n${tips}` : tips;
@@ -10571,7 +10576,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         this.ctx.waitUntil(recordRun(this.env.PLATFORM_DB!, learner, {
           chatId: sessionId!, privateChat: learnerPrivate, now: Date.now(), clean: (value) => forRecord(this.env, value),
           run: { request: userGoal, previousRequest: conversation?.recent.filter((message) => message.role === "user" && message.content !== userGoal).at(-1)?.content,
-            ok: result.result.ok, trace: result.trace ?? [] },
+            ok: result.result.ok, trace: result.trace ?? [], known: knownOperations() },
         }).catch(() => { console.warn(JSON.stringify({ event: "night_learning_record_failed", runId })); }));
       }
       // Layer 4 (Fabric) auto-consolidation (spec: "runs LLM-driven session extraction
@@ -14724,6 +14729,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
     if (await isSpaceNetworkEgressDenied(db, spaceId)) return Response.json({ skipped: "air_gapped" });
     const projectId = botId || undefined;
+    if (await hasLeftSpace(db, tenantId, spaceId, userId)) return Response.json({ skipped: "left_space" });
     const runId = `night:${date}:${crypto.randomUUID()}`;
     const engineEnv = await this.buildScriptEngineEnv(spaceId, "naelao-agent", tenantId, userId, projectId, undefined, false, undefined, undefined, callerRole);
     const decisions = engineEnv?.fastDecision;

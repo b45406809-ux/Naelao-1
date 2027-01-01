@@ -3,7 +3,7 @@ import type { NightCase, NightResult } from "./learn.js";
 
 export interface Person { tenantId: string; spaceId: string; botId: string; userId: string }
 export interface Settings extends Person { callerRole: string; timezone: string; enabled: boolean; lastNight: string | null; lastNote: string | null }
-export interface Tip { id: string; tip: string; status: "on" | "off" | "not_kept"; note: string; private: boolean; signature: string; created_at: number }
+export interface Tip { id: string; tip: string; status: "on" | "off" | "not_kept"; note: string; signature: string; created_at: number }
 
 export const CASE_DAYS = 14;
 const MAX_CASES = 30;
@@ -53,10 +53,10 @@ export async function claimNight(db: D1Database, person: Person, date: string): 
   return (result.meta?.changes ?? 0) > 0;
 }
 
-export async function addCases(db: D1Database, person: Person, chatId: string, isPrivate: boolean, cases: Array<Pick<NightCase, "kind" | "request" | "detail">>, now: number): Promise<void> {
+export async function addCases(db: D1Database, person: Person, chatId: string, cases: Array<Pick<NightCase, "kind" | "request" | "detail">>, now: number): Promise<void> {
   for (const item of cases) {
-    await db.prepare("INSERT INTO night_learning_cases (id, tenant_id, space_id, bot_id, user_id, chat_id, private, kind, request, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(crypto.randomUUID(), ...keys(person), chatId, isPrivate ? 1 : 0, item.kind, item.request, item.detail, now).run();
+    await db.prepare("INSERT INTO night_learning_cases (id, tenant_id, space_id, bot_id, user_id, chat_id, kind, request, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(crypto.randomUUID(), ...keys(person), chatId, item.kind, item.request, item.detail, now).run();
     // A failure that keeps happening with a tip on means the tip did not work.
     if (item.kind === "failed") {
       await db.prepare(`UPDATE night_learning_tips SET strikes = strikes + 1 WHERE tenant_id = ? AND space_id = ? AND bot_id = ? AND user_id = ? AND status = 'on' AND signature = ?`).bind(...keys(person), `failed:${item.detail}`).run();
@@ -69,9 +69,9 @@ export async function addCases(db: D1Database, person: Person, chatId: string, i
 
 export async function readCases(db: D1Database, person: Person, now: number): Promise<Array<NightCase & { chatId: string }>> {
   await db.prepare(`DELETE FROM night_learning_cases WHERE tenant_id = ? AND space_id = ? AND bot_id = ? AND user_id = ? AND created_at < ?`).bind(...keys(person), now - CASE_DAYS * 86_400_000).run();
-  const rows = await db.prepare(`SELECT id, chat_id, private, kind, request, detail FROM night_learning_cases WHERE tenant_id = ? AND space_id = ? AND bot_id = ? AND user_id = ? ORDER BY created_at DESC`)
-    .bind(...keys(person)).all<{ id: string; chat_id: string; private: number; kind: NightCase["kind"]; request: string; detail: string }>();
-  return (rows.results ?? []).map((row) => ({ id: row.id, chatId: row.chat_id, private: row.private === 1, kind: row.kind, request: row.request, detail: row.detail }));
+  const rows = await db.prepare(`SELECT id, chat_id, kind, request, detail FROM night_learning_cases WHERE tenant_id = ? AND space_id = ? AND bot_id = ? AND user_id = ? ORDER BY created_at DESC`)
+    .bind(...keys(person)).all<{ id: string; chat_id: string; kind: NightCase["kind"]; request: string; detail: string }>();
+  return (rows.results ?? []).map((row) => ({ id: row.id, chatId: row.chat_id, kind: row.kind, request: row.request, detail: row.detail }));
 }
 
 export async function dropCases(db: D1Database, person: Person, ids: string[]): Promise<void> {
@@ -79,21 +79,20 @@ export async function dropCases(db: D1Database, person: Person, ids: string[]): 
 }
 
 export async function listTips(db: D1Database, person: Person): Promise<Tip[]> {
-  const rows = await db.prepare(`SELECT id, tip, status, note, private, signature, created_at FROM night_learning_tips WHERE tenant_id = ? AND space_id = ? AND bot_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 50`)
-    .bind(...keys(person)).all<Omit<Tip, "private"> & { private: number }>();
-  return (rows.results ?? []).map((row) => ({ ...row, private: row.private === 1 }));
+  const rows = await db.prepare(`SELECT id, tip, status, note, signature, created_at FROM night_learning_tips WHERE tenant_id = ? AND space_id = ? AND bot_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 50`)
+    .bind(...keys(person)).all<Tip>();
+  return rows.results ?? [];
 }
 
-/** The tips one run may see. What was learned in a private chat stays in private chats. */
-export async function tipsForRun(db: D1Database, person: Person, privateChat: boolean): Promise<string[]> {
-  return (await listTips(db, person)).filter((tip) => tip.status === "on" && (privateChat || !tip.private)).slice(0, MAX_TIPS_ON).map((tip) => tip.tip);
+export async function tipsForRun(db: D1Database, person: Person): Promise<string[]> {
+  return (await listTips(db, person)).filter((tip) => tip.status === "on").slice(0, MAX_TIPS_ON).map((tip) => tip.tip);
 }
 
 export async function saveNight(db: D1Database, person: Person, result: NightResult, now: number): Promise<void> {
   await dropCases(db, person, result.used);
   if (result.tip) {
-    await db.prepare("INSERT INTO night_learning_tips (id, tenant_id, space_id, bot_id, user_id, tip, signature, private, status, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(crypto.randomUUID(), ...keys(person), result.tip.text, result.tip.signature, result.tip.private ? 1 : 0, result.tip.kept ? "on" : "not_kept", result.tip.note, now).run();
+    await db.prepare("INSERT INTO night_learning_tips (id, tenant_id, space_id, bot_id, user_id, tip, signature, status, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(crypto.randomUUID(), ...keys(person), result.tip.text, result.tip.signature, result.tip.kept ? "on" : "not_kept", result.tip.note, now).run();
   }
   await db.prepare(`UPDATE night_learning_settings SET last_note = ? WHERE tenant_id = ? AND space_id = ? AND bot_id = ? AND user_id = ?`).bind(result.note, ...keys(person)).run();
 }

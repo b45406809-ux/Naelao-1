@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0389_night_learning",
+  "requiredSchemaVersion": "0390_night_learning",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1557,8 +1557,8 @@
       "sha256": "82bb7c07541952fdad14552d72d9cdac919d136183ab400272aa97e5fabc0f86"
     },
     {
-      "filename": "0389_night_learning.sql",
-      "sha256": "ac779ac397acdb0b00c516c5817a548e8057d467f5cabc19d32f6eb391fbf4bb"
+      "filename": "0390_night_learning.sql",
+      "sha256": "925ce8884caa96d01051b85534e1998de6c0d7be19f4ed9d9b657e232b72e3b3"
     }
   ]
 }
