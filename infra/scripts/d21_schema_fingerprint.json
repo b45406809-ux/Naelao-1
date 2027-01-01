@@ -1,4 +1,4 @@
 {
-  "lastMigration": "0389_partner_releases.sql",
-  "schemaFingerprint": "cd5b69f4d4117e3cb3183b9d108bde3b5556026fb4e439412afc825c7e828fde"
+  "lastMigration": "0390_reservation_hold_micros.sql",
+  "schemaFingerprint": "4e1a5f2c12efcc3de8e518056ccf3f40413927e71c44986d61f3a21790d160c4"
 }
