@@ -45,7 +45,7 @@ import { createVaultProxy } from "../vault-proxy.js";
 import { checkSsrf, inspectMutation } from "@naelao/security";
 import { createShellEgress } from "../shell-egress.js";
 import { auditedShellEgress } from "../action-audit.js";
-import { isDeclaredNativeCommand, isContainerShellWord } from "../execution-ladder.js";
+import { CLOUD_COMPUTER_OFF, isDeclaredNativeCommand, isContainerShellWord } from "../execution-ladder.js";
 import { assertWorkspaceFileAllowed, normalizeWorkspacePath } from "../workspace-paths.js";
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import type { MarkdownFetchResult } from "../virtual-cli.js";
@@ -644,7 +644,7 @@ async function runBash(
     const sidecar = resolved[0];
     if (sidecar && resolved.every(item => item?.installationId === sidecar.installationId
       && item.contract.image === sidecar.contract.image)) {
-      if (ctx.env.maxTier !== undefined && ctx.env.maxTier < 6) throw new Error("container_execution_ceiling_exceeded");
+      if (ctx.env.maxTier !== undefined && ctx.env.maxTier < 6) throw new Error(`${CLOUD_COMPUTER_OFF} (container_execution_ceiling_exceeded)`);
       const commandLines: string[] = [];
       for (let index = 0; index < stages.length; index++) {
         const stage = stages[index]!;
@@ -673,9 +673,7 @@ async function runBash(
   }
   for (const stage of stages) if (ctx.authorizeShell && !await ctx.authorizeShell({ kind: "command", name: stage.argv[0]! })) throw new Error(`shell_permission_denied:${stage.argv[0]}`);
   if (ctx.env.maxTier !== undefined && ctx.env.maxTier < 6) {
-    throw new Error(
-      `command requires the Tier 6 container, above this project's execution ceiling (${ctx.env.maxTier})`
-    );
+    throw new Error(`${CLOUD_COMPUTER_OFF} (container_execution_ceiling_exceeded)`);
   }
   return runTier(ctx, "code-exec.execute_bash", BASH_HARNESS, 6, args);
 }
