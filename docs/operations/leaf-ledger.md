@@ -48,7 +48,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D08.8.6 | D08 | 3315 | Roster/native tool name test (D08.M6.a); fix brief wording to name real callable syntax |  | partial | roster T0 5/5; T3 n=10 live not run (spend ledger) |
 | D08.8.7 | D08 | 3317 | Add `workers/sandboxes/src/routes.test.ts` covering all 34 routes' auth/tenant/idempotency |  | closed | verified: sandboxes routes 105/105; modal-host 85/85 |
 | D08.8.8 | D08 | 3318 | Modal host spec-validation tests (`host.test.ts` exists? add cases) |  | closed | verified: sandboxes routes 105/105; modal-host 85/85 |
-| D08.8.9 | D08 | 3319 | Persistent cwd/env across Bash calls in tier 1 (run-scoped) |  | partial | cwd/export T0 passes; staging item 9 unverified after 2026-12-11 failure |
+| D08.8.9 | D08 | 3319 | Persistent cwd/env across Bash calls in tier 1 (run-scoped) |  | closed | cwd/export T0 passes. Staging 2027-01-01: a coder worker ran `cd sub && export QA_X=hi7`, then a separate Bash call printed `/workspace/sub` and `hi7` |
 | D08.8.10 | D08 | 3320 | Retire `virtual-posix.ts` after production flag flip and a week without escalations regressions. | production flag flip and a week without escalation | blocked | production JUST_BASH_ENABLED flip by owner after clean NPR6 proof and a clean week |
 | D08b.8.1 | D08b | 3531 | Add `workers/browser/src/index.test.ts` (auth, tenant, op allowlist, body limit) |  | closed | verified: browser 44/44, fixture site 7/7, web-search T0 5/5, trace-checks 8/8 |
 | D08b.8.2 | D08b | 3532 | Add `cloudflare-web-search.test.ts` and provider-selection tests |  | closed | verified: browser 44/44, fixture site 7/7, web-search T0 5/5, trace-checks 8/8 |
