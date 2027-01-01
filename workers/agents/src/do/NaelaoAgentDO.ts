@@ -2607,7 +2607,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ...(projectId ? { projectSpend: (body: Record<string, unknown>) => this.projectSpend(tenantId, spaceId, projectId,
           { ...body, ...(scheduledServiceIdentity ? { service_identity_id: scheduledServiceIdentity.id, service_authorization_revision: scheduledServiceIdentity.authorizationRevision } : {}) }) } : {}),
       });
-      env.generateImage = async (prompt) => generateImage(mediaPorts(), prompt);
+      env.generateImage = async (prompt, references) => generateImage(mediaPorts(), prompt, references);
       env.askModel = async (prompt, picture) => askModel(mediaPorts(), prompt, picture);
       env.speak = async (text) => speak(mediaPorts(), text);
     }
