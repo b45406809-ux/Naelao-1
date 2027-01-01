@@ -1190,7 +1190,11 @@ export async function runScriptLoop(
     const standingAllowed = appGrantApproval || overreach ? false : await checkStanding();
     // A signed-in person's own lookup in a connected app. Unattended, shared and guest runs still ask.
     const mayReadUnasked = approvalMode === "gate_unless_listed" && gatedActions.has(APP_READ_ACTION)
+<<<<<<< HEAD
       && !appGrantApproval && !overreach && !alwaysGatedActions.has(name) && Boolean(env.callerRole || env.scheduleRules) && !env.sharedChat
+=======
+      && !appGrantApproval && !overreach && !alwaysGatedActions.has(name) && Boolean(env.callerRole || env.scheduledRun) && !env.sharedChat
+>>>>>>> origin/Mcbt5s-Backup-2
       && env.groupGuestOwnerApprovalRequired !== true;
     const appRead = mayReadUnasked && name === "mcp.call" && await isReadOnlyAppCall(env, params);
     // The same for a script that loops over lookups, when the person has not asked to approve shell commands.
