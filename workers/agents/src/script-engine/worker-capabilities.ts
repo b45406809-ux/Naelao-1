@@ -66,6 +66,7 @@ export const DEFAULT_WORKER_CAPABILITY_BUNDLES = [
     description: "Manage projects, project agents, journals, and task DAGs.",
     tools: [
       "workspace-admin",
+      "partner",
       "project-coordination",
       "project-journal",
       "space-blackboard",

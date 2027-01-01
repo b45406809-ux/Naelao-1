@@ -568,6 +568,9 @@ export function coerceDecision(parsed: unknown): ReasonDecision | null {
   if (!parsed || typeof parsed !== "object") return null;
   const o = parsed as Record<string, unknown>;
 
+  // Spec Part 32: a Deep Solve node's reply object is its answer, even when written as bare text.
+  if (o["deep_solve"] === "answer" || o["deep_solve"] === "split") return { action: "answer", text: JSON.stringify(o) };
+
   // Terminal answers are plain assistant output in the current tool contract, but accept the
   // legacy JSON envelope as a compatibility path for providers that still follow older prompts.
   if (o["action"] === "answer" && typeof o["text"] === "string" && o["text"].trim()) {
@@ -601,6 +604,10 @@ export function coerceDecision(parsed: unknown): ReasonDecision | null {
 
   return null;
 }
+
+const DECISION_KEYS = ["action", "name", "tool", "function", "type", "arguments", "parameters", "params"];
+const isPlainData = (value: unknown): boolean =>
+  Boolean(value) && typeof value === "object" && !DECISION_KEYS.some((key) => key in (value as object));
 
 /**
  * The prose a model wrote around a JSON blob we couldn't use.
@@ -1862,6 +1869,9 @@ export class GatewayReasoner implements Reasoner {
         const retried = await this.decideWithoutStreaming(input);
         if (retried) return retried;
       }
+      // JSON with none of the keys a decision is written with is data: the model's answer, as it wrote it.
+      // Found on staging 2027-01-01: a worker asked to "just return the number" replied with a bare object.
+      if (isPlainData(extractJson(text))) return { action: "answer", text: text.trim() };
       return { action: "give_up", reason: "the model returned JSON that isn't one of the five actions" };
     } catch (err) {
       if (toolCall) {

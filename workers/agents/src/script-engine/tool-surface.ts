@@ -1499,7 +1499,7 @@ export class ScriptToolSurface {
         Read: "path (required); line_start/line_end optional; query optional: a jq/yq expression for .json/.yaml/.yml/.toml files",
         Glob: "pattern (required, e.g. src/**/*.ts or *.md); path optional base directory",
         Grep: "pattern (required regex); path optional (default whole workspace); glob optional file filter; ignore_case optional",
-        Delegate: "task (required); worker (coder|researcher|data|browser|comms|writer) OR tools (op names) + skills + name for a one-off worker",
+        Delegate: "task (required); worker (coder|researcher|data|browser|apps|comms|writer) when one fits. Only when none fits: tools (op names) + name, with optional instructions and skills, for a one-off worker",
         Discover: "kind (workers|tools|skills, required); query optional; id optional (a worker id or tool name for details)",
         Naelao: "command (required): one coordination command such as `project agents list` or `goal plan --json '{...}'`",
       },
@@ -1616,7 +1616,7 @@ export class ScriptToolSurface {
       // file pointer whose contents pointed at further spilled files, and never saw the worker's
       // answer (staging, 2026-12-20). delegationView keeps the result small enough to deliver.
       const result = tools.length
-        ? await this.run("workers.build", { name: args["name"] ?? "custom", tools, skills: args["skills"] ?? [], task }, { codeResult: true })
+        ? await this.run("workers.build", { name: args["name"] ?? "custom", tools, skills: args["skills"] ?? [], task, instructions: args["instructions"] }, { codeResult: true })
         : await this.run("workers.delegate", { worker: args["worker"] ?? "coder", task }, { codeResult: true });
       // Lead with what the worker said: the raw dispatch receipt is mostly the plan, ids and timing,
       // and the step budget truncates observations (~2k chars), which cut the results off (staging).

@@ -42,6 +42,16 @@
       "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
     },
     {
+      "id": "dashboard:/dashboard/partners",
+      "app": "dashboard",
+      "route": "/dashboard/partners",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
       "id": "dashboard:/dashboard/plan-classes",
       "app": "dashboard",
       "route": "/dashboard/plan-classes",

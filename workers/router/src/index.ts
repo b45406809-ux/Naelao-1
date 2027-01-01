@@ -1132,6 +1132,12 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // (the Project history requires read access to that Project), so only the product session is resolved here.
   /^\/spaces\/([^/]+)\/shared-extensions\/[^/]+\/(?:install|install-review)$/,
   /^\/spaces\/([^/]+)\/shared-extension-imports(?:\/review)?$/,
+  // Part 33 P33.02: a partner submits a release; a customer admin reads the catalog and imports. Spaces requires a Space admin.
+  /^\/spaces\/([^/]+)\/partner-releases$/,
+  /^\/spaces\/([^/]+)\/partner-(?:clients|links)(?:\/[^/]+)?$/,
+  /^\/spaces\/([^/]+)\/partner-clients\/[^/]+\/limit$/,
+  /^\/spaces\/([^/]+)\/partner-account(?:\/leave)?$/,
+  /^\/spaces\/([^/]+)\/partner-catalog(?:\/[^/]+\/import)?$/,
   // Publishing a Space as a template; Spaces requires Space owner or admin on each.
   /^\/spaces\/([^/]+)\/export-template(?:\/[^/]+)?$/,
   /^\/spaces\/([^/]+)\/export-template-artifact\/[^/]+$/,
@@ -2029,6 +2035,13 @@ api.all("/spaces/:spaceId/connector-aliases/*", async (c) =>
 api.all("/spaces/:spaceId/connector-aliases", async (c) =>
   proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
 );
+// Spec P32.11: a chat's Deep Solve view and Stop all live on the agents worker.
+api.all("/spaces/:spaceId/sessions/:sessionId/deep-solve", async (c) =>
+  proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
+);
+api.all("/spaces/:spaceId/sessions/:sessionId/deep-solve/stop", async (c) =>
+  proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
+);
 // Chat uploads (files attached in this conversation, read directly by the agent — see the
 // agents-worker route's own header for how this differs from knowledge-base ingestion). Same
 // explicit-before-catch-all registration as every other agents-worker sub-path above.
@@ -2343,6 +2356,9 @@ for (const path of ["/builder/operator/incidents", "/builder/operator/incidents/
   async () => proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(new URL("/v1/builder/operator/whoami", c.req.url), { headers: c.req.raw.headers }), c.env.PLATFORM_SECRET),
   (update) => c.executionCtx.waitUntil(notifyIncidentSubscribers(c.env, update))));
 // Platform plan classes (usage billing v3): dashboard JWT read/edit; the Spaces worker decides who may edit.
+// Part 33: partner and release review. Spaces admits only a platform operator's owner or admin.
+for (const path of ["/platform/partners", "/platform/partners/*", "/platform/partner-releases", "/platform/partner-releases/*"])
+  api.all(path, async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/platform/plan-classes", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/platform/plan-classes/*", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/builder/*", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));

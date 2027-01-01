@@ -171,4 +171,15 @@ describe("HITLApprovalDO request boundaries", () => {
     expect(decided.json.approvals.map((a: any) => `${a.run_id}/${a.status}`)).toEqual(["dispatch:parked/timeout"]);
     expect((await call(instance, "/supersede-worker-requests", "POST", { session_id: "chat" })).response.status).toBe(400);
   });
+
+  it("keeps a scheduled run's own request when the run ends or the chat is used again", async () => {
+    const instance = createApprovalDO();
+    const since = new Date(Date.now() - 1000).toISOString();
+    await call(instance, "/requests", "POST", request("chat", { run_id: "scheduled-job:j1:-5" }));
+    expect((await call(instance, "/close-worker-requests", "POST", { session_id: "chat", since })).json.closed).toBe(0);
+    const before = new Date(Date.now() + 1000).toISOString();
+    expect((await call(instance, "/supersede-worker-requests", "POST", { session_id: "chat", before })).json.closed).toBe(0);
+    const pending = await call(instance, "/requests?session_id=inbox");
+    expect(pending.json.approvals.map((a: any) => a.run_id)).toEqual(["scheduled-job:j1:-5"]);
+  });
 });

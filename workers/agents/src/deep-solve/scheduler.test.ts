@@ -163,8 +163,19 @@ describe("Deep Solve scheduler", () => {
 
   it("caps what one line of attack can be given", async () => {
     const sql = setup(100);
-    const h = host(sql, turn => turn.refused.length ? { kind: "done", report: turn.refused[0]!.reason } : turn.level === 0 ? ask(60, "all in") : { kind: "done", report: "x" });
-    await expect(runTree(sql, T, h)).resolves.toMatchObject({ status: "answered", answer: "allotment" });
+    const h = host(sql, turn => turn.reports.length ? { kind: "done", report: "ok" } : turn.level === 0 ? ask(60, "all in") : { kind: "done", report: "x" });
+    await expect(runTree(sql, T, h)).resolves.toMatchObject({ status: "answered" });
+    expect(readTree(sql, T)!.nodes[1]!.allotMicros).toBe(425_000);
+  });
+
+  // Found on staging 2027-01-01: two workers of 5 credits each on a 10 credit budget were both refused.
+  it("gives workers that ask for too much an equal share", async () => {
+    const sql = setup(10);
+    const h = host(sql, turn => turn.reports.length ? { kind: "done", report: "sum" } : turn.level === 0 ? ask(5, "first", "second") : { kind: "done", report: "x" });
+    await expect(runTree(sql, T, h)).resolves.toEqual({ status: "answered", answer: "sum", stoppedEarly: null });
+    const [, first, second] = readTree(sql, T)!.nodes;
+    expect([first!.state, second!.state]).toEqual(["done", "done"]);
+    expect(first!.allotMicros + second!.allotMicros).toBeLessThanOrEqual(85_000);
   });
 
   it("ends at the plan's time limit", async () => {

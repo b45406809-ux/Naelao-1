@@ -179,7 +179,9 @@ export const DEFAULT_TRUSTED_ACTIONS: readonly string[] = ["Bash", "Edit", "Writ
 /** Lookups that never need a click. Kept apart from READ_SAFE_PREBUILT_OPS, which also sets what a viewer
  * may run and what an unattended wake may do; this list widens neither. */
 export const UNASKED_READS: readonly string[] = [APP_READ_ACTION, ...APP_LISTINGS,
-  "mail.verification.status", "phone.verification.status", "attachment.list", "attachment.inspect", "attachment.read",
+  "mail.verification.status", "phone.verification.status",
+  // Health facts and credits that clients agreed to share.
+  "partner.clients", "attachment.list", "attachment.inspect", "attachment.read",
   "shared_read_file", "shared_list_directory", "knowledge.deletion_status", "artifacts.list", "artifacts.get", "approvals.list", "agent.list_models",
   "project_journal.read", "project_journal.read_decisions", "project_journal.read_decision", "project_journal.read_workspace_excerpt", "project_journal.read_guide",
   "subspace.blackboard.read", "coordination.list_facts", "conversation.read", "conversation.search",
@@ -192,7 +194,7 @@ export const UNASKED_READS: readonly string[] = [APP_READ_ACTION, ...APP_LISTING
  * The shell's own guards still apply (platform commands, sending data out and private text each ask), and so does
  * anything the owner asked to approve. Sending, paying, changing outside data and deleting are not here. */
 export const SCHEDULED_RUN_UNASKED: readonly string[] = [...UNASKED_READS, "Read", "Glob", "Grep", "Discover",
-  "Bash", "Edit", "Write", "environment.status", "tunnel.status"];
+  "Bash", "Edit", "Write", "Delegate", "agent.spawn", "environment.status", "tunnel.status"];
 
 /**
  * Intersect the space-wide assistant policy with the verified acting caller's role

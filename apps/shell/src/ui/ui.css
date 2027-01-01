@@ -233,6 +233,28 @@ select.n-input { appearance: none; padding-inline-end: 34px; background-image: l
 .n-row-text { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: start; }
 .n-row-title { border: 0; padding: 0; background: none; text-align: start; font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
 .n-row-sub { font-size: 12px; line-height: 1.4; color: var(--grey); overflow-wrap: anywhere; }
+.n-tree { overflow-x: auto; padding: 4px 0 10px; }
+.n-tree ul { display: flex; justify-content: center; list-style: none; margin: 0; padding: 0; }
+.n-tree > ul { width: max-content; margin: 0 auto; }
+.n-tree li { position: relative; display: flex; flex-direction: column; align-items: center; padding: 0 5px; }
+.n-tree ul ul { position: relative; padding-top: 14px; }
+.n-tree ul ul::before { content: ""; position: absolute; top: 0; inset-inline-start: 50%; height: 14px; border-inline-start: 2px solid var(--rule); }
+.n-tree ul ul > li { padding-top: 14px; }
+.n-tree ul ul > li::before, .n-tree ul ul > li::after { content: ""; position: absolute; top: 0; width: 50%; height: 14px; border-top: 2px solid var(--rule); }
+.n-tree ul ul > li::before { inset-inline-start: 0; }
+.n-tree ul ul > li::after { inset-inline-start: 50%; border-inline-start: 2px solid var(--rule); }
+.n-tree ul ul > li:first-child::before, .n-tree ul ul > li:last-child::after { border-top: 0; }
+.n-node { width: 140px; display: flex; flex-direction: column; gap: 4px; padding: 9px 10px; border: 1.5px solid var(--edge); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; text-align: start; }
+button.n-node { cursor: pointer; }
+.n-node.running { border-color: var(--ring-run); animation: n-node 1.6s ease-in-out infinite; }
+.n-node.failed { border-color: var(--ring-fail); }
+.n-node-top { display: flex; align-items: flex-start; gap: 6px; }
+.n-node strong { font-size: 12.5px; line-height: 1.3; }
+.n-node small { font-size: 11.5px; line-height: 1.35; color: var(--grey); }
+.n-node strong, .n-node small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .n-tree li { padding-inline: 3px; } .n-node { width: 112px; padding: 8px; } }
+@keyframes n-node { 50% { box-shadow: 0 0 0 4px var(--soft-3); } }
+@media (prefers-reduced-motion: reduce) { .n-node.running { animation: none; } }
 .n-row-end { flex: none; display: flex; align-items: center; gap: 2px; margin-inline-end: -4px; }
 .n-soft { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 8px 12px; border-radius: 12px; background: var(--soft); }
 .n-box { padding: 14px 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); }

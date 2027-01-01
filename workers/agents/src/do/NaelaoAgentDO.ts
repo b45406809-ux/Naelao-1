@@ -4683,7 +4683,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return hooks.spawnSubAgent!({ tasks: [{ ...continuation, sub_agent_id: id, resume: true }] });
       };
       hooks.consultAgent = async (params) => {
-        const result = await this.consultAgentImpl(params, tenantId, apiKey, agentDO, runtimeEnv?.openRouterPayerEvidence);
+        const result = await this.consultAgentImpl(params, tenantId, apiKey, agentDO, runtimeEnv?.openRouterPayerEvidence, userId);
         if (consultLog && result.thread_id) {
           consultLog.push({
             thread_id: result.thread_id,
@@ -4694,7 +4694,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         }
         return result;
       };
-      hooks.sendToThread = (params) => this.sendToThreadImpl(params, tenantId, apiKey, agentDO, runtimeEnv?.openRouterPayerEvidence);
+      hooks.sendToThread = (params) => this.sendToThreadImpl(params, tenantId, apiKey, agentDO, runtimeEnv?.openRouterPayerEvidence, userId);
     }
 
     if (hooks.persistGoalTasks && hooks.spawnSubAgent && this.env.SPACES_WORKER) {
@@ -5958,6 +5958,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             assertWorkerAttemptActive();
           }
           const workerAgentId = typeof t["agent_id"] === "string" ? t["agent_id"] : agentId;
+          if (workerAgentId !== agentId && !await this.mayUseAgent(spaceId, tenantId, projectId, workerAgentId, userId))
+            throw new Error("agent_id_not_allowed: this bot or person may not use that agent; omit agent_id to use a standard worker");
           const assignedWorkerRole = String(savedConfiguration?.role ?? t["role"] ?? "worker");
           const rosterWorker = findRosterWorker(assignedWorkerRole);
           const requestedWorkerTools = Array.isArray(savedConfiguration?.workerTools)
@@ -6032,6 +6034,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             // no callerRole so the owner's standing assistant policy applies; synthesizing
             // "viewer" here turns yolo into an unavailable HITL approval for background workers.
             ...(runtimeEnv.callerRole ? { callerRole: runtimeEnv.callerRole } : {}),
+            ...(runtimeEnv.scheduleRules ? { schedule: runtimeEnv.scheduleRules } : {}),
             maxTier: runtimeEnv.maxTier ?? 6, localOnly: runtimeEnv.airGappedOnly === true,
             ...(workerCapabilities ? { workerCapabilities } : {}),
             // D07.P10: a worker of a project-bound parent may also search that project's knowledge base.
@@ -6105,6 +6108,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               ...(contract.localModelMachine ? { localMachineId: contract.localModelMachine } : {}),
               context: {
                 delegation_token: delegationToken,
+                ...(contract.schedule ? { schedule_rules: contract.schedule } : {}),
                 worker_attempt: attempt,
                 delegation_depth: contract.depth, delegation_planner: contract.planner, root_run_id: contract.rootRunId, delegation_max_tier: contract.maxTier,
                 ...(contract.filePaths !== undefined ? { file_paths: contract.filePaths } : {}),
@@ -7128,6 +7132,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (status === "done" || status === "failed") {
       if (!await this.continueParkedPlanner(id, saved, status, output, body.error))
         await this.publishLateWorkerReceipt(id, saved, status, output, body.error);
+    } else {
+      await this.publishLateWorkerReceipt(id, saved, status!, output, body.error);
     }
     return Response.json({ ok: true });
   }
@@ -7136,10 +7142,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * A worker that was suspended on an approval finishes after the planner already ended its turn with
    * "waiting on you" (D-086). Nothing is waiting on the receipt, so publish it to the original chat as
    * one deterministic message, once per worker attempt. Skipped while the planner run is still live
-   * (it will answer itself) and for workers that never had a resumed continuation.
+   * (it will answer itself) and for workers that never had a resumed continuation. A resumed worker that stops to ask
+   * again is said too: otherwise the chat goes quiet after the person's approval.
    */
   private async publishLateWorkerReceipt(
-    workerId: string, saved: Record<string, unknown>, status: "done" | "failed", output: unknown, error: string | undefined,
+    workerId: string, saved: Record<string, unknown>, status: string, output: unknown, error: string | undefined,
   ): Promise<void> {
     try {
       const row = this.ctx.storage.sql.exec<{ parent_run_id: string; resume_run_id: string | null; attempt: number }>(
@@ -7152,11 +7159,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const agentId = typeof saved["plannerAgentId"] === "string" ? saved["plannerAgentId"] : "";
       if (!sessionId || !spaceId || !tenantId || !agentId) return;
       const text = typeof output === "string" ? output : output === undefined || output === null ? "" : JSON.stringify(output);
-      const message = status === "done"
+      const waiting = status !== "done" && status !== "failed";
+      const message = waiting ? "The step you approved ran, but the task is not finished: it is waiting for you again. Look in Needs you."
+        : status === "done"
         ? `The step you approved has finished.${text.trim() ? `\n\n${text.trim().slice(0, 4000)}` : ""}`
         : `The step you approved ran, but the worker did not finish: ${String(error ?? "unknown error").slice(0, 500)}`;
       await this.writeAgentAnswerToSession(sessionId, spaceId, tenantId, message, agentId,
-        { worker_id: workerId, late_worker_receipt: true }, `${row.parent_run_id}:worker:${workerId}:a${row.attempt}`);
+        { worker_id: workerId, late_worker_receipt: true },
+        // Each stop to ask has its own key, so it does not use up the one the finished result is posted under.
+        `${row.parent_run_id}:worker:${workerId}:a${row.attempt}${waiting ? `:waiting:${row.resume_run_id}` : ""}`);
     } catch { /* the worker's own result is already stored; the chat message is a courtesy */ }
   }
 
@@ -7397,10 +7408,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     apiKey: string,
     agentDO: DurableObjectNamespace<NaelaoAgentDO>,
     parentPayerEvidence?: OpenRouterModelCandidate,
+    actingUserId?: string,
   ): Promise<{ ok: boolean; thread_id?: string; session_id?: string; reply?: string; error?: string }> {
     const { agentId: targetAgentId, message, spaceId, projectId, parentThreadId } = params;
     if (!targetAgentId || !message) return { ok: false, error: "agent_id and message are required" };
     if (!this.env.SPACES_WORKER) return { ok: false, error: "spaces worker binding not configured" };
+    if (!await this.mayUseAgent(spaceId, tenantId, projectId, targetAgentId, actingUserId)) return { ok: false, error: "agent_not_allowed: this bot or person may not use that agent" };
     const headers = await this.internalHeaders(tenantId, { "content-type": "application/json" });
 
     let threadId = params.threadId;
@@ -7453,7 +7466,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const stub = agentDO.get(agentDO.idFromName(doName));
       const resp = await traced(stub).fetch(await upgradeInternalRequest(new Request("http://agent-do/script/run", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...(actingUserId ? { "x-naelao-acting-user": actingUserId } : {}) },
         body: JSON.stringify({
           goal: message, spaceId, agentId: targetAgentId, tenantId, sessionId, apiKey,
           ...(projectId ? { projectId } : {}),
@@ -7500,6 +7513,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     apiKey: string,
     agentDO: DurableObjectNamespace<NaelaoAgentDO>,
     parentPayerEvidence?: OpenRouterModelCandidate,
+    actingUserId?: string,
   ): Promise<{ ok: boolean; session_id?: string; reply?: string; dispatched: boolean; error?: string }> {
     const { threadId, message, spaceId } = params;
     if (!threadId || !message) return { ok: false, dispatched: false, error: "thread_id and message are required" };
@@ -7515,6 +7529,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ), this.env.PLATFORM_SECRET));
       if (!threadResp.ok) return { ok: false, dispatched: false, error: `thread ${threadId} not found` };
       const thread = await readBoundedResponseJson<{ session_id?: string | null; project_id?: string | null }>(threadResp, 2 * 1024 * 1024);
+      if (params.agentId && !await this.mayUseAgent(spaceId, tenantId, thread.project_id ?? undefined, params.agentId, actingUserId))
+        return { ok: false, dispatched: false, error: "agent_not_allowed: this bot or person may not use that agent" };
 
       let sessionId = thread.session_id ?? undefined;
       if (!sessionId) {
@@ -7561,7 +7577,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const stub = agentDO.get(agentDO.idFromName(doName));
       const resp = await traced(stub).fetch(await upgradeInternalRequest(new Request("http://agent-do/script/run", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...(actingUserId ? { "x-naelao-acting-user": actingUserId } : {}) },
         body: JSON.stringify({
           // Framed so the receiving agent knows this is the BUSINESS ASSISTANT acting for the
           // owner — not an ordinary customer/user message. Without this it has no way to tell the
@@ -8910,7 +8926,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }
     }
     const scheduledRunCreditCeiling = scheduledJobGrants?.maxRunCredits ? scheduledJobGrants.maxRunCredits : undefined;
-    const effectiveSessionCreditCeiling = scheduledRunCreditCeiling !== undefined
+    let effectiveSessionCreditCeiling = scheduledRunCreditCeiling !== undefined
       ? typeof body.sessionCreditCeiling === "number" && Number.isSafeInteger(body.sessionCreditCeiling) && body.sessionCreditCeiling > 0
         ? Math.min(body.sessionCreditCeiling, scheduledRunCreditCeiling) : scheduledRunCreditCeiling
       : body.sessionCreditCeiling;
@@ -8970,6 +8986,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         model: requestedModel, role: body.functionalRole ?? "DEV_OPERATOR", ...(callerRole ? { callerRole } : {}),
         ...(context["stranger_origin"] === true ? { strangerOrigin: true } : {}),
         ...(context["voice_brief"] === true ? { voiceBrief: true } : {}),
+        ...(context["schedule_rules"] && typeof context["schedule_rules"] === "object"
+          ? { schedule: context["schedule_rules"] as NonNullable<DelegationContract["schedule"]> } : {}),
         maxTier: context["delegation_max_tier"] as number, localOnly: body.airGappedOnly === true,
         ...(context["worker_model_requirements"] !== undefined ? {modelRequirements:context["worker_model_requirements"] as NonNullable<DelegationContract["modelRequirements"]>}:{}),
         ...(context["worker_capabilities"] && typeof context["worker_capabilities"] === "object"
@@ -8982,6 +9000,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       };
       try { await verifyDelegationContract(delegation as DelegationContract, context["delegation_token"] as string, this.env.PLATFORM_SECRET); }
       catch { return this.finishScriptFailure(runId, "delegation contract denied", 403, "delegation_contract_denied"); }
+      if (delegation.schedule) {
+        const { jobId, revision, agentId: owner, projectId: ownerProject } = delegation.schedule;
+        const current = this.env.PLATFORM_DB ? await scheduledGoalGrantConfig(this.env.PLATFORM_DB, { tenantId, spaceId,
+          projectId: ownerProject, agentId: owner, serviceIdentityId: `scheduled_job:${jobId}`, authorizationRevision: revision }).catch(() => null) : null;
+        if (!current) return this.finishScriptFailure(runId, "The schedule this helper works for was changed or revoked", 409, "scheduled_job_authorization_changed");
+        scheduledJobGrants = current;
+        scheduledJobLimits = scheduledJobLimitChecker({ db: this.env.PLATFORM_DB!, tenantId, spaceId, jobId });
+        if (current.maxRunCredits) effectiveSessionCreditCeiling = Math.min(effectiveSessionCreditCeiling ?? current.maxRunCredits, current.maxRunCredits);
+      }
       if (/^[a-f0-9]{64}:/.test(delegation.workerId)) {
         if (!this.env.NAELAO_AGENT_DO) return this.finishScriptFailure(runId, "goal worker authority is unavailable", 503, "goal_worker_authority_unavailable");
         try {
@@ -9240,9 +9267,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // a person's own connected accounts are for their private chat, where the answer is theirs alone.
     engineEnv.sharedChat = Boolean(sharedRun || verifiedGroupExecution || verifiedGroupMemberInvocation)
       || await this.isSharedChatSession(spaceId, sessionId, tenantId, userId);
+    // A schedule's rules cover the run it fires and every helper that run starts.
+    const scheduleRules = delegation?.schedule ?? (body.context?.["trigger"] === "scheduled_job"
+      && typeof body.context["service_identity_id"] === "string" && typeof body.context["authorization_revision"] === "string"
+      ? { jobId: body.context["service_identity_id"].slice("scheduled_job:".length), revision: body.context["authorization_revision"],
+        projectId: projectId ?? "", agentId } : undefined);
+    if (scheduleRules) engineEnv.scheduleRules = scheduleRules;
     // A person's own app accounts answer only to them: their private chat, or their own schedule.
-    engineEnv.privateConnectionUser = body.context?.["trigger"] === "scheduled_job"
-      ? await scheduleCreator(this.env, { tenantId, spaceId, serviceIdentityId: body.context["service_identity_id"] })
+    engineEnv.privateConnectionUser = scheduleRules
+      ? await scheduleCreator(this.env, { tenantId, spaceId, serviceIdentityId: `scheduled_job:${scheduleRules.jobId}` })
       : userId && callerRole && !engineEnv.sharedChat
         && await isPrivateChatOf(this.env, { tenantId, spaceId, sessionId, userId }) ? userId : "";
     // Per-bot app permissions (Connected apps → Who can touch what): this bot's grants, business
@@ -9318,6 +9351,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           engineEnv.appToolSource = body.appToolSource;
         }
       } catch { /* invalid app tools were refused at the edge; a bad stored copy just drops them */ }
+    }
+
+    // A run as any agent but the bot's own needs the person's right to it. Helpers were checked when their plan
+    // dispatched them, and shared and group turns by their own grant.
+    if (agentId !== "naelao-agent" && !delegation && !sharedRun && !verifiedGroupExecution && !verifiedGroupMemberInvocation
+        && (!projectId || (await this.fetchProjectRecord(spaceId, projectId, tenantId))?.default_agent_id !== agentId)
+        && !await this.mayUseAgent(spaceId, tenantId, projectId, agentId, userId ?? request.headers.get("x-naelao-acting-user") ?? undefined)) {
+      return this.finishScriptFailure(runId, "this bot or person may not use that agent", 403, "agent_not_allowed");
     }
 
     // Load the agent's 4-file config; without it the agent is not provisioned.
@@ -9418,9 +9459,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // reach only the Project's own memory and files.
     const sharedGranted = !sharedRun ? [] : ["memory.remember", "code.execute_python", "project.shell", "project.apps", "project.app_tools", "project.app_call", ...(engineEnv.sharedProjectWorkflows ? ["workflow.run"] : []), ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit", "project.add_task", "project.finish_task"])];
     const approvalPlanForRun = (plan: ReturnType<typeof resolveAssistantApprovalPlan>) =>
-      withGranted(restrictStrangerApprovalPlan(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun, scheduledReadSafeActions,
-        scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : [], scheduledServiceRun ? SCHEDULED_RUN_UNASKED : []), askFirst), sharedGranted);
-    if (scheduledServiceRun) engineEnv.scheduledRun = true;
+      withGranted(restrictStrangerApprovalPlan(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun || Boolean(scheduleRules), scheduledReadSafeActions,
+        scheduleRules ? scheduledJobGrants?.approvedActions ?? [] : [], scheduleRules ? SCHEDULED_RUN_UNASKED : []), askFirst), sharedGranted);
     // A task from a live call is a model's words too: it asks before acting, whatever the Space is set to.
     const askFirst = stranger || voiceBrief;
     const planFor = (policy: Parameters<typeof resolveAssistantApprovalPlan>[0]) =>
@@ -10084,11 +10124,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       let deepStarted: LoopResult | undefined;
       if (typeof deepBudget === "number") {
         const treeId = `deep-${crypto.randomUUID()}`;
-        const refused = openDeepSolve(this.ctx.storage.sql, { treeId, plan: String(body.context?.["deep_solve_plan"] ?? "free"), goal: body.goal, budgetCredits: deepBudget });
+        const refused = openDeepSolve(this.ctx.storage.sql, { treeId, plan: String(body.context?.["deep_solve_plan"] ?? "free"), goal: userGoal, budgetCredits: deepBudget });
         if (!refused) {
           await this.ctx.storage.put("deep-solve:latest", treeId);
           this.deepSolveRuns.add(treeId);
-          this.ctx.waitUntil(this.runBackgroundGoal({ goalId: treeId, objective: body.goal, tasks: [], spaceId, agentId, tenantId: tenantId!, userId: userId!, callerRole: callerRole!, sessionId,
+          this.ctx.waitUntil(this.runBackgroundGoal({ goalId: treeId, objective: userGoal, tasks: [], spaceId, agentId, tenantId: tenantId!, userId: userId!, callerRole: callerRole!, sessionId,
             ...(projectId ? { projectId } : {}), ...(body.model ? { model: body.model } : {}), env: engineEnv, deepSolve: true }));
         }
         const text = refused ? "Deep Solve could not start: it needs a Growth or Business plan, a task, and a budget of at least 5 credits."
@@ -12746,6 +12786,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           parent_run_id: resumeDelegation.parentRunId, parent_do_id: resumeDelegation.parentDoId,
           ...(resumeDelegation.strangerOrigin ? { stranger_origin: true } : {}),
           ...(resumeDelegation.voiceBrief ? { voice_brief: true } : {}),
+          ...(resumeDelegation.schedule ? { schedule_rules: resumeDelegation.schedule } : {}),
           sub_agent_id: resumeDelegation.workerId, max_steps: resumeDelegation.maxSteps, max_tokens: resumeDelegation.maxTokens,
           worker_token_budget: resumeDelegation.maxTokens,
           ...(resumeDelegation.runtimeCapability ? { runtime_capability: resumeDelegation.runtimeCapability } : {}),
@@ -13424,6 +13465,21 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (!project) return false;
     return isProjectSpecialistFromRoster({ projectId, agentId, defaultAgentId: project.default_agent_id ?? null,
       allowedAgentIds: Array.isArray(project.allowed_agent_ids) ? project.allowed_agent_ids : [] });
+  }
+
+  /** Whether this run may start or message another agent (SpaceDO decides). Anything but a clear yes is a no. */
+  private async mayUseAgent(spaceId: string, tenantId: string, projectId: string | undefined, agentId: string, userId: string | undefined): Promise<boolean> {
+    if (agentId === "naelao-agent") return true;
+    if (!this.env.SPACES_WORKER) return false;
+    const query = new URLSearchParams({ agent_id: agentId, user_id: userId ?? "", ...(projectId ? { project_id: projectId } : {}) });
+    try {
+      const response = await traced(this.env.SPACES_WORKER).fetch(new Request(
+        `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/agent-use?${query}`,
+        { headers: { "x-naelao-platform-secret": this.env.PLATFORM_SECRET, "x-naelao-tenant-id": tenantId } }));
+      return response.ok && (await response.json<{ allowed?: boolean }>()).allowed === true;
+    } catch {
+      return false;
+    }
   }
 
   private async resolveProjectLead(projectId: string, tenantId: string): Promise<string | null> {

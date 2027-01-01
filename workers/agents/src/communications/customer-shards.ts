@@ -4,6 +4,7 @@
 // their part, lists are asked of every part and joined, and an action on one chat goes to the part that has it.
 import { getAdapter } from "../launchpad/channels.js";
 import { traced } from "@naelao/tracing";
+import { resignForwardedRequest } from "@naelao/http";
 
 export const MAX_CUSTOMER_SHARDS = 16;
 
@@ -40,8 +41,14 @@ async function customerSender(channel: string, request: Request): Promise<string
   }
 }
 
-async function every(parts: ShardStub[], request: Request): Promise<Response | Row[]> {
-  const responses = await Promise.all(parts.map((part) => traced(part).fetch(request.clone() as Request)));
+/** D14-07: a signed internal token is good for one use, so each part gets its own signature. */
+async function copyFor(request: Request, secret: string | undefined): Promise<Request> {
+  const copy = request.clone() as Request;
+  return secret ? resignForwardedRequest(copy, secret) : copy;
+}
+
+async function every(parts: ShardStub[], request: Request, secret: string | undefined): Promise<Response | Row[]> {
+  const responses = await Promise.all(parts.map(async (part) => traced(part).fetch(await copyFor(request, secret))));
   const failed = responses.find((response) => !response.ok);
   return failed ?? Promise.all(responses.map((response) => response.json() as Promise<Row>));
 }
@@ -65,7 +72,7 @@ function combine(bodies: Row[]): Row {
   return out;
 }
 
-export async function customerChatFetch(request: Request, bot: ShardStub, shards: ShardStub[]): Promise<Response> {
+export async function customerChatFetch(request: Request, bot: ShardStub, shards: ShardStub[], secret?: string): Promise<Response> {
   const url = new URL(request.url), path = url.pathname, method = request.method;
   const all = [bot, ...shards];
   const shardOf = (sender: string) => shards[customerShard(sender, shards.length)]!;
@@ -76,19 +83,19 @@ export async function customerChatFetch(request: Request, bot: ShardStub, shards
     return traced(sender ? shardOf(sender) : bot).fetch(request);
   }
   if (method === "GET" && path === "/channels/website/messages") {
-    const bodies = await every([shardOf(url.searchParams.get("visitor") ?? ""), bot], request);
+    const bodies = await every([shardOf(url.searchParams.get("visitor") ?? ""), bot], request, secret);
     if (bodies instanceof Response) return bodies;
     return Response.json({ held: bodies.some((body) => body["held"] === true), messages: rows(bodies, "messages").sort(by("created_at")) });
   }
   if (method === "GET" && (path === "/channels/sessions" || path === "/channels/unanswered")) {
-    const bodies = await every(all, request);
+    const bodies = await every(all, request, secret);
     if (bodies instanceof Response) return bodies;
     const sessions = path === "/channels/sessions";
     const list = sessions ? rows(bodies, "sessions").sort(by("last_seen")).reverse().slice(0, 200) : rows(bodies, "pending").sort(by("created_at")).slice(0, 100);
     return Response.json({ [sessions ? "sessions" : "pending"]: list, count: list.length });
   }
   if (method === "GET" && path === "/channels/extensions/inbox") {
-    const bodies = await every(all, request);
+    const bodies = await every(all, request, secret);
     if (bodies instanceof Response) return bodies;
     const limit = Math.max(1, Math.min(Number(url.searchParams.get("limit") ?? 50) || 50, 100));
     const newest = rows(bodies, "events").sort((a, b) => Number(b["created_at"]) - Number(a["created_at"]) || (String(a["event_id"]) < String(b["event_id"]) ? 1 : -1));
@@ -98,14 +105,14 @@ export async function customerChatFetch(request: Request, bot: ShardStub, shards
   if (method === "GET" && path === "/channels/extensions/inbox/sla") return traced(bot).fetch(request); // PUT reaches every part.
   if (FIND.test(path)) {
     for (const part of shards) {
-      const response = await traced(part).fetch(request.clone() as Request);
+      const response = await traced(part).fetch(await copyFor(request, secret));
       if (response.status !== 404) return response;
       await response.body?.cancel();
     }
-    return traced(bot).fetch(request);
+    return traced(bot).fetch(await copyFor(request, secret));
   }
   if (EVERY.test(path)) {
-    const bodies = await every(all, request);
+    const bodies = await every(all, request, secret);
     if (bodies instanceof Response) return bodies;
     return Response.json(path === "/channels/extensions/inbox/sla" ? bodies[0] : combine(bodies));
   }

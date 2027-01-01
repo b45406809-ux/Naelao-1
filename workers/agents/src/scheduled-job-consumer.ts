@@ -107,9 +107,10 @@ export function scheduledJobActionDecision(
   );
 }
 
-/** Handing work to another agent stays refused unless the schedule approved it: a helper's own run is not
- *  held to this schedule's rules yet. */
-const HANDOFF_ACTIONS = new Set(["Delegate", "engine.plan_and_delegate_goal", "agent.spawn", "agent.send"]);
+/** Refused unless the schedule approved it: these carry work to runs that do not inherit the schedule's rules
+ *  (a planned goal continues on its own later, and a message wakes a long-lived agent). Delegate and
+ *  agent.spawn start helpers that do inherit them. */
+const HANDOFF_ACTIONS = new Set(["engine.plan_and_delegate_goal", "agent.send"]);
 
 /** An action the schedule did not approve in advance is not refused here: it follows the ordinary rules, so a
  *  sensitive one waits for a person. `granted` says the schedule approved it itself. */

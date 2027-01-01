@@ -8,6 +8,7 @@ const BUILT_IN = [
   ["tpl_support_v1", "Customer support", "Answers from your help notes and flags what needs you.", "support"],
   ["tpl_research_v1", "Research", "Turns a question into a short, sourced brief.", "research"],
   ["tpl_content_v1", "Content", "Plans and drafts posts in your voice.", "marketing"],
+  ["tpl_partner_v1", "Partner desk", "Look after your clients: one Project each, an alert when their work breaks, and limits.", "agency"],
 ] as const;
 
 export function builtInListings(q: string, category: string | undefined) {
