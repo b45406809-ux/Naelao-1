@@ -1,0 +1,10 @@
+# The public forms address: its own Pages project, never the app's or the dashboard's, because strangers use it.
+# It sets no cookie and holds no token. Staging only, deployed by infra/scripts/deploy-forms-staging.mjs.
+# A real domain can replace the pages.dev address by changing PUBLIC_FORMS_URL in workers/spaces/wrangler.toml.
+name = "naelao-forms-staging"
+pages_build_output_dir = "public"
+compatibility_date = "2024-12-01"
+
+[[services]]
+binding = "SPACES"
+service = "naelao-spaces-staging"
