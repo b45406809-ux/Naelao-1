@@ -129,6 +129,8 @@ export function registerPartnerReleaseRoutes<T extends PartnerReleaseEnv>(app: H
     const source = await host.inspect(c.env, space.tenantId, spaceId, extensionId, version);
     if (!source.ok) return c.json({ error_code: `partner_release_${source.error}` }, source.error === "release_not_found" ? 404 : 409);
     const pkg = source.package;
+    // "pub_self" marks what a bot wrote inside one Space. Sharing it takes a publisher of its own (P33.02).
+    if (pkg.publisherId === "pub_self") return c.json({ error_code: "partner_release_not_allowed", problems: ["made_in_one_space"] }, 422);
     if (!c.env.SCRIPTS_R2) return c.json({ error_code: "partner_release_storage_unavailable" }, 503);
     if (pkg.artifactPaths.some(path => !PAGE_PATH.test(path)))
       return c.json({ error_code: "partner_release_not_allowed", problems: partnerReleaseProblems(pkg.manifest,

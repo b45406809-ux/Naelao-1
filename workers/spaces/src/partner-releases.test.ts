@@ -205,6 +205,15 @@ describe("partner releases across customers (P33.02)", () => {
     expect(other.body.error_code).toBe("partner_extension_id_taken");
   });
 
+  it("never shares what a bot wrote inside one Space", async () => {
+    const t = await setup();
+    const own = t.releases.get("partner") as { publisher: { id: string } };
+    t.releases.set("partner", { ...own, publisher: { ...own.publisher, id: "pub_self" } });
+    t.db.prepare("UPDATE extension_publisher_keys SET publisher_id=?").run("pub_self");
+    const answer = await t.submit();
+    expect(answer).toMatchObject({ status: 422, body: { problems: ["made_in_one_space"] } });
+  });
+
   it("respects a client who revoked this publisher", async () => {
     const t = await setup();
     const id = await t.listed();
