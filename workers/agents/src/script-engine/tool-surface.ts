@@ -1220,6 +1220,23 @@ export class ScriptToolSurface {
     return auditedRun(this.env, name, params, () => this.dispatch(name, params, invocation));
   }
 
+  /** A workflow runs outside this surface, so a narrowed worker may only write or start one that uses what it was
+   *  given. One whose uses cannot be read here is refused. */
+  private async beyondWorker(name: string, params: Record<string, unknown>): Promise<string | undefined> {
+    const starts = name === "workflow.run" || name === "workflow.schedule";
+    if (name === "workflow.retry") return "retrying a run is not open to a one-off worker; start the workflow again";
+    if (name !== "workflow.create" && !starts) return undefined;
+    let uses: unknown = params["capabilities"] ?? [];
+    if (starts) {
+      if (params["extension_id"] || params["installation_id"]) return "an installed extension's workflow is not open to a one-off worker; delegate it to a predefined worker";
+      const stored = await this.library.readMetadata(String(params["name"] ?? "")).catch(() => null);
+      if (!stored) return "what that workflow uses cannot be read, so it cannot be started here";
+      uses = stored.code_capabilities ?? [];
+    }
+    const extra = (Array.isArray(uses) ? uses : [uses]).filter((item) => typeof item !== "string" || !this.narrowedTo!.has(item));
+    return extra.length ? `the workflow uses ${extra.map(String).join(", ")}` : undefined;
+  }
+
   private async dispatch(
     name: string,
     params: Record<string, unknown>,
@@ -1230,11 +1247,8 @@ export class ScriptToolSurface {
     name = name.replace(/^web-search[.:](?=(?:search|fetch_page|extract_content|download_file)$)/, "");
 
     if (this.withheld.has(name)) return { ok: false, error: `not_given_to_this_worker: '${name}' is not one of the tools this worker was given; say what you need in your answer`, tier: 1, duration_ms: 0, tokens_used: 0 };
-    // A workflow runs outside this surface, so a narrowed worker may only write one that uses what it has.
-    if (name === "workflow.create" && this.narrowedTo) {
-      const extra = (Array.isArray(params["capabilities"]) ? params["capabilities"] : []).filter((item) => typeof item !== "string" || !this.narrowedTo!.has(item));
-      if (extra.length) return { ok: false, error: `not_given_to_this_worker: the workflow asks for ${extra.map(String).join(", ")}`, tier: 1, duration_ms: 0, tokens_used: 0 };
-    }
+    const beyond = this.narrowedTo ? await this.beyondWorker(name, params) : undefined;
+    if (beyond) return { ok: false, error: `not_given_to_this_worker: ${beyond}`, tier: 1, duration_ms: 0, tokens_used: 0 };
 
     // Spec P29.02, for web operations called from inside a script, which the loop's gate does not see one by one.
     const addresses = this.env.webAddresses;
