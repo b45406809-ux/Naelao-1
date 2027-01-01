@@ -4590,7 +4590,7 @@ D10.M10 Commerce connectors (Whop, Gumroad)
 
 **D10.M11 Shared plans, usage, credits and template sales** (owner, 2026-12-31; replaces the plan classes and builder
 markup of 2026-11-30, and the earlier 2026-12-31 rule that monthly credits are the plan's limit). The owner agreed the
-shape; numbers marked *draft* are a first proposal and may change. **Not built.** Staging still runs the monthly credit
+shape; numbers marked *draft* are a first proposal and may change. **Partly built** (see *Built on 2027-01-01* after M11.10). Staging still runs the monthly credit
 limit (`CREDIT_LIMITS_ENABLED`) until this is built.
 
 | Plan | US$ a month | Usage per 5 hours (*draft*) | Usage per week (*draft*) | Runs working at once (*draft*) | Active schedules (*draft*) | People in a Space (*draft*) | Connected accounts per app (P28.11) | Run records / audit log (P30.10) |
@@ -4685,6 +4685,19 @@ Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 
   `infra/release/cloudflare-prices.json` (commit `23c3d68`, branch `claude/project-thread-dk9mt9`) cover Cloudflare
   account usage at list prices. Still untracked when written: web search, direct OpenRouter test calls, Email Sending,
   Images, Calls, Workflows steps, Workers Logs, Cloudflare cost per Bot, and matching against bills.
+  *Built on 2027-01-01*, on staging settings only (`NEW_PRICING_ENABLED`). Nothing existing is deleted or locked;
+  accounts allowed over their limits are exempt.
+  - M11.2, M11.6 and extra usage: container, browser and web search use count as plan usage; 5-hour and weekly
+    windows; 20% kept for schedules; extra usage off by default with a monthly limit.
+  - M11.9 refused at the limit: active schedules, people in a Space, phone numbers, storage, Naelao Mail a day and
+    inboxes, public API calls a day. Cloud browsers wait. Containers, webhooks and Spaces were already limited.
+  - M11.6 screen: share used and refill time on the Plan screen and above the chat box from 80%.
+  - *Not built:* runs, chats and workflows at once, worker bots per run at the table's numbers, voice calls,
+    published sites, connected computers, the account-wide queues. A product's signed-up people cannot use or buy
+    extra credits yet: extra usage works for the organisation's own sign-ins only.
+  - *Rulings:* the window anchor is kept from first use; scheduled runs' container holds count as chat share; limit
+    checks allow the request if billing cannot be reached; the storage limit refuses uploads only; use with no named
+    person counts against the Space's creator.
 - **D10.M11.4 Template sales** — bought separately from the subscription: free, a one-time license ($49 to $499,
   built) or a monthly add-on (not built). Naelao keeps 10%; the seller's payment fees come out of the seller's
   share. Seller payouts are not built.
