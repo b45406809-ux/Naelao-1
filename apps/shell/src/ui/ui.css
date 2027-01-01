@@ -222,7 +222,7 @@ select.n-input { appearance: none; padding-inline-end: 34px; background-image: l
 .n-stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .n-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .n-push { margin-inline-start: auto; }
-.n-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 36px; }
+.n-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 36px; flex-shrink: 0; }
 .n-head > .n-seg, .n-head > .n-actions { margin-inline-start: auto; margin-inline-end: -8px; }
 .n-actions { display: flex; align-items: center; gap: 6px; }
 .n-lead { color: var(--grey); font-size: 14px; line-height: 1.5; }

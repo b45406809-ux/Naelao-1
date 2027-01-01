@@ -2,6 +2,11 @@
 // is one person's. Otherwise only runs recorded as theirs (run state, trace, paused or interrupted rows name the
 // requesting user; `theirs` adds run ids known from elsewhere). Rows from before that was recorded stay.
 interface Sql { exec(query: string, ...params: unknown[]): { toArray(): unknown[] } }
+export interface Kv {
+  get?(key: string): Promise<unknown>;
+  list?(options: { prefix: string }): Promise<Map<string, unknown>>;
+  delete(key: string): Promise<unknown>;
+}
 type Row = Record<string, unknown>;
 
 /** `run`: the column holding the run id. `keep`: exported columns (none: erased only). */
@@ -51,6 +56,48 @@ export function transcripts(sql: Sql, present: ReadonlySet<string>, action: "exp
         .map((row) => Object.fromEntries(keep.filter((column) => row[column] != null).map((column) => [column, row[column]])));
       if (rows.length) out[table] = rows;
     }
+  }
+  return out;
+}
+
+/** A goal's key/value entries, each `<prefix><goal hash>`. */
+const GOAL_KEYS = ["goal-dag:", "goal-activity:metadata:", "task-blackboard:messages:", "task-blackboard:scope:", "goal-task-communication:"] as const;
+const ACTOR_INDEX = "goal-activity:actor-index:";
+
+/** Durable goal journals and what is filed under them. A journal names its person since 11.G2; `whole` takes all. */
+export async function goalJournals(sql: Sql, present: ReadonlySet<string>, kv: Kv | undefined, action: "export" | "erase", userId: string,
+  whole: boolean, limit: number): Promise<Record<string, unknown[]>> {
+  const named = present.has("goal_dag_journals")
+    && (sql.exec("PRAGMA table_info(goal_dag_journals)").toArray() as Row[]).some((column) => column.name === "user_id");
+  const rows = !present.has("goal_dag_journals") || (!whole && !named) ? [] : sql.exec(
+    `SELECT * FROM goal_dag_journals${whole ? "" : " WHERE user_id = ?"}`, ...(whole ? [] : [userId])).toArray() as Row[];
+  const journalKeys = rows.map((row) => row.journal_key as string);
+  const ids = JSON.stringify(journalKeys);
+  const filed = new Map<string, unknown>();
+  if (whole) for (const prefix of [...GOAL_KEYS, "goal-activity:index:", ACTOR_INDEX])
+    for (const [key, value] of await kv?.list?.({ prefix }) ?? []) filed.set(key, value);
+  else for (const journalKey of journalKeys) for (const prefix of GOAL_KEYS) {
+    const key = prefix + journalKey.slice("goal-dag:".length);
+    const value = await kv?.get?.(key);
+    if (value !== undefined) filed.set(key, value);
+  }
+  const out: Record<string, unknown[]> = {};
+  if (action === "export") {
+    const add = (name: string, found: unknown[]) => { if (found.length) out[name] = found.slice(0, limit); };
+    add("goal_journals", rows.map((row) => ({ journal_key: row.journal_key, journal_json: row.journal_json, updated_at: row.updated_at })));
+    if (present.has("goal_budget_resumes") && journalKeys.length) add("goal_budget_resumes", sql.exec(
+      `SELECT journal_key, objective, tasks_json, status, created_at FROM goal_budget_resumes WHERE journal_key IN (SELECT value FROM json_each(?)) LIMIT ${limit}`, ids).toArray());
+    // The indexes and peer routing hold only ids.
+    add("goal_records", [...filed].filter(([key]) => /^(goal-dag:|goal-activity:metadata:|task-blackboard:)/.test(key)).map(([key, value]) => ({ key, value })));
+    return out;
+  }
+  // The person's own list of their goals is named after them.
+  if (!whole) for (const key of (await kv?.list?.({ prefix: ACTOR_INDEX }) ?? new Map()).keys())
+    if (key.endsWith(`:${encodeURIComponent(userId)}`)) filed.set(key, null);
+  for (const key of filed.keys()) await kv!.delete(key);
+  // The journals go last: a retry after a failure above still finds them.
+  for (const table of ["goal_budget_resumes", "goal_credit_reservations", "goal_dag_journals"]) {
+    if (present.has(table) && journalKeys.length) sql.exec(`DELETE FROM ${table} WHERE journal_key IN (SELECT value FROM json_each(?))`, ids);
   }
   return out;
 }

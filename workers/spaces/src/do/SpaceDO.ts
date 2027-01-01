@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { changeSchedule, claimDueSchedules, createSchedule, listSchedules, nextScheduleAt, pauseBrokenSchedules, pauseSchedule, settleSchedule } from "./shared-project-schedules.js";
 import { setArchived, changePreset, suspendBotGrants, extensionAuthority, isSharedProjectThread, projectBots, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, setFunding, memberOnly, type SharedResult } from "./shared-project-members.js";
 import { listApps, removeApp, saveApp } from "./shared-project-apps.js";
@@ -16,7 +17,7 @@ import { parseScratchpadCiphertext } from "@naelao/agent-sdk";
 import { parseArtifactLinters, lintArtifact } from "@naelao/agent-sdk";
 import { normalizeWorkspacePath } from "../../../agents/src/script-engine/workspace-paths.js";
 import { writeAgentConfig } from "../../../agents/src/script-engine/agent-config.js";
-import { DEFAULT_NAELAO_AGENT } from "../../../agents/src/script-engine/profiles.js";
+import { templateBotAgentConfig } from "../../../agents/src/script-engine/profiles.js";
 import { DurableObject } from "cloudflare:workers";
 import { SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQL, SESSION_ENDED_STATUSES, boardRoleRank, clearSessionActivityBoard, deleteSessionActivity, deleteSessionActivityEverywhere, deleteSessionActivityForOwner, listVisibleSessionActivity, parseSessionActivity, upsertSessionActivity } from "./session-activity.js";
 import { applyMigrations, execute, queryAll, queryOne, validateMigrationSequence } from "@naelao/db";
@@ -6974,7 +6975,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const db = this.env.PLATFORM_DB;
     if (!db || !this.initialized) return Promise.resolve();
     this.accessMirror = this.accessMirror.then(() => mirrorBotAccess(this.ctx.storage.sql as never, db))
-      .catch((error) => console.error("[bot-access] not copied:", error instanceof Error ? error.message : String(error)));
+      .catch((error) => console.error("[bot-access] not copied:", errorLabel(error)));
     return this.accessMirror;
   }
 
@@ -8697,7 +8698,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { status: 404 }
       ), isGroupWorkspaceAuthorityRequest ? "unmatched" : isGroupWorkspaceAuthorityPath ? "path_shape_mismatch" : "unmatched");
     } catch (err) {
-      console.error({ event: "space_do_error", request_id: request.headers.get("x-request-id"), error: String(err) });
+      console.error({ event: "space_do_error", request_id: request.headers.get("x-request-id"), error: errorLabel(err) });
       return Response.json(
         { error_code: "internal_error", message: String(err) },
         { status: 500 }
@@ -9248,7 +9249,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         agentIds.set(ids.get(project.id ?? project.name)!, agentId);
         if (!this.env.SCRIPTS_R2) continue;
         stagedKeys.push(...["agents.md", "system-prompt.md", "scripts.json", "skills.json"].map((name) => `spaces/${targetSpaceId}/agents/${agentId}/${name}`));
-        await writeAgentConfig(this.env.SCRIPTS_R2, targetSpaceId, agentId, { ...DEFAULT_NAELAO_AGENT.config, systemPrompt: project.systemPrompt });
+        await writeAgentConfig(this.env.SCRIPTS_R2, targetSpaceId, agentId, templateBotAgentConfig(project.name, project.systemPrompt));
       }
       let taskCount = 0;
       this.ctx.storage.transactionSync(() => {
@@ -10933,7 +10934,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const answer = reply.ok ? null : (await readBoundedResponseJson<{ error_code?: string }>(reply, 16 * 1024).catch(() => ({} as { error_code?: string }))).error_code ?? "no_reply";
         settleSchedule(sql, due.id, answer);
       } catch (error) {
-        console.error("[project-schedule] run failed:", error instanceof Error ? error.message : String(error));
+        console.error("[project-schedule] run failed:", errorLabel(error));
         settleSchedule(sql, due.id, "run_failed");
       }
     }
@@ -14007,7 +14008,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
             recordErasureStep(sql, due.project_id, { erasedAtMs: Date.now() });
           else more = true;
         } catch (error) {
-          console.error("[project-erasure] step failed:", error instanceof Error ? error.message : String(error));
+          console.error("[project-erasure] step failed:", errorLabel(error));
         }
         continue;
       }
@@ -14028,7 +14029,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           recordErasureStep(sql, due.project_id, { erasedAtMs: Date.now() });
         }
       } catch (error) {
-        console.error("[bot-erasure] step failed:", error instanceof Error ? error.message : String(error));
+        console.error("[bot-erasure] step failed:", errorLabel(error));
       }
     }
     return more;
@@ -14692,11 +14693,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { status: 400 }
       );
     }
-    const id = crypto.randomUUID();
+    // D21.7: one notice per incident update, however often it is sent.
+    const id = body.kind === "status_incident" && body.related_id ? body.related_id : crypto.randomUUID();
     execute(
       this.ctx.storage.sql as never,
       `INSERT INTO notifications (id, space_id, project_id, kind, title, body, severity, source_agent_id, related_id, recipient_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
       id,
       body.space_id,
       body.project_id ?? null,
@@ -14731,6 +14733,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         this.ctx.storage.sql as never,
         `SELECT * FROM notifications
          WHERE status = 'unread' AND delivered_at IS NULL AND recipient_user_id IS NULL
+           AND kind != 'status_incident' /* in-app only: this list is emailed on */
            AND created_at <= datetime('now', ?)
          ORDER BY created_at ASC LIMIT ?`,
         `-${staleMinutes} minutes`,
@@ -19604,7 +19607,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // ANY unexpected error → DENIED. Never permit on error.
       console.error(
         "[SpaceDO] checkCrossSpace UNEXPECTED ERROR — defaulting to DENIED",
-        err
+        errorLabel(err)
       );
       return Response.json({
         permitted: false,

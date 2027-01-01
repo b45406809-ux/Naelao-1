@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { withReceipt } from "@naelao/idempotency";
 /**
  * Lemon Squeezy webhook handler (spec Appendix H / CLAUDE.md #9).
@@ -569,7 +570,7 @@ export async function handleLemonSqueezyWebhook(
   try {
     event = provider.parseWebhookEvent(rawBody);
   } catch (err) {
-    console.warn("[billing/ls] Unrecognised event:", (err as Error).message);
+    console.warn("[billing/ls] Unrecognised event:", errorLabel(err));
     // Return 200 so Lemon Squeezy doesn't retry unknown events
     return Response.json({ ok: true, skipped: true });
   }
@@ -604,7 +605,7 @@ export async function handleLemonSqueezyWebhook(
         return Response.json({ ok: true, duplicate: true });
       }
     } catch (err) {
-      console.error("[billing/ls] platform plan recording failed:", (err as Error).message);
+      console.error("[billing/ls] platform plan recording failed:", errorLabel(err));
       return Response.json({ error: "processing_failed", failed: ["platform plan recording"] }, { status: 500 });
     }
       return Response.json({ ok: true, kind: topCustom["kind"] });
@@ -625,7 +626,7 @@ export async function handleLemonSqueezyWebhook(
         return Response.json({ ok: true, duplicate: true, kind: "marketplace_license" });
       }
     } catch (err) {
-      console.error("[billing/ls] marketplace license event failed:", (err as Error).message);
+      console.error("[billing/ls] marketplace license event failed:", errorLabel(err));
       return Response.json({ error: "processing_failed", failed: ["marketplace license event"] }, { status: 500 });
     }
     return Response.json({ ok: true, kind: "marketplace_license" });
@@ -652,7 +653,7 @@ export async function handleLemonSqueezyWebhook(
         return Response.json({ ok: true, duplicate: true, kind: "template_subscription" });
       }
     } catch (err) {
-      console.error("[billing/ls] template royalty/status failed:", (err as Error).message);
+      console.error("[billing/ls] template royalty/status failed:", errorLabel(err));
       return Response.json({ error: "processing_failed", failed: ["template subscription settlement"] }, { status: 500 });
     }
     return Response.json({ ok: true, kind: "template_subscription" });

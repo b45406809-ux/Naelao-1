@@ -1165,6 +1165,31 @@ app.post("/v1/internal/spaces/:spaceId/credentials/:name/plaintext", async (c) =
   return c.json({ name: row.name, value, scope: row.project_id ? "project" : row.scope, credential_scope: credentialScopeForRow(row), project_id: row.project_id, is_override: Boolean(row.is_override), resolved_tier: tier });
 });
 
+// GET /v1/internal/spaces/:spaceId/realtime (WebSocket)
+// Opens a speech-to-speech session on the Space's own OpenRouter key, for the host's voice relay only.
+// The destination is fixed, so the key can reach nothing else and never leaves this worker.
+app.get("/v1/internal/spaces/:spaceId/realtime", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  const spaceId = c.req.param("spaceId");
+  const tokenCheck = await verifyCredentialToken(c.req.header("x-naelao-credential-token") ?? "", c.env.PLATFORM_SECRET, spaceId, tenantId);
+  if (!tenantId || !tokenCheck.ok || tokenCheck.tenantId !== tenantId || tokenCheck.purpose !== "assistant-audio") throw forbidden("Authenticated voice request required");
+  if (c.req.header("upgrade")?.toLowerCase() !== "websocket") return c.json({ error_code: "realtime_request_invalid" }, 400);
+  if (!(await isActiveTenantSpace(c.env.PLATFORM_DB, spaceId, tenantId))) throw notFound("Space");
+  if (await isSpaceNetworkEgressDenied(c.env.PLATFORM_DB, spaceId)) return c.json({ error_code: "air_gap_egress_denied", message: "This space blocks network egress" }, 403);
+  const find = (name: string) => resolveCredential(c.env.PLATFORM_DB, spaceId, tenantId, name, tokenCheck.actorId ?? null, tokenCheck.projectId ?? null);
+  const open = (row: CredentialRow) => decrypt(row.encrypted_value, row.iv, c.env, c.env.PLATFORM_DB, row.tenant_id, row.space_id, row);
+  let resolved = await find("llm_byok_active::openrouter");
+  if (resolved && !("notFoundReason" in resolved)) {
+    const pointer = await open(resolved.row);
+    if (!/^llm_byok_openrouter(?:::[A-Za-z0-9_]{1,32})?$/.test(pointer)) throw forbidden("Active OpenRouter credential pointer is invalid");
+    resolved = await find(pointer);
+  }
+  if (!resolved || "notFoundReason" in resolved) resolved = await find("llm_byok_openrouter");
+  if (!resolved || "notFoundReason" in resolved) throw notFound("Credential");
+  if (!credentialHostAllowed(parseAllowedHostsJson(resolved.row.allowed_hosts_json), new URL("https://openrouter.ai/api/alpha/realtime"))) return c.json({ error_code: "credential_host_denied" }, 403);
+  return fetch("https://openrouter.ai/api/alpha/realtime?model=openai%2Fgpt-realtime-2.1-mini", { headers: { upgrade: "websocket", authorization: buildOutboundAuthorization(await open(resolved.row)) } });
+});
+
 // POST /v1/internal/spaces/:spaceId/outbound
 // The sole network egress that can see credential plaintext. The caller supplies only a logical
 // name; decryption and Authorization injection occur in this worker and are never serialized

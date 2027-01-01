@@ -1,4 +1,4 @@
 {
-  "lastMigration": "0382_connection_app.sql",
-  "schemaFingerprint": "83b60105c22503ad84a38df8950ed9cea45f52a166016d51fa89b63b5a3fa206"
+  "lastMigration": "0384_space_incident_subscriptions.sql",
+  "schemaFingerprint": "534823e51cfa811761331c9af0816915c59085ace42c68c3d5fdd357204502e3"
 }

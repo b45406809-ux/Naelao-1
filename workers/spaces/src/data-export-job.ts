@@ -1,5 +1,6 @@
 // 11.G2: builds a data export into a zip in R2. Runs in the request's waitUntil, and the cron picks up what was
 // left behind (`sweepDataExports`), which also deletes expired files.
+import { errorLabel } from "@naelao/http";
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { withTrace } from "@naelao/tracing";
 import { readWorkspaceCompat } from "./workspace-compat.js";
@@ -295,7 +296,7 @@ export async function runExportJob<E extends DataExportEnv>(env: E, deps: DataEx
     if (!done.meta.changes) await env.EXPORTS_BUCKET.delete(key);
   } catch (error) {
     await zip?.abort();
-    console.error("data_export_failed", job.id, error instanceof Error ? error.message : "unknown");
+    console.error("data_export_failed", job.id, errorLabel(error));
     await env.PLATFORM_DB.prepare(
       "UPDATE data_export_jobs SET status = CASE WHEN attempts >= ? THEN 'failed' ELSE 'queued' END, lease_until = NULL WHERE id = ? AND tenant_id = ? AND status = 'running'",
     ).bind(MAX_ATTEMPTS, job.id, job.tenant_id).run();

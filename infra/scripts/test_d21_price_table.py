@@ -14,7 +14,7 @@ class PriceTableTests(unittest.TestCase):
         prices = json.loads(TABLE.read_text(encoding="utf-8"))
         self.assertRegex(prices["_source"]["read_on"], r"^\d{4}-\d{2}-\d{2}$")
         self.assertTrue(prices["_source"]["urls"])
-        self.assertEqual(set(prices) - {"_source"}, set(estimator.RESOURCE_TYPE))
+        self.assertEqual(set(prices) - {"_source", "_plan"}, set(estimator.RESOURCE_TYPE))
         for metric in estimator.RESOURCE_TYPE:
             self.assertGreater(estimator.metric_cost(metric, prices[metric]["unit_quantity"], prices), 0)
 

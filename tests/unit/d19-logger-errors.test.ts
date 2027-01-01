@@ -43,7 +43,8 @@ describe("errorResponse logging", () => {
     errorResponse(new TypeError("boom in step 2"), "req-2");
     const output = lines.join("\n");
     expect(output).toContain("TypeError");
-    expect(output).toContain("boom in step 2");
+    // The message is left out: it can quote what a person wrote. The name and the stack say where it broke.
+    expect(output).not.toContain("boom in step 2");
     expect(output).toContain("d19-logger-errors");
   });
 });

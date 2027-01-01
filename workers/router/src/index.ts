@@ -14,6 +14,7 @@ import { signWsTicket, WS_TICKET_TTL_SECONDS } from "./ws-ticket";
 import { publicApi } from "./routes/public-api";
 import { publicStatus } from "./public-status";
 import { operatorIncidents } from "./operator-incidents";
+import { notifyIncidentSubscribers } from "./incident-notices";
 export { RateLimitDO } from "./RateLimitDO";
 
 export interface Env {
@@ -156,12 +157,15 @@ app.get("/v1/realtime", async (c) => {
 // D13: the browser's voice call socket. The app dials the router; without this route every call got 404. The
 // Agents worker admits it only with the short-lived ticket in the query, so no other header is trusted. Registered
 // here because no middleware may rewrite a 101 response.
-app.get("/agents/owner-voice-agent/:name", async (c) => {
+const forwardVoiceSocket = async (c: Context<{ Bindings: Env }>) => {
   if (c.req.header("upgrade")?.toLowerCase() !== "websocket") return c.json({ error_code: "upgrade_required" }, 426);
   const headers = new Headers(c.req.raw.headers);
   stripNaelaoRequestHeaders(headers);
   return traced(c.env.AGENTS_WORKER).fetch(new Request(c.req.url, { headers }));
-});
+};
+app.get("/agents/owner-voice-agent/:name", forwardVoiceSocket);
+// Spec Part 31: the speech-to-speech call socket. The Agents worker answers 404 unless VOICE_REALTIME is on.
+app.get("/voice-realtime/:name", forwardVoiceSocket);
 
 // D16: the three routes a connected computer calls (@naelao/bridge). It has no user sign-in: a one-use enrollment
 // ticket, then proofs signed with the computer's own key, are checked by the Agents and Spaces workers. Registered up
@@ -877,6 +881,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/model$/,
   /^\/spaces\/([^/]+)\/customer-portal$/,
   /^\/spaces\/([^/]+)\/default-language$/,
+  // D21.7: owner/admin-only at the Spaces Worker.
+  /^\/spaces\/([^/]+)\/incident-alerts$/,
   /^\/spaces\/([^/]+)\/api-keys(?:\/[^/]+(?:\/(?:rotate|usage))?)?$/,
   /^\/spaces\/([^/]+)\/product-users\/me\/(?:deletion|data-exports(?:\/[^/]+\/download)?)$/,
   /^\/spaces\/([^/]+)\/audit-log$/,
@@ -2327,7 +2333,8 @@ api.get("/builder/operator/health", async (c) => {
     request_id: c.get("requestId"), dependencies: results }, ok ? 200 : 503);
 });
 for (const path of ["/builder/operator/incidents", "/builder/operator/incidents/:id/updates"]) api.all(path, async (c) => operatorIncidents(c.req.raw, c.env.PLATFORM_DB,
-  async () => proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(new URL("/v1/builder/operator/whoami", c.req.url), { headers: c.req.raw.headers }), c.env.PLATFORM_SECRET)));
+  async () => proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(new URL("/v1/builder/operator/whoami", c.req.url), { headers: c.req.raw.headers }), c.env.PLATFORM_SECRET),
+  (update) => c.executionCtx.waitUntil(notifyIncidentSubscribers(c.env, update))));
 // Platform plan classes (usage billing v3): dashboard JWT read/edit; the Spaces worker decides who may edit.
 api.all("/platform/plan-classes", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/platform/plan-classes/*", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));

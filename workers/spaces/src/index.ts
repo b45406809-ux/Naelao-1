@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { attachBlueprintSeedFacts, blueprintSeedFacts } from "@naelao/agent-sdk";
 import { isValidRunId, STAGING_SEED_HEADER, stagingSeedAllowed } from "@naelao/auth";
 import { cleanupStagingProductPersonas, seedStagingProductPersonas, stagingTenantId } from "./staging-seed-product.js";
@@ -87,6 +88,8 @@ import { builtInTemplate, loadCertifiedBlueprint, trustedBlueprintSource } from 
 import { runStateDeltaFixture, validateStateDeltaSuite, type StateDeltaSuite, type StateDeltaFixture } from "./state-delta-conformance.js";
 import type { WorkerLoaderBinding } from "../../agents/src/script-engine/code-runner.js";
 import { registerGraduationRoutes } from "./routes/graduation.js";
+import { checkpointRecentAuditDays } from "./audit-chain.js";
+import { pruneAuditLog } from "./audit-retention.js";
 import { recordAudit, scheduledJobGoalWarnings, airGappedOnlyFromConfig, applyDurableObjectJurisdiction, certifyArtifact, evaluateBlueprintSecurity, sanitizeAndScrubBlueprint, verifyArtifactCertificate, type ConformanceSuite, type ConformanceCertificate } from "@naelao/security";
 import { parseScheduledJobGrantConfig, parseScheduledJobRulesV1, validateScheduledJobGrantConfig } from "@naelao/security";
 import { decodeExtensionPublisherPublicKey, extensionPublisherKeyId, extensionPublisherSigningPayload, verifyExtensionPublisherRelease,
@@ -109,6 +112,7 @@ import { handleBotModel } from "./bot-model.js";
 import { refuseTeamMemberModelWrite, requireTeamAdminToWrite } from "./byok-admin-gate.js";
 import { registerDataExportRoutes } from "./routes/data-export.js";
 import { readSpaceDefaultLanguage, writeSpaceDefaultLanguage } from "./space-default-language.js";
+import { readIncidentAlerts, writeIncidentAlerts } from "./space-incident-alerts.js";
 import { sweepDataExports } from "./data-export-job.js";
 import { deletionIsDue, sweepAccountDeletions } from "./account-deletion.js";
 import { loadTemplateCostEstimate, selectedTemplateListingId, validateTemplateExpectedUsage } from "./template-cost-estimate.js";
@@ -198,6 +202,9 @@ export interface Env {
   DYNAMIC_PAGE_HOST_SUFFIX?: string;
   NAELAO_CONFIG_KV: KVNamespace;
   EXPORTS_BUCKET: R2Bucket;
+  AUDIT_CHAIN_R2?: R2Bucket;
+  /** P30.10: "true" removes bot actions past the plan's period. Off everywhere until the owner says. */
+  AUDIT_RETENTION_ENABLED?: string;
   /** F-39: agent workspace bucket (read-only file viewer). Optional so tests/dev without R2 degrade. */
   SCRIPTS_R2?: R2Bucket;
   /** Knowledge-owned source/chunk objects captured only through the owner archive flow. */
@@ -635,8 +642,22 @@ app.on(["GET", "PUT"], defaultLanguagePath, async (c) => {
   const written = await writeSpaceDefaultLanguage(c.env.PLATFORM_DB, tenantId, spaceId, body.default_language);
   return written.ok ? c.json({ default_language: written.default_language }) : c.json({ error_code: "invalid_language", message: written.message }, 400);
 });
+const incidentAlertsPath = "/spaces/:spaceId/incident-alerts";
+app.use(incidentAlertsPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use(incidentAlertsPath, requireSpaceMembership({ GET: "admin", PUT: "admin" }));
+app.on(["GET", "PUT"], incidentAlertsPath, async (c) => {
+  const spaceId = c.req.param("spaceId") ?? "", tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
+  if (c.req.method === "GET") return c.json({ subscribed: await readIncidentAlerts(c.env.PLATFORM_DB, tenantId, spaceId) });
+  const { subscribed } = await c.req.json<{ subscribed?: unknown }>().catch(() => ({ subscribed: undefined }));
+  if (typeof subscribed !== "boolean") return c.json({ error_code: "bad_request", message: "subscribed must be true or false" }, 400);
+  await writeIncidentAlerts(c.env.PLATFORM_DB, tenantId, spaceId, subscribed);
+  return c.json({ subscribed });
+});
 registerSpaceAuditRoutes(app, async (c, spaceId, tenantId, eventType) =>
-  forwardToSpaceDO(await spaceDoStub(c.env, spaceId, tenantId), `/agent-activity?event_type=${eventType}&limit=200`, "GET"));
+  forwardToSpaceDO(await spaceDoStub(c.env, spaceId, tenantId), `/agent-activity?event_type=${eventType}&limit=200`, "GET"),
+  async (c, spaceId, tenantId, projectId, userId) =>
+    forwardToSpaceDO(await spaceDoStub(c.env, spaceId, tenantId), `/projects/${encodeURIComponent(projectId)}/closed?user_id=${encodeURIComponent(userId)}`, "GET"));
 registerWebsiteConnectionRoutes(app);
 registerAssistantChannelRoutes(app);
 registerAssistantVoiceRoutes(app);
@@ -9178,7 +9199,7 @@ app.post("/spaces/:spaceId/tunnels/:machineId/:action", async c => {
     await traced(c.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents-worker/internal/tunnels/revoke", {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
       body: JSON.stringify({ spaceId: c.req.param("spaceId"), machineId: c.req.param("machineId") }),
-    }), c.env.PLATFORM_SECRET)).catch((error: unknown) => console.warn("[tunnels] revoke push failed; the 60-second authority check will close it:", error instanceof Error ? error.message : String(error)));
+    }), c.env.PLATFORM_SECRET)).catch((error: unknown) => console.warn("[tunnels] revoke push failed; the 60-second authority check will close it:", errorLabel(error)));
   }
   return response;
 });
@@ -10006,7 +10027,7 @@ async function fireScheduledJobEvent(
       })
     );
   } catch (err) {
-    console.error(`[scheduled-jobs] failed to fire ${type} for job=${jobId} space=${spaceId}:`, (err as Error).message);
+    console.error(`[scheduled-jobs] failed to fire ${type} for job=${jobId} space=${spaceId}:`, errorLabel(err));
   }
 }
 
@@ -11142,7 +11163,7 @@ async function publishActivityEvent(env: Env, headers: Headers, tenantId: string
       body: JSON.stringify({ type, space_id: spaceId, project_id: row.project_id, agent_id: row.agent_id, session_id: row.session_id, run_id: row.run_id }),
     }), env.PLATFORM_SECRET));
   } catch (error) {
-    console.error("event_publish_failed", error instanceof Error ? error.message : "unknown");
+    console.error("event_publish_failed", errorLabel(error));
   }
 }
 
@@ -12691,7 +12712,7 @@ app.get("/products/by-slug/:slug", async (c) => {
   const slug = c.req.param("slug");
   if (slug === "launchpad" && c.env.NAELAO_DASHBOARD_TENANT_ID) {
     try { await ensureLaunchpad(c.env); }
-    catch (error) { console.error("Launchpad bootstrap failed", error); return c.json({ error_code: "launchpad_unavailable" }, 503); }
+    catch (error) { console.error("Launchpad bootstrap failed", errorLabel(error)); return c.json({ error_code: "launchpad_unavailable" }, 503); }
   }
   const space = await c.env.PLATFORM_DB.prepare(
     "SELECT id, name, spacetype_id, config_json FROM products WHERE product_slug = ? AND status = 'active'"
@@ -13483,13 +13504,15 @@ export default traceHandlers({
     }
   },
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    try { await checkpointRecentAuditDays(env, _controller.scheduledTime); await pruneAuditLog(env, _controller.scheduledTime); }
+    catch (error) { console.error("[audit-chain]", errorLabel(error)); }
     if (env.ENVIRONMENT === "staging" && env.QA_SEED_RUN_REQUEST) {
       try { await runPrivateStagingSeedSmoke(env, _controller.scheduledTime); }
-      catch (error) { console.error("[staging-qa]", error instanceof Error && /^w0_[a-z_]+$/.test(error.message) ? error.message : "w0_unexpected_failure"); }
+      catch (error) { console.error("[staging-qa]", errorLabel(error)); }
     }
     if (env.NAELAO_DASHBOARD_TENANT_ID) {
       try { await ensureLaunchpad(env); }
-      catch (error) { console.error("Launchpad bootstrap failed", error); }
+      catch (error) { console.error("Launchpad bootstrap failed", errorLabel(error)); }
     }
     if (env.PROVISION_QUEUE) {
       const provisions = await dispatchPendingProvisioningOutbox(env.PLATFORM_DB, env.PROVISION_QUEUE);

@@ -300,7 +300,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/model-catalog.ts:36"
+        "apps/shell/src/lib/model-catalog.ts:37"
       ],
       "shell_functions": [
         "getModelCatalog"
@@ -373,7 +373,7 @@
       "downstream": null,
       "shell_caller_file": [
         "apps/shell/src/lib/api/businesses.ts:595",
-        "apps/shell/src/lib/api/core.ts:263",
+        "apps/shell/src/lib/api/core.ts:265",
         "apps/shell/src/lib/api/spaces.ts:175",
         "apps/shell/src/lib/api/threads.ts:116",
         "apps/shell/src/lib/api/threads.ts:398",
@@ -811,7 +811,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/core.ts:221"
+        "apps/shell/src/lib/api/core.ts:223"
       ],
       "shell_functions": [
         "listSpaceCoordinationAuditHistory"
@@ -829,7 +829,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/core.ts:253"
+        "apps/shell/src/lib/api/core.ts:255"
       ],
       "shell_functions": [
         "requestSpaceCoordinationCollaboration"
@@ -847,7 +847,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/core.ts:228"
+        "apps/shell/src/lib/api/core.ts:230"
       ],
       "shell_functions": [
         "listSpaceCoordinationPolicyHistory"
@@ -865,7 +865,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/core.ts:258"
+        "apps/shell/src/lib/api/core.ts:260"
       ],
       "shell_functions": [
         "resolveSpaceCoordinationRequest"
@@ -883,7 +883,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/core.ts:240"
+        "apps/shell/src/lib/api/core.ts:242"
       ],
       "shell_functions": [
         "listSpaceCoordinationSingletonPolicyHistory"
@@ -939,8 +939,8 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/core.ts:316",
-        "apps/shell/src/lib/api/core.ts:319"
+        "apps/shell/src/lib/api/core.ts:318",
+        "apps/shell/src/lib/api/core.ts:321"
       ],
       "shell_functions": [
         "getCustomModelLifecycle",
@@ -959,10 +959,10 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/core.ts:323",
-        "apps/shell/src/lib/api/core.ts:326",
-        "apps/shell/src/lib/api/core.ts:329",
-        "apps/shell/src/lib/api/core.ts:332"
+        "apps/shell/src/lib/api/core.ts:325",
+        "apps/shell/src/lib/api/core.ts:328",
+        "apps/shell/src/lib/api/core.ts:331",
+        "apps/shell/src/lib/api/core.ts:334"
       ],
       "shell_functions": [
         "listCustomModelTestSets",
@@ -1216,7 +1216,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/core.ts:267"
+        "apps/shell/src/lib/api/core.ts:269"
       ],
       "shell_functions": [
         "listProjectCoordinationProposals"

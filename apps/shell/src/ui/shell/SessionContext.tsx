@@ -22,6 +22,10 @@ const Engine = React.createContext<ChatEngine | null>(null);
 export function SessionProviders({ tools, engine, children }: { tools: SessionTools; engine: ChatEngine; children: React.ReactNode }) {
   return <Tools.Provider value={tools}><Engine.Provider value={engine}>{children}</Engine.Provider></Tools.Provider>;
 }
+/** For parts that also render outside a session. */
+export function useSessionIfAny(): SessionTools | null {
+  return React.useContext(Tools);
+}
 export function useSession(): SessionTools {
   const value = React.useContext(Tools);
   if (!value) throw new Error("useSession needs a session");

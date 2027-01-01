@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { isNaelaoAddress, receiveAssistantEmail } from "./communications/inbound.js";
 import { registerSessionMemoryRoutes } from "./session-memory.js";
 import { explicitRunModel, readBotModel } from "./bot-model.js";
@@ -122,6 +123,7 @@ import { airGappedOnlyFromConfig, validateModelForSpacePolicy } from "./model-po
 import { resolveRunModel } from "./shared/run-model.js";
 import { authorizeEgressUrl, readSpaceEgressPolicy, checkRequestBodyByteLimit, writeAudit, recordAudit } from "@naelao/security";
 import { OwnerVoiceAgent } from "./voice/owner-voice-agent.js";
+import type { RealtimeVoiceCall } from "./voice/realtime/agent.js";
 import { mintOwnerVoiceTicket, verifyOwnerVoiceTicket } from "./voice/voice-ticket.js";
 export { validateModelForSpacePolicy } from "./model-policy.js";
 import { deleteComposioConnection,
@@ -418,6 +420,7 @@ export { WorkflowRunDO } from "./do/WorkflowRunDO.js";
 export { WorkflowControl } from "./workflows/workflow-control.js";
 export { DynamicWorkflowBinding } from "@cloudflare/dynamic-workflows";
 export { OwnerVoiceAgent } from "./voice/owner-voice-agent.js";
+export { RealtimeVoiceCall } from "./voice/realtime/agent.js";
 export { ScheduledReminderWorkflow } from "./workflows/outbound-reminder-workflow.js";
 export { GenericSubagentWorkflow } from "./workflows/generic-subagent-workflow.js";
 export { CompanyAutomationWorkflow } from "./workflows/company-automation-workflow.js";
@@ -481,6 +484,9 @@ export interface AgentsEnv extends Cloudflare.Env {
   WORKSPACE_ERASURE_BACKUP_EU_R2?: R2Bucket;
   NAELAO_AGENT_DO: DurableObjectNamespace<NaelaoAgentDO>;
   OWNER_VOICE_AGENT: DurableObjectNamespace<OwnerVoiceAgent>;
+  REALTIME_VOICE_CALL?: DurableObjectNamespace<RealtimeVoiceCall>;
+  /** Part 31: "on" makes app calls use the speech-to-speech planner. Absent everywhere until checked on staging. */
+  VOICE_REALTIME?: string;
   HITL_APPROVAL_DO: DurableObjectNamespace<HITLApprovalDO>;
   TASK_DO: DurableObjectNamespace<TaskDO>;
   DYNAMIC_SANDBOX?: DurableObjectNamespace<DynamicSandboxDO>;
@@ -2175,6 +2181,14 @@ app.all("/agents/*", async (c, next) => {
   return response ?? next();
 });
 
+// Part 31 calls. The same owner ticket, bound to the one call object it names.
+app.get("/voice-realtime/:name", async (c) => {
+  const name = c.req.param("name");
+  if (c.env.VOICE_REALTIME !== "on" || !c.env.REALTIME_VOICE_CALL || !/^voice-[a-f0-9]{64}$/.test(name)) return c.json({ error_code: "not_found" }, 404);
+  if (!await verifyOwnerVoiceTicket(c.req.query("ticket") ?? "", c.env.PLATFORM_SECRET, name)) return c.json({ error_code: "voice_ticket_invalid" }, 401);
+  return traced(c.env.REALTIME_VOICE_CALL.get(c.env.REALTIME_VOICE_CALL.idFromName(name))).fetch(c.req.raw);
+});
+
 // Extract caller identity from request headers (set by router after JWT validation)
 function getCallerIdentity(c: {
   req: { header: (h: string) => string | undefined; raw: Request };
@@ -2232,7 +2246,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/voice-ticket", async (c) => {
     tenantId, spaceId, sessionId, userId, role, callerRole, agentName, expiresAt, nonce: crypto.randomUUID(),
     ...(body.project_id ? { projectId: body.project_id } : {}),
   }, c.env.PLATFORM_SECRET);
-  return c.json({ agent: "OWNER_VOICE_AGENT", name: agentName, ticket, expires_at: expiresAt, session_id: sessionId });
+  const realtime = c.env.VOICE_REALTIME === "on" && !!c.env.REALTIME_VOICE_CALL;
+  return c.json({ agent: "OWNER_VOICE_AGENT", name: agentName, ticket, expires_at: expiresAt, session_id: sessionId, ...(realtime ? { mode: "realtime" } : {}) });
 });
 
 // Go-live audit F1: this worker has NO workers_dev=false backstop (the channel gateway needs
@@ -2870,9 +2885,12 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // handleScriptRun/loadAgentConfig expects. A caller that passes something else entirely
   // (not one of this space's registered ids) simply hits handleScriptRun's own
   // "agent not provisioned" 404, same as today.
-  const agentId = body.agent_definition_id?.startsWith(`${spaceId}:`)
-    ? body.agent_definition_id.slice(spaceId.length + 1)
-    : (body.agent_definition_id ?? "naelao-agent");
+  // A run that names no agent is answered by the bot's own (public API, direct app calls), not the Space Assistant.
+  const requestedAgentId = body.agent_definition_id
+    ?? (await resolveMentionRoster(c.env, tenantId, spaceId, verifiedProjectId)).defaultAgentId;
+  const agentId = requestedAgentId?.startsWith(`${spaceId}:`)
+    ? requestedAgentId.slice(spaceId.length + 1)
+    : (requestedAgentId || "naelao-agent");
 
   // §A1 Harness Excellence Phase HX2: implicit signals — cheap, regex-based frustration/
   // agent-forgot detection on the incoming goal text, alongside the existing moderation checks
@@ -2921,6 +2939,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
 
   const durableVoice = c.req.header("x-naelao-durable-voice") === "1";
   const voiceFollowup=c.req.header("x-naelao-voice-followup")==="1";
+  // The voice model wrote this task, not the person (spec P31.06). Only ever adds caution, so no caller check.
+  const voiceBrief=c.req.header("x-naelao-voice-brief")==="1";
   let voiceParentDoId:string|undefined;
   if(voiceFollowup){
     try{await (await import("./voice/session-scope.js")).verifyVoiceSession(c.env.SPACES_WORKER,c.env.PLATFORM_SECRET,{tenantId,spaceId,userId,role:callerRole,...verifiedProjectId?{projectId:verifiedProjectId}:{}},sessionId);}catch{return c.json({error_code:"voice_followup_scope_denied"},403);}
@@ -3013,6 +3033,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         taskDoName,
         ...(voiceExecutionKey ? { controlParentDoId: voiceParentDoId } : {}),
         ...(rawBody.memory === "off" ? { memoryOff: true } : {}),
+        ...(voiceBrief ? { voiceBrief: true } : {}),
         // Go-live audit A-1/A-2: threaded through to /internal/tasks/:taskId/run's own
         // http://agent-do/script/run call — see that route's own comment.
         userId,
@@ -3100,7 +3121,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         } } : {}),
         // §A1 Harness Excellence Phase HX2: threaded through the same path as model above.
         sessionCreditCeiling,
-        context: { worker_token_budget: workerTokenBudget,...voiceParentDoId?{steering_parent_do_id:voiceParentDoId}:{},...(rawBody.memory === "off" ? { memory: "off" } : {}) },
+        context: { worker_token_budget: workerTokenBudget,...voiceBrief?{voice_brief:true}:{},...voiceParentDoId?{steering_parent_do_id:voiceParentDoId}:{},...(rawBody.memory === "off" ? { memory: "off" } : {}) },
         // WHICH business this is — resolved above from the space row. Sent on BOTH dispatch paths
         // so a durable/async run knows exactly as much about the business as a sync one.
         spaceContext,
@@ -4871,7 +4892,8 @@ app.get(
         // Observability must never turn a readable-but-empty trace into an error.
       }
     }
-    return c.json(doBody, doResponse.status as 200 | 404 | 500);
+    const approvals = doResponse.ok && !empty ? await runApprovals(c.env, tenantId, spaceId, runId, getCallerIdentity(c).userId) : [];
+    return c.json(approvals.length ? { ...(doBody as object), approvals } : doBody, doResponse.status as 200 | 404 | 500);
   }
 );
 
@@ -5457,7 +5479,7 @@ app.post("/internal/spaces/:spaceId/shared-projects/:projectId/scheduled-reply",
   // A run made in someone's name while they are away leaves a record, without the message.
   await writeAudit(c.env.PLATFORM_DB, { tenantId, eventType: "shared_project.scheduled_reply", actorId: userId, actorRole: callerRole,
     resourceType: "shared_project", resourceId: projectId, action: "run", metadata: { space_id: spaceId, bot_id: botId, status: result.status } })
-    .catch((error) => console.error("[project-schedule] audit failed:", error instanceof Error ? error.message : String(error)));
+    .catch((error) => console.error("[project-schedule] audit failed:", errorLabel(error)));
   return c.json(result.body, result.status as 201);
 });
 
@@ -5834,6 +5856,7 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
     agentDoKey?:string;
     controlParentDoId?:string;
     memoryOff?: boolean;
+    voiceBrief?: boolean;
     spaceId: string;
     sessionId: string;
     tenantId: string;
@@ -5894,7 +5917,7 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
           userId: body.userId,
           projectId: body.projectId,
           sessionCreditCeiling: body.sessionCreditCeiling,
-          context: { worker_token_budget: body.workerTokenBudget, long_running: true, ...(body.memoryOff ? { memory: "off" } : {}), ...body.controlParentDoId?{steering_parent_do_id:body.controlParentDoId}:{} },
+          context: { worker_token_budget: body.workerTokenBudget, long_running: true, ...(body.memoryOff ? { memory: "off" } : {}), ...(body.voiceBrief ? { voice_brief: true } : {}), ...body.controlParentDoId?{steering_parent_do_id:body.controlParentDoId}:{} },
           spaceContext: body.spaceContext,
           reasoningEffort: body.reasoningEffort,
           effort: body.effort,
@@ -5924,11 +5947,11 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
       tenantId: body.tenantId, spaceId: body.spaceId, sessionId: body.sessionId, agentId: body.agentId, runId: body.taskId, body: result, status: doResponse.status,
     });
     // A failed run used to leave only its status in the logs.
-    if (doResponse.status >= 500) console.error(JSON.stringify({ event: "agent_task_run_failed", taskId, status: doResponse.status, detail: JSON.stringify(result).slice(0, 300) }));
+    if (doResponse.status >= 500) console.error(JSON.stringify({ event: "agent_task_run_failed", taskId, status: doResponse.status, error_code: errorLabel((result as { error_code?: unknown })?.error_code ?? "") }));
     return c.json(result, doResponse.status as 200 | 201 | 400 | 402 | 403 | 404 | 422 | 500 | 503);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    console.error(JSON.stringify({ event: "agent_task_run_failed", taskId, status: 500, detail: message.slice(0, 300) }));
+    console.error(JSON.stringify({ event: "agent_task_run_failed", taskId, status: 500, error: errorLabel(err) }));
     await saveUsageLimitReply(c.env, {
       tenantId: body.tenantId, spaceId: body.spaceId, sessionId: body.sessionId, agentId: body.agentId, runId: body.taskId, body: null, status: 500,
     });
@@ -6099,6 +6122,27 @@ async function requireApprovalAuthority(
 }
 
 registerSessionMemoryRoutes(app);
+
+/** P30.01: what a run asked approval for, what was decided, when and by whom. No content of the request. */
+async function runApprovals(env: AgentsEnv, tenantId: string, spaceId: string, runId: string, viewer: string | undefined):
+  Promise<Array<{ action: string; status: string; at: string | null; by: string | null }>> {
+  try {
+    const response = await traced(env.HITL_APPROVAL_DO.get(env.HITL_APPROVAL_DO.idFromName(`hitl:${spaceId}`)))
+      .fetch(new Request(`http://do/requests?run_id=${encodeURIComponent(runId)}&viewer_user_id=${encodeURIComponent(viewer ?? "")}`));
+    if (!response.ok) return [];
+    const body = await response.json<{ approvals?: Array<{ id: string; tool_name: string; status: string; resolved_at: string | null }> }>();
+    const rows = (body.approvals ?? []).slice(0, 50);
+    if (!rows.length) return [];
+    const { results } = await env.PLATFORM_DB.prepare(
+      `SELECT resource_id, actor_id FROM audit_log WHERE tenant_id = ? AND resource_type = 'approval' AND action IN ('approve','reject','answer')
+        AND resource_id IN (SELECT value FROM json_each(?))`,
+    ).bind(tenantId, JSON.stringify(rows.map((row) => row.id))).all<{ resource_id: string; actor_id: string }>();
+    const who = new Map((results ?? []).map((row) => [row.resource_id, row.actor_id]));
+    return rows.reverse().map((row) => ({ action: row.tool_name, status: row.status, at: row.resolved_at, by: who.get(row.id) ?? null }));
+  } catch {
+    return [];
+  }
+}
 
 /** D19.8.8: who decided an approval. The HITL row keeps the outcome but not the person; no reason or answer text here. */
 async function recordApprovalAuditEvent(db: D1Database, input: { tenantId: string; spaceId: string; approvalId: string; actorId: string; action: string; actorRole?: string | undefined }): Promise<void> {
@@ -9095,7 +9139,7 @@ app.post("/connectors/:platform/webhook/:spaceId", async (c) => {
       // Not admitted at all, so nothing was done and a retry is safe.
       if (run.status === 409 || run.status === 429 || run.status === 503) throw new WebhookNotAccepted(run.status);
     } catch (err) {
-      console.error(`[connectors/webhook] wake failed platform=${platform} space=${spaceId}:`, (err as Error).message);
+      console.error(`[connectors/webhook] wake failed platform=${platform} space=${spaceId}:`, errorLabel(err));
       throw err;
     }
   });
@@ -9922,7 +9966,7 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
       }),
     }), c.env.PLATFORM_SECRET));
   } catch (err) {
-    console.error(`[channels] platform inbound forward failed channel=${channel}:`, (err as Error).message);
+    console.error(`[channels] platform inbound forward failed channel=${channel}:`, errorLabel(err));
     return c.json({ error_code: "channel_forward_unavailable" }, 503);
   }
   return c.json({ ok: true });
@@ -10122,7 +10166,7 @@ async function replyOnPlatformChannel(
       });
     }
   } catch (err) {
-    console.error(`[channels] pairing reply failed on ${channel}:`, (err as Error).message);
+    console.error(`[channels] pairing reply failed on ${channel}:`, errorLabel(err));
   }
 }
 
@@ -10400,7 +10444,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
           : link?.extension_instance_id ? { extensionScope: { projectId: link.project_id,
             installationId: link.extension_instance_id, providerConnectionId: null } } : {}) });
     } catch (error) {
-      console.error(`[channels] attachment storage failed channel=${channel} space=${spaceId}:`, error instanceof Error ? error.message : String(error));
+      console.error(`[channels] attachment storage failed channel=${channel} space=${spaceId}:`, errorLabel(error));
       return c.json({ error_code: "channel_attachment_storage_unavailable" }, 503);
     }
   } else if (hasChannelMedia && !c.env.SCRIPTS_R2) {
@@ -10433,7 +10477,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
       }),
     }), c.env.PLATFORM_SECRET));
   } catch (err) {
-    console.error(`[channels] inbound forward failed channel=${channel} space=${spaceId}:`, (err as Error).message);
+    console.error(`[channels] inbound forward failed channel=${channel} space=${spaceId}:`, errorLabel(err));
     return c.json({ error_code: "channel_forward_unavailable" }, 503);
   }
   // A slash command must be answered in Discord's own shape or Discord shows "the application did not respond".
@@ -13865,7 +13909,7 @@ async function recordScheduledJobRun(
        )`
     ).bind(row.id, row.id, SCHEDULED_JOB_RUN_HISTORY_LIMIT).run();
   } catch (err) {
-    console.error(`[scheduled-jobs] failed to record run history for job=${row.id}:`, (err as Error).message);
+    console.error(`[scheduled-jobs] failed to record run history for job=${row.id}:`, errorLabel(err));
   }
 }
 
@@ -13942,7 +13986,7 @@ async function recordScheduledJobFailure(env: AgentsEnv, row: ScheduledJobRow, n
       }), env.PLATFORM_SECRET));
     }
   } catch (err) {
-    console.error(`[scheduled-jobs] failed to record failure for job=${row.id} space=${row.space_id}:`, (err as Error).message);
+    console.error(`[scheduled-jobs] failed to record failure for job=${row.id} space=${row.space_id}:`, errorLabel(err));
   }
 }
 
@@ -14055,7 +14099,7 @@ async function enqueueAgentTicks(env: AgentsEnv): Promise<void> {
           // failure right away so it auto-disables like any other broken job, rather than
           // silently never enqueueing (which would look identical to "not due yet" from the
           // outside).
-          console.error(`[agent-ticks] cron check failed job=${row.id} space=${row.space_id}:`, (err as Error).message);
+          console.error(`[agent-ticks] cron check failed job=${row.id} space=${row.space_id}:`, errorLabel(err));
           await recordScheduledJobFailure(
             env,
             { id: row.id, space_id: row.space_id, tenant_id: row.tenant_id, project_id: row.project_id, cron_expression: row.cron_expression, script_name: "", params: "{}", agent_id: null, goal: null, quiet_hours_start: row.quiet_hours_start, quiet_hours_end: row.quiet_hours_end, quiet_hours_timezone: row.quiet_hours_timezone, approved_actions_json: "[]", max_run_credits: 0, last_run_at: row.last_run_at, created_at: row.created_at, updated_at: row.created_at, consecutive_failures: row.consecutive_failures ?? 0 },
@@ -14113,7 +14157,7 @@ async function enqueueAgentTicks(env: AgentsEnv): Promise<void> {
     const { enqueueUserDailyDigests } = await import("./user-daily-digest.js");
     for (const body of await enqueueUserDailyDigests(env)) messages.push({ body: { ...body, request_id: crypto.randomUUID() } });
   } catch (err) {
-    console.warn("[agent-ticks] user daily digest roster deferred:", (err as Error).message);
+    console.warn("[agent-ticks] user daily digest roster deferred:", errorLabel(err));
   }
 
   // Daily, deterministic Space Project Steward portfolio review. It runs as a platform service
@@ -14156,11 +14200,11 @@ async function enqueueAgentTicks(env: AgentsEnv): Promise<void> {
     try {
       await tracedQueue(env.AGENT_TICKS).sendBatch(chunk);
     } catch (err) {
-      console.error(`[agent-ticks] sendBatch failed (messages ${i}-${i + chunk.length}):`, (err as Error).message);
+      console.error(`[agent-ticks] sendBatch failed (messages ${i}-${i + chunk.length}):`, errorLabel(err));
     }
   }
   await enqueueExtensionJobOutbox(env as unknown as ExtensionJobEnvironment, 100).catch(error => {
-    console.warn("[agent-ticks] extension job outbox deferred:", (error as Error).message);
+    console.warn("[agent-ticks] extension job outbox deferred:", errorLabel(error));
   });
 }
 
@@ -14326,7 +14370,7 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
             { httpMetadata: { contentType: "application/json" } },
           );
         } catch (error) {
-          console.error(`[project-steward] report archive failed space=${msg.spaceId}:`, (error as Error).message);
+          console.error(`[project-steward] report archive failed space=${msg.spaceId}:`, errorLabel(error));
         }
       }
     } catch (error) {
@@ -14538,7 +14582,7 @@ async function handleAgentTicksQueue(batch: MessageBatch<AgentTickMessage>, env:
       message.ack();
     } catch (err) {
       console.error(JSON.stringify({ event: "agent_tick_failed", request_id: message.body.request_id ?? null,
-        kind: message.body.kind, space_id: message.body.spaceId, error: (err as Error).message }));
+        kind: message.body.kind, space_id: message.body.spaceId, error: errorLabel(err) }));
       // Let CF Queues retry (up to max_retries in wrangler.toml) before landing in the DLQ.
       message.retry();
     }
@@ -14555,7 +14599,7 @@ async function handleWorkerQueue(batch: MessageBatch<AgentTickMessage | ChannelS
       if (await queueBudgetStopped(env, queueMessageId, `channel:${message.type}`)) return;
       await dispatchChannelSessionMessage(env, message, queueMessageId);
     },
-    logError: (message, error) => console.error(message, error),
+    logError: (message, error) => console.error(message, errorLabel(error)),
   });
 }
 
@@ -14842,7 +14886,7 @@ async function expireEmailIngressData(env: AgentsEnv): Promise<void> {
     const ocrUsageExpiredAt = new Date(Date.now() - 30 * 86_400_000).toISOString();
     await env.PLATFORM_DB.prepare("DELETE FROM email_attachment_ocr_usage WHERE created_at <= ?").bind(ocrUsageExpiredAt).run();
   } catch (error) {
-    console.error("email ingress retention sweep failed", error instanceof Error ? error.message : String(error));
+    console.error("email ingress retention sweep failed", errorLabel(error));
   }
 }
 

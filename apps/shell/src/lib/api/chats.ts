@@ -700,3 +700,13 @@ export async function listLiveBrowsers(spaceId: string, sessionId: string, sessi
 export async function liveBrowserAction(spaceId: string, sessionId: string, id: string, action: "watch" | "control" | "handback", session: SessionCredentials): Promise<{ ok?: boolean; live_view?: LiveBrowserLink; error_code?: string }> {
   return apiFetch(`/v1/spaces/${spaceId}/sessions/${encodeURIComponent(sessionId)}/agent/browser-live`, { session, method: "POST", body: JSON.stringify({ id, action }), retries: 0, timeoutMs: 60_000 });
 }
+
+/** A past run for Replay: its own steps, its helpers' steps, and who decided what it asked. */
+export interface RunRecord {
+  trace: LiveRunStep[];
+  helpers?: Array<{ id: string; goal: string; trace: LiveRunStep[] }>;
+  approvals?: Array<{ action: string; status: string; at: string | null; by: string | null }>;
+}
+export function getAgentRunRecord(spaceId: string, sessionId: string, runId: string, session: SessionCredentials): Promise<RunRecord> {
+  return apiFetch<RunRecord>(`/v1/spaces/${spaceId}/sessions/${sessionId}/agent/runs/${runId}/trace`, { session });
+}

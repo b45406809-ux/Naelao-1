@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0382_connection_app",
+  "requiredSchemaVersion": "0384_space_incident_subscriptions",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1531,6 +1531,14 @@
     {
       "filename": "0382_connection_app.sql",
       "sha256": "edc543aa7a90626438700486c52e2aa2eb93f378a50e4e9adcb11b631bf0f604"
+    },
+    {
+      "filename": "0383_audit_log_append_only.sql",
+      "sha256": "e50e641cb43133d55cbc159d337024b8ae6957eac945a936346350ecf2787c37"
+    },
+    {
+      "filename": "0384_space_incident_subscriptions.sql",
+      "sha256": "f598255a17ad4c89e2126873bd7b65b344284f433773e709e1940f9f51027a2f"
     }
   ]
 }

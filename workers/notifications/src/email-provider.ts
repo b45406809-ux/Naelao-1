@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 // Transactional email transport selection: Cloudflare Email Service (Workers `send_email` binding)
 // first, Resend only as a fallback while RESEND_API_KEY is still configured.
 
@@ -92,7 +93,7 @@ export async function sendViaCloudflareEmail(binding: CloudflareEmailBinding, pa
       return { ok: false, status, code };
     }
     if (error instanceof TypeError) {
-      console.error(`[notifications/email] cloudflare email invalid message: ${error.message.replace(/\S+@\S+/g, "<addr>").slice(0, 200)}`);
+      console.error(`[notifications/email] cloudflare email invalid message: ${errorLabel(error)}`);
       return { ok: false, status: 400, code: "E_INVALID_MESSAGE" };
     }
     console.error("[notifications/email] cloudflare email send outcome ambiguous (runtime error)");

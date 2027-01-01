@@ -20,6 +20,7 @@ CREATE TABLE scheduled_job_revisions (id TEXT PRIMARY KEY, job_id TEXT, revision
 `;
 const ms = (iso: string) => Date.parse(iso);
 
+const closedBots = new Set<string>();
 function fixture(approvals: unknown = [
   { id: "ap-1", event_type: "approval_requested", agent_id: "bot-a", project_id: "p1", summary: "SECRET TOOL INPUT", created_at: "2026-12-16 10:03:00" },
 ]) {
@@ -51,7 +52,8 @@ function fixture(approvals: unknown = [
   const app = new Hono<{ Bindings: SpaceAuditEnv }>();
   registerSpaceAuditRoutes(app, async (_c, _space, _tenant, type) => approvals === null
     ? new Response("down", { status: 503 })
-    : Response.json({ data: (approvals as Array<{ event_type: string }>).filter((row) => row.event_type === type) }));
+    : Response.json({ data: (approvals as Array<{ event_type: string }>).filter((row) => row.event_type === type) }),
+    async (_c, _space, _tenant, projectId) => Response.json({ closed: closedBots.has(projectId) }));
   const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: "secret" };
   const call = async (user: string, query = "", { space = "space-a", tenant = "tenant-a", role = "product_end_user", signed = true } = {}) => {
     const request = new Request(`http://spaces/spaces/${space}/audit-log${query}`, {
@@ -170,5 +172,59 @@ describe("11.G12 approvers", () => {
       // A bot's own steps are not attributed to a person.
       approval_requested: null, approval_used: null,
     });
+  });
+});
+
+describe("P30.07 bot actions in the Space log", () => {
+  it("does not show an admin what a bot did in someone's private chat or closed bot", async () => {
+    const { call, db } = fixture();
+    const add = (id: string, data: object) => db.db.prepare(`INSERT INTO audit_log (id,tenant_id,actor_id,actor_type,event_type,resource_type,resource_id,action,event_data,created_at)
+      VALUES (?, 'tenant-a', 'bot-1', 'bot', 'bot_action', 'bot_action', ?, 'mail.send', ?, '2026-12-16 12:00:00')`).run(id, id, JSON.stringify({ space_id: "space-a", outcome: "done", action: "mail.send", ...data }));
+    add("shared", { for_user: "member-1" });
+    add("private", { for_user: "member-1", private_to: "member-1", project_id: "member-bot", chat_id: "c1" });
+    for (const admin of ["owner-1", "admin-1"]) {
+      const body = await (await call(admin, "?category=actions")).json() as Page;
+      expect(body.events.map((event) => event.id)).toEqual(["shared"]);
+      expect(JSON.stringify(body)).not.toContain("member-bot");
+    }
+  });
+});
+
+describe("P30.05 search and export", () => {
+  it("exports exactly what the filtered screen shows, and records that it did", async () => {
+    const { call, db } = fixture();
+    const screen = await (await call("owner-1", "?q=job&from=2026-12-01T00:00:00Z")).json() as Page;
+    expect(screen.events.length).toBeGreaterThan(0);
+    const json = await (await call("owner-1", "?q=job&from=2026-12-01T00:00:00Z&export=json")).json() as { content: string; count: number };
+    expect((JSON.parse(json.content) as Page["events"]).map((event) => event.id)).toEqual(screen.events.map((event) => event.id));
+    const csv = await (await call("owner-1", "?q=job&export=csv")).json() as { content: string; count: number };
+    expect(csv.content.split("\r\n")).toHaveLength(csv.count + 1);
+    expect(db.db.prepare("SELECT action FROM audit_log WHERE event_type = 'audit_log_exported'").all()).toHaveLength(2);
+  });
+
+  it("refuses members and bad filters, and keeps a spreadsheet from running a cell", async () => {
+    const { call, db } = fixture();
+    expect((await call("member-1", "?export=csv")).status).toBe(403);
+    expect((await call("owner-1", "?from=soon")).status).toBe(400);
+    expect((await call("owner-1", "?export=xml")).status).toBe(400);
+    db.db.prepare(`INSERT INTO audit_log (id,tenant_id,actor_id,actor_type,event_type,resource_type,resource_id,action,event_data,created_at)
+      VALUES ('f', 'tenant-a', 'bot-1', 'bot', 'bot_action', 'bot_action', 'f', 'x', ?, '2026-12-16 12:00:00')`).run(JSON.stringify({ space_id: "space-a", action: "=HYPERLINK(1)", outcome: "done" }));
+    const csv = await (await call("owner-1", "?category=actions&export=csv")).json() as { content: string };
+    expect(csv.content).toContain(`"'=HYPERLINK(1)"`);
+  });
+});
+
+describe("closed bots in the Space log", () => {
+  it("shows an admin nothing about a bot closed to them, on screen or in an export", async () => {
+    const { call } = fixture();
+    const before = await (await call("owner-1", "?category=approvals")).json() as Page;
+    expect(before.events.map((event) => event.id)).toContain("ap-1");
+    closedBots.add("p1");
+    try {
+      const after = await (await call("owner-1", "?category=approvals")).json() as Page;
+      expect(after.events.map((event) => event.id)).not.toContain("ap-1");
+      const exported = await (await call("admin-1", "?export=json")).json() as { content: string };
+      expect(exported.content).not.toContain('"p1"');
+    } finally { closedBots.delete("p1"); }
   });
 });

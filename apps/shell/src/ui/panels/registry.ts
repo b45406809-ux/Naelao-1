@@ -60,6 +60,7 @@ export const PANELS = {
   inbox: panel(() => t("bots.p.inbox"), () => t("bots.p.inbox.b"), "inbox", "everyday", BOTS, () => import("./Inbox")),
   activity: panel(() => t("bots.p.activity"), () => t("bots.p.activity.b"), "bell", "everyday", BOTS, () => import("./Activity")),
   people: panel(() => t("bots.p.people"), () => t("bots.p.people.b"), "people", "everyday", ["project"], () => import("./ProjectPeople")),
+  replay: panel(() => t("bots.p.replay"), () => t("bots.p.replay.b"), "clock", null, ALL, () => import("./Replay")),
   // Automate
   sched: panel(() => t("bots.p.sched"), () => t("bots.p.sched.b"), "clock", "automate", ALL, () => import("./Schedules")),
   workflows: panel(() => t("bots.p.workflows"), () => t("bots.p.workflows.b"), "flow", "automate", BOTS, () => import("./Workflows")),

@@ -169,6 +169,26 @@ describe("MS-26 budget-held goal resumes after the ceiling is raised (mock/local
     expect(f.credit()[0]).toMatchObject({ credit_ceiling: 3_000 });
   });
 
+  it("11.G2: a new goal journal names the run's requester, and a resume keeps that name", async () => {
+    const f = await build(true);
+    const who = () => f.storage.sql.exec("SELECT user_id FROM goal_dag_journals").toArray();
+    await f.run();
+    expect(who()).toEqual([{ user_id: "user-a" }]);
+    await f.raise(1_000);
+    await f.settleResumes();
+    expect(who()).toEqual([{ user_id: "user-a" }]);
+  });
+
+  it("11.G2: a journal saved before people were recorded is not given a name", async () => {
+    const f = await build(true);
+    await f.run();
+    f.storage.sql.exec("UPDATE goal_dag_journals SET user_id=NULL");
+    await f.raise(1_000);
+    await f.settleResumes();
+    expect(f.dispatched).toHaveLength(2);
+    expect(f.storage.sql.exec("SELECT user_id FROM goal_dag_journals").toArray()).toEqual([{ user_id: null }]);
+  });
+
   it("a raise while the goal is not held only updates the ceiling", async () => {
     const f = await build(true);
     await f.run();

@@ -35,5 +35,8 @@
   "workers/spaces/src/do/custom-model-lifecycle-do.test.ts": "Existing model/provider identifiers; migrate with the owning worker model-policy task.",
   "workers/spaces/src/do/custom-model-lifecycle.test.ts": "Existing model/provider identifiers; migrate with the owning worker model-policy task.",
   "workers/spaces/src/do/group-threads.test.ts": "Existing model/provider identifiers; migrate with the owning worker model-policy task.",
-  "workers/spaces/src/template-cost-estimate.test.ts": "Existing model/provider identifiers; migrate with the owning worker model-policy task."
+  "workers/spaces/src/template-cost-estimate.test.ts": "Existing model/provider identifiers; migrate with the owning worker model-policy task.",
+  "workers/agents/src/voice/realtime/agent.ts": "Speech-to-speech model of live voice calls (spec Part 31), OpenRouter only.",
+  "workers/agents/src/voice/realtime/call.ts": "Speech-to-speech model of live voice calls (spec Part 31), OpenRouter only.",
+  "workers/credentials/src/index.ts": "Speech-to-speech model of live voice calls (spec Part 31), OpenRouter only."
 }

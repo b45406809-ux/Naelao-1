@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 650,
+    "rows": 655,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -208,6 +208,7 @@
     {"worker":"agents","scope":"production","kind":"durable_object","binding":"LOCAL_TUNNEL","target":"LocalTunnelDO"},
     {"worker":"agents","scope":"production","kind":"durable_object","binding":"NAELAO_AGENT_DO","target":"NaelaoAgentDO"},
     {"worker":"agents","scope":"production","kind":"durable_object","binding":"OWNER_VOICE_AGENT","target":"OwnerVoiceAgent"},
+    {"worker":"agents","scope":"production","kind":"durable_object","binding":"REALTIME_VOICE_CALL","target":"RealtimeVoiceCall"},
     {"worker":"agents","scope":"production","kind":"durable_object","binding":"RISK_GUARD","target":"RiskGuardDO"},
     {"worker":"agents","scope":"production","kind":"durable_object","binding":"SHELL_SQLITE","target":"ShellSqliteDO"},
     {"worker":"agents","scope":"production","kind":"durable_object","binding":"TASK_DO","target":"TaskDO"},
@@ -254,6 +255,7 @@
     {"worker":"agents","scope":"staging","kind":"durable_object","binding":"LOCAL_TUNNEL","target":"LocalTunnelDO"},
     {"worker":"agents","scope":"staging","kind":"durable_object","binding":"NAELAO_AGENT_DO","target":"NaelaoAgentDO"},
     {"worker":"agents","scope":"staging","kind":"durable_object","binding":"OWNER_VOICE_AGENT","target":"OwnerVoiceAgent"},
+    {"worker":"agents","scope":"staging","kind":"durable_object","binding":"REALTIME_VOICE_CALL","target":"RealtimeVoiceCall"},
     {"worker":"agents","scope":"staging","kind":"durable_object","binding":"RISK_GUARD","target":"RiskGuardDO"},
     {"worker":"agents","scope":"staging","kind":"durable_object","binding":"SHELL_SQLITE","target":"ShellSqliteDO"},
     {"worker":"agents","scope":"staging","kind":"durable_object","binding":"TASK_DO","target":"TaskDO"},
@@ -305,6 +307,7 @@
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v19-audit-budget","target":null,"detail":{"new_sqlite_classes":["AuditBudgetDO"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v2","target":null,"detail":{"new_sqlite_classes":["HITLApprovalDO"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v20-shell-sqlite","target":null,"detail":{"new_sqlite_classes":["ShellSqliteDO"]}},
+    {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v21-realtime-voice","target":null,"detail":{"new_sqlite_classes":["RealtimeVoiceCall"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v3","target":null,"detail":{"new_sqlite_classes":["TaskDO"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v4","target":null,"detail":{"new_sqlite_classes":["ProductDO","BusinessDO"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v5","target":null,"detail":{"new_sqlite_classes":["ToolSandboxDO"]}},
@@ -320,6 +323,7 @@
     {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"LOCAL_TUNNEL","target":"LocalTunnelDO"},
     {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"NAELAO_AGENT_DO","target":"NaelaoAgentDO"},
     {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"OWNER_VOICE_AGENT","target":"OwnerVoiceAgent"},
+    {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"REALTIME_VOICE_CALL","target":"RealtimeVoiceCall"},
     {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"RISK_GUARD","target":"RiskGuardDO"},
     {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"SHELL_SQLITE","target":"ShellSqliteDO"},
     {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"TASK_DO","target":"TaskDO"},
@@ -700,6 +704,7 @@
     {"worker":"spaces","scope":"staging","kind":"kv","binding":"NAELAO_CONFIG_KV","target":"<id set>"},
     {"worker":"spaces","scope":"staging","kind":"queue_producer","binding":"EVENTS_QUEUE","target":"naelao-events-staging"},
     {"worker":"spaces","scope":"staging","kind":"queue_producer","binding":"PROVISION_QUEUE","target":"naelao-provisioning-queue-staging"},
+    {"worker":"spaces","scope":"staging","kind":"r2","binding":"AUDIT_CHAIN_R2","target":"naelao-audit-chain-staging"},
     {"worker":"spaces","scope":"staging","kind":"r2","binding":"EXPORTS_BUCKET","target":"naelao-exports-staging"},
     {"worker":"spaces","scope":"staging","kind":"r2","binding":"KB_BUCKET","target":"naelao-kb-staging"},
     {"worker":"spaces","scope":"staging","kind":"r2","binding":"SCRIPTS_R2","target":"naelao-agent-scripts-staging"},

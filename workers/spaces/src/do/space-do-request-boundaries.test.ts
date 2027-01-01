@@ -48,7 +48,7 @@ describe("SpaceDO direct request body limit", () => {
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error_code: "internal_error", message: "Error: forced test error" });
     expect(log).toHaveBeenCalledWith(expect.objectContaining({
-      event: "space_do_error", request_id: "space-do-req-1", error: "Error: forced test error",
+      event: "space_do_error", request_id: "space-do-req-1", error: "Error",
     }));
     log.mockRestore();
   });

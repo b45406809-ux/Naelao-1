@@ -1,6 +1,8 @@
 // MS-42: parser for the provider-agnostic Resources list (agents route `action=managed-resources`).
 // The server never sends internal strategy names or provider/credential refs, and this parser keeps only the fields below,
 // so an unexpected extra field from a newer or misbehaving server is dropped rather than rendered.
+import { t as st } from "@/lib/i18n/screens/words";
+
 export type ManagedResource = {
   id: string;
   providerName: string;
@@ -111,9 +113,9 @@ export function parseResourceQuote(value: unknown): ResourceQuoteView | null {
 
 export function describeComponent(component: QuoteComponentView): string {
   switch (component.kind) {
-    case "setup": return `Setup: ${component.credits} credits, once`;
-    case "rental": return `Rental: ${component.credits} credits per ${component.interval}`;
-    default: return `${component.kind === "usage" ? "Usage" : "Storage"} (${component.meter}): first ${component.included} included, then ${component.unitCredits} credits per ${component.unitQty}`;
+    case "setup": return st("words.res.setup", { credits: String(component.credits) });
+    case "rental": return st(component.interval === "year" ? "words.res.rentalYear" : "words.res.rentalMonth", { credits: String(component.credits) });
+    default: return st(component.kind === "usage" ? "words.res.usage" : "words.res.storage", { meter: component.meter, included: String(component.included), credits: String(component.unitCredits), qty: String(component.unitQty) });
   }
 }
 

@@ -1,6 +1,7 @@
 // Which roles the Settings › Members dropdown offers. Mirrors the Spaces Worker's
 // decideMemberRoleChange (workers/spaces/src/member-role-change.ts); the server stays the authority.
 
+import { t as st } from "@/lib/i18n/screens/words";
 import type { ChatRetentionDays } from "@/lib/api";
 
 export type MemberRole = "member" | "admin" | "owner";
@@ -27,17 +28,18 @@ export function assignableRoles(input: {
   return all.filter((role) => role === targetRole || !self || RANK[role]! <= (RANK[targetRole] ?? 0));
 }
 
-const ROLE_ERRORS: Record<string, string> = {
-  owner_required_for_owner_change: "Only an owner can make or change an owner.",
-  self_promotion_forbidden: "You can't raise your own role.",
-  last_owner_required: "A Space needs at least one owner. Make someone else an owner first.",
-  owner_or_admin_required: "Only owners and admins can change roles.",
-  member_not_found: "That person is no longer a member.",
-  member_role_conflict: "Someone else changed this role. Reload and try again.",
-};
+const ROLE_ERRORS = {
+  owner_required_for_owner_change: "words.role.ownerOnly",
+  self_promotion_forbidden: "words.role.selfPromotion",
+  last_owner_required: "words.role.lastOwner",
+  owner_or_admin_required: "words.role.adminsOnly",
+  member_not_found: "words.role.notMember",
+  member_role_conflict: "words.role.conflict",
+} as const;
 
 export function memberRoleErrorText(errorCode: string | undefined): string {
-  return (errorCode && ROLE_ERRORS[errorCode]) || "Couldn't change the role. Try again.";
+  const key = errorCode ? ROLE_ERRORS[errorCode as keyof typeof ROLE_ERRORS] : undefined;
+  return st(key ?? "words.role.failed");
 }
 
 export const CHAT_RETENTION_OPTIONS: Array<{ value: ChatRetentionDays; label: string }> = [

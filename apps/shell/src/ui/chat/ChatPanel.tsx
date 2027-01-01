@@ -186,6 +186,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
         <div role="status" aria-live="polite" className="n-sr" data-testid="chat-reply-announcer">{announcement}</div>
         {slot ? createPortal(headItems, slot) : <div className="n-chat-head"><strong>{st("chat.title")}</strong>{headItems}</div>}
         {call.on && <div className="n-card" style={{ marginBottom: 12 }}><span className="n-line"><Ring state="running" /><strong>{call.error ? st("chat.call.failed") : call.status === "idle" ? st("chat.call.calling") : call.status === "speaking" ? st("chat.call.talking", { name: lead.name }) : call.status === "thinking" ? st("chat.call.thinking", { name: lead.name }) : st("chat.call.listening")}</strong><Button size="small" tone="line" className="n-push" onClick={call.end}>{st("chat.call.end")}</Button></span>
+          {call.notice && <span className="n-small">{call.notice}</span>}
           {call.error ? <span>{call.error}</span> : call.lines.map((line, index) => <span key={index} className="n-small"><strong>{line.role === "user" ? myName : lead.name}</strong> {line.text}</span>)}</div>}
         <div className="n-msgs" ref={list} tabIndex={0} role="log" aria-live="off" aria-label={st("chat.log.label", { name: lead.name })}>
           {shown.atStart && engine.hasEarlier && <Button size="small" tone="line" busy={engine.loadingEarlier} onClick={() => void engine.loadEarlier()}>{st("chat.log.earlier")}</Button>}
@@ -205,7 +206,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
           {!shared && !engine.temporary && <Remembered spaceId={spaceId} session={session} running={engine.isLoading} />}
           <SendNotices engine={engine} bot={lead.name} />
           {engine.backgroundNotice && <span className="n-status">{engine.backgroundNotice}</span>}
-          <Composer engine={engine} spaceId={spaceId} session={session} projectId={projectId} placeholder={placeholder} mentions={mentions}
+          <Composer engine={call.on ? { ...engine, send: (...args: Parameters<typeof engine.send>) => { call.typed(args[0]); return engine.send(...args); } } : engine} spaceId={spaceId} session={session} projectId={projectId} placeholder={placeholder} mentions={mentions}
             menu={[!shared && messages.length === 0 && { label: engine.temporary ? st("chat.temp.remember") : st("chat.temp.forget"), icon: "memory", onSelect: () => engine.setTemporary(!engine.temporary) }, ...menu]} />
         </div>
         {engine.billingWall && <LimitDialog code={engine.billingWall.code} message={engine.billingWall.message} support={supportContact} onPlan={onPlan} onClose={() => engine.setBillingWall(null)} />}

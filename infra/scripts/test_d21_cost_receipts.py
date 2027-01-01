@@ -48,7 +48,7 @@ class ReceiptTests(unittest.TestCase):
 
     def test_unpriced_byok_seed_and_duplicate_rows(self):
         result = receipts.build([
-            row("1", cost_credits=5),
+            row("1", cost_credits=5, model_id="no-priced-peer"),
             row("2", event_type="llm_tokens_byok", provider_cost_micros=900_000, charge_micros=0),
             row("3", provider_cost_micros=900_000, seed_batch_id="seed-1"),
             row("4", provider_cost_micros=100_000),
@@ -66,6 +66,24 @@ class ReceiptTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             receipts.build(rows)
         self.assertEqual(receipts.build(rows, month="2026-11")["total_usd"], 1.0)
+
+    def test_unpriced_events_take_the_months_rate_for_the_same_model(self):
+        result = receipts.build([row("1", provider_cost_micros=300_000), row("2", quantity=200),
+                                 row("3", model_id="other", quantity=200)])
+        self.assertEqual(result["total_usd"], 0.9)
+        self.assertEqual((result["estimated_events"], result["unpriced_events"]), (1, 1))
+
+    def test_account_usage_takes_off_allowances_adds_the_fee_and_drops_internal_charges(self):
+        prices = {"_plan": {"monthly_fee_usd": 5},
+                  "browser_hours": {"unit_quantity": 1, "unit_price_usd": 0.09, "included_quantity": 10}}
+        account = {"month": "2026-12", "metrics": {"browser_hours": 110}}
+        result = receipts.build(ROWS, month="2026-12", cf_account=account, prices=prices)
+        self.assertEqual(result["by_resource_usd"]["cloudflare:browser"], 9.0)
+        self.assertEqual(result["by_resource_usd"]["cloudflare:plan_fee"], 5.0)
+        self.assertEqual(result["internal_charge_events_skipped"], 1)
+        self.assertEqual(result["total_usd"], 14.5)
+        with self.assertRaises(ValueError):
+            receipts.build(ROWS, month="2026-11", cf_account=account, prices=prices)
 
     def test_budget_states(self):
         self.assertEqual(receipts.build(ROWS)["budget_status"], "not configured")

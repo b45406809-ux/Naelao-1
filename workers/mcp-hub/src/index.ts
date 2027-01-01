@@ -1,4 +1,5 @@
 // G-I17: MCP Tool Server Registry — registers MCP servers per Space and proxies tool calls
+import { errorLabel } from "@naelao/http";
 import { disclosureForTools } from "./tool-search.js";
 import { Hono } from "hono";
 import { errorResponse, requestId, requireInternalHmac, mintInternalToken, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError, signInternalRequest, resignForwardedRequest, upgradeInternalRequest, upgradeInternalInit } from "@naelao/http";
@@ -752,7 +753,7 @@ app.get("/v1/spaces/:spaceId/mcp-servers/:serverId/tools", async (c) => {
     return c.json({ tools: disclosed.tools, disclosure: disclosed.disclosure, total: disclosed.total, ...(disclosed.other_names ? { other_names: disclosed.other_names } : {}) });
   } catch (error) {
     if (error instanceof McpProtocolError && error.code === "tool_error") return c.json({ error_code: "tool_error", message: error.message }, 422);
-    console.error("[mcp-hub] tools/list failed:", error);
+    console.error("[mcp-hub] tools/list failed:", errorLabel(error));
     return c.json({ error_code: "upstream_error", message: error instanceof McpProtocolError ? error.message : "Failed to reach MCP server" }, 502);
   }
 });
@@ -1056,7 +1057,7 @@ app.post("/v1/spaces/:spaceId/mcp-servers/:serverId/tools/call", async (c) => {
     return c.json({ result: await callMcpTool(server.url, headers, body.tool_name, body.input, signedBoundaryFetch(c.env.PLATFORM_SECRET), sessionStoreFor(c.env, server.id, tenantId, spaceId, c.req.header("x-naelao-user-id") || null)) });
   } catch (error) {
     if (error instanceof McpProtocolError && error.code === "tool_error") return c.json({ error_code: "tool_error", message: error.message }, 422);
-    console.error("[mcp-hub] tools/call failed:", error);
+    console.error("[mcp-hub] tools/call failed:", errorLabel(error));
     return c.json({ error_code: "upstream_error", message: error instanceof McpProtocolError ? error.message : "Failed to reach MCP server" }, 502);
   }
 });
