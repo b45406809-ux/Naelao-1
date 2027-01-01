@@ -1059,7 +1059,7 @@ export function callProjectExtensionCanvasGadgetSave(spaceId: string, projectId:
 }
 
 export interface ExtensionDraft { draft_id: string; sha256: string; extension_id: string; name: string; created_at: string;
-  access: Array<{ kind: "screens" | "tables" | "screen_saves" | "stock_changes" | "workflow_tools" | "timer" | "channels" | "chat_saves" | "apps" | "events"; values: string[] }>;
+  access: Array<{ kind: "screens" | "tables" | "screen_saves" | "stock_changes" | "workflow_tools" | "timer" | "channels" | "chat_saves" | "apps" | "events" | "public_forms"; values: string[] }>;
   /** Accounts to pick before adding, when it reads connected apps. */
   apps?: Array<{ id: string; app: string; purpose: string; required: boolean; options: Array<{ id: string; label: string }> }> }
 const draftsPath = (spaceId: string, projectId: string) => `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/extension-drafts`;
@@ -1072,6 +1072,20 @@ export function installExtensionDraft(spaceId: string, projectId: string, draft:
 }
 export function discardExtensionDraft(spaceId: string, projectId: string, draftId: string, session: SessionCredentials) {
   return apiFetch<unknown>(`${draftsPath(spaceId, projectId)}/${draftId}`, { method: "DELETE", session, body: "{}" });
+}
+
+export interface PublicForm { gadget_id: string; form_id: string; title: string; intro: string | null;
+  fields: Array<{ label: string; type: string; required: boolean }>; url: string | null; changed: boolean }
+const formsPath = (spaceId: string, projectId: string, installationId: string) =>
+  `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/extensions/${encodeURIComponent(installationId)}/forms`;
+export function listPublicForms(spaceId: string, projectId: string, installationId: string, session: SessionCredentials) {
+  return apiFetch<{ forms: PublicForm[]; ready: boolean }>(formsPath(spaceId, projectId, installationId), { session, cache: "no-store" });
+}
+export function publishPublicForm(spaceId: string, projectId: string, installationId: string, form: PublicForm, session: SessionCredentials) {
+  return apiFetch<{ url: string }>(`${formsPath(spaceId, projectId, installationId)}/${form.gadget_id}/${form.form_id}`, { method: "POST", session, body: "{}" });
+}
+export function removePublicForm(spaceId: string, projectId: string, installationId: string, form: PublicForm, session: SessionCredentials) {
+  return apiFetch<unknown>(`${formsPath(spaceId, projectId, installationId)}/${form.gadget_id}/${form.form_id}`, { method: "DELETE", session, body: "{}" });
 }
 
 /** AVOS plan step 5 — the capability-firewall archetype presets a custom agent can opt into. */

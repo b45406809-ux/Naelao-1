@@ -12,6 +12,7 @@ import { Later } from "../machines/shared";
 import { useAct, type Scope } from "../bots/parts";
 import { Versions } from "../reach/channels/Addons";
 import { AddonAccess } from "./AddonAccess";
+import { PublicForms } from "./PublicForms";
 import { runtimeChoices, setupWords, type RuntimeChoice } from "./addon-access";
 import { whenWords } from "./jobs";
 import { botApps, niceName, readStorage } from "./addons";
@@ -67,6 +68,7 @@ function List({ spaceId, session, botId }: Where) {
           {distrusted && <Note tone="warn">{st("content.bot.distrusted")}</Note>}
           {problem && <Note tone="bad">{problem}</Note>}
         </>}
+        {data.manage && full?.manifest.capabilityRequirements?.includes("extension.public.form") && <PublicForms spaceId={spaceId} session={session} botId={botId} installId={id} />}
         {data.manage && hasReviewableProjectExtensionResources(wants) && <AddonAccess spaceId={spaceId} session={session} botId={botId} installId={id} name={name} requirements={wants} />}
         <Suggesters spaceId={spaceId} session={session} botId={botId} installId={id} />
         {apps.map((app) => <Room key={app.appId} spaceId={spaceId} session={session} botId={botId} installId={id} {...app} />)}
