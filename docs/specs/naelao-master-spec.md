@@ -3328,6 +3328,10 @@ Leaves:
   affinity; message order is: system (static) → tools (static) → static context message (who/space/goal/
   conversation/catalog) → append-only assistant tool_call / tool result pairs → one small volatile tail
   (progress, final_step, plan).
+- *Note (2027-01-01; the wording above is unchanged)*: the code keeps the earlier tails in the request instead of sending
+  only one. Each tail now holds only what changed since the turn before, so later turns rely on them. Sending just the
+  newest would mean resending the whole current state each time, outside the cached prefix. The D06.8.11 item stays open
+  until staging shows a cached share of at least 60%.
 - *Code*: missing (`ai-client.ts` buildUniversalBody, `reasoner.ts` decide).
 - *Tests*: T0 request N+1's messages start with request N's messages byte-for-byte (except tail); T0 `session_id`
   present and stable within a run, different across runs; T3 two-step run n=10 → `cached_tokens / prompt_tokens` on

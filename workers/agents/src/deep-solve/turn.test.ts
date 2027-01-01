@@ -1,3 +1,4 @@
+import { coerceDecision } from "../script-engine/reasoner.js";
 import { describe, expect, it } from "vitest";
 import { buildTurnPrompt, parseTurnReply } from "./turn.js";
 import type { Turn } from "./scheduler.js";
@@ -13,13 +14,20 @@ describe("Deep Solve turn", () => {
   });
 
   it("reads requests for workers and answers, with text around them", () => {
-    expect(parseTurnReply('I will split it.\n{"action":"ask","workers":[{"task":"a","credits":2},{"task":"","credits":1},{"task":"b","credits":-1}],"nothing_new":true}'))
+    expect(parseTurnReply('I will split it.\n{"deep_solve":"split","workers":[{"task":"a","credits":2},{"task":"","credits":1},{"task":"b","credits":-1}],"nothing_new":true}'))
       .toEqual({ kind: "spawn", children: [{ goal: "a", allotMicros: 20_000 }], progress: false });
-    expect(parseTurnReply('{"action":"answer","report":"r","dead_end":"why"}')).toEqual({ kind: "done", report: "r", deadEnd: "why" });
+    expect(parseTurnReply('{"deep_solve":"answer","report":"r","dead_end":"why"}')).toEqual({ kind: "done", report: "r", deadEnd: "why" });
   });
 
   it("keeps a plain reply as the answer and fails an empty one", () => {
     expect(parseTurnReply("42")).toEqual({ kind: "done", report: "42" });
     expect(parseTurnReply("  ")).toEqual({ kind: "failed", error: "empty_reply" });
+  });
+});
+
+// Found on staging 2027-01-01: the reply used "action", which the agent loop reads as one of its own actions.
+describe("a node's reply through the agent loop", () => {
+  it.each(['{"deep_solve":"answer","report":"108"}', '{"deep_solve":"split","workers":[{"task":"a","credits":2}]}'])("is the loop's answer: %s", text => {
+    expect(coerceDecision(JSON.parse(text))).toEqual({ action: "answer", text });
   });
 });
