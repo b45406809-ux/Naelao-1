@@ -85,6 +85,16 @@ describe("realtime call", () => {
     expect(h.told()).toBe(1);
   });
 
+  it("still plays the goodbye after the model has asked to hang up", async () => {
+    const h = harness();
+    await h.call.start(setup);
+    await h.call.provider({ type: "response.function_call_arguments.done", name: "end_call", call_id: "c1", arguments: "{}" });
+    await h.call.provider({ type: "response.done", response: {} });
+    await h.settle();
+    await h.call.provider({ type: "response.output_audio.delta", item_id: "bye", delta: "AAAA" });
+    expect(h.sent.concat(h.heard)).toContainEqual({ type: "audio", item_id: "bye", data: "AAAA" });
+  });
+
   it("keeps what was heard of a reply when the owner hangs up on it", async () => {
     const h = harness();
     await h.call.start(setup);

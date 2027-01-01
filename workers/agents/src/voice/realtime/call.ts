@@ -188,7 +188,8 @@ export class RealtimeCall {
           this.responding = true;
           return;
         case "response.output_audio.delta": {
-          if (this.state !== "live") return;
+          // "ending" too: the goodbye is spoken after the model has asked to hang up.
+          if (this.state !== "live" && this.state !== "ending") return;
           const reply = this.reply(event.item_id);
           // 24 kHz 16-bit mono: 48 bytes a millisecond.
           reply.ms += String(event.delta ?? "").length * 0.75 / 48;
