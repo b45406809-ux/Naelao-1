@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { changeSchedule, claimDueSchedules, createSchedule, listSchedules, nextScheduleAt, pauseBrokenSchedules, pauseSchedule, settleSchedule } from "./shared-project-schedules.js";
 import { setArchived, changePreset, suspendBotGrants, extensionAuthority, isSharedProjectThread, projectBots, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, setFunding, memberOnly, type SharedResult } from "./shared-project-members.js";
 import { listApps, removeApp, saveApp } from "./shared-project-apps.js";
@@ -6974,7 +6975,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const db = this.env.PLATFORM_DB;
     if (!db || !this.initialized) return Promise.resolve();
     this.accessMirror = this.accessMirror.then(() => mirrorBotAccess(this.ctx.storage.sql as never, db))
-      .catch((error) => console.error("[bot-access] not copied:", error instanceof Error ? error.message : String(error)));
+      .catch((error) => console.error("[bot-access] not copied:", errorLabel(error)));
     return this.accessMirror;
   }
 
@@ -7560,9 +7561,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           if (!body.extension_requirements_review || typeof body.extension_requirements_review !== "object" || Array.isArray(body.extension_requirements_review))
             return Response.json({ error_code: "blueprint_extension_requirements_review_required" }, { status: 400 });
         }
+        // 11.G2: the installed bots belong to the installer. Only a signed identity counts.
+        const installer = request.headers.get("x-naelao-user-id"), installerTenant = request.headers.get("x-naelao-tenant-id") ?? "";
+        const installedBy = installer && installerTenant && await verifyInternalRequest(request, installerTenant, this.env.PLATFORM_SECRET) ? installer : null;
         try {
-          const result = await this.instantiateBlueprintOnce(body.blueprint, body.target_space_id, request.headers.get("x-naelao-tenant-id") ?? "", body.setup_values ?? {}, body.listing_id ?? null,
-            body.extension_requirements_review);
+          const result = await this.instantiateBlueprintOnce(body.blueprint, body.target_space_id, installerTenant, body.setup_values ?? {}, body.listing_id ?? null,
+            body.extension_requirements_review, installedBy);
           return Response.json(result, { status: result.alreadyInstalled ? 200 : 201 });
         } catch (error) {
           const code = error instanceof Error ? error.message : "blueprint_install_failed";
@@ -8697,7 +8701,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { status: 404 }
       ), isGroupWorkspaceAuthorityRequest ? "unmatched" : isGroupWorkspaceAuthorityPath ? "path_shape_mismatch" : "unmatched");
     } catch (err) {
-      console.error({ event: "space_do_error", request_id: request.headers.get("x-request-id"), error: String(err) });
+      console.error({ event: "space_do_error", request_id: request.headers.get("x-request-id"), error: errorLabel(err) });
       return Response.json(
         { error_code: "internal_error", message: String(err) },
         { status: 500 }
@@ -9021,7 +9025,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   /** Serialize host activation retries per target Space and exact blueprint artifact. */
   private async instantiateBlueprintOnce(blueprint: SpaceBlueprint, targetSpaceId: string, tenantId = "", rawSetupValues: unknown = {}, listingId: string | null = null,
-    rawExtensionRequirementsReview?: unknown): Promise<{ projectIds: string[]; projectIdsByBlueprintId?: Record<string, string>; taskCount: number; fileCount: number; alreadyInstalled?: boolean }> {
+    rawExtensionRequirementsReview?: unknown, installedBy: string | null = null): Promise<{ projectIds: string[]; projectIdsByBlueprintId?: Record<string, string>; taskCount: number; fileCount: number; alreadyInstalled?: boolean }> {
     const setupSchema = validateBlueprintSetupSchema(blueprint);
     const setupSchemaJson = JSON.stringify(setupSchema);
     const setupValues = validateBlueprintSetupValues(blueprint, rawSetupValues);
@@ -9148,7 +9152,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }
     // The insert winner owns the activation. Competing requests return above without writing.
     try {
-      const result = await this.instantiateBlueprint(blueprint, targetSpaceId, tenantId);
+      const result = await this.instantiateBlueprint(blueprint, targetSpaceId, tenantId, installedBy);
       this.ctx.storage.transactionSync(() => execute(this.ctx.storage.sql as never,
         "UPDATE space_blueprint_installations SET status='installed',result_json=?,error_code=NULL,updated_at=? WHERE space_id=? AND blueprint_id=? AND status='installing' AND artifact_sha256=?",
         JSON.stringify(result), new Date().toISOString(), targetSpaceId, blueprint.id, artifactHash));
@@ -9165,7 +9169,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
   /** Install a validated blueprint locally; hashing and writes complete before returning. */
-  async instantiateBlueprint(blueprint: SpaceBlueprint, targetSpaceId: string, tenantId = ""): Promise<{ projectIds: string[]; projectIdsByBlueprintId: Record<string, string>; taskCount: number; fileCount: number }> {
+  async instantiateBlueprint(blueprint: SpaceBlueprint, targetSpaceId: string, tenantId = "", installedBy: string | null = null): Promise<{ projectIds: string[]; projectIdsByBlueprintId: Record<string, string>; taskCount: number; fileCount: number }> {
     this.ensureInit();
     const dailySpendCapCredits = await this.defaultProjectDailySpendCap(tenantId);
     const compiled = compileBlueprint(blueprint, targetSpaceId);
@@ -9264,10 +9268,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           const projectName = freeName(project.name);
           const projectDailySpendCap = getBusinessFeatureKind(project.kind) ? 0 : dailySpendCapCredits;
           execute(this.ctx.storage.sql as never,
-            `INSERT INTO projects (id, space_id, name, description, status, kind, created_at, template_mode, viewport_config, daily_spend_cap_credits)
-             VALUES (?, ?, ?, '', 'active', ?, ?, ?, ?, ?)`,
+            `INSERT INTO projects (id, space_id, name, description, status, kind, created_at, template_mode, viewport_config, daily_spend_cap_credits, created_by, owner_user_id)
+             VALUES (?, ?, ?, '', 'active', ?, ?, ?, ?, ?, ?, ?)`,
             projectId, targetSpaceId, projectName, project.kind, new Date().toISOString(), project.templateMode,
-            JSON.stringify(project.viewports), projectDailySpendCap);
+            JSON.stringify(project.viewports), projectDailySpendCap, installedBy, installedBy);
           const hydrationSeed = validateProjectHydrationSeed(project.configuration?.hydrationSeed, new Set(project.starterFiles.map(file => file.path)));
           const artifactLinters = parseArtifactLinters(project.configuration?.artifactLinters);
           execute(this.ctx.storage.sql as never,"UPDATE projects SET artifact_linter_policy=? WHERE id=? AND space_id=?",JSON.stringify(artifactLinters),projectId,targetSpaceId);
@@ -10909,6 +10913,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       try {
         const authority = resolveRunAuthority(sql, due.space_id, due.project_id, due.created_by, due.bot_id, due.thread_id);
         if (authority.status !== 200) { pauseSchedule(sql, due.id, String(authority.body.error_code)); continue; }
+        // It runs as its creator, and leaving or being suspended from the Space does not end their Project membership.
+        if (!queryOne(sql, "SELECT 1 FROM space_members WHERE space_id = ? AND user_id = ?", due.space_id, due.created_by)) { pauseSchedule(sql, due.id, "creator_left_space"); continue; }
         // A Project chat nobody has typed in yet has no session, so the first run opens it as its creator.
         let sessionId = authority.body.session_id as string | null;
         if (!sessionId) {
@@ -10931,7 +10937,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const answer = reply.ok ? null : (await readBoundedResponseJson<{ error_code?: string }>(reply, 16 * 1024).catch(() => ({} as { error_code?: string }))).error_code ?? "no_reply";
         settleSchedule(sql, due.id, answer);
       } catch (error) {
-        console.error("[project-schedule] run failed:", error instanceof Error ? error.message : String(error));
+        console.error("[project-schedule] run failed:", errorLabel(error));
         settleSchedule(sql, due.id, "run_failed");
       }
     }
@@ -11136,7 +11142,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const own = queryOne<{ id: string }>(sql, "SELECT id FROM projects WHERE space_id = ? AND entity_type = 'bot' AND created_by = ? AND status != 'archived' ORDER BY created_at LIMIT 1",
       body.space_id, body.user_id);
     if (own) return this.getProject(own.id);
-    const label = `${body.label.replace(/\s+/g, " ").trim().slice(0, 40) || "My"}'s assistant`;
+    const person = body.label.replace(/\s+/g, " ").trim().slice(0, 40);
+    // Others see this name in lists, so a person with no name is "Member", not "My".
+    const label = person ? `${person}'s assistant` : "Member's assistant";
     // Names are unique in a Space, and creating by a taken name would hand back someone else's bot.
     const taken = queryOne<{ id: string }>(sql, "SELECT id FROM projects WHERE space_id = ? AND subspace_id IS NULL AND name = ?", body.space_id, label);
     const made = await this.createProject(new Request("http://space-do/projects", { method: "POST", body: JSON.stringify({ space_id: body.space_id, tenant_id: body.tenant_id,
@@ -14003,7 +14011,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
             recordErasureStep(sql, due.project_id, { erasedAtMs: Date.now() });
           else more = true;
         } catch (error) {
-          console.error("[project-erasure] step failed:", error instanceof Error ? error.message : String(error));
+          console.error("[project-erasure] step failed:", errorLabel(error));
         }
         continue;
       }
@@ -14024,7 +14032,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           recordErasureStep(sql, due.project_id, { erasedAtMs: Date.now() });
         }
       } catch (error) {
-        console.error("[bot-erasure] step failed:", error instanceof Error ? error.message : String(error));
+        console.error("[bot-erasure] step failed:", errorLabel(error));
       }
     }
     return more;
@@ -19602,7 +19610,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // ANY unexpected error → DENIED. Never permit on error.
       console.error(
         "[SpaceDO] checkCrossSpace UNEXPECTED ERROR — defaulting to DENIED",
-        err
+        errorLabel(err)
       );
       return Response.json({
         permitted: false,

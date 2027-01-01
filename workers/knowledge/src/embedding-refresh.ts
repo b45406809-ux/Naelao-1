@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { DEFAULT_EMBED_MODEL, embedBatch, type EmbedClient } from "@naelao/rag";
 import { acquireKnowledgeDocumentMutationLease, releaseKnowledgeDocumentMutationLease, renewKnowledgeDocumentMutationLease } from "./document-deletion.js";
 
@@ -38,7 +39,7 @@ export async function refreshKnowledgeEmbeddings(
       refreshed++;
     } catch (error) {
       failed++;
-      console.warn(JSON.stringify({ event: "knowledge.embedding_refresh_failed", document_id: document.id, error: error instanceof Error ? error.message.slice(0, 200) : "unknown" }));
+      console.warn(JSON.stringify({ event: "knowledge.embedding_refresh_failed", document_id: document.id, error: errorLabel(error) }));
     } finally {
       await releaseKnowledgeDocumentMutationLease(db, document.id, lease);
     }

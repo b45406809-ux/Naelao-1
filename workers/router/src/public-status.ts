@@ -1,6 +1,7 @@
 // 11.G5: public status built from the synthetic probes and the operator's incidents. Only what anyone may see:
 // no probe addresses, error text or operator identity.
 
+import { errorLabel } from "@naelao/http";
 import { createLogger } from "@naelao/logger";
 
 const COMPONENTS = [
@@ -70,7 +71,7 @@ export async function publicStatus(db: D1Database) {
     cache.set(db, { until: now + 30_000, value });
     return value;
   } catch (error) {
-    createLogger("router").error("status read failed", { error: error instanceof Error ? error.message : String(error) });
+    createLogger("router").error("status read failed", { error: errorLabel(error) });
     return null;
   }
 }

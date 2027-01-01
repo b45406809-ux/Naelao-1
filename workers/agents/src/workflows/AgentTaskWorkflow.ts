@@ -39,6 +39,8 @@ export interface AgentTaskParams {
   agentDoKey?:string;
   controlParentDoId?:string;
   /** A temporary chat: the run neither reads nor saves memory. */
+  /** A live call's voice model wrote the task (spec P31.06): the run asks before acting. */
+  voiceBrief?: boolean;
   memoryOff?: boolean;
   taskDoName: string;  // DO name for TaskDO stub
   // Go-live audit A-1/A-2: carried through to /internal/tasks/:taskId/run so enforceRunGates can
@@ -229,6 +231,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
               agentDoKey:p.agentDoKey,
               controlParentDoId:p.controlParentDoId,
               ...(p.memoryOff ? { memoryOff: true } : {}),
+              ...(p.voiceBrief ? { voiceBrief: true } : {}),
               spaceId: p.spaceId,
               sessionId: p.sessionId,
               tenantId: p.tenantId,

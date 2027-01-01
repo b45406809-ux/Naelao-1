@@ -1,6 +1,7 @@
 name: Cost budget check (staging)
 
-# D21-09. Reads this month's usage_events on staging (read only) and fails when real spend reaches the owner's
+# D21-09. Reads this month's usage_events on staging and the Cloudflare account's analytics (both read only; the token
+# needs Account Analytics: Read) and fails when real spend reaches the owner's
 # warning line in infra/release/owner-budget.json. It never stops or charges anything.
 on:
   schedule:
@@ -34,7 +35,11 @@ jobs:
           npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --remote --json --command \
             "SELECT id,event_type,quantity,recorded_at,project_id,provider,model_id,connector_provider,provider_cost_micros,charge_micros,seed_batch_id FROM usage_events WHERE recorded_at LIKE '${month}%'" > "$RUNNER_TEMP/usage.json"
           code=0
-          python3 infra/scripts/cloudflare_cost_receipts.py "$RUNNER_TEMP/usage.json" --month "$month" > "$RUNNER_TEMP/report.json" || code=$?
+          python3 infra/scripts/cloudflare_usage_collect.py --month "$month" > "$RUNNER_TEMP/cloudflare.json"
+          jq -c .metrics "$RUNNER_TEMP/cloudflare.json"
+          python3 infra/scripts/cloudflare_cost_receipts.py "$RUNNER_TEMP/usage.json" --month "$month" \
+            --cloudflare-account "$RUNNER_TEMP/cloudflare.json" --prices infra/release/cloudflare-prices.json \
+            > "$RUNNER_TEMP/report.json" || code=$?
           [ "$code" -le 1 ] || exit "$code"
           jq 'del(.by_bot_usd) + {bots: (.by_bot_usd | length)}' "$RUNNER_TEMP/report.json"
           status=$(jq -r .budget_status "$RUNNER_TEMP/report.json")

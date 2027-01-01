@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { ensureSignedIn, isSettledReply, readEnvFile, registerViewport, runCase, validateActions } from "./journey-adapter-staging.mjs";
+import { checkMailLink, ensureSignedIn, isSettledReply, makeScrubber, plusAddress, readEnvFile, readMailLink, registerViewport, runCase, validateActions } from "./journey-adapter-staging.mjs";
 
 test("validateActions accepts the vocabulary and rejects unknown or incomplete steps", () => {
   assert.equal(validateActions([{ do: "persona", name: "owner_a" }, { do: "goto", path: "/" }]), null);
@@ -177,4 +177,179 @@ test("expect_visible and expect_no_request check controls by role and what the p
   assert.match(sent.error, /expect_no_request_failed/);
   const missing = await runOnPage(t, html, [{ do: "expect_visible", role: "button", name: "Sign out", timeout_ms: 1000 }]);
   assert.match(missing.error, /expect_visible_failed/);
+});
+
+test("new actions are accepted with their fields and refused without them", () => {
+  const good = [
+    { do: "new_address", as: "NEW_EMAIL", tag: "j11" },
+    { do: "mail_link", to: "NEW_EMAIL", kind: "email_verification", save: "LINK" },
+    { do: "expect_no_new_mail", to: "NEW_EMAIL", kind: "email_verification", same_as: "LINK" },
+    { do: "open_link", from: "LINK" },
+    { do: "click_until_status", role: "button", name: "Resend", pattern: "/resend", status: 429, max: 6 },
+    { do: "sleep", ms: 10 },
+    { do: "use_space", from: "NAELAO_QA_SPACE_ID" },
+    { do: "expect_row", has: "NAELAO_QA_INVITEE_EMAIL", text: "Viewer" },
+    { do: "remove_member", has: "NAELAO_QA_INVITEE_EMAIL" },
+    { do: "expect_request", method: "POST", pattern: "/run$", body_contains: "x" },
+    { do: "expect_count", selector: ".a", count: 10 },
+    { do: "expect_disabled", role: "switch", name: "x" },
+    { do: "stub", method: "GET", pattern: "/u$", json: {} },
+    { do: "cut_stream" },
+    { do: "expect_one_reply" },
+  ];
+  assert.equal(validateActions(good), null);
+  for (const [action, error] of [
+    [{ do: "new_address" }, "action_0_new_address_invalid"],
+    [{ do: "mail_link", to: "A", kind: "newsletter", save: "B" }, "action_0_mail_kind_unknown"],
+    [{ do: "open_link" }, "action_0_open_link_invalid"],
+    [{ do: "click_until_status", name: "x", pattern: "/x" }, "action_0_click_until_status_invalid"],
+    [{ do: "stub", pattern: "/u" }, "action_0_stub_invalid"],
+    [{ do: "expect_count", selector: ".a" }, "action_0_expect_count_invalid"],
+  ]) assert.equal(validateActions([action]), error);
+});
+
+test("plusAddress makes a plus-address of the inbox and replaces an older tag", () => {
+  assert.equal(plusAddress("inbox@example.com", "j11-abc"), "inbox+j11-abc@example.com");
+  assert.equal(plusAddress("inbox+old@example.com", "x"), "inbox+x@example.com");
+  assert.throws(() => plusAddress("nonsense", "x"), /qa_inbox_invalid/);
+});
+
+test("a mail link is opened only on the shell origin and on the page its kind belongs to", () => {
+  const origin = "https://shell.test";
+  assert.equal(checkMailLink(" https://shell.test/verify-email#token=abc\n", "email_verification", origin), "https://shell.test/verify-email#token=abc");
+  assert.ok(checkMailLink("https://shell.test/p/x/reset-password#token=a", "password_reset", origin));
+  assert.ok(checkMailLink("https://shell.test/accept-invitation#token=a", "space_invitation", origin));
+  for (const bad of ["https://evil.test/verify-email#token=a", "http://shell.test/verify-email#token=a", "https://shell.test.evil.test/verify-email", "https://shell.test/login#token=a", "not a url"])
+    assert.throws(() => checkMailLink(bad, "email_verification", origin), /mail_link_(refused|invalid)/);
+  try { checkMailLink("https://evil.test/verify-email#token=SECRET", "email_verification", origin); } catch (e) { assert.doesNotMatch(e.message, /SECRET/); }
+});
+
+test("the scrubber hides addresses, links and tokens", () => {
+  const scrub = makeScrubber(() => ["inbox+j11@example.com", "inbox@example.com"]);
+  assert.equal(scrub("sent to inbox+j11@example.com at https://s.test/x#token=abc123"), "sent to [redacted] at https://s.test/x#token=[redacted]");
+});
+
+function mailCommand(body) {
+  const dir = mkdtempSync(join(tmpdir(), "qa-mail-"));
+  const file = join(dir, "reader.mjs");
+  writeFileSync(file, body);
+  return `${process.execPath} ${file}`;
+}
+
+test("readMailLink gives the command the address and kind, and reads nothing as no mail yet", async () => {
+  const echo = mailCommand("console.log('https://s.test/?to=' + process.argv[2] + '&kind=' + process.argv[3])");
+  assert.equal(await readMailLink(echo, "a+b@example.com", "password_reset"), "https://s.test/?to=a+b@example.com&kind=password_reset");
+  assert.equal(await readMailLink(mailCommand("process.exit(1)"), "a@example.com", "password_reset"), "");
+});
+
+/** Runs actions against a local server with the given handler and env. */
+async function runOnServer(t, handler, actions, { env = {}, item = {} } = {}) {
+  const server = createServer(handler);
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const cwd = process.cwd();
+  process.chdir(mkdtempSync(join(tmpdir(), "qa-run-")));
+  const before = { ...process.env };
+  Object.assign(process.env, typeof env === "function" ? env(origin) : env);
+  try {
+    const out = await runCase({ journey: { id: "J1" }, case: { id: "J1.local", actions, ...item } }, { origin, viewport: { width: 1280, height: 800 } });
+    if (/Executable doesn't exist|Cannot find module/.test(out.error ?? "")) { t.skip("no browser installed"); return null; }
+    return out;
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
+    process.chdir(cwd);
+    server.closeAllConnections();
+    server.close();
+  }
+}
+const htmlHandler = (html) => (_req, res) => res.writeHead(200, { "content-type": "text/html" }).end(html);
+
+test("a case whose environment is missing is blocked, not failed", async () => {
+  delete process.env.QA_TEST_ABSENT;
+  const out = await runCase({ journey: { id: "J1" }, case: { id: "J1.x", needs_env: ["QA_TEST_ABSENT"], actions: [{ do: "goto", path: "/" }] } });
+  assert.equal(out.status, "blocked");
+  assert.match(out.error, /QA_TEST_ABSENT/);
+});
+
+test("sign-up address, mail link and open_link drive a page, and nothing private is reported", async (t) => {
+  const html = `<input id="e"><button onclick="document.body.dataset.to=e.value">Send</button><p id="o"></p><script>o.textContent=location.pathname+location.hash</script>`;
+  const actions = [
+    { do: "goto", path: "/" }, { do: "new_address", as: "NEW_EMAIL", tag: "j11" }, { do: "fill", selector: "#e", secret: "NEW_EMAIL" },
+    { do: "mail_link", to: "NEW_EMAIL", kind: "email_verification", save: "LINK", timeout_ms: 5000 },
+    { do: "expect_no_new_mail", to: "NEW_EMAIL", kind: "email_verification", same_as: "LINK", wait_ms: 100 },
+    { do: "open_link", from: "LINK" }, { do: "expect_text", text: "/verify-email#token=t1", timeout_ms: 5000 },
+  ];
+  const ok = await runOnServer(t, htmlHandler(html), actions, { env: (origin) => ({ NAELAO_QA_INBOX: "inbox@example.com", NAELAO_MAIL_LINK_CMD: mailCommand(`console.log('${origin}/verify-email#token=t1')`) }) });
+  if (!ok) return;
+  assert.equal(ok.error, null);
+  const foreign = await runOnServer(t, htmlHandler(html), actions, { env: { NAELAO_QA_INBOX: "inbox@example.com", NAELAO_MAIL_LINK_CMD: mailCommand("console.log('https://evil.test/verify-email#token=t1')") } });
+  assert.match(foreign.error, /mail_link_refused/);
+  // The link must be a newer one when the case says so.
+  const stale = await runOnServer(t, htmlHandler(html), [...actions.slice(0, 4), { do: "mail_link", to: "NEW_EMAIL", kind: "email_verification", save: "NEXT", different_from: "LINK", timeout_ms: 1500 }],
+    { env: (origin) => ({ NAELAO_QA_INBOX: "inbox@example.com", NAELAO_MAIL_LINK_CMD: mailCommand(`console.log('${origin}/verify-email#token=t1')`) }) });
+  assert.match(stale.error, /mail_link_not_received/);
+  assert.doesNotMatch(JSON.stringify([ok, foreign, stale]), /inbox\+|token=t1/);
+});
+
+test("click_until_status, expect_request, expect_disabled, expect_count and stub see what the page does", async (t) => {
+  let hits = 0;
+  const html = `<button onclick="fetch('/resend',{method:'POST',body:JSON.stringify({effort:'high'})})">Resend</button><button role="switch" aria-label="Own key" disabled></button><i class="a"></i><i class="a"></i><p id="u"></p>
+    <button onclick="fetch('/usage').then(r=>r.json()).then(j=>u.textContent='full '+j.percent_full)">Read</button><button onclick="fetch('/compact',{method:'POST'})">Compact</button>`;
+  const handler = (req, res) => req.url === "/resend" ? res.writeHead(++hits > 2 ? 429 : 200).end("{}") : res.writeHead(200, { "content-type": "text/html" }).end(html);
+  const out = await runOnServer(t, handler, [
+    { do: "stub", method: "GET", pattern: "/usage$", json: { percent_full: 75 }, after: { method: "POST", pattern: "/compact$", json: { percent_full: 10 } } },
+    { do: "stub", method: "POST", pattern: "/compact$", json: { ok: true } },
+    { do: "goto", path: "/" },
+    { do: "click_until_status", role: "button", name: "Resend", pattern: "/resend", status: 429, max: 5 },
+    { do: "expect_request", method: "POST", pattern: "/resend", body_contains: "\"effort\":\"high\"" },
+    { do: "expect_disabled", role: "switch", name: "Own key" },
+    { do: "expect_count", selector: ".a", count: 2 },
+    { do: "click", role: "button", name: "Read" }, { do: "expect_text", text: "full 75", timeout_ms: 5000 },
+    { do: "click", role: "button", name: "Compact" }, { do: "expect_request", method: "POST", pattern: "/compact$" },
+    { do: "click", role: "button", name: "Read" }, { do: "expect_text", text: "full 10", timeout_ms: 5000 },
+  ]);
+  if (!out) return;
+  assert.equal(out.error, null);
+  assert.equal(hits, 3);
+  const never = await runOnServer(t, htmlHandler(html), [{ do: "goto", path: "/" }, { do: "click_until_status", role: "button", name: "Resend", pattern: "/resend", status: 429, max: 2 }]);
+  assert.match(never.error, /status_not_seen/);
+});
+
+// A chat that reads its answer from an event stream and falls back to polling when the stream errors.
+const streamPage = (onError) => `<div class="n-msgs"></div><form class="n-compose"><textarea></textarea></form>
+<script>document.querySelector("textarea").onkeydown=(e)=>{if(e.key!=="Enter")return;e.preventDefault();const log=document.querySelector(".n-msgs");
+log.insertAdjacentHTML("beforeend",'<div class="n-msg" id="m1"><div class="n-said">'+e.target.value+'</div></div>');e.target.value="";
+document.body.insertAdjacentHTML("beforeend",'<button aria-label="Stop">x</button>');
+const show=(text,id)=>log.insertAdjacentHTML("beforeend",'<div class="n-msg" id="'+id+'"><div class="n-bubble">'+text+'</div></div>');
+const done=()=>document.querySelector('[aria-label="Stop"]')?.remove();
+const es=new EventSource("/stream");es.onmessage=()=>{};
+es.onerror=()=>{es.close();const t=setInterval(()=>fetch("/poll").then(r=>r.text()).then(a=>{clearInterval(t);${onError}}).catch(()=>{}),200)};};</script>`;
+const streamHandler = (html, { delta = true } = {}) => (req, res) => {
+  if (req.url === "/stream") { res.writeHead(200, { "content-type": "text/event-stream" }); if (delta) res.write('data: {"type":"delta","content":"one"}\n\n'); return; }
+  if (req.url === "/poll") return res.writeHead(200).end("one two");
+  res.writeHead(200, { "content-type": "text/html" }).end(html);
+};
+
+test("cut_stream drops a live reply and expect_one_reply counts the answers", async (t) => {
+  const actions = [{ do: "goto", path: "/" }, { do: "send_message", text: "count" }, { do: "cut_stream", timeout_ms: 5000 }, { do: "sleep", ms: 300 },
+    { do: "online" }, { do: "await_reply", timeout_ms: 15000 }, { do: "expect_one_reply" }];
+  const good = await runOnServer(t, streamHandler(streamPage(`show(a,"m2");done()`)), actions);
+  if (!good) return;
+  assert.equal(good.error, null);
+  const doubled = await runOnServer(t, streamHandler(streamPage(`show(a,"m2");show(a,"m3");done()`)), actions);
+  assert.match(doubled.error, /expect_one_reply_failed/);
+  const quiet = await runOnServer(t, streamHandler(streamPage(`done()`), { delta: false }), actions.slice(0, 2).concat({ do: "cut_stream", timeout_ms: 1500 }));
+  assert.match(quiet.error, /stream_not_caught/);
+});
+
+test("use_space, expect_row and remove_member work on a members list", async (t) => {
+  const html = `<div class="n-row"><span>invitee@example.com</span><span>Viewer</span><button aria-label="More for Invitee" onclick="document.querySelector('[role=menu]').hidden=false">...</button></div>
+<div role="menu" hidden><button role="menuitem" onclick="ask.hidden=false">Remove</button></div><div id="ask" role="dialog" hidden><button onclick="document.querySelector('.n-row').remove();ask.remove();document.querySelector('[role=menu]').remove()">Remove</button></div>
+<p id="s"></p><script>localStorage.setItem("naelao_product_session:prod","{}");s.textContent="space "+sessionStorage.getItem("naelao:active-space:prod")</script>`;
+  const out = await runOnServer(t, htmlHandler(html), [
+    { do: "goto", path: "/" }, { do: "use_space", from: "QA_TEST_SPACE" }, { do: "reload" }, { do: "expect_text", text: "sp-1", timeout_ms: 5000 },
+    { do: "expect_row", has: "QA_TEST_INVITEE", text: "Viewer" }, { do: "remove_member", has: "QA_TEST_INVITEE" },
+  ], { env: { QA_TEST_SPACE: "sp-1", QA_TEST_INVITEE: "invitee@example.com" } });
+  if (!out) return;
+  assert.equal(out.error, null);
 });

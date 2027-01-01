@@ -1,6 +1,6 @@
 // D21.7 / 11.G5: tell the Spaces whose admins asked about a new status incident update. In-app only. The Space
 // keeps one notice per update (SpaceDO), so a repeat is harmless. Never throws: the operator's write is done.
-import { mintInternalToken, signInternalRequest } from "@naelao/http";
+import { errorLabel, mintInternalToken, signInternalRequest } from "@naelao/http";
 import { createLogger } from "@naelao/logger";
 import { traced } from "@naelao/tracing";
 import type { IncidentUpdate } from "../../admin/src/incidents";
@@ -43,6 +43,6 @@ export async function notifyIncidentSubscribers(env: NoticeEnv, update: Incident
     }
     if (failed) log.error("incident notices not delivered", { failed, update_id: update.id });
   } catch (error) {
-    log.error("incident notices failed", { error: error instanceof Error ? error.message : String(error) });
+    log.error("incident notices failed", { error: errorLabel(error) });
   }
 }

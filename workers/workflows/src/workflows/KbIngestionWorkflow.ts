@@ -15,6 +15,7 @@
  * Gap IDs fulfilled: G-B16, G-B17 (async large-doc ingestion)
  */
 
+import { errorLabel } from "@naelao/http";
 import { WorkflowEntrypoint, WorkflowStep, WorkflowEvent } from "cloudflare:workers";
 import { mintInternalToken, readBoundedResponseText, upgradeInternalInit } from "@naelao/http";
 import { chunkSourceCoordinates, type StructuralChunk, type TextChunkWithOffsets } from "@naelao/rag";
@@ -100,7 +101,7 @@ export class KbIngestionWorkflow extends WorkflowEntrypoint<Env, IngestionParams
         }
 
         console.log(
-          `[KbIngestion] Fetched r2Key="${params.r2Key}", length=${content.length} chars`,
+          `[KbIngestion] Fetched for docId=${params.docId}, length=${content.length} chars`,
         );
         return { contentLength: content.length, size: sizeHeader, etag: obj.etag };
       });
@@ -216,14 +217,14 @@ export class KbIngestionWorkflow extends WorkflowEntrypoint<Env, IngestionParams
       await step.do("cleanup-raw", async () => {
         await this.env.KB_BUCKET.delete(params.r2Key);
 
-        console.log(`[KbIngestion] Deleted raw staging object r2Key="${params.r2Key}"`);
+        console.log(`[KbIngestion] Deleted raw staging object for docId=${params.docId}`);
         return { deleted: true };
       });
     } catch (err) {
       // On any step failure: mark the document as failed and rethrow
       // so the workflow records the error and CF can retry/DLQ.
       const message = err instanceof Error ? err.message : String(err);
-      console.error(`[KbIngestion] Failed for docId=${params.docId}: ${message}`);
+      console.error(`[KbIngestion] Failed for docId=${params.docId}: ${errorLabel(err)}`);
 
       try {
         await traced(this.env.KNOWLEDGE_WORKER).fetch(
@@ -237,7 +238,7 @@ export class KbIngestionWorkflow extends WorkflowEntrypoint<Env, IngestionParams
       } catch (statusErr) {
         // Best-effort — don't mask the original error
         console.error(
-          `[KbIngestion] Also failed to set status=failed: ${statusErr}`,
+          `[KbIngestion] Also failed to set status=failed: ${errorLabel(statusErr)}`,
         );
       }
 

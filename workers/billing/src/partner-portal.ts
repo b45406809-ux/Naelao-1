@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import {
   PriceBelowWholesaleFloorError,
   type PriceFloorResult,
@@ -120,7 +121,7 @@ export function registerPartnerPortalRoutes(
       });
       checkoutUrl = checkout.url;
     } catch (error) {
-      console.error("template subscription checkout provisioning failed", (error as Error).message.slice(0, 300));
+      console.error("template subscription checkout provisioning failed", errorLabel(error));
       return c.json({ error_code: "template_checkout_unavailable" }, 503);
     }
     await c.env.PLATFORM_DB.prepare(

@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { moderateOutboundText } from "@naelao/moderation";
 
 /** D12.M9.5: a session that needs the owner hands the job to their channel chat, which writes to them there. */
@@ -31,7 +32,7 @@ export interface ChannelHandoffPorts {
 export async function runChannelHandoff(ports: ChannelHandoffPorts, input: ChannelHandoff): Promise<void> {
   let output = "";
   try { output = (await ports.run(handoffGoal(input))).output.trim(); }
-  catch (error) { console.error("[channels] hand-off run failed:", error instanceof Error ? error.message : String(error)); }
+  catch (error) { console.error("[channels] hand-off run failed:", errorLabel(error)); }
   const written = output && moderateOutboundText(output).allowed ? clipChannelText(output) : "";
   if (!written) await ports.record(input.message).catch(() => {});
   let sent = false;

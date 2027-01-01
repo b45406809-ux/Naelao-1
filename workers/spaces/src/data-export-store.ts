@@ -10,9 +10,14 @@ import { verifyInternalRequest } from "@naelao/http";
 
 type Sql = Parameters<typeof queryAll>[0];
 type Scope = "user" | "space";
-interface Who { tenantId: string; spaceId: string; userId: string; scope: Scope }
+/** `alone`: the worker found the person owns the Space and nobody else is in it. */
+interface Who { tenantId: string; spaceId: string; userId: string; scope: Scope; alone?: boolean }
 
 const PAGE = 200;
+/** A bot with no creator or owner: installed from a template before 11.G2 recorded the installer. It is the
+ *  Space's, so a Space export has it; it is one person's only while they are alone in the Space. */
+const ORPHAN_BOT = "p.entity_type = 'bot' AND p.role IS NOT 'space' AND p.owner_user_id IS NULL AND p.created_by IS NULL";
+
 /** Same set as SpaceDO's SHARED_CHAT_SESSIONS: chats other people also write in. */
 const SHARED = `SELECT t.session_id FROM threads t WHERE t.session_id IS NOT NULL AND (
   EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.entity_type = 'shared_project')
@@ -23,14 +28,15 @@ const MINE_SHARED = `SELECT t.session_id FROM threads t WHERE t.session_id IN ($
   OR EXISTS (SELECT 1 FROM bot_group_memberships g WHERE g.group_thread_id = t.id AND g.bot_owner_user_id = ? AND g.status = 'accepted'))`;
 
 function projects(sql: Sql, who: Who) {
-  const rows = queryAll<{ id: string; name: string; owned: number; member: number; open: number }>(sql,
-    `SELECT p.id, p.name, COALESCE(p.owner_user_id = ?, 0) AS owned,
+  const rows = queryAll<{ id: string; name: string; owned: number; orphan: number; member: number; open: number }>(sql,
+    `SELECT p.id, p.name, COALESCE(p.owner_user_id = ?, 0) AS owned, (${ORPHAN_BOT}) AS orphan,
        (EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ?)
         OR EXISTS (SELECT 1 FROM shared_project_memberships s WHERE s.project_id = p.id AND s.principal_type = 'human' AND s.principal_id = ? AND s.status = 'active')) AS member,
        (p.owner_user_id IS NULL AND p.entity_type = 'bot' AND p.visibility = 'public') AS open
      FROM projects p WHERE p.space_id = ? ORDER BY p.id`, who.userId, who.userId, who.userId, who.spaceId);
-  return rows.filter((row) => row.owned || (who.scope === "space" && (row.member || row.open)))
-    .map((row) => ({ id: row.id, name: row.name, owned: Boolean(row.owned) }));
+  return rows.map((row) => ({ ...row, owned: Boolean(row.owned || (who.alone && row.orphan)) }))
+    .filter((row) => row.owned || (who.scope === "space" && (row.member || row.open || row.orphan)))
+    .map((row) => ({ id: row.id, name: row.name, owned: row.owned }));
 }
 
 /** Shared chats this person is or was in, also when none of their messages are left. Params: userId, userId. */
@@ -126,9 +132,9 @@ async function sharedApps(sql: Sql, who: Who) {
 /** Legacy runtime data that is this person's alone: files of bots nobody else is in, and their private chats. */
 function eraseRuntime(sql: Sql, who: Who) {
   const bots = queryAll<{ id: string }>(sql,
-    `SELECT p.id FROM projects p WHERE p.space_id = ? AND p.owner_user_id = ? AND p.entity_type = 'bot' AND p.role IS NOT 'space'
-       AND NOT EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id != ?) ORDER BY p.id`,
-    who.spaceId, who.userId, who.userId).map((row) => row.id);
+    `SELECT p.id FROM projects p WHERE p.space_id = ? AND (p.owner_user_id = ? OR (? = 1 AND ${ORPHAN_BOT}))
+       AND p.entity_type = 'bot' AND p.role IS NOT 'space' AND NOT EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id != ?) ORDER BY p.id`,
+    who.spaceId, who.userId, who.alone ? 1 : 0, who.userId).map((row) => row.id);
   queryAll(sql, "DELETE FROM workspace_files WHERE project_id IN (SELECT value FROM json_each(?))", JSON.stringify(bots));
   const own = sessions(sql, { ...who, scope: "user" }).filter((session) => session.whole).map((session) => session.id);
   return { project_ids: bots, session_ids: own };
@@ -143,7 +149,7 @@ export async function handleDataExport(sql: Sql, request: Request, secret: strin
   const { space_id: spaceId, user_id: userId, scope } = body;
   if (typeof spaceId !== "string" || !spaceId || typeof userId !== "string" || !userId || (scope !== "user" && scope !== "space"))
     return Response.json({ error_code: "bad_request" }, { status: 400 });
-  const who: Who = { tenantId, spaceId, userId, scope };
+  const who: Who = { tenantId, spaceId, userId, scope, alone: body.alone === true };
   const action = new URL(request.url).pathname.replace("/data-export/", "");
   // `agents`: named bots answer in their own session objects, whose memory export and erasure must visit too.
   if (action === "index") return Response.json({ projects: projects(sql, who), sessions: sessions(sql, who),

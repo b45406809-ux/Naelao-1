@@ -11848,6 +11848,16 @@ Accept: a chat pinned to one Gmail cannot read another the bot is allowed to use
 **P28.15 — Sending from a shared business account.** Sends and other changes go through the D14.M1
 action gate, naming the account. The person who shared the account, or a Space admin, approves
 (confirmed 2026-12-31). **(proposed: they may also let named people approve their own requests.)**
+The sharer sees only the send itself, never the rest of the chat that asked for it (2027-01-01).
+
+**P28.15a — Whose request it is.** A request from a private chat belongs to that chat's person: only
+they see it, are told about it and decide it, so a member approves their own actions there and approval
+is not an admin check on them (2027-01-01). Anything that may use a shared account stays with the sharer
+or an admin, as do requests from shared chats. Work waiting for a person who has left or been suspended
+does not continue, and their schedules are switched off.
+
+Built (code, not yet live-checked): the sharer is offered direct app calls only. A send wrapped in a
+script or a helper's delegation goes to admins, because the sharer could not see it without the rest.
 
 ### 28.8 Extensions choose a Connection at install
 

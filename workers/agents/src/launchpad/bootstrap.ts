@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 /**
  * Template bootstrap execution — the shared "make the template actually configure the space"
  * step, callable from BOTH the provisioner (at creation time) and the agents worker's
@@ -83,7 +84,7 @@ export async function seedSpaceBot(deps: BootstrapDeps, spaceId: string): Promis
     const project = (await res.json().catch(() => ({}))) as { id?: string };
     return project.id;
   } catch (err) {
-    console.warn(`[bootstrap] Space bot seed failed for ${spaceId}:`, (err as Error).message);
+    console.warn(`[bootstrap] Space bot seed failed for ${spaceId}:`, errorLabel(err));
     return undefined;
   }
 }
@@ -126,10 +127,10 @@ export async function seedTemplateProjects(
           title: seed.name,
         });
       } catch (err) {
-        console.warn(`[bootstrap] starter thread failed (${seed.name}) for ${spaceId}:`, (err as Error).message);
+        console.warn(`[bootstrap] starter thread failed (${seed.name}) for ${spaceId}:`, errorLabel(err));
       }
     } catch (err) {
-      console.warn(`[bootstrap] project create failed (${seed.name}) for ${spaceId}:`, (err as Error).message);
+      console.warn(`[bootstrap] project create failed (${seed.name}) for ${spaceId}:`, errorLabel(err));
     }
   }
   return created;

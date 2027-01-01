@@ -16,6 +16,7 @@
  * first write, so every cleanup treats "already absent" as success.
  */
 
+import { errorLabel } from "@naelao/http";
 import { Hono } from "hono";
 import { errorResponse, requestId, mintInternalToken, readBoundedResponseJson, readBoundedResponseText, signInternalRequest, signingFetcher } from "@naelao/http";
 import {
@@ -159,7 +160,7 @@ export async function seedOwnerMember(env: Env, spaceId: string, tenantId: strin
       body: JSON.stringify({ space_id: spaceId, user_id: userId, role: "owner" }),
     },
   ), env.PLATFORM_SECRET));
-  if (!response.ok) console.warn(`[provisioner] owner member seed failed for ${spaceId}: ${await responseErrorDetail(response)}`);
+  if (!response.ok) console.warn(`[provisioner] owner member seed failed for ${spaceId}: status=${response.status}`);
   return response.ok;
 }
 
@@ -288,7 +289,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
         }), env.PLATFORM_SECRET)
       );
       if (!initResp.ok) {
-        console.warn(`[provisioner] SpaceDO init hook failed for ${spaceId}: ${await responseErrorDetail(initResp)}`);
+        console.warn(`[provisioner] SpaceDO init hook failed for ${spaceId}: status=${initResp.status}`);
       }
       provisioned.push("spacedo_init_hook");
     }
@@ -454,7 +455,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
       JSON.stringify({ spaceId, tenantId, spaceTypeId, name: spaceName, status: "active", provisionedAt: now }),
       { expirationTtl: 86400 }
     ).catch(async (error) => {
-      console.warn(`[provisioner] Could not cache the active status of ${spaceId}:`, error);
+      console.warn(`[provisioner] Could not cache the active status of ${spaceId}:`, errorLabel(error));
       await env.SPACES_KV.delete(cacheKey).catch(() => {});
     });
 
@@ -475,14 +476,14 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
     console.log(`[provisioner] Space ${spaceId} (${spaceTypeId}) provisioned successfully`);
     return receipt;
   } catch (err) {
-    console.error(`[provisioner] Provisioning failed at: ${provisioned[provisioned.length - 1] ?? "startup"}`, err);
+    console.error(`[provisioner] Provisioning failed at: ${provisioned[provisioned.length - 1] ?? "startup"}`, errorLabel(err));
     if (!activationUnknown) {
       await rollbackSpace(spaceId, tenantId, spaceTypeId, provisioned, env, userId, customProvisionerUrl);
     }
     throw err;
   } finally {
     await releaseProvisionLease(env.PLATFORM_DB, spaceId, tenantId, leaseToken).catch((err) => {
-      console.error("[provisioner] Failed to release provisioning lease:", err);
+      console.error("[provisioner] Failed to release provisioning lease:", errorLabel(err));
     });
   }
 }

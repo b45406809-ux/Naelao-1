@@ -18,6 +18,7 @@
  *               GET  /metrics/platform  (admin, requires x-naelao-role: owner)
  */
 
+import { errorLabel } from "@naelao/http";
 import { Hono } from "hono";
 import { errorResponse, requestId, requireInternalHmac } from "@naelao/http";
 import { type AnalyticsEvent, writeEvent } from "./events.js";
@@ -351,7 +352,7 @@ export async function queue(
       }
       message.ack();
     } catch (err) {
-      console.error("[analytics/queue] failed to write event:", err);
+      console.error("[analytics/queue] failed to write event:", errorLabel(err));
       // Retry: do NOT ack — CF Queues will retry up to max_retries
       message.retry();
     }

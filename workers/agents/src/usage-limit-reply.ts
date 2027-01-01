@@ -1,4 +1,5 @@
 // A run refused by a plan limit, or one that broke part way, leaves a reply in the chat, so the message does not look ignored.
+import { errorLabel } from "@naelao/http";
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { traced } from "@naelao/tracing";
 
@@ -40,7 +41,7 @@ export async function saveUsageLimitReply(
     if (!response.ok) console.warn(JSON.stringify({ event: "usage_limit_reply_not_saved", space_id: input.spaceId, status: response.status }));
     return response.ok;
   } catch (error) {
-    console.warn(JSON.stringify({ event: "usage_limit_reply_not_saved", space_id: input.spaceId, error: String((error as Error).message).slice(0, 120) }));
+    console.warn(JSON.stringify({ event: "usage_limit_reply_not_saved", space_id: input.spaceId, error: errorLabel(error) }));
     return false;
   }
 }

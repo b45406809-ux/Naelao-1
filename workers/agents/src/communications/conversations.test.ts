@@ -11,6 +11,7 @@ function setup() {
   f.fetch.mockImplementation(async (r: Request) => {
     const path = new URL(r.url).pathname,
       user = r.headers.get("x-naelao-user-id");
+    if (path.endsWith("/closed")) return Response.json({ closed: false });
     if (path.includes("assistant-access"))
       return Response.json({
         effective_role: user === "other" ? "editor" : "owner",

@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { connect } from "cloudflare:sockets";
 import { vouchedAddresses } from "../script-engine/web-addresses.js";
 import { handleSessionMemory } from "../session-memory.js";
@@ -15,7 +16,8 @@ import { clipChannelText, handoffFollowUp, runChannelHandoff } from "../communic
 import { JUDGE_INSTRUCTIONS } from "../script-engine/tool-result-classifier.js";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
-import { isPrivateChatOf, onlyTheyCanSee, scheduleCreator } from "../connectors/private-run.js";
+import { hasLeftSpace, isPrivateChatOf, onlyTheyCanSee, scheduleCreator } from "../connectors/private-run.js";
+import { sharedAccountOwner, usesBusinessAccount } from "../connectors/connection-owner.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
 import type { SharedRunScope } from "../communications/shared-reply.js";
@@ -2266,7 +2268,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         { status: 404 }
       );
     } catch (err) {
-      console.error({ event: "agent_do_error", request_id: request.headers.get("x-request-id"), error: String(err) });
+      console.error({ event: "agent_do_error", request_id: request.headers.get("x-request-id"), error: errorLabel(err) });
       return Response.json(
         { error_code: "internal_error", message: String(err) },
         { status: 500 }
@@ -2628,7 +2630,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                 }), this.env.PLATFORM_SECRET));
               }
               // Callers treat a refused decision as "no decision", so say why here.
-              console.warn(JSON.stringify({ event: "system_one_reservation_refused", status: response.status, model, estimate, detail: (await response.text().catch(() => "")).slice(0, 200) }));
+              console.warn(JSON.stringify({ event: "system_one_reservation_refused", status: response.status, model, estimate }));
               throw new Error("system_one_decision_budget_exhausted");
             }
             await this.ctx.storage.put(reservationKey, { status: "reserved", model, inputPrice, outputPrice, priceSnapshotAt: priceTimestamp, reservationId, runId, spaceId, projectId: projectId ?? null, tenantId, maxCredits, maxTokens: estimate, reservedAt: Date.now(), reconcileAttempts: 0,
@@ -3251,8 +3253,29 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // Wire HITL gateway (spec §10 / CLAUDE.md task #10): polls HITLApprovalDO per space.
     if (this.env.HITL_APPROVAL_DO) {
       const hitlDO = this.env.HITL_APPROVAL_DO;
+      // What a private chat asks is its person's alone to see and decide, and so is anything from a bot made for one
+      // member, which is closed to Space admins too. "unknown" files nothing rather than showing it to admins.
+      let botOwner: Promise<string | undefined | "unknown"> | undefined;
+      const memberBotOwner = () => botOwner ??= (async () => {
+        if (!userId || !projectId || !this.env.SPACES_WORKER) return undefined;
+        const answer = await traced(this.env.SPACES_WORKER).fetch(new Request(
+          `http://spaces/internal/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/closed?user_id=_nobody`,
+          { headers: { "x-naelao-platform-secret": this.env.PLATFORM_SECRET, "x-naelao-tenant-id": tenantId } })).catch(() => null);
+        const body = answer?.ok ? await answer.json<{ closed?: boolean }>().catch(() => null) : null;
+        return !body ? "unknown" : body.closed === true ? userId : undefined;
+      })();
+      // A helper files under its parent's chat, so the chat asked about is always the one the person sees.
+      const askerOnly = async (sessionId: string) => userId
+        && await isPrivateChatOf(this.env, { tenantId, spaceId, sessionId, userId, needsThread: true }) ? userId : memberBotOwner();
       env.hitlGateway = {
         requestApproval: async (params) => {
+          const owner = await askerOnly(params.sessionId);
+          if (owner === "unknown") return { approvalId: "", approved: false, reason: "approval_unavailable: could not check who may see the request" };
+          // A send from a business account stays with whoever shared it or an admin.
+          const approverUserId = params.approverUserId ?? (owner && !await usesBusinessAccount(this.env.PLATFORM_DB,
+            { tenantId, spaceId }, owner, params.actionName, params.actionInput) ? owner : undefined);
+          const accountOwner = approverUserId ? undefined
+            : await sharedAccountOwner(this.env.PLATFORM_DB, { tenantId, spaceId }, params.actionName, params.actionInput);
           const doId = hitlDO.idFromName(`hitl:${spaceId}`);
           const stub = hitlDO.get(doId);
 
@@ -3266,7 +3289,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               tool_name: params.actionName,
               tool_input: params.actionInput,
               action_description: params.description,
-              ...(params.approverUserId ? { approver_user_id: params.approverUserId } : {}),
+              ...(approverUserId ? { approver_user_id: approverUserId } : {}),
+              ...(accountOwner ? { account_owner_user_id: accountOwner } : {}),
               ...(params.approvalGroupThreadId ? { approval_group_thread_id: params.approvalGroupThreadId } : {}),
               ...(params.approvalGuestBotId ? { approval_guest_bot_id: params.approvalGuestBotId } : {}),
               // The whole point of the suspend/resume path: an approval must outlive the request
@@ -3295,7 +3319,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           // always knows what's going on, and uses a channel script to tell the user." Fire this
           // concurrently with the poll below (never awaited) — a slow/failed notification must
           // never delay or fail the approval flow itself.
-          this.ctx.waitUntil(this.notifyApprovalRequested(spaceId, tenantId, agentId, approval_id, params.actionName, params.description, params.approverUserId, projectId));
+          this.ctx.waitUntil(this.notifyApprovalRequested(spaceId, tenantId, agentId, approval_id, params.actionName, params.description, approverUserId, projectId));
+          // Their own notice says which action, and nothing of the chat that asked for it.
+          if (accountOwner && accountOwner !== userId) this.ctx.waitUntil(this.createSpaceNotification(spaceId, tenantId, {
+            kind: "approval_requested", title: "A send from your shared account is waiting", body: "Open Approvals to see it.",
+            severity: "warning", projectId: null, sourceAgentId: agentId, relatedId: approval_id, recipientUserId: accountOwner,
+          }));
 
           // Short courtesy poll, not a deadline. Someone already looking at the approval answers
           // within seconds, and holding the request open for them keeps the common interactive
@@ -3353,6 +3382,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           return { callId: approval_id, expiresAt: Date.now() + APPROVAL_TTL_MS };
         },
         requestQuestion: async (params) => {
+          const owner = await askerOnly(params.sessionId);
+          if (owner === "unknown") return { questionId: "", answer: "Nobody can be asked right now. Put your question in your reply." };
           const doId = hitlDO.idFromName(`hitl:${spaceId}`);
           const stub = hitlDO.get(doId);
           const createResp = await traced(stub).fetch(new Request("http://hitl/requests", {
@@ -3365,6 +3396,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               tool_input: { question: params.question, options: params.options ?? [], questions: params.questions ?? [] },
               action_description: params.question,
               kind: "question",
+              ...(owner ? { approver_user_id: owner } : {}),
               question: params.question,
               options: params.options ?? [],
               questions: params.questions ?? [],
@@ -5261,7 +5293,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                 // No worker row means the child session was never created: a confirmed non-dispatch
                 // with a known cause, not an uncertain outcome. Say why instead of a bare needs_review.
                 if (!this.ctx.storage.sql.exec("SELECT 1 FROM sub_agents WHERE id=?", workerId).toArray().length) {
-                  console.error(JSON.stringify({ event: "goal_dispatch_failed_before_start", workerId, error: message.slice(0, 500) }));
+                  console.error(JSON.stringify({ event: "goal_dispatch_failed_before_start", workerId, error: errorLabel(message) }));
                   updateOutbox("review");
                   return { acknowledged: false, reason: `goal_dispatch_failed_before_start: ${message}`.slice(0, 240) };
                 }
@@ -5558,7 +5590,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         await response.body?.cancel().catch(() => undefined);
         await this.ctx.storage.delete(markerKey).catch(() => undefined);
       } catch (error) {
-        console.warn("worker_branch_retire_failed", { outcome, reason: error instanceof Error ? error.message.slice(0, 40) : "error" });
+        console.warn("worker_branch_retire_failed", { outcome, reason: errorLabel(error) });
         const previous = await this.ctx.storage.get<{ at?: number; attempts?: number }>(markerKey).catch(() => undefined);
         // A retry pass has already counted its attempt in the marker; a first failure creates it.
         const attempts = previous?.attempts ?? 1;
@@ -6014,6 +6046,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                 parent_run_id: parentRunId,
                 // Spec P29.02/P29.03: a helper keeps a stranger's mark, and only addresses this run could open itself.
                 ...(runtimeEnv?.runOrigin?.stranger ? { stranger_origin: true } : {}),
+                ...(runtimeEnv?.runOrigin?.voiceBrief ? { voice_brief: true } : {}),
                 ...(runtimeEnv?.webAddresses && !runtimeEnv.webAddresses.holdsPrivate ? { private_context: false } : {}),
                 ...(runtimeEnv?.webAddresses ? { person_text: runtimeEnv.webAddresses.typedText.slice(-4000) } : {}),
                 ...(runtimeEnv?.webAddresses ? { vouched_addresses: vouchedAddresses(runtimeEnv.webAddresses, goal) } : {}),
@@ -7936,7 +7969,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    */
   private finishScriptFailure(runId: string, error: string, status = 500, errorCode?: string): Response {
     // A refusal before the run starts leaves no trace steps, so this line is the only record of why.
-    console.warn(JSON.stringify({ event: "script_run_refused", runId, status, errorCode, error: forRecord(this.env, error).slice(0, 300) }));
+    console.warn(JSON.stringify({ event: "script_run_refused", runId, status, errorCode, error: errorLabel(error) }));
     this.finishLiveRun(runId, {
       status: "failed",
       error,
@@ -8861,6 +8894,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ...(typeof context["runtime_capability"] === "string" ? { runtimeCapability: context["runtime_capability"] } : {}),
         model: requestedModel, role: body.functionalRole ?? "DEV_OPERATOR", ...(callerRole ? { callerRole } : {}),
         ...(context["stranger_origin"] === true ? { strangerOrigin: true } : {}),
+        ...(context["voice_brief"] === true ? { voiceBrief: true } : {}),
         maxTier: context["delegation_max_tier"] as number, localOnly: body.airGappedOnly === true,
         ...(context["worker_model_requirements"] !== undefined ? {modelRequirements:context["worker_model_requirements"] as NonNullable<DelegationContract["modelRequirements"]>}:{}),
         ...(context["worker_capabilities"] && typeof context["worker_capabilities"] === "object"
@@ -9049,8 +9083,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const trigger = typeof body.context?.["trigger"] === "string" ? body.context["trigger"] : "";
     const stranger = trigger === "inbound_channel" || trigger === "connector_webhook" || body.context?.["stranger_origin"] === true;
     const vouched = body.context?.["vouched_addresses"];
+    const voiceBrief = body.context?.["voice_brief"] === true;
     engineEnv.runOrigin = {
-      helper: isSubAgent, stranger,
+      helper: isSubAgent, stranger, voiceBrief,
       ...(body.context?.["private_context"] === false ? { parentPrivate: false } : {}),
       unattended: stranger || !callerRole || ["scheduled_job", "connector_poll", "space_trigger", "blackboard_wake"].includes(trigger),
       ...(typeof body.context?.["person_text"] === "string" ? { personText: body.context["person_text"].slice(-4000) } : {}),
@@ -9298,6 +9333,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       authorization_revision: body.context["authorization_revision"],
     } : undefined;
     const runServiceContext = scheduledServiceContext ?? connectorPollServiceContext;
+    // What a paused run must remember to be resumed under the same rules.
+    const savedContext = runServiceContext ?? (voiceBrief ? { voice_brief: true } : undefined);
     const scheduledReadSafeActions = assembled.manifest.capabilities.enabledPrebuilts.flatMap(name => {
       const script = PREBUILT_SCRIPTS[name];
       return script ? Object.keys(script.operations) : [];
@@ -9307,9 +9344,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const sharedGranted = !sharedRun ? [] : ["memory.remember", "code.execute_python", "project.shell", "project.apps", "project.app_tools", "project.app_call", ...(engineEnv.sharedProjectWorkflows ? ["workflow.run"] : []), ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit", "project.add_task", "project.finish_task"])];
     const approvalPlanForRun = (plan: ReturnType<typeof resolveAssistantApprovalPlan>) =>
       withGranted(restrictStrangerApprovalPlan(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun, scheduledReadSafeActions,
-        scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : []), stranger), sharedGranted);
+        scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : []), askFirst), sharedGranted);
+    // A task from a live call is a model's words too: it asks before acting, whatever the Space is set to.
+    const askFirst = stranger || voiceBrief;
     const planFor = (policy: Parameters<typeof resolveAssistantApprovalPlan>[0]) =>
-      approvalPlanForRun(resolveAssistantApprovalPlan(stranger ? askFirstPolicy(policy) : policy, callerRole, spaceRole));
+      approvalPlanForRun(resolveAssistantApprovalPlan(askFirst ? askFirstPolicy(policy) : policy, callerRole, spaceRole));
 
     // Approval policy. A project-bound Naelao Agent keeps the ordinary allowlist-of-gated
     // actions (spec §11, appendix A1.16.1). The Space Assistant (no projectId) is different:
@@ -9843,7 +9882,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
             body: JSON.stringify({ role: "assistant", content: text, agent_id: agentId, client_message_id: `channel-update:${runId}:${index}`, metadata: { channel_update: true } }),
           }), this.env.PLATFORM_SECRET));
-        })().catch((error) => console.error("[channels] update not sent:", error instanceof Error ? error.message : String(error))))) : undefined,
+        })().catch((error) => console.error("[channels] update not sent:", errorLabel(error))))) : undefined,
         // sessionId is what makes this run findable again from a tab that was never open for it.
         this.buildLiveProgressReporter(runId, sessionId),
         this.buildSubAgentProgressReporter(body.context),
@@ -9927,6 +9966,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         onTraceStep: (step) => this.writeTraceRows(runId, [forRecord(this.env, step)], userId),
         goal: body.goal + attachmentContext + (sessionId && !isLeaf ? (await drainSessionNotes(this.ctx.storage, sessionId)).map((note) => `\n\n${note}`).join("") : ""),
         startupObserve: config.scripts.startup_observe,
+        ...(isSubAgent ? { suspendOnApproval: true } : {}),
         ...(conversation ? { conversation } : {}),
         ...(memoryContext ? { memoryContext } : {}),
         requiresApprovalFor,
@@ -9949,7 +9989,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             const policyPlan = planFor(latestPolicy);
             const policyVersion = `${latestPolicy?.updated_at ?? "missing"}:${policyFiles[0]?.etag ?? "missing"}:${policyFiles[0]?.customMetadata?.["updatedAt"] ?? "legacy"}:${policyFiles[1]?.etag ?? "missing"}:${policyFiles[1]?.customMetadata?.["updatedAt"] ?? "legacy"}`;
             if (!latestConfig) {
-              const failClosed = withGranted(restrictStrangerApprovalPlan(resolveAssistantApprovalPlan(null, callerRole, spaceRole), stranger), sharedGranted);
+              const failClosed = withGranted(restrictStrangerApprovalPlan(resolveAssistantApprovalPlan(null, callerRole, spaceRole), askFirst), sharedGranted);
               requiresApprovalFor = failClosed.requiresApprovalFor;
               approvalMode = failClosed.approvalMode;
               alwaysGatedActions = [];
@@ -10106,7 +10146,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           model: body.model, goal: body.goal, deliberationRound: result.deliberation_round, channelUpdates,
           approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
           ...(engineEnv.appTools?.length ? { appTools: { tools: engineEnv.appTools, source: engineEnv.appToolSource ?? "ag-ui" } } : {}),
-          ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
+          ...(savedContext ? { serviceContext: savedContext } : {}),
           ...(delegation ? { delegation } : {}),
           ...(verifiedGroupExecution ? { groupExecution: verifiedGroupExecution } : {}),
         });
@@ -10123,7 +10163,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           model: body.model, goal: body.goal, deliberationRound: result.deliberation_round, channelUpdates,
           approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
           ...(engineEnv.appTools?.length ? { appTools: { tools: engineEnv.appTools, source: engineEnv.appToolSource ?? "ag-ui" } } : {}),
-          ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
+          ...(savedContext ? { serviceContext: savedContext } : {}),
           ...(delegation ? { delegation } : {}),
           ...(verifiedGroupExecution ? { groupExecution: verifiedGroupExecution } : {}),
         })) {
@@ -10152,7 +10192,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           model: body.model, goal: body.goal, deliberationRound: result.deliberation_round, channelUpdates,
           approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
           ...(engineEnv.appTools?.length ? { appTools: { tools: engineEnv.appTools, source: engineEnv.appToolSource ?? "ag-ui" } } : {}),
-          ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
+          ...(savedContext ? { serviceContext: savedContext } : {}),
           ...(delegation ? { delegation } : {}),
           ...(verifiedGroupExecution ? { groupExecution: verifiedGroupExecution } : {}),
         })) {
@@ -10965,7 +11005,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const heard = await this.transcribeSound({ tenantId: input.tenantId, spaceId: input.spaceId, projectId: input.projectId, userId: input.userId,
         bytes: new Uint8Array(file.bytes), mimeType: file.mimeType,
         runId: `stt:${input.channel}:${input.taskId}:${index}`.replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 120) })
-        .catch((error) => { console.error("[channels] voice not transcribed:", error instanceof Error ? error.message : String(error)); return null; });
+        .catch((error) => { console.error("[channels] voice not transcribed:", errorLabel(error)); return null; });
       if (heard?.ok && heard.body.text.trim()) result.heard.push(heard.body.text);
       else { result.unheard.push(file.path); if (heard && !heard.ok) console.warn(`[channels] voice not transcribed: ${heard.body.error_code}`); }
     }
@@ -11107,7 +11147,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           .bind(status, body.channel, body.identityId, body.userId, body.eventId).run();
       },
     }, { channel: body.channel, message: body.message, sourceSessionId: body.sourceSessionId })
-      .catch((error) => console.error("[channels] hand-off failed:", error instanceof Error ? error.message : String(error))));
+      .catch((error) => console.error("[channels] hand-off failed:", errorLabel(error))));
     return Response.json({ accepted: true, session_id: sessionId }, { status: 202 });
   }
 
@@ -11273,11 +11313,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                   : `The Foundry worker run finished without a text result${runId ? ` (${runId})` : ""}.`);
               }
             } catch (error) {
-              console.error("[foundry-channel] background invoke failed:", error instanceof Error ? error.message : String(error));
+              console.error("[foundry-channel] background invoke failed:", errorLabel(error));
               await reply("The Foundry worker could not finish. Check its run in Foundry and try again if needed.");
             }
           })().catch((error) => {
-            console.error("[foundry-channel] result notification failed:", error instanceof Error ? error.message : String(error));
+            console.error("[foundry-channel] result notification failed:", errorLabel(error));
           }));
           };
           await withReceipt({ claim: () => claimFoundryChannelEvent(this.ctx.storage.sql, { spaceId: input.spaceId, channel: input.channel, senderId: input.senderId, externalId: norm.external_id }) },
@@ -11363,9 +11403,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (!await memberRouteStillCurrent()) return;
         // Pictures are saved first, so the message kept in the chat can show them.
         const pictures = this.env.PLATFORM_DB && this.env.SCRIPTS_R2 ? await this.saveChannelPictures({ tenantId, spaceId, userId: verifiedChannelMemberId!, projectId, taskId: norm.external_id })
-          .catch((error) => { console.error("[channels] pictures not saved:", error instanceof Error ? error.message : String(error)); return []; }) : [];
+          .catch((error) => { console.error("[channels] pictures not saved:", errorLabel(error)); return []; }) : [];
         const sent = this.env.PLATFORM_DB && this.env.SCRIPTS_R2 ? await this.saveChannelFiles({ tenantId, spaceId, userId: verifiedChannelMemberId!, projectId, taskId: norm.external_id, channel: norm.channel })
-          .catch((error) => { console.error("[channels] files not saved:", error instanceof Error ? error.message : String(error)); return { paths: [], heard: [], unheard: [], ownSkill: false }; }) : { paths: [], heard: [], unheard: [], ownSkill: false };
+          .catch((error) => { console.error("[channels] files not saved:", errorLabel(error)); return { paths: [], heard: [], unheard: [], ownSkill: false }; }) : { paths: [], heard: [], unheard: [], ownSkill: false };
         const words = messageWithVoice(norm.text, sent.heard);
         if (!await memberRouteStillCurrent()) return;
         const saved = await this.appendChannelMessage({ tenantId, spaceId, sessionId, userId: verifiedChannelMemberId!, role: "user", content: messageWithPictures(words, pictures) || "(sent a file)", clientMessageId: `${norm.channel}:${norm.external_id}` });
@@ -11407,7 +11447,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         };
         if (norm.channel === "telegram") await this.channelTurns.submit(sessionId, { id: messageId, text: (words || "(sent a file)") + picturesNote(pictures) + filesNote(sent.paths, sent.unheard, sent.heard.length, sent.ownSkill && sent.paths.length + pictures.length > 0), run: answer });
         else await answer(false);
-      })().catch(error => console.error(`[channels] internal planner dispatch failed channel=${norm.channel}:`, error instanceof Error ? error.message : String(error))));
+      })().catch(error => console.error(`[channels] internal planner dispatch failed channel=${norm.channel}:`, errorLabel(error))));
       return Response.json({ session_id: sessionId, queued: true, internal: true });
     }
 
@@ -11448,7 +11488,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             body: JSON.stringify({ spaceId, agentId: mentionRoute.turnHolder ?? "naelao-agent", tenantId, channel: body.channel, apiKey,
               model: body.model, openRouterCapabilityEvidence: body.openRouterCapabilityEvidence }),
           })).catch((err) => {
-            console.error(`[channels] immediate drain failed space=${spaceId}:`, (err as Error).message);
+            console.error(`[channels] immediate drain failed space=${spaceId}:`, errorLabel(err));
           })
         );
       }
@@ -12181,7 +12221,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     );
     this.ctx.waitUntil(continuation.then(() => undefined, (error: unknown) => {
       console.error(JSON.stringify({ event: "interrupted_run_continuation_failed", runId, continuedRunId,
-        error: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300) }));
+        error: errorLabel(error) }));
     }));
     return Response.json({ continued: true, run_id: continuedRunId });
   }
@@ -12284,10 +12324,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // run mid-flight (staging logs: /script/resume outcome "canceled" at 60-100s). Detach it from
     // the request, like startBudgetResume; progress is read through /script/resume-status.
     this.ctx.waitUntil(work.then((response) => {
-      if (!response.ok) void response.clone().text().then((body) =>
-        console.error(JSON.stringify({ event: "approval_resume_failed", approvalId, status: response.status, body: body.slice(0, 500) })));
+      if (!response.ok) console.error(JSON.stringify({ event: "approval_resume_failed", approvalId, status: response.status }));
     }, (error: unknown) => {
-      console.error(JSON.stringify({ event: "approval_resume_failed", approvalId, error: error instanceof Error ? error.message : String(error) }));
+      console.error(JSON.stringify({ event: "approval_resume_failed", approvalId, error: errorLabel(error) }));
     }));
     return Response.json({ resumed: "started", approval_id: approvalId }, { status: 202 });
   }
@@ -12303,6 +12342,17 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // no checkpoint was written. The approve route already expires a request whose run is really gone.
       console.log(JSON.stringify({ event: "approval_resume_no_checkpoint", approvalId }));
       return Response.json({ resumed: false, reason: "no suspended run for this approval" });
+    }
+
+    if (row["user_id"] && this.env.PLATFORM_DB) {
+      let gone: boolean;
+      try { gone = await hasLeftSpace(this.env.PLATFORM_DB, row["tenant_id"] ?? "", row["space_id"] ?? "", row["user_id"]); }
+      catch { return Response.json({ resumed: false, reason: "could not check whether this person is still in the Space" }, { status: 503 }); }
+      if (gone) {
+        this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='stale' WHERE approval_id=?`, approvalId);
+        this.expireApprovalForResume(row["space_id"] ?? "", approvalId, "resume_authority_changed");
+        return Response.json({ resumed: false, reason: "the person this work was for is no longer in the Space" }, { status: 409 });
+      }
     }
 
     let groupExecution: {
@@ -12426,8 +12476,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
 
     let serviceResumeContext: Record<string, unknown> | undefined;
+    let voiceBriefRun = false;
     try {
       const savedContext = row["context_json"] ? JSON.parse(row["context_json"]) as Record<string, unknown> : undefined;
+      voiceBriefRun = savedContext?.["voice_brief"] === true;
       if (savedContext?.trigger === "connector_poll") {
         if (typeof savedContext.connector_id !== "string" || typeof savedContext.connector_name !== "string"
           || typeof savedContext.authorization_revision !== "string" || !this.env.PLATFORM_DB) {
@@ -12467,7 +12519,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=? AND status='resuming'`, approvalId);
         return Response.json({ resumed: false, reason: "could not read scheduled session authority" }, { status: 503 });
       }
-      if (serviceResumeContext || row["context_json"]
+      if (serviceResumeContext || (row["context_json"] && !voiceBriefRun)
         || error instanceof Error && error.message.startsWith("heartbeat_session_service_identity")) {
         this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='stale' WHERE approval_id=?`, approvalId);
         this.expireApprovalForResume(row["space_id"] ?? "", approvalId, "resume_authority_changed");
@@ -12518,7 +12570,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       resumeDelegation = { ...resumeDelegation, maxTokens: remaining, maxSteps: budgetToMaxSteps(remaining) };
     }
     if (resumeDelegation) resumeDelegation = { ...resumeDelegation, resumeAuthorized: true };
-    let resumeContext: Record<string, unknown> | undefined = serviceResumeContext;
+    let resumeContext: Record<string, unknown> | undefined = voiceBriefRun
+      ? { ...(serviceResumeContext ?? {}), voice_brief: true } : serviceResumeContext;
     if (resumeDelegation) {
       try {
         const token = await issueDelegationContract(resumeDelegation, this.env.PLATFORM_SECRET);
@@ -12530,6 +12583,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           root_run_id: resumeDelegation.rootRunId, delegation_max_tier: resumeDelegation.maxTier,
           parent_run_id: resumeDelegation.parentRunId, parent_do_id: resumeDelegation.parentDoId,
           ...(resumeDelegation.strangerOrigin ? { stranger_origin: true } : {}),
+          ...(resumeDelegation.voiceBrief ? { voice_brief: true } : {}),
           sub_agent_id: resumeDelegation.workerId, max_steps: resumeDelegation.maxSteps, max_tokens: resumeDelegation.maxTokens,
           worker_token_budget: resumeDelegation.maxTokens,
           ...(resumeDelegation.runtimeCapability ? { runtime_capability: resumeDelegation.runtimeCapability } : {}),
@@ -12738,7 +12792,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         seq: step.seq, phase: step.phase, ...(step.name ? { name: step.name } : {}),
         ...(step.duration_ms !== undefined ? { ms: step.duration_ms } : {}),
         at_ms: step.ts - t0, ...(step.ok !== undefined ? { ok: step.ok } : {}),
-        ...(step.ok === false && step.detail ? { detail: String(step.detail).slice(0, 600) } : {}),
+        ...(step.ok === false && step.detail ? { error: errorLabel(step.detail) } : {}),
         ...(step.tokens ? { tokens: step.tokens } : {}),
         // Argument NAMES only (never values) on a failed call: enough to see a malformed call.
         ...(step.ok === false && step.params && typeof step.params === "object" ? { arg_keys: Object.keys(step.params).slice(0, 12) } : {}),
@@ -14039,7 +14093,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     } catch (error) {
       // Invalid or oversized accounting must never fail the completed user operation, but it must be visible.
       console.log(JSON.stringify({ event: "usage_event_dropped", event_type: event.event_type,
-        reason: error instanceof Error ? error.message.slice(0, 120) : "unknown" }));
+        reason: errorLabel(error) }));
       return;
     }
     await this.flushCanonicalUsageOutbox(1);
@@ -16120,7 +16174,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ).toArray().length > 0;
       if (arrived) this.ctx.waitUntil(this.handleChannelHeartbeat(new Request("http://agent-do/channels/heartbeat", {
         method: "POST", headers: request.headers, body: JSON.stringify(body),
-      })).catch((error) => console.error(`[channels] follow-up drain failed space=${spaceId}:`, (error as Error).message)));
+      })).catch((error) => console.error(`[channels] follow-up drain failed space=${spaceId}:`, errorLabel(error))));
     }
   }
 
@@ -16442,7 +16496,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return true;
     } catch (err) {
       /* the answer was already returned to the caller; history is the only casualty */
-      console.error(JSON.stringify({ event: "assistant_answer_persist_failed", runId, sessionId, spaceId, error: err instanceof Error ? err.message : String(err) }));
+      console.error(JSON.stringify({ event: "assistant_answer_persist_failed", runId, sessionId, spaceId, error: errorLabel(err) }));
       return false;
     }
   }
@@ -16643,7 +16697,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       } as Partial<Pick<GatewayOpts, "openRouterApiKey" | "openRouterApiKeys">>;
       return result;
     } catch (err) {
-      console.warn(`[agent] BYOK credential resolution failed provider=${provider}: ${err instanceof Error ? err.message : String(err)}`);
+      console.warn(`[agent] BYOK credential resolution failed provider=${provider}: ${errorLabel(err)}`);
       return {};
     }
   }

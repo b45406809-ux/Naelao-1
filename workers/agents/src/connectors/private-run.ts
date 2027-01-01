@@ -14,7 +14,7 @@ export function onlyTheyCanSee(rows: ReadonlyArray<Record<string, unknown>>, use
     && row["chat_kind"] !== "customer" && !row["group_host_bot_id"] && !row["group_project_ids"]);
 }
 
-export async function isPrivateChatOf(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; sessionId: string; userId: string }): Promise<boolean> {
+export async function isPrivateChatOf(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; sessionId: string; userId: string; needsThread?: boolean }): Promise<boolean> {
   if (!env.SPACES_WORKER || !input.tenantId || !input.sessionId || !input.userId) return false;
   try {
     const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
@@ -24,7 +24,7 @@ export async function isPrivateChatOf(env: PrivateRunEnv, input: { tenantId: str
     ), env.PLATFORM_SECRET));
     if (!response.ok) return false;
     const body = await readBoundedResponseJson<{ data?: Array<Record<string, unknown>> }>(response, 2 * 1024 * 1024);
-    return Array.isArray(body.data) && onlyTheyCanSee(body.data, input.userId);
+    return Array.isArray(body.data) && (!input.needsThread || body.data.length > 0) && onlyTheyCanSee(body.data, input.userId);
   } catch {
     return false;
   }
@@ -50,4 +50,15 @@ export async function scheduleCreator(env: PrivateRunEnv, input: { tenantId: str
   } catch {
     return "";
   }
+}
+
+/** Whether this person left, or was removed or suspended from, the Space and is not a member now. Waiting work of
+ *  theirs must not continue, whoever approves it. A person who was never a member (a customer, the console) has not left.
+ *  Throws when it cannot be read. */
+export async function hasLeftSpace(db: D1Database, tenantId: string, spaceId: string, userId: string): Promise<boolean> {
+  const left = await db.prepare("SELECT 1 FROM audit_log WHERE tenant_id = ? AND resource_type = 'space_member' AND resource_id = ? AND event_type IN ('space_member_left','space_member_removed','space_member_suspended') LIMIT 1")
+    .bind(tenantId, `${spaceId}:${userId}`).first();
+  if (!left) return false;
+  return !await db.prepare("SELECT 1 FROM space_members WHERE space_id = ? AND tenant_id = ? AND end_user_id = ? AND suspended_at IS NULL")
+    .bind(spaceId, tenantId, userId).first();
 }

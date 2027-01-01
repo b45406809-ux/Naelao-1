@@ -157,12 +157,15 @@ app.get("/v1/realtime", async (c) => {
 // D13: the browser's voice call socket. The app dials the router; without this route every call got 404. The
 // Agents worker admits it only with the short-lived ticket in the query, so no other header is trusted. Registered
 // here because no middleware may rewrite a 101 response.
-app.get("/agents/owner-voice-agent/:name", async (c) => {
+const forwardVoiceSocket = async (c: Context<{ Bindings: Env }>) => {
   if (c.req.header("upgrade")?.toLowerCase() !== "websocket") return c.json({ error_code: "upgrade_required" }, 426);
   const headers = new Headers(c.req.raw.headers);
   stripNaelaoRequestHeaders(headers);
   return traced(c.env.AGENTS_WORKER).fetch(new Request(c.req.url, { headers }));
-});
+};
+app.get("/agents/owner-voice-agent/:name", forwardVoiceSocket);
+// Spec Part 31: the speech-to-speech call socket. The Agents worker answers 404 unless VOICE_REALTIME is on.
+app.get("/voice-realtime/:name", forwardVoiceSocket);
 
 // D16: the three routes a connected computer calls (@naelao/bridge). It has no user sign-in: a one-use enrollment
 // ticket, then proofs signed with the computer's own key, are checked by the Agents and Spaces workers. Registered up

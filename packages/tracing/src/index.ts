@@ -452,6 +452,17 @@ const HANDLER_NAMES = ["fetch", "scheduled", "queue", "email", "alarm", "run", "
 
 type AnyHandler = (this: unknown, ...args: unknown[]) => unknown;
 
+/** One line per request: method, outcome and time, never the address, which can carry what a person wrote.
+ *  Cloudflare's own per-request log is off for the same reason (`invocation_logs` in every wrangler.toml). */
+function logged(request: unknown, trace_id: string, result: unknown): unknown {
+  const startedAt = Date.now();
+  const method = (request as { method?: unknown } | null)?.method;
+  const line = (status: number) => console.log(JSON.stringify({ event: "request", trace_id, method, status, duration_ms: Date.now() - startedAt }));
+  if (!(result instanceof Promise)) { line((result as Response | undefined)?.status ?? 0); return result; }
+  return result.then((response: Response | undefined) => { line(response?.status ?? 0); return response; },
+    (error: unknown) => { line(500); throw error; });
+}
+
 function wrapHandlers(target: Record<string, unknown>): void {
   for (const name of HANDLER_NAMES) {
     if (!Object.hasOwn(target, name) || typeof target[name] !== "function") continue;
@@ -459,7 +470,10 @@ function wrapHandlers(target: Record<string, unknown>): void {
     target[name] = function (this: unknown, ...args: unknown[]) {
       // webSocket callbacks receive the socket, not a request.
       const trace = entryTrace(name.startsWith("webSocket") ? undefined : args[0]);
-      return runWithTrace(trace, () => original.apply(this, args));
+      return runWithTrace(trace, () => {
+        const result = original.apply(this, args);
+        return name === "fetch" ? logged(args[0], trace.traceId, result) : result;
+      });
     };
   }
 }

@@ -14,6 +14,13 @@ describe("D13 voice call socket", () => {
     expect(seen[0]!.headers.get("x-naelao-tenant-id")).toBeNull();
   });
 
+  it("forwards the live voice socket the same way", async () => {
+    seen.length = 0;
+    await open("/voice-realtime/voice-1?ticket=t", { upgrade: "websocket", "x-naelao-tenant-id": "someone" });
+    expect(seen[0]!.url).toBe("https://router.example/voice-realtime/voice-1?ticket=t");
+    expect(seen[0]!.headers.get("x-naelao-tenant-id")).toBeNull();
+  });
+
   it("takes only a socket upgrade, and no other agent path", async () => {
     seen.length = 0;
     expect((await open("/agents/owner-voice-agent/voice-1", {})).status).toBe(426);
