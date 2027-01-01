@@ -326,7 +326,9 @@ export const goalPlanner: PrebuiltScript = {
           message: "The goal is awaiting budget approval: the per-goal credit ceiling would be exceeded. Unfinished tasks have NOT run. Tell the user it is waiting for an owner or admin to raise the ceiling; never report it as done.",
           context_isolation: "no_parent_conversation", max_output_tokens_per_worker: planBudget };
       }
-      const unfinished = tasks.filter(task => dispatch.tasks[task.id]?.status !== "completed");
+      // A task the planner itself dropped after reading a result (D07.P16.b) is not unfinished work.
+      const unfinished = tasks.filter(task => dispatch.tasks[task.id]?.status !== "completed"
+        && !(dispatch.tasks[task.id]?.status === "cancelled" && dispatch.tasks[task.id]?.cancellation?.reason === "plan_revision"));
       if (unfinished.length) {
         const describe = (task: (typeof tasks)[number]): string => {
           const state = dispatch.tasks[task.id] as { status?: string; decisionReviewReason?: string; result?: { status?: string; error?: unknown } } | undefined;

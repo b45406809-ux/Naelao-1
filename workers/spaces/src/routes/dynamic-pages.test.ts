@@ -7,6 +7,7 @@ import { registerDynamicPageRoutes } from "./dynamic-pages.js";
 function harness(suffix = "preview.test", applicationSuffix = "app.test", tenantActive = true) {
   const idFromName = vi.fn((name: string) => name as never);
   const fetch = vi.fn(async (request: Request) => Response.json({ path: new URL(request.url).pathname, method: request.method }));
+  const written: string[] = [];
   const app = new Hono();
   app.onError(error => errorResponse(error, "test"));
   registerDynamicPageRoutes(app as never);
@@ -14,10 +15,11 @@ function harness(suffix = "preview.test", applicationSuffix = "app.test", tenant
     PLATFORM_SECRET: "test-secret",
     DYNAMIC_PAGE_HOST_SUFFIX: suffix,
     APPLICATION_HOST_SUFFIX: applicationSuffix,
-    PLATFORM_DB: { prepare: () => ({ bind: (...args: unknown[]) => ({ first: async () => tenantActive && args[0] === "s" ? { tenant_id: "tenant-a" } : null }) }) },
+    PLATFORM_DB: { prepare: (sql: string) => ({ bind: (...args: unknown[]) => ({ run: async () => { written.push(sql.split(" ")[0]!); return {}; },
+      first: async () => !sql.includes("published_pages") && tenantActive && args[0] === "s" ? { tenant_id: "tenant-a" } : null }) }) },
     MICRO_APP_DO: { idFromName, get: () => ({ fetch }) },
   } as never;
-  return { app, env, idFromName, fetch };
+  return { app, env, idFromName, fetch, written };
 }
 
 describe("dynamic page isolation boundary", () => {
@@ -56,6 +58,19 @@ describe("dynamic page isolation boundary", () => {
     }, body: JSON.stringify({ review_id: "123e4567-e89b-12d3-a456-426614174000", draft: { slug: "signup" } }) }, h.env);
     expect(await response.json()).toEqual({ path: "/page/publish-reviewed", method: "POST" });
     expect(JSON.parse(await h.fetch.mock.calls[0]![0].clone().text())).toMatchObject({ actor_id: "owner-a", review_id: "123e4567-e89b-12d3-a456-426614174000" });
+  });
+
+  it("records a published page, and refuses a new one over the plan's sites", async () => {
+    const h = harness();
+    const token = await mintInternalToken("test-secret", "tenant-a");
+    const init = { method: "POST", headers: { "x-naelao-tenant-id": "tenant-a", "x-naelao-user-id": "owner-a", "x-naelao-internal-token": token, "x-naelao-role": "owner" },
+      body: JSON.stringify({ review_id: "123e4567-e89b-12d3-a456-426614174000", draft: { slug: "signup" } }) };
+    await h.app.request("/spaces/s/apps/app/pages/publish", init, h.env);
+    expect(h.written).toEqual(["INSERT"]);
+    const billing = { fetch: async () => Response.json({ applies: true, allowed: false, limit: 1, message: "Your plan allows 1 published site. Growth allows 5.", account: "sam" }) };
+    const refused = await h.app.request("/spaces/s/apps/app/pages/publish", init, { ...(h.env as object), BILLING_WORKER: billing } as never);
+    expect(refused.status).toBe(402);
+    expect(h.fetch).toHaveBeenCalledOnce();
   });
 
   it("distinguishes malformed page JSON from an oversized request", async () => {

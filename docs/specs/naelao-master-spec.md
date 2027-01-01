@@ -2676,6 +2676,18 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
     T0 a revision over a limit is refused; T0 a wider scope asks; T3 n=20 jobs with a planted surprise. *Metrics:* share of
     surprises handled without a second plan; tokens against the fixed plan (NPB-1 already uses 3.7 times CrewAI's tokens, so
     measure before making it the default).
+    *Partial. Built 2027-01-01 (owner asked), not yet run on staging:* `goal-review.ts` and `goal-dag.ts`, for goal plans on
+    every plan. A failed result, or one the decision model says matters, costs one short planner turn (at most 4 a
+    goal, results that arrive together share one). The planner may cancel, rewrite or add open tasks; additions copy
+    an approved task's role and files and share only unused budget, so nothing widens and nothing needs a new
+    approval. A running task is redirected or stopped through P7. `GOAL_PLAN_REVIEW_ENABLED` is on in staging
+    settings and off in production. *Not covered:* workers started directly with `agent.spawn`, whose planner call
+    returns only when all finish. The T3 measurement is not run.
+    *More from ARTEX (read 2027-01-01 at `435500e`, AGPL-3.0, ideas only), not built:* show the planner and new
+    workers a short list of attempts that ended with nothing (P16.d, no model needed); after two tasks end with nothing
+    verified, give the next workers more thinking effort; a claim on a task that expires without a heartbeat, so a dead
+    worker is taken over; a budget per line of attack, so one dead end cannot eat the run; ask a running worker a side
+    question without disturbing it.
   - **P16.c Open items** — *Contract:* a worker's answer carries `open_items`: what it could neither confirm nor rule out,
     or had no access or budget to check. The planner sees them as untrusted data and the final report lists those still open.
     *Test:* T0 open items survive the handoff and truncation.
@@ -4697,7 +4709,8 @@ Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 
   - Scheduled workflows at once wait their turn; connected computers are refused at the limit.
   - Voice calls: a plan with none (Free) is refused; a second call at once hears "line busy". The ordinary
     speech-to-text fallback call is checked for none only, not counted.
-  - *Not built:* published sites, the account-wide queues.
+  - Published public pages are counted and refused at the limit; publishing one again is free.
+  - *Not built:* the account-wide queues.
     Worker bots in one run stop at 3 (Business should be 8).
   - *Rulings:* the window anchor is kept from first use; scheduled runs' container holds count as chat share; limit
     checks allow the request if billing cannot be reached; the storage limit refuses uploads only; use with no named
