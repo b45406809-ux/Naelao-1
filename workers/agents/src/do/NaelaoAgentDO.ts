@@ -3227,8 +3227,22 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // Wire HITL gateway (spec §10 / CLAUDE.md task #10): polls HITLApprovalDO per space.
     if (this.env.HITL_APPROVAL_DO) {
       const hitlDO = this.env.HITL_APPROVAL_DO;
+      // A bot made for one member is closed to everyone else, Space admins included, so what it asks is that
+      // member's alone to see and decide. "unknown" files nothing rather than showing it to admins.
+      let botOwner: Promise<string | undefined | "unknown"> | undefined;
+      const memberBotOwner = () => botOwner ??= (async () => {
+        if (!userId || !projectId || !this.env.SPACES_WORKER) return undefined;
+        const answer = await traced(this.env.SPACES_WORKER).fetch(new Request(
+          `http://spaces/internal/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/closed?user_id=_nobody`,
+          { headers: { "x-naelao-platform-secret": this.env.PLATFORM_SECRET, "x-naelao-tenant-id": tenantId } })).catch(() => null);
+        const body = answer?.ok ? await answer.json<{ closed?: boolean }>().catch(() => null) : null;
+        return !body ? "unknown" : body.closed === true ? userId : undefined;
+      })();
       env.hitlGateway = {
         requestApproval: async (params) => {
+          const owner = await memberBotOwner();
+          if (owner === "unknown") return { approvalId: "", approved: false, reason: "approval_unavailable: could not check who may see the request" };
+          const approverUserId = params.approverUserId ?? owner;
           const doId = hitlDO.idFromName(`hitl:${spaceId}`);
           const stub = hitlDO.get(doId);
 
@@ -3242,7 +3256,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               tool_name: params.actionName,
               tool_input: params.actionInput,
               action_description: params.description,
-              ...(params.approverUserId ? { approver_user_id: params.approverUserId } : {}),
+              ...(approverUserId ? { approver_user_id: approverUserId } : {}),
               ...(params.approvalGroupThreadId ? { approval_group_thread_id: params.approvalGroupThreadId } : {}),
               ...(params.approvalGuestBotId ? { approval_guest_bot_id: params.approvalGuestBotId } : {}),
               // The whole point of the suspend/resume path: an approval must outlive the request
@@ -3271,7 +3285,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           // always knows what's going on, and uses a channel script to tell the user." Fire this
           // concurrently with the poll below (never awaited) — a slow/failed notification must
           // never delay or fail the approval flow itself.
-          this.ctx.waitUntil(this.notifyApprovalRequested(spaceId, tenantId, agentId, approval_id, params.actionName, params.description, params.approverUserId, projectId));
+          this.ctx.waitUntil(this.notifyApprovalRequested(spaceId, tenantId, agentId, approval_id, params.actionName, params.description, approverUserId, projectId));
 
           // Short courtesy poll, not a deadline. Someone already looking at the approval answers
           // within seconds, and holding the request open for them keeps the common interactive
@@ -3329,6 +3343,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           return { callId: approval_id, expiresAt: Date.now() + APPROVAL_TTL_MS };
         },
         requestQuestion: async (params) => {
+          const owner = await memberBotOwner();
+          if (owner === "unknown") return { questionId: "", answer: "Nobody can be asked right now. Put your question in your reply." };
           const doId = hitlDO.idFromName(`hitl:${spaceId}`);
           const stub = hitlDO.get(doId);
           const createResp = await traced(stub).fetch(new Request("http://hitl/requests", {
@@ -3341,6 +3357,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               tool_input: { question: params.question, options: params.options ?? [], questions: params.questions ?? [] },
               action_description: params.question,
               kind: "question",
+              ...(owner ? { approver_user_id: owner } : {}),
               question: params.question,
               options: params.options ?? [],
               questions: params.questions ?? [],
@@ -9862,6 +9879,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const result: LoopResult = goalResume ? await this.runBudgetResumedGoal(engineEnv, goalResume) : await runScriptLoop(engineEnv, tools, reasoner, config.scripts.prebuilt, {
         goal: body.goal + attachmentContext + (sessionId && !isLeaf ? (await drainSessionNotes(this.ctx.storage, sessionId)).map((note) => `\n\n${note}`).join("") : ""),
         startupObserve: config.scripts.startup_observe,
+        ...(isSubAgent ? { suspendOnApproval: true } : {}),
         ...(conversation ? { conversation } : {}),
         ...(memoryContext ? { memoryContext } : {}),
         requiresApprovalFor,
