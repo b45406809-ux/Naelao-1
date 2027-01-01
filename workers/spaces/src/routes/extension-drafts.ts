@@ -5,7 +5,7 @@ import type { Context, Hono } from "hono";
 import {
   canonicalExtensionManifestForPublisher, checkProjectInstallArtifacts, checkProjectInstallRules, describeExtensionAccess,
   explainExtensionError, exportExtensionPublisherPublicKey, extensionPublisherKeyId, decodeExtensionPublisherPublicKey,
-  generateExtensionPublisherKeyPair, signExtensionPublisherRelease, validateProjectInstallManifest,
+  generateExtensionPublisherKeyPair, signExtensionPublisherRelease, TIMED_WORKFLOW_TOOLS, validateProjectInstallManifest,
 } from "@naelao/agent-sdk";
 import { mintInternalToken, readBoundedRequestText, requireInternalHmac, signInternalRequest } from "@naelao/http";
 import { traced } from "@naelao/tracing";
@@ -25,6 +25,16 @@ type ProjectGate = (c: Ctx, spaceId: string, projectId: string) => Promise<Respo
 const sha256 = async (text: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))]
   .map(byte => byte.toString(16).padStart(2, "0")).join("");
 const folder = (tenantId: string, spaceId: string, projectId: string) => `extension-drafts/${tenantId}/${spaceId}/${projectId}/`;
+
+/** What a bot may put in a draft: screens, its own tables, and workflows that cannot send or change anything
+ * outside them. Anything more needs a person to package and sign it. This keeps the list they approve complete. */
+function beyondDraft(manifest: ReturnType<typeof validateProjectInstallManifest>): string | null {
+  const parts = manifest.bundle?.primitives ?? [];
+  if (parts.some(part => part.kind === "workflow" && part.toolNames.some(name => !TIMED_WORKFLOW_TOOLS.includes(name)))) return "extension_draft_tool_not_allowed";
+  if (parts.some(part => part.kind !== "canvas" && part.kind !== "gadget" && part.kind !== "workflow") || manifest.resourceRequirements?.length
+    || manifest.dependencies?.length || manifest.shared_filesystem || manifest.settingsSchema || manifest.channels?.length) return "extension_draft_part_not_allowed";
+  return null;
+}
 
 export function registerExtensionDraftRoutes(app: Hono<{ Bindings: Env }>, manageable: ProjectGate): void {
   const on = (c: Ctx) => c.env.EXTENSION_DRAFTS_ENABLED === "true" && Boolean(c.env.SCRIPTS_R2);
@@ -46,6 +56,8 @@ export function registerExtensionDraftRoutes(app: Hono<{ Bindings: Env }>, manag
     let manifest;
     try { manifest = validateProjectInstallManifest(body.manifest); checkProjectInstallRules(manifest); }
     catch (error) { return refused(error instanceof Error ? error.message : "invalid_manifest"); }
+    const beyond = beyondDraft(manifest);
+    if (beyond) return refused(beyond);
     const problem = checkProjectInstallArtifacts(manifest, body.artifacts);
     if (problem) return refused(problem);
     const artifacts = body.artifacts as Record<string, string>;

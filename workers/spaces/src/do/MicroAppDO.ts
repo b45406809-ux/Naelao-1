@@ -380,6 +380,10 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
     const id = rpc.id ?? null, appId = this.appId().replace(/[^a-zA-Z0-9_]/g, "_");
     const result = (value: unknown) => Response.json({ jsonrpc: "2.0", id, result: value }, { headers: { "mcp-session-id": crypto.randomUUID() } });
     if (rpc.jsonrpc !== "2.0") return Response.json({ jsonrpc: "2.0", id, error: { code: -32600, message: "Invalid Request" } }, { status: 400 });
+    // An extension call names its installation, so it can never reach a store another one owns.
+    const caller = request.headers.get("x-naelao-installation-id");
+    if (caller && this.metadata("extension_installation_id") !== caller)
+      return Response.json({ jsonrpc: "2.0", id, error: { code: -32009, message: "gadget_installation_identity_mismatch" } }, { status: 409 });
     if (rpc.method === "initialize") return result({ protocolVersion: "2025-03-26", serverInfo: { name: `naelao-app-${appId}`, version: "2.0" }, capabilities: { tools: { listChanged: false } } });
     const planLimit = Number(request.headers.get("x-naelao-storage-limit-bytes") ?? "");
     if (Number.isSafeInteger(planLimit) && planLimit > 0) this.ctx.storage.sql.exec("INSERT OR REPLACE INTO gadget_metadata(key,value) VALUES ('plan_storage_limit_bytes',?)", String(planLimit));
@@ -412,7 +416,9 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
         : result({ content: [{ type: "text", text: JSON.stringify(outcome.data) }], structuredContent: outcome.data });
     }
     const columns = this.columns(table), quoted = `"${table.replaceAll('"', '""')}"`;
-    const protectedColumns = new Set(actions.filter(action => action.table === table)
+    // What a business action guards stays guarded whoever writes: not only for the roles that may run the action.
+    const guarded = this.businessActions();
+    const protectedColumns = new Set(guarded.filter(action => action.table === table)
       .flatMap(action => [action.quantityColumn, action.versionColumn]));
     let data: unknown, auditTarget: unknown = args.id;
     if (name === `app_${appId}_list`) {
@@ -453,7 +459,7 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       this.ctx.storage.sql.exec(`UPDATE ${quoted} SET ${entries.map(([key]) => `"${key.replaceAll('"','""')}" = ?`).join(",")} WHERE "${pk.replaceAll('"','""')}" = ?`, ...entries.map(([,value]) => value as SqlStorageValue), args.id as SqlStorageValue);
       data = { updated: true };
     } else if (name === `app_${appId}_delete`) {
-      if (actions.some(action => action.table === table)) throw new Error("business_action_required");
+      if (guarded.some(action => action.table === table)) throw new Error("business_action_required");
       const pk = columns.find(c => c.pk)?.name ?? columns[0]?.name; if (!pk) throw new Error("table_has_no_columns");
       if (args.id === undefined || args.id === null) throw new Error("record_id_required");
       this.ctx.storage.sql.exec(`DELETE FROM ${quoted} WHERE "${pk.replaceAll('"','""')}" = ?`, args.id as SqlStorageValue);

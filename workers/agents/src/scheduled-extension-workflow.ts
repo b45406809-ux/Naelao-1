@@ -25,6 +25,8 @@ export async function fireExtensionWorkflow(env: DurableWorkflowHostEnv & { EXTE
     return Response.json({ result: { ok: true, execution_id: started.id } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
+    // Removed or paused: nothing ran and nothing failed.
+    if (message === "workflow_installation_revoked" || message === "workflow_installation_scope_mismatch") return refuse(message, 409);
     // Our own refusals are thrown before a run is launched. Anything else may have started one.
     if (/^workflow_[a-z_]+$/.test(message)) return refuse(message, 400);
     throw error;

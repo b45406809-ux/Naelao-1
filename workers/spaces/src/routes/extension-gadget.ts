@@ -108,7 +108,7 @@ export function registerExtensionGadgetRoutes(app: Hono<{ Bindings: Env }>): voi
     };
     try {
       const response = await traced(c.env.MICRO_APP_DO.get(actor)).fetch(await upgradeInternalRequest(new Request("http://micro-app/mcp", {
-        method: "POST", headers: { "content-type": "application/json", "x-naelao-user-id": `workflow:${workflowId}` },
+        method: "POST", headers: { "content-type": "application/json", "x-naelao-user-id": `workflow:${workflowId}`, "x-naelao-installation-id": installationId },
         body: JSON.stringify({ jsonrpc: "2.0", id: crypto.randomUUID(), method: "tools/call", params: { name: `app_${appId}_${operation}`, arguments: args } }),
       }), c.env.PLATFORM_SECRET));
       const relayed = new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json" } });
@@ -173,7 +173,7 @@ function registerChannelRecordRoute(app: Hono<{ Bindings: Env }>): void {
       const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "PROJECT_BOUND", spaceId, projectId, appId });
       const response = await traced(c.env.MICRO_APP_DO.get(actor)).fetch(await upgradeInternalRequest(new Request("http://micro-app/mcp", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-user-id": `channel:${provider}`,
-          "x-naelao-outside-content": provider, "x-naelao-storage-limit-bytes": String(limitBytes) },
+          "x-naelao-outside-content": provider, "x-naelao-installation-id": installationId, "x-naelao-storage-limit-bytes": String(limitBytes) },
         body: JSON.stringify({ jsonrpc: "2.0", id: crypto.randomUUID(), method: "tools/call", params: { name: `app_${appId}_insert`, arguments: { table: saves.table, record } } }),
       }), c.env.PLATFORM_SECRET));
       const relayed = new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json" } });

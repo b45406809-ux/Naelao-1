@@ -543,3 +543,26 @@ describe("rows written by people outside the project", () => {
     expect(read.result?.content[1]?.text).toContain("\"outside_content\":\"telegram\"");
   });
 });
+
+describe("extension stores", () => {
+  it("answer only their own installation, and keep business-action columns from direct writes by any caller", async () => {
+    const storage = createDOStorage();
+    storage.sql.exec("CREATE TABLE gadget_metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    storage.sql.exec("INSERT INTO gadget_metadata(key,value) VALUES('app_id','desk'),('gadget_tier','2'),('extension_installation_id','install-a')");
+    storage.sql.exec("CREATE TABLE inventory(id TEXT PRIMARY KEY, quantity INTEGER, version INTEGER, label TEXT)");
+    storage.sql.exec("INSERT INTO inventory VALUES('a',1,1,'Pen')");
+    storage.sql.exec("INSERT INTO gadget_metadata(key,value) VALUES('business_actions_json',?)", JSON.stringify([{ schemaVersion: 1, id: "adjustStock", name: "Adjust stock",
+      description: "Set the counted quantity.", operation: "inventory.adjustStock.v1", installationScope: "PROJECT_BOUND", dataScope: "PROJECT_BOUND", table: "inventory", idColumn: "id",
+      quantityColumn: "quantity", versionColumn: "version", permission: "inventory.stock.adjust", roles: ["owner", "admin"], effects: "transactional_write", idempotency: "required",
+      approval: "none", inputSchema: ADJUST_STOCK_INPUT_SCHEMA, outputSchema: ADJUST_STOCK_OUTPUT_SCHEMA }]));
+    const gadget = microAppWithStorage(storage, "gadget-test-secret");
+    const call = async (operation: string, args: Record<string, unknown>, headers: Record<string, string> = {}) => (await gadget.fetch(new Request("http://gadget/mcp", { method: "POST",
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": "t1", "x-naelao-internal-token": await mintInternalToken("gadget-test-secret", "t1"), ...headers },
+      body: JSON.stringify({ jsonrpc: "2.0", id: "1", method: "tools/call", params: { name: `app_desk_${operation}`, arguments: { table: "inventory", ...args } } }) }))).json() as Promise<{ error?: { message: string }; result?: unknown }>;
+    expect((await call("list", {}, { "x-naelao-installation-id": "install-b" })).error?.message).toBe("gadget_installation_identity_mismatch");
+    expect(await call("list", {}, { "x-naelao-installation-id": "install-a" })).toMatchObject({ result: {} });
+    for (const [operation, args] of [["update", { id: "a", record: { quantity: 99 } }], ["delete", { id: "a" }], ["insert", { record: { id: "b", quantity: 5 } }]] as const)
+      expect([operation, await call(operation, args)]).toEqual([operation, { error: "business_action_required" }]);
+    expect((await call("update", { id: "a", record: { label: "Blue pen" } })).error).toBeUndefined();
+  });
+});

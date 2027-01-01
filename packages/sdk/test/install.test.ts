@@ -51,10 +51,11 @@ describe("support desk example", () => {
         bundle: { schemaVersion: "1.0", kind: "extension_bundle", id: "ext_leads", version: "1.0.0",
           connections: [{ id: "chat", provider, required: true, purpose: "Answer customers" }],
           primitives: [
+            { schemaVersion: "1.0", kind: "canvas", id: "board", version: "1.0.0", permissions: [], capabilityRequirements: [], lifecycle: {}, layout: "CanvasMount", component: "./board.html", dynamicPage: false },
             { schemaVersion: "1.0", kind: "gadget", id: "book", version: "1.0.0", permissions: [], capabilityRequirements: [], lifecycle: {}, scope: "PROJECT_BOUND", schemaSql: sql },
             { schemaVersion: "1.0", kind: "channel", id: "intake", version: "1.0.0", permissions: [], capabilityRequirements: [], lifecycle: {}, provider, connectionId: "chat",
               handlerScript: "./intake.ts", context: "channel_only", inboundEvents: ["message.received"], outboundEvents: ["message.reply"], saves },
-          ] } }, artifacts: { "./intake.ts": "export async function run() {}" } });
+          ] } }, artifacts: { "./intake.ts": "export async function run() {}", "./board.html": "<p></p>" } });
     const saves = { gadgetId: "book", table: "leads", fields: ["contact"] };
     const code = (value: Parameters<typeof checkProjectExtension>[0]) => { const result = checkProjectExtension(value); return result.ok ? "ok" : result.problem.code; };
     expect(code(input(saves))).toBe("ok");
@@ -62,6 +63,10 @@ describe("support desk example", () => {
     expect(code(input(saves, undefined, "CREATE TABLE leads(contact TEXT)"))).toBe("channel_saves_columns_missing");
     expect(code(input({ ...saves, gadgetId: "other" }))).toBe("channel_saves_target_invalid");
     expect(code(input({ ...saves, fields: ["outside_content"] }))).toContain("invalid_channel_save_fields");
+    const withScreen = input(saves);
+    withScreen.manifest.bundle.primitives.shift();
+    delete (withScreen.artifacts as Record<string, string>)["./board.html"];
+    expect(code(withScreen)).toBe("extension_gadget_canvas_required");
   });
 
   it("declares apps and the workflow that reads them together", () => {

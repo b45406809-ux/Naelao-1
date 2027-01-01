@@ -83,6 +83,8 @@ workflow asks for one through a document tool. Nobody is there to approve, so it
 
 ## Saving a ticket or lead from a chat
 
+A package with a table also needs a screen (a `canvas`).
+
 A channel part may name one table of the extension and the fields a stranger's message can fill:
 `"saves": { "gadgetId": "desk", "table": "tickets", "fields": ["title", "contact"] }`. The handler then calls
 `ctx.channel.save({ title, contact })`, at most once per message, and still replies. The row is saved before the reply

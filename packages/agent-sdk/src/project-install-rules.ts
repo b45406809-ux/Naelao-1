@@ -106,6 +106,8 @@ export function checkProjectInstallArtifacts(manifest: ExtensionManifest, value:
     || !primitives.some(item => ["canvas", "gadget", "channel", "workflow"].includes(item.kind))) return "extension_artifact_declaration_invalid";
   if (primitives.some(item => item.kind === "gadget" && (item.businessActions?.length ?? 0) > 0) && !primitives.some(item => item.kind === "canvas"))
     return "extension_business_action_canvas_required";
+  // A table's store is set up from a screen of the same package, so one without a screen cannot be installed.
+  if (primitives.some(item => item.kind === "gadget") && !primitives.some(item => item.kind === "canvas")) return "extension_gadget_canvas_required";
   if (!value || typeof value !== "object" || Array.isArray(value)) return "extension_artifacts_required";
   if (primitives.some(item => item.kind === "channel" && !SCRIPT.test(item.handlerScript))) return "extension_channel_artifact_invalid";
   const required = projectInstallFiles(manifest), sent = Object.keys(value);
@@ -115,6 +117,8 @@ export function checkProjectInstallArtifacts(manifest: ExtensionManifest, value:
 
 /** Plain explanations for the codes above and the commonest manifest refusals. */
 const HINTS: Readonly<Record<string, string>> = {
+  extension_draft_tool_not_allowed: "A draft's workflow may only use its own tables, notify.owner, search, document tools and reads of apps in bundle.apps.",
+  extension_draft_part_not_allowed: "A draft takes screens, tables and workflows only: no chat channels, resources, dependencies, shared folders or settings.",
   project_bundle_primitive_not_supported: "A Project install takes canvas, gadget, channel and workflow parts only. Remove containers, daemons, commands and any declaredPermissions other than events.subscribe.",
   workflow_schedule_invalid: "schedule is a five-field UTC cron that runs at most every 15 minutes: the minute is one number, or */15 to */59.",
   workflow_schedule_tools_not_allowed: "A scheduled workflow may only use its own tables, notify.owner, search and document tools. It may read the apps declared in bundle.apps, and cannot send or change anything, because nobody is there to approve.",
@@ -132,6 +136,7 @@ const HINTS: Readonly<Record<string, string>> = {
   workflow_gadget_operation_requires_declared_gadget: "extension.gadget.* tools need a gadget part and only list, get, insert, update and delete exist.",
   extension_artifact_declaration_invalid: "Each canvas component must be a .html file in the package root, such as ./board.html.",
   extension_business_action_canvas_required: "Business actions are started from a canvas, so add one.",
+  extension_gadget_canvas_required: "A package with a table needs a screen too: add a canvas.",
   extension_artifacts_required: "Send the file contents as artifacts, keyed by the paths in the manifest.",
   extension_channel_artifact_invalid: "A channel handlerScript must be a .ts or .js file in the package root.",
   extension_artifacts_must_match_manifest: "Send exactly the files the manifest names (canvas component, channel handlerScript, workflow entry, widget component): no more and no fewer.",

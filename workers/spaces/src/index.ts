@@ -7253,6 +7253,11 @@ app.delete("/spaces/:spaceId/projects/:projectId/channel-extensions/:instanceId"
   const removed = await traced(stub).fetch(await upgradeInternalRequest(new Request("http://space-do/extension-installation?" + new URLSearchParams({
     instance_id: instanceId, tenant_id: tenantId, space_id: spaceId, project_id: projectId,
   }), { method: "DELETE" }), c.env.PLATFORM_SECRET));
+  // Its timers go with it, so they neither fire nor keep using the plan's schedules.
+  if (removed.ok) try {
+    await c.env.PLATFORM_DB.prepare(`DELETE FROM scheduled_jobs WHERE tenant_id=? AND space_id=? AND script_name='extension.workflow'
+      AND json_extract(params,'$.installation_id')=?`).bind(tenantId, spaceId, instanceId).run();
+  } catch (error) { console.error("[extensions] timer cleanup failed", error instanceof Error ? error.message : "unknown"); }
   return new Response(removed.body, { status: removed.status, headers: { "content-type": "application/json" } });
 });
 

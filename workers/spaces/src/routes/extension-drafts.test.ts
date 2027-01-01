@@ -67,6 +67,18 @@ describe("extension drafts", () => {
     expect(h.store.size).toBe(0);
   });
 
+  it("refuses a draft that reaches past screens, its own tables and no-send workflows", async () => {
+    const h = setup();
+    const withTool = { ...manifest, bundle: { ...manifest.bundle, primitives: manifest.bundle.primitives.map((part: { kind: string; toolNames?: string[] }) =>
+      part.kind === "workflow" ? { ...part, toolNames: [...part.toolNames!, "mcp.call"] } : part) } };
+    const timerless = { ...withTool, capabilityRequirements: manifest.capabilityRequirements.filter((name: string) => name !== "extension.workflow.schedule"),
+      bundle: { ...withTool.bundle, primitives: withTool.bundle.primitives.map(({ schedule: _schedule, ...part }: { schedule?: string }) => part) } };
+    expect(await (await h.call("POST", internal, { manifest: timerless, artifacts })).json()).toMatchObject({ error_code: "extension_draft_tool_not_allowed" });
+    const withSettings = { ...manifest, bundle: { ...manifest.bundle, connections: [{ id: "c", provider: "telegram", required: true, purpose: "x" }] } };
+    expect((await h.call("POST", internal, { manifest: withSettings, artifacts })).status).toBe(400);
+    expect(h.store.size).toBe(0);
+  });
+
   it("is off unless switched on, and a member cannot add a draft", async () => {
     expect((await setup(false).call("POST", internal, { manifest, artifacts })).status).toBe(404);
     const h = setup();
