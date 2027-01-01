@@ -1,5 +1,5 @@
 import { errorLabel, planLimitCheck } from "@naelao/http";
-import { attachBlueprintSeedFacts, blueprintSeedFacts } from "@naelao/agent-sdk";
+import { attachBlueprintSeedFacts, blueprintSeedFacts, attachBlueprintWorkflows, validateBlueprintRequiredApps } from "@naelao/agent-sdk";
 import { isValidRunId, STAGING_SEED_HEADER, stagingSeedAllowed } from "@naelao/auth";
 import { cleanupStagingProductPersonas, seedStagingProductPersonas, stagingTenantId } from "./staging-seed-product.js";
 import { registerAssistantVoiceRoutes } from "./routes/assistant-voice.js";
@@ -75,12 +75,15 @@ import { registerRecipeRoutes } from "./routes/recipes.js";
 import { registerMarketplaceRoutes } from "./routes/marketplace.js";
 import { loadPlanCatalog } from "./plan-catalog.js";
 import { registerPlanClassRoutes } from "./routes/plan-classes.js";
+import { runPartnerClientAlerts, type PartnerAlert } from "./partner-clients.js";
+import { registerPartnerReleaseRoutes } from "./partner-releases.js";
+import { selectTemplateWorkflows } from "./template-workflows.js";
 import { memberIds, noticesForViewer, type ViewerNoticeRow } from "./notification-privacy.js";
 import { registerNotificationKindRoutes, registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
 import { insertScheduledJobRow } from "./scheduled-job-dao.js";
 import { registerBotAppGrantRoutes } from "./routes/bot-app-grants.js";
 import { applyScheduledJobEdit, outboundRules, recordInitialScheduledJobRevision, refreshScheduledJobNextRunAt, registerScheduledJobRevisionRoutes, scheduledJobNextRunAt, isIanaTimeZone } from "./routes/scheduled-job-revisions.js";
-import { registerWorkflowTemplateRoutes, resolveWorkflowTemplateJob } from "./routes/workflow-templates.js";
+import { appConnected, registerWorkflowTemplateRoutes, resolveWorkflowTemplateJob } from "./routes/workflow-templates.js";
 import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection, computerSettingsError } from "./routes/space-plan.js";
 import { registerDeskDropRoutes, pairedAdminContact, pairedAdminContacts } from "./routes/desk-drop.js";
 import { conformanceDigest, type BlueprintConformanceParams } from "./BlueprintConformanceWorkflow.js";
@@ -172,6 +175,8 @@ export interface Env {
   TEMPLATE_PLANS_ENABLED?: string;
   /** Comma list of tenant ids whose owners/admins may edit plan classes (/platform/plan-classes). */
   PLATFORM_OPERATOR_ORG_IDS?: string;
+  /** Part 33 P33.02: "true" opens partner releases, which another customer can install. Off everywhere by default. */
+  PARTNER_RELEASES_ENABLED?: string;
   /** Plan classes, staging only: POST /spaces/:id/plan/change applies a change without payment. Off = 409 plan_change_requires_checkout. */
   PLAN_CHANGE_SELF_SERVE_ENABLED?: string;
   /** Opt-in bounded hash-only verification; does not change the read source. */
@@ -1187,7 +1192,7 @@ app.post("/spaces/:spaceId/export-template", async (c) => {
   const owned = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ? AND status != 'deleted'").bind(spaceId, tenantId).first();
   if (!owned) throw notFound("Space");
   if (!c.env.SCRIPTS_R2) return c.json({ error_code: "unavailable", message: "Blueprint storage not configured" }, 503);
-  const exportOptions = await c.req.json<{ requestId?: string; projectId?: string; projectIds?: string[]; requiredExtensions?: string[]; requiredExtensionVersions?: Record<string, string>; name?: string; description?: string; templateCategory?: string; setupSchemaVersion?: unknown; setupFields?: unknown; setupFieldsByProject?: unknown; assistantChannels?: unknown; coordinationDefaults?: unknown; expectedUsage?: unknown; runtimeProfiles?: unknown; stt?: unknown; projectStt?: unknown; seedFacts?: unknown; extensionRequirements?: unknown; businessRolesSchemaVersion?: unknown; businessRoles?: unknown; stateDeltaSuite?: StateDeltaSuite; entries?: Record<string, string> }>().catch(() => ({} as { requestId?: string; projectId?: string; projectIds?: string[]; requiredExtensions?: string[]; requiredExtensionVersions?: Record<string, string>; name?: string; description?: string; templateCategory?: string; setupSchemaVersion?: unknown; setupFields?: unknown; setupFieldsByProject?: unknown; assistantChannels?: unknown; coordinationDefaults?: unknown; expectedUsage?: unknown; runtimeProfiles?: unknown; stt?: unknown; projectStt?: unknown; seedFacts?: unknown; extensionRequirements?: unknown; businessRolesSchemaVersion?: unknown; businessRoles?: unknown; stateDeltaSuite?: StateDeltaSuite; entries?: Record<string, string> }));
+  const exportOptions = await c.req.json<{ requestId?: string; projectId?: string; projectIds?: string[]; requiredExtensions?: string[]; requiredExtensionVersions?: Record<string, string>; name?: string; description?: string; templateCategory?: string; setupSchemaVersion?: unknown; setupFields?: unknown; setupFieldsByProject?: unknown; assistantChannels?: unknown; coordinationDefaults?: unknown; expectedUsage?: unknown; runtimeProfiles?: unknown; stt?: unknown; projectStt?: unknown; seedFacts?: unknown; extensionRequirements?: unknown; businessRolesSchemaVersion?: unknown; businessRoles?: unknown; requiredApps?: unknown; scheduledJobIds?: unknown; stateDeltaSuite?: StateDeltaSuite; entries?: Record<string, string> }>().catch(() => ({} as { requestId?: string; projectId?: string; projectIds?: string[]; requiredExtensions?: string[]; requiredExtensionVersions?: Record<string, string>; name?: string; description?: string; templateCategory?: string; setupSchemaVersion?: unknown; setupFields?: unknown; setupFieldsByProject?: unknown; assistantChannels?: unknown; coordinationDefaults?: unknown; expectedUsage?: unknown; runtimeProfiles?: unknown; stt?: unknown; projectStt?: unknown; seedFacts?: unknown; extensionRequirements?: unknown; businessRolesSchemaVersion?: unknown; businessRoles?: unknown; requiredApps?: unknown; scheduledJobIds?: unknown; stateDeltaSuite?: StateDeltaSuite; entries?: Record<string, string> }));
   if (exportOptions.requestId !== undefined && (typeof exportOptions.requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(exportOptions.requestId))) return c.json({ error_code: "invalid_export_request_id" }, 400);
   const requestId = exportOptions.requestId;
   const requestPayload = { ...exportOptions };
@@ -1274,6 +1279,17 @@ app.post("/spaces/:spaceId/export-template", async (c) => {
   if (exportOptions.seedFacts !== undefined) {
     // D17 T1.g: what each new bot should know from the start, as the author states it.
     try { rawBlueprint = attachBlueprintSeedFacts(rawBlueprint, exportOptions.seedFacts); }
+    catch (error) { return c.json({ error_code: (error as Error).message }, 422); }
+  }
+  if (exportOptions.requiredApps !== undefined) {
+    try { rawBlueprint.requiredApps = validateBlueprintRequiredApps(exportOptions.requiredApps); }
+    catch (error) { return c.json({ error_code: (error as Error).message }, 422); }
+  }
+  if (exportOptions.scheduledJobIds !== undefined) {
+    // P33.03: only the workflows the author names travel, and only their name, time and instruction.
+    const workflows = await selectTemplateWorkflows(c.env.PLATFORM_DB, tenantId, spaceId, exportOptions.scheduledJobIds);
+    if (!workflows) return c.json({ error_code: "blueprint_workflow_unavailable" }, 422);
+    try { rawBlueprint = attachBlueprintWorkflows(rawBlueprint, workflows); }
     catch (error) { return c.json({ error_code: (error as Error).message }, 422); }
   }
   if (exportOptions.stt !== undefined || exportOptions.projectStt !== undefined) {
@@ -1967,7 +1983,10 @@ app.get("/spaces/:spaceId/blueprints/:blueprintId/activation-preview", async c =
   // MS-51: what the template's runtime would cost and need on this Space's plan. Nothing is selected or billed here.
   const runtimeProfiles = templateRuntimeProfileEnabled(c.env) && blueprint.projects.some(project => project.runtime)
     ? evaluateTemplateRuntimeProfiles(blueprint, await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId), await loadApprovedImageProfiles(c.env) ?? []) : null;
-  return c.json({ ...preview, ...(resourceRequirements ? { resource_requirements: resourceRequirements } : {}), ...(runtimeProfiles ? { runtime_profiles: runtimeProfiles } : {}), subspace_mapping_options: subspaceMappingOptions, coordination_policy_current: coordinationPolicyCurrent,
+  // Whether this Space has each app the template asks for. The customer connects their own account.
+  const appNames = preview.required_apps.length ? (await c.env.PLATFORM_DB.prepare("SELECT name FROM mcp_servers WHERE tenant_id=? AND space_id=? AND enabled=1")
+    .bind(tenantId, spaceId).all<{ name: string }>()).results?.map(row => row.name) ?? [] : [];
+  return c.json({ ...preview, required_apps: preview.required_apps.map(item => ({ ...item, connected: appConnected(item.app, appNames) })), ...(resourceRequirements ? { resource_requirements: resourceRequirements } : {}), ...(runtimeProfiles ? { runtime_profiles: runtimeProfiles } : {}), subspace_mapping_options: subspaceMappingOptions, coordination_policy_current: coordinationPolicyCurrent,
     coordination_singleton_policy_current: coordinationSingletonPolicyCurrent, blueprint_id: blueprint.id, target_space_id: spaceId, security,
     evaluation: { passed: value.conformanceCertificate.passed, total: value.conformanceCertificate.total,
       evidence: value.conformanceCertificate.evidence ?? "literal-lint", issued_at: value.conformanceCertificate.issuedAt },
@@ -3127,6 +3146,25 @@ async function installReviewedSpaceExtension(env: Env, tenantId: string, spaceId
   return installedRoot.ok ? { ok: true, installationId: installedRoot.installationId, dependencyInstallations }
     : { ok: false, error: installedRoot.error, dependencyInstallations };
 }
+
+registerPartnerReleaseRoutes<Env>(app, {
+  adminSpace: async (c, spaceId) => {
+    const owned = await loadOwnedSpace(c, spaceId);
+    return owned.ok && await canAdministerSpace(c.env, owned.tenantId, spaceId, getCallerIdentity(c)) ? { tenantId: owned.tenantId } : null;
+  },
+  notify: async (env, space, notice) => (await forwardToSpaceDO(await spaceDoStub(env, space.spaceId, space.tenantId), "/notifications", "POST",
+    JSON.stringify({ space_id: space.spaceId, kind: "partner_release_paused", severity: "warning", ...notice }))).ok,
+  inspect: (env, tenantId, spaceId, extensionId, version) => inspectSignedSpacePackageRelease(env, tenantId, spaceId, extensionId, version),
+  existingKeyIds: async (env, tenantId, spaceId, extensionId) => {
+    const stub = await spaceDoStub(env, spaceId, tenantId);
+    const response = await traced(stub).fetch(new Request(`http://space-do/extension-releases?${new URLSearchParams({ extension_id: extensionId })}`));
+    const body = response.ok ? await readBoundedResponseJson<{ releases?: Array<{ publisher?: { keyId?: string } }> }>(response, 2 * 1024 * 1024).catch(() => null) : null;
+    return body?.releases ? body.releases.map(release => release.publisher?.keyId ?? "unsigned") : null;
+  },
+  persist: (env, tenantId, spaceId, importedBy, pkg) => persistImportedSpacePackageRelease(env, tenantId, spaceId, importedBy,
+    { ...pkg, permissions: [], capabilities: [], sharedFilesystem: [], businessActions: [], connections: [], dependencies: [] }),
+  reportWrite: (env, write) => reportExtensionArtifactWrite(env, write).then(() => undefined),
+});
 
 const botModelPath = "/spaces/:spaceId/projects/:projectId/model";
 app.use(botModelPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
@@ -11346,6 +11384,28 @@ app.put("/spaces/:spaceId/preferences", async (c) => {
 // through /internal/spaces/:spaceId/notifications instead — same path as agent-activity's own
 // internal/public split, chosen deliberately so this file gains no NEW dynamic-segment-then-
 // static-suffix route shape (the documented Hono RegExpRouter corruption, items 40/52/60).
+/** Part 33: the notice in the Space's inbox, and for a client's problem the public `partner.client_problem` event, which
+ * the partner's event triggers act on at once and without a model call. */
+async function deliverPartnerAlert(env: Env, partner: { tenantId: string; spaceId: string }, alert: PartnerAlert): Promise<boolean> {
+  const { tenantId, spaceId } = partner;
+  const { event, ...notice } = alert;
+  const stub = await spaceDoStub(env, spaceId, tenantId);
+  const posted = await forwardToSpaceDO(stub, "/notifications", "POST", JSON.stringify({
+    space_id: spaceId, kind: "partner_client_alert", severity: "warning", ...notice,
+  }));
+  if (!posted.ok) return false;
+  // The inbox notice is the record; a trigger that fails is logged and not repeated, so it cannot post twice.
+  if (event) {
+    const { project_id: projectId, ...facts } = event;
+    const fired = await forwardToSpaceDO(stub, `/internal/events/fire?tenant_id=${encodeURIComponent(tenantId)}`, "POST", JSON.stringify({
+      type: "partner.client_problem", space_id: spaceId, ...(projectId ? { project_id: projectId } : {}),
+      payload: { ...facts, subject: notice.title, title: notice.title, body: notice.body, message: notice.body },
+    }));
+    if (!fired.ok) console.warn("[partner-alerts] event_refused", fired.status);
+  }
+  return true;
+}
+
 app.use("/internal/spaces/:spaceId/notifications", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.post("/internal/spaces/:spaceId/notifications", async (c) => {
   const spaceId = c.req.param("spaceId");
@@ -13618,6 +13678,12 @@ export default traceHandlers({
       await sweepDataExports(env, dataDeps);
       await sweepAccountDeletions(env, dataDeps);
     } catch (error) { console.error("[data-export] sweep failed", error instanceof Error ? error.name : "unknown"); }
+    if (env.PARTNER_RELEASES_ENABLED === "true") {
+      try {
+        const alerted = await runPartnerClientAlerts(env.PLATFORM_DB, _controller.scheduledTime, (partner, alert) => deliverPartnerAlert(env, partner, alert));
+        if (alerted.sent) console.log(`[partner-alerts] checked=${alerted.checked} sent=${alerted.sent}`);
+      } catch (error) { console.error("[partner-alerts]", errorLabel(error)); }
+    }
     try {
       const retention = await sweepChatRetention(env);
       if (retention.spaces) console.log(`[chat-retention] spaces=${retention.spaces} deleted=${retention.deleted} failed=${retention.failed}`);

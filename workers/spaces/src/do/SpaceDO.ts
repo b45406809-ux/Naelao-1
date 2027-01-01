@@ -14,6 +14,7 @@ import { buildBotTotals, buildDailyBotSeries, parseAnalyticsWindowDays, type Bot
 import { previewLegacyGroup, previewLegacySharedProject, type LegacyShareBotCandidate, type LegacyShareIssueCode } from "../bot-sharing-migration-preview.js";
 import { EntitlementsChecker, assertExecutionPlanResources, getExecutionLimits } from "@naelao/entitlements";
 import { parseScratchpadCiphertext } from "@naelao/agent-sdk";
+import type { BlueprintProjectPattern } from "@naelao/agent-sdk";
 import { parseArtifactLinters, lintArtifact } from "@naelao/agent-sdk";
 import { normalizeWorkspacePath } from "../../../agents/src/script-engine/workspace-paths.js";
 import { writeAgentConfig } from "../../../agents/src/script-engine/agent-config.js";
@@ -9312,6 +9313,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         }
       });
       projectRowsCommitted = true;
+      for (const pattern of compiled.projectPatterns ?? []) await this.ctx.storage.put(`project-pattern:${pattern.id}`, pattern);
       if (compiled.assistantChannels !== undefined) await this.ctx.storage.put("channels:template",compiled.assistantChannels);
       for (const project of compiled.projects) if(project.configuration?.assistantChannels !== undefined) await this.ctx.storage.put(`channels:template-project:${ids.get(project.id ?? project.name)!}`,validateAssistantChannelPatch(project.configuration.assistantChannels));
       for (const project of compiled.projects) if(project.configuration?.assistantEmailProvisioning!==undefined)await this.ctx.storage.put(`channels:template-email-project:${ids.get(project.id??project.name)!}`,validateAssistantEmailProvisioning(project.configuration.assistantEmailProvisioning));
@@ -9349,7 +9351,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   ): Promise<{ projectId: string; templateId: string; kind: string; viewport: Record<string, unknown>; taskCount: number; fileCount: number }> {
     this.ensureInit();
     const definition = getProjectTemplate(templateId);
-    if (!definition) throw new Error(`unknown_project_template:${templateId}`);
+    // A pattern an activated Space template left here, such as "one Project per client".
+    if (!definition) return this.stampProjectPattern(spaceId, templateId, overrides, tenantId);
     const name = overrides.name?.trim() || definition.name;
     if (name.length > 120) throw new Error("project_template_name_too_long");
     const blueprint: SpaceBlueprint = {
@@ -9368,6 +9371,22 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (agent?.default_agent_id) execute(this.ctx.storage.sql as never,
       "UPDATE agent_definitions SET name = ? WHERE id = ? AND space_id = ?", definition.agentName, agent.default_agent_id, spaceId);
     return { projectId, templateId: definition.id, kind: definition.kind, viewport: { ...definition.viewport },
+      taskCount: stamped.taskCount, fileCount: stamped.fileCount };
+  }
+
+  private async stampProjectPattern(spaceId: string, patternId: string, overrides: { name?: string }, tenantId: string):
+    Promise<{ projectId: string; templateId: string; kind: string; viewport: Record<string, unknown>; taskCount: number; fileCount: number }> {
+    const pattern = await this.ctx.storage.get<BlueprintProjectPattern>(`project-pattern:${patternId}`);
+    if (!pattern) throw new Error(`unknown_project_template:${patternId}`);
+    const name = overrides.name?.trim() || pattern.project.name;
+    if (name.length > 120) throw new Error("project_template_name_too_long");
+    const stamped = await this.instantiateBlueprint({ id: patternId, schemaVersion: "2.0", metadata: { name }, templateCategory: "project",
+      projects: [{ ...pattern.project, name }], requiredExtensions: [], requiredCredentials: [] }, spaceId, tenantId);
+    const projectId = stamped.projectIds[0]!;
+    for (const trigger of pattern.eventTriggers ?? []) execute(this.ctx.storage.sql as never,
+      "INSERT INTO event_triggers (id, space_id, project_id, event_type, condition, script_name, params, enabled, priority) VALUES (?, ?, ?, ?, ?, ?, '{}', 1, 0)",
+      crypto.randomUUID(), spaceId, projectId, trigger.event, JSON.stringify({ type: "always" }), `notify.${trigger.notify}`);
+    return { projectId, templateId: patternId, kind: pattern.project.kind, viewport: { ...pattern.project.viewports },
       taskCount: stamped.taskCount, fileCount: stamped.fileCount };
   }
 

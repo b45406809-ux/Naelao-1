@@ -79,6 +79,12 @@ export const workspaceAdmin: PrebuiltScript = {
         ...(Array.isArray(a["allowed_agent_ids"]) ? { allowed_agent_ids: a["allowed_agent_ids"] } : {}),
       });
     },
+    // Also makes a Space template's repeatable Project, such as one per client (Part 33).
+    "project.create_from_template": async (a, c) => {
+      const templateId = String(a["template_id"] ?? "").trim(), name = String(a["name"] ?? "").trim();
+      if (!/^[a-z][a-z0-9_-]{1,63}$/.test(templateId) || !name) throw new Error("project.create_from_template requires template_id and name");
+      return spacesCall(c, "POST", `/spaces/${c.env.spaceId}/project-templates/${templateId}/stamp`, { overrides: { name } });
+    },
     "project.list": (_a, c) => spacesCall(c, "GET", `/spaces/${c.env.spaceId}/projects`),
     "project.configure": async (a, c) => {
       const { project_id, visibility, ...patch } = a;
@@ -92,6 +98,7 @@ export const workspaceAdmin: PrebuiltScript = {
   paramHints: {
     "project.create": "name (string, REQUIRED). description (string, optional). " +
       "default_agent_id/allowed_agent_ids (optional). Requires an acting Space member to become the bot owner.",
+    "project.create_from_template": "template_id (string, REQUIRED: a project template, or a pattern your Space template added such as client). name (string, REQUIRED).",
     "project.list": "no parameters.",
     "project.configure": "project_id (string, REQUIRED — the bot to change). Every other field " +
       "is a partial patch (e.g. name, description, status:\"archived\"). Visibility is not configurable.",

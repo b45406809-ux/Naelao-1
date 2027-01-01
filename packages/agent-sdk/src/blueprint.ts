@@ -1,4 +1,5 @@
 import { validateTemplateRuntimes } from "./execution-environments.js";
+import { validateBlueprintProjectPatterns } from "./blueprint-patterns.js";
 import { validateTemplateProjectRuntime } from "./template-project-runtime.js";
 import { validateTemplateStt } from "./template-stt.js";
 import type { TemplateBillingDeclaration } from "./types.js";
@@ -141,6 +142,7 @@ export function instantiateBlueprint(blueprint: SpaceBlueprint, targetSpaceId: s
   if (copy.resourceRequirements !== undefined) {
     copy.resourceRequirements = validateBlueprintResourceRequirements(copy.resourceRequirements);
   }
+  if (copy.projectPatterns !== undefined) copy.projectPatterns = validateBlueprintProjectPatterns(copy.projectPatterns);
   if (copy.coordinationDefaults !== undefined) {
     const defaults = copy.coordinationDefaults as unknown;
     if (!defaults || typeof defaults !== "object" || Array.isArray(defaults)
