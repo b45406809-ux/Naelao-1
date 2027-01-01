@@ -156,7 +156,9 @@ async function access(env: Env, site: Published, hash: string): Promise<Set<stri
   const live = new Set<string>();
   for (const key of await keysUnder(env, prefix)) {
     const productId = key.slice(prefix.length);
-    if (productId !== "profile" && (await readJson<Grant>(env, key))?.status === "active") live.add(productId);
+    const grant = productId !== "profile" ? await readJson<Grant>(env, key) : null;
+    // A test purchase opens nothing once test checkout is off.
+    if (grant?.status === "active" && (!grant.ref.startsWith("test_") || testCheckout(env))) live.add(productId);
   }
   return live;
 }
@@ -223,7 +225,7 @@ async function sendLink(env: Env, site: Published, spaceName: string, email: str
   const response = await traced(env.NOTIFICATIONS_WORKER!).fetch(new Request("http://notifications-worker/internal/notify", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": site.tenantId },
     body: JSON.stringify({ channel: "email", space_id: site.spaceId, to: email, notification_id: `site-link-${crypto.randomUUID()}`,
-      subject: `Your sign-in link for ${site.site.title}`,
+      subject: `${testCheckout(env) ? "[Test] " : ""}Your sign-in link for ${site.site.title}`,
       body: `Open your courses: ${link}\n\nThe link works for ${LINK_MINUTES} minutes. ${site.site.title} is run by ${spaceName}, using Naelao. If you did not ask for it, ignore this email.` }),
   }));
   if (!response.ok) console.error("[sites] sign-in email not sent", response.status);
@@ -255,9 +257,12 @@ const footer = (spaceName: string) => `<p class="small">Run by ${escape(spaceNam
 const to = (location: string, headers: Record<string, string> = {}) => new Response(null, { status: 303, headers: { location, "cache-control": "no-store", ...headers } });
 const emailField = `<label for="email">Your email</label><input id="email" name="email" type="email" maxlength="200" required autocomplete="email">`;
 
-function landing(site: Published, spaceName: string): Response {
+/** Said on every page a buyer meets before paying, so a test shop cannot pass for a real one. */
+const TEST_BANNER = `<p class="card" role="note"><strong>Test shop.</strong> No real money is taken and nothing here is really for sale.</p>`;
+
+function landing(site: Published, spaceName: string, test: boolean): Response {
   const base = `/s/${site.key}`;
-  return show(site.site.title, `<nav><a href="${base}/signin">Members: sign in</a></nav><h1>${text(site.site.title)}</h1>${paragraphs(site.site.intro)}
+  return show(site.site.title, `${test ? TEST_BANNER : ""}<nav><a href="${base}/signin">Members: sign in</a></nav><h1>${text(site.site.title)}</h1>${paragraphs(site.site.intro)}
 ${site.products.map(product => `<div class="card"><h2>${text(product.name)}</h2>${paragraphs(product.description)}<p><strong>${money(product.priceCents, product.billing)}</strong></p>
 <a class="buy" href="${base}/buy/${product.id}">Buy</a></div>`).join("") || "<p>Nothing is on sale yet.</p>"}${footer(spaceName)}`);
 }
@@ -265,7 +270,7 @@ ${site.products.map(product => `<div class="card"><h2>${text(product.name)}</h2>
 function checkoutPage(site: Published, product: ExtensionSiteProduct, spaceName: string, mode: "test" | "whop" | "none"): Response {
   const pay = mode === "none" ? "<p>Payments are not set up yet.</p>"
     : `<form method="post" action="/s/${site.key}/buy/${product.id}">${emailField}<button type="submit">Continue to payment</button></form>`;
-  return show(`Buy ${product.name}`, `<nav><a href="/s/${site.key}">Back</a></nav><h1>${text(product.name)}</h1>${paragraphs(product.description)}
+  return show(`Buy ${product.name}`, `${mode === "test" ? TEST_BANNER : ""}<nav><a href="/s/${site.key}">Back</a></nav><h1>${text(product.name)}</h1>${paragraphs(product.description)}
 <div class="card"><p><strong>${money(product.priceCents, product.billing)}</strong></p><p>${product.billing === "monthly" ? "Charged every 30 days until you cancel." : "Paid once."} Sold by ${escape(spaceName)}.</p></div>${pay}${footer(spaceName)}`);
 }
 
@@ -463,7 +468,7 @@ function registerVisitorRoutes(app: Hono<{ Bindings: Env }>): void {
 
   app.get(root, async c => {
     const open = await openSite(c.env, param(c, "key"));
-    return open ? landing(open.site, open.spaceName) : closed();
+    return open ? landing(open.site, open.spaceName, testCheckout(c.env)) : closed();
   });
 
   app.get(`${root}/buy/:product`, async c => {
@@ -483,7 +488,7 @@ function registerVisitorRoutes(app: Hono<{ Bindings: Env }>): void {
     const email = emailOf(sent);
     if (!email) return note("Not sent", "Check your email address.", 400);
     const mode = await checkoutMode(c.env, site.tenantId, site.spaceId);
-    if (mode === "test") return show("Test checkout", `<h1>Test checkout</h1><p>No money is taken. This stands in for the real payment page.</p>
+    if (mode === "test") return show("Test checkout", `${TEST_BANNER}<h1>Test checkout</h1><p>This stands in for the real payment page.</p>
 <div class="card"><p>${text(product.name)}</p><p><strong>${money(product.priceCents, product.billing)}</strong></p><p>${escape(email)}</p></div>
 <form method="post" action="/s/${site.key}/test-pay/${product.id}"><input type="hidden" name="email" value="${escape(email)}"><button type="submit">Pay (test)</button></form>${footer(spaceName)}`);
     const payments = whopPayments(c.env);

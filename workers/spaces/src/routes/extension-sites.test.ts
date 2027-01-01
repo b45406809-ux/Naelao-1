@@ -173,9 +173,41 @@ describe("members' sites", () => {
     await w.join(key, "a@b.co");
     for (let i = 0; i < 8; i++) await w.send(key, "/signin", { email: "a@b.co" });
     expect(w.mail.length).toBe(5);
-    w.env.ENVIRONMENT = "production";
-    expect((await w.send(key, "/test-pay/c1", { email: "z@b.co" })).status).toBe(404);
-    expect(await (await w.visit(key, "/buy/c1")).text()).toContain("Payments are not set up yet");
+    // Anywhere that does not say it is staging or development, production or a missing name, takes no test payment.
+    for (const name of ["production", "prod", "", undefined]) {
+      w.env.ENVIRONMENT = name;
+      expect((await w.send(key, "/test-pay/c1", { email: "z@b.co" })).status).toBe(404);
+      expect(await (await w.visit(key, "/buy/c1")).text()).toContain("Payments are not set up yet");
+    }
+  });
+
+  it("says it is a test on every page before payment, and test purchases stop counting when test checkout is off", async () => {
+    const w = world();
+    const { key } = await w.publish();
+    for (const path of ["", "/buy/c1"]) expect(await (await w.visit(key, path)).text()).toContain("Test shop.");
+    expect(await (await w.send(key, "/buy/c1", { email: "ann@example.com" })).text()).toContain("Test shop.");
+    expect((await (await w.owner("/preview?product=c1")).json() as any).html).toContain("Test shop.");
+    const { cookie } = await w.join(key, "ann@example.com");
+    expect(w.mail[0].subject).toMatch(/^\[Test\] /);
+    w.env.SITE_CHECKOUT = "whop";
+    expect((await w.visit(key, "/learn", cookie)).status).toBe(403);
+    expect(await (await w.visit(key)).text()).not.toContain("Test shop.");
+  });
+
+  it("keeps one business's members, pages and lists away from another's", async () => {
+    const w = world();
+    const { key } = await w.publish();
+    const { cookie, token } = await w.join(key, "ann@example.com");
+    // A second business's published site, and Ann's own cookie and link taken there.
+    const other = "f".repeat(32);
+    const mine = JSON.parse(w.files.get(`public-sites/${key}.json`)!);
+    w.files.set(`public-sites/${other}.json`, JSON.stringify({ ...mine, key: other, tenantId: "tenant-b", spaceId: "space-b" }));
+    expect((await w.visit(other, "/learn", cookie)).status).not.toBe(200);
+    expect((await w.send(other, "/enter", { t: token })).headers.get("set-cookie")).toBeNull();
+    const asOther = await w.app.request("/spaces/space-a/projects/project-a/extensions/install-a/site", {
+      headers: { "x-naelao-tenant-id": "tenant-b", "x-naelao-internal-token": await mintInternalToken(w.env.PLATFORM_SECRET, "tenant-b") } }, w.env);
+    expect(asOther.status).not.toBe(200);
+    expect(await asOther.text()).not.toContain("ann@example.com");
   });
 
   it("follows signed Whop events: paid opens, ended and refunded close, old or unsigned ones change nothing", async () => {
@@ -211,8 +243,13 @@ describe("members' sites", () => {
     await event("membership.activated", paid, "2027-01-02T00:00:00Z");
     expect(await status()).toBe("active");
     expect(w.mail.at(-1).to).toBe("ann@example.com");
+    const token = decodeURIComponent(w.mail.at(-1).body.match(/enter\?t=(\S+)/)![1]);
+    const cookie = (await w.send(key, "/enter", { t: token })).headers.get("set-cookie")!.split(";")[0]!;
+    expect((await w.visit(key, "/lesson/3", cookie)).status).toBe(200);
+    // A renewal that was not paid ends the membership at Whop, and with it the pages here.
     await event("membership.deactivated", { id: "mem_1", metadata: checkout.metadata }, "2027-02-02T00:00:00Z");
     expect(await status()).toBe("ended");
+    for (const path of ["/learn", "/lesson/3", "/chat/c2"]) expect((await w.visit(key, path, cookie)).status).not.toBe(200);
     await event("membership.activated", paid, "2027-01-02T00:00:00Z");
     expect(await status()).toBe("ended");
     await event("membership.activated", paid, "2027-02-03T00:00:00Z");

@@ -20,15 +20,17 @@ export interface SitePayments {
   checkoutUrl(input: { accountId: string; product: ExtensionSiteProduct; metadata: { naelao_site: string; naelao_product: string; naelao_buyer: string }; returnUrl: string }): Promise<string>;
 }
 
-/** No money moves: a button stands in for the payment page. Never in production. */
-export const testCheckout = (env: SitePaymentsEnv) => env.SITE_CHECKOUT === "test" && env.ENVIRONMENT !== "production";
+/** No money moves: a button stands in for the payment page. Only where the deployment says it is not production, so a
+ * missing or misspelt name leaves it off. */
+export const testCheckout = (env: SitePaymentsEnv) => env.SITE_CHECKOUT === "test" && (env.ENVIRONMENT === "staging" || env.ENVIRONMENT === "development");
 
 // ---- Whop: one subaccount per Space under Naelao's platform account, so a seller never signs up to Whop themselves.
 
-/** Only Whop's own two API hosts: the key goes nowhere else. */
+/** Only Whop's own two API hosts, so the key goes nowhere else; the one that takes real money only in production. */
 function base(env: SitePaymentsEnv): string {
   const url = (env.WHOP_API_BASE || "https://sandbox-api.whop.com/api/v1").replace(/\/+$/, "");
-  if (!/^https:\/\/(sandbox-)?api\.whop\.com\//.test(`${url}/`)) throw new Error("whop_api_base_invalid");
+  const host = /^https:\/\/(sandbox-api|api)\.whop\.com\//.exec(`${url}/`)?.[1];
+  if (!host || host === "api" && env.ENVIRONMENT !== "production") throw new Error("whop_api_base_invalid");
   return url;
 }
 const web = (env: SitePaymentsEnv) => new URL(base(env)).hostname === "sandbox-api.whop.com" ? "https://sandbox.whop.com" : "https://whop.com";

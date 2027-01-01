@@ -13034,7 +13034,7 @@ them. They are signed at that moment like any bot-written draft (`pub_self`) and
 - `site: { title, intro, tables: { products, members } }`, needing `extension.member.site`.
 - `memberPages: { lessons?: { lessons, progress }, chat?: { chat } }`, needing `extension.member.pages`. The site shows
   these pages from whichever add-ons in the same Project declare them, one of each; without one, the page is not there.
-- `shared: ["table"]` lets a named extension's screens read that table; the reader asks with
+- `shared: ["table"]` lets another add-on's screens read that table once the owner adds that add-on; the reader asks with
   `gadgetReads: [{ gadgetId, tables, from: "<extension id>" }]`. Reading only, same Project only, shown to the owner
   before adding. A screen whose source is missing or does not share the table is refused (409).
 
@@ -13056,7 +13056,11 @@ Screens may now read up to 200 rows, newest first when asked (was 25, oldest fir
 ### 35.4 Payments
 
 The adapter (`site-payments.ts`) makes a seller account, opens its identity checks, starts a checkout and turns
-signed events into "paid", "ended" and "refunded". Staging uses a **test checkout that takes no money**.
+signed events into "paid", "ended" and "refunded". Staging uses a **test checkout that takes no money**. It runs only where the
+deployment names itself staging or development, every page before payment and the sign-in email say it is a test, and
+its purchases open nothing once it is off. Whop's live address is refused outside production. A missed renewal ends
+access when Whop deactivates the membership; how long Whop retries first is not yet known. Production has member
+sites off altogether.
 
 The Whop adapter uses one subaccount per Space. From Whop's documentation, **not yet tried**:
 
