@@ -1,4 +1,5 @@
 import { errorLabel } from "@naelao/http";
+import { callExtensionApp } from "../workflows/extension-apps.js";
 import { connect } from "cloudflare:sockets";
 import { vouchedAddresses } from "../script-engine/web-addresses.js";
 import { handleSessionMemory } from "../session-memory.js";
@@ -185,6 +186,7 @@ import { extractAndRemember } from "../script-engine/memory/extract.js";
 import { backgroundGoalPrompt } from "../script-engine/background-goal.js";
 import { microsPerToken, openDeepSolve, outcomeMessage, runDeepSolve, stopDeepSolve } from "../deep-solve/run.js";
 import { ensureDeepSolveSchema, readTree } from "../deep-solve/ledger.js";
+import { typedCommand, typedCommandReasoner } from "../script-engine/typed-command.js";
 import { callAssistantCommunication } from "../script-engine/prebuilt/assistant-mail.js";
 import { authorizedFailoversForModel, openRouterChatRouting, byokProviderForModel, BYOK_PROVIDER_KEY_FIELD, openRouterComplete, OPENROUTER_KEY_MISSING_CODE, OPENROUTER_KEY_MISSING_MESSAGE } from "../shared/ai-client.js";
 import { inheritPlatformPayerEvidence } from "../shared/openrouter-child-payer.js";
@@ -762,6 +764,9 @@ export function processAgentException(
 type ConversationCompactionResult = { summarized_messages: number; summary_chars: number; already_current: boolean; remaining_messages: number; complete: boolean };
 
 export interface AgentDOEnv {
+  /** "true" offers bots the extension.draft tool. Off in production. */
+  EXTENSION_DRAFTS_ENABLED?: string;
+  EXTENSION_APPS_ENABLED?: string;
   AUDIT_SPEND_ENABLED?: string;
   AUDIT_SPEND_CONFIG?: string;
   AUDIT_BUDGET?: DurableObjectNamespace;
@@ -1165,6 +1170,19 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       });
     }
     const tools = new ScriptToolSurface(env, config.scripts.prebuilt, { role: config.manifest?.role ?? "DEV_OPERATOR" });
+    if (body.operation === "extension.app.call") {
+      if (this.env.EXTENSION_APPS_ENABLED !== "true" || identity.workflowClass !== "vertical_extension" || !identity.installationId
+        || !grant.installation || !this.env.PLATFORM_DB || !this.env.SCRIPTS_R2 || body.airGappedOnly)
+        return Response.json({ error_code: "extension_apps_unavailable" }, { status: 403 });
+      try {
+        const result = await callExtensionApp({ env, db: this.env.PLATFORM_DB, bucket: this.env.SCRIPTS_R2, installationId: identity.installationId,
+          manifest: grant.installation.manifest, entryId: body.params?.app, action: body.params?.action, params: body.params?.params,
+          call: params => tools.run("mcp.call", params) }) as { ok?: boolean };
+        return Response.json(JSON.parse(JSON.stringify(result)), { status: result.ok ? 200 : 409 });
+      } catch (error) {
+        return Response.json({ error_code: (error instanceof Error ? error.message : "extension_app_failed").slice(0, 100) }, { status: 409 });
+      }
+    }
     if (!tools.availableOperations().includes(body.operation)) return Response.json({ error: "workflow_operation_not_installed" }, { status: 403 });
     env.orchestration = this.buildOrchestrationHooks(identity.spaceId, identity.agentId, identity.tenantId, "", body.idempotencyKey, identity.runId, identity.projectId, tools, identity.actorId, undefined, undefined, undefined, env);
     // The SDK uses bounded snippets as structured data inside the workflow.
@@ -2380,6 +2398,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       agentId,
       tenantId,
       airGappedOnly,
+      extensionDrafts: this.env.EXTENSION_DRAFTS_ENABLED === "true",
       ...(commitContext?.threadId ? { currentSessionId: commitContext.threadId } : {}),
       specialistCompactionEnabled: this.env.SCALEDOWN_AUTO_COMPACTION_ENABLED === "true",
       // Tier 1 Bash through the real just-bash interpreter (rollout flag, default off).
@@ -10117,9 +10136,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           : `Deep Solve started with a budget of ${deepBudget} credits. The answer will appear here.`;
         deepStarted = { level: "L1", notes: [], trace: [], result: { ok: true, output: text, tier: 1, duration_ms: 0, tokens_used: 0 } };
       }
+      // Only a person's own message in their own chat: never a worker, a schedule or a shared project.
+      const typed = userId && !isSubAgent && !sharedRun && !verifiedGroupExecution && !body.context?.trigger ? typedCommand(userGoal) : undefined;
       const result: LoopResult = deepStarted ? deepStarted
         : this.deepSolveRuns.has(runId) ? await this.runDeepSolveTree(engineEnv, runId, modelPricing)
-        : goalResume ? await this.runBudgetResumedGoal(engineEnv, goalResume) : await runScriptLoop(engineEnv, tools, reasoner, config.scripts.prebuilt, {
+        : goalResume ? await this.runBudgetResumedGoal(engineEnv, goalResume) : await runScriptLoop(engineEnv, tools, typed ? typedCommandReasoner(typed) : reasoner, config.scripts.prebuilt, {
         // P30.01: every step is saved as it happens, so a run that stops halfway keeps what it did.
         firstTraceSeq: this.nextTraceSeq(runId),
         onTraceStep: (step) => this.writeTraceRows(runId, [forRecord(this.env, step)], userId),
@@ -15230,6 +15251,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           conversation: { id: `simulation:${crypto.randomUUID()}` },
           ...(handler.settings ? { settings: { schemaVersion: handler.settings.schemaVersion,
             revision: handler.settings.revision, values: handler.settings.values } } : {}),
+          ...(handler.saves ? { saves: handler.saves } : {}),
           ...(handler.session ? { session: { state: null, maxBytes: handler.session.maxBytes },
             sessions: { states: {}, maxBytes: handler.session.maxBytes } } : {}) },
       });
@@ -15453,9 +15475,24 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
   }
 
+  /** One row from a channel handler into its own extension's table. Spaces checks the declared fields again. */
+  private async saveChannelRecord(input: { tenantId: string; spaceId: string; projectId?: string | null; installationId?: string | null; provider: string; record: Record<string, unknown> }): Promise<boolean> {
+    if (!this.env.SPACES_WORKER || !input.projectId || !input.installationId) return false;
+    try {
+      const response = await traced(this.env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
+        `http://spaces-worker/spaces/${encodeURIComponent(input.spaceId)}/internal/extensions/${encodeURIComponent(input.installationId)}/channel-records`,
+        { method: "POST", headers: await this.internalHeaders(input.tenantId, { "content-type": "application/json" }),
+          body: JSON.stringify({ project_id: input.projectId, provider: input.provider, record: input.record }) },
+      ), this.env.PLATFORM_SECRET));
+      if (!response.ok) return false;
+      const body = await response.json<{ error?: unknown }>().catch(() => null);
+      return Boolean(body) && !body!.error;
+    } catch { return false; }
+  }
+
   private async loadActiveChannelHandler(input: {
     spaceId: string; tenantId: string; projectId?: string; channel: string; messageId: string; inboundEvent?: string; instanceId: string; scriptSha256: string; providerConnectionId?: string | null; settingsSource?: "active" | "draft"; settingsRevision?: number | null; includeSettingsSnapshot?: boolean;
-  }): Promise<{ name: string; extensionId: string; version: string; scope: "SPACE_SHARED" | "PROJECT_BOUND"; code: string; maxConcurrency: number; knowledgeCollections: string[]; attachmentAccess?: { mode: "read_text" | "read_image"; maxFiles: number; maxTotalBytes: number }; settings?: { schemaVersion: 1 | 2; revision: number; values: Record<string, string | number | boolean> }; session?: { maxBytes: number; ttlDays: number }; limits: { cpuMs: number; wallMs: number; inputBytes: number; outputBytes: number } } | null> {
+  }): Promise<{ name: string; extensionId: string; version: string; scope: "SPACE_SHARED" | "PROJECT_BOUND"; code: string; maxConcurrency: number; knowledgeCollections: string[]; attachmentAccess?: { mode: "read_text" | "read_image"; maxFiles: number; maxTotalBytes: number }; settings?: { schemaVersion: 1 | 2; revision: number; values: Record<string, string | number | boolean> }; session?: { maxBytes: number; ttlDays: number }; saves?: { fields: readonly string[] }; limits: { cpuMs: number; wallMs: number; inputBytes: number; outputBytes: number } } | null> {
     if (!this.env.SPACES_WORKER || !this.env.AGENTS_WORKER || !this.env.SCRIPTS_R2 || !/^[a-f0-9]{64}$/.test(input.scriptSha256)) return null;
     const verifyBinding = await traced(this.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents-worker/internal/channel-extension-binding/verify", {
       method: "POST", headers: await this.internalHeaders(input.tenantId, { "content-type": "application/json" }),
@@ -15481,7 +15518,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const installation = await readBoundedResponseJson<{
       instance: { instance_id?: string; tenant_id?: string; space_id?: string; project_id?: string | null; scope?: string; status?: string };
       manifest: { id?: string; bundle?: { id?: string; version?: string }; declaredPermissions?: string[]; capabilityRequirements?: string[];
-        settingsSchema?: { schemaVersion?: number }; channels?: Array<{ kind?: string; provider?: string; handlerScript?: string; context?: string; inboundEvents?: string[]; outboundEvents?: string[]; knowledgeCollections?: string[]; attachmentAccess?: { mode?: string; maxFiles?: number; maxTotalBytes?: number }; session?: { enabled?: boolean; maxBytes?: number; ttlDays?: number }; permissions?: unknown[]; capabilityRequirements?: unknown[]; budget?: { maxDurationSeconds?: number; maxConcurrency?: number } }> };
+        settingsSchema?: { schemaVersion?: number }; channels?: Array<{ kind?: string; provider?: string; handlerScript?: string; context?: string; inboundEvents?: string[]; outboundEvents?: string[]; knowledgeCollections?: string[]; attachmentAccess?: { mode?: string; maxFiles?: number; maxTotalBytes?: number }; session?: { enabled?: boolean; maxBytes?: number; ttlDays?: number }; saves?: { fields?: unknown }; permissions?: unknown[]; capabilityRequirements?: unknown[]; budget?: { maxDurationSeconds?: number; maxConcurrency?: number } }> };
       release?: { version?: string; artifactSha256?: string; signatureValid?: boolean } | null;
       phone_settings?: { schema_version?: number; revision?: number; active_revision?: number; settings_source?: string; settings?: unknown };
       channel_settings?: { schema?: { schemaVersion?: number }; revision?: number; settings?: unknown; migration_required?: boolean };
@@ -15588,6 +15625,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         maxTotalBytes: attachmentAccess.maxTotalBytes ?? (attachmentAccess.mode === "read_image" ? 480 * 1024 : 2 * 1024 * 1024) } } : {}),
       ...(settings ? { settings } : {}),
       ...(session?.enabled ? { session: { maxBytes: session.maxBytes ?? 1_024, ttlDays: session.ttlDays ?? 30 } } : {}),
+      ...(Array.isArray(declaration.saves?.fields) && installation.manifest.capabilityRequirements?.includes("extension.channel.save")
+        ? { saves: { fields: declaration.saves.fields.filter((field): field is string => typeof field === "string") } } : {}),
       limits: { cpuMs: 1_000, wallMs: Math.min(10_000, duration === undefined ? 5_000 : duration * 1000),
         inputBytes: attachmentAccess?.mode === "read_image" ? 1_048_576 : 16_384, outputBytes: 8_192 } };
   }
@@ -16173,7 +16212,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           name: handler.name, code: handler.code, args: {}, tenantId, spaceId, agentId,
           installationId: msg.channel_extension_instance_id, maxConcurrency: handler.maxConcurrency,
           channel: { provider: msg.channel, event: { id: msg.id, type: "message.received", occurredAt: new Date(msg.created_at).toISOString(), payload: { text: msg.text.slice(0, 8_000), ...(publishedKnowledge.length ? { knowledge: publishedKnowledge } : {}), ...(channelAttachments.length ? { attachments: channelAttachments } : {}) } },
-            conversation: { id: msg.session_id }, ...(handler.session ? { session: { state: channelSessionState, maxBytes: handler.session.maxBytes }, sessions: { states: channelNamedSessionStates, maxBytes: handler.session.maxBytes } } : {}) },
+            conversation: { id: msg.session_id }, ...(handler.session ? { session: { state: channelSessionState, maxBytes: handler.session.maxBytes }, sessions: { states: channelNamedSessionStates, maxBytes: handler.session.maxBytes } } : {}), ...(handler.saves ? { saves: handler.saves } : {}) },
           limits: handler.limits,
         });
         if (await tenantSuspended()) return stopForSuspension();
@@ -16274,6 +16313,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           this.ctx.storage.sql.exec("UPDATE channel_extension_dispatches SET status='failed',error_code=? WHERE message_id=?",
             run.ok ? "handler_reply_invalid" : "handler_failed", msg.id);
           takeover("The extension did not produce one valid, moderated text reply. Review the conversation and handler before responding."); escalated++; continue;
+        }
+        // Saved before the reply goes out, so a reply never claims something was recorded when it was not.
+        if (run.channel_save && !await this.saveChannelRecord({ tenantId, spaceId, projectId: msg.project_id,
+          installationId: msg.channel_extension_instance_id, provider: msg.channel, record: run.channel_save })) {
+          this.ctx.storage.sql.exec("UPDATE channel_extension_dispatches SET status='failed',error_code='channel_save_failed' WHERE message_id=?", msg.id);
+          takeover("The extension could not save the details from this message, so its reply was not sent. Review the conversation and the extension's table."); escalated++; continue;
         }
         this.ctx.storage.sql.exec("UPDATE channel_extension_dispatches SET status='delivering',reply_text=? WHERE message_id=? AND status='running'", replyText, msg.id);
       if (await tenantSuspended()) {

@@ -248,6 +248,8 @@ export interface StartDurableWorkflowOptions {
   installationId?: string | undefined; extensionId?: string | undefined; expiresAt?: number;
   /** Passed only by the verified group-mention run closure; never from workflow arguments. */
   groupTrigger?: { threadId: string; sessionId: string; botId: string; ownerId: string };
+  /** A caller nobody is watching narrows what the workflow may declare; anything else refuses the start. */
+  allowedCapabilities?: readonly string[];
   jobAuthorization?: { requirementId: string; targetWorkflowId: string; manifestSha256: string; resourceSha256: string;
     installationGeneration: number; grantRevision: number; releaseVersion: string; artifactSha256: string };
 }
@@ -360,6 +362,11 @@ export async function startDurableWorkflow(env: DurableWorkflowHostEnv, options:
   if (workflowClass === "vertical_extension") {
     if (!options.installationId) throw new Error("workflow_installation_required");
     const declaration = assertDeclaredExtensionWorkflow(grant.installation, options.name, options.extensionId);
+    if (options.allowedCapabilities && (!declaration || declaration.toolNames.some(name => !options.allowedCapabilities!.includes(name))))
+      throw new Error("workflow_schedule_tools_not_allowed");
+    // An update that removed the timer stops the schedule it created.
+    if (options.allowedCapabilities && !grant.installation?.manifest.bundle?.primitives?.some(part => part.kind === "workflow" && part.id === declaration?.id && part.schedule))
+      throw new Error("workflow_schedule_removed");
     if (declaration) {
       const bundleId = grant.installation?.manifest.bundle?.id, version = grant.installation?.manifest.bundle?.version;
       const release = grant.installation?.release;

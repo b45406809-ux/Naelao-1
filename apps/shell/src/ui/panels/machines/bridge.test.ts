@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BusinessActionDefinition } from "../work/app-actions";
-import { actionAnswer, prepareReview, readActionAsk, readOldAction, readServerAsk, readSpaceAsk, readTableAsk } from "./bridge";
+import { actionAnswer, prepareReview, readActionAsk, readOldAction, readServerAsk, readSpaceAsk, readTableAsk, readTableSave } from "./bridge";
 
 const action: BusinessActionDefinition = {
   id: "receiveStock", name: "Receive stock", description: "Record a delivery", permission: "inventory.receive", roles: ["owner", "admin"], effects: "transactional_write", idempotency: "required", approval: "none",
@@ -64,5 +64,16 @@ describe("what an app may read", () => {
     expect(readOldAction({ type: "mcp.ui_action", projectId: "p", action: "go", payload: { a: 1 } }, "p")).toEqual({ action: "go", payload: { a: 1 } });
     expect(readOldAction({ type: "mcp.ui_action", projectId: "q", action: "go", payload: {} }, "p")).toBeNull();
     expect(readOldAction({ type: "mcp.ui_action", projectId: "p", action: "go", payload: { a: {} } }, "p")).toBeNull();
+  });
+});
+
+describe("saving to an add-on's own table", () => {
+  const grants = [{ gadgetId: "desk", tables: ["tickets"], operations: ["insert", "update"] }];
+  const ask = { id: "r1", gadgetId: "desk", table: "tickets", operation: "insert", record: { title: "Refund" } };
+  it("passes only what the add-on declared", () => {
+    expect(readTableSave(ask, grants)).toEqual({ id: "r1", gadgetId: "desk", body: { operation: "insert", table: "tickets", record: { title: "Refund" } } });
+    expect(readTableSave({ ...ask, operation: "update", recordId: 4 }, grants)?.body.id).toBe(4);
+    for (const bad of [{ operation: "delete", recordId: 4, record: undefined }, { table: "other" }, { gadgetId: "other" }, { recordId: 4 }, { record: { text: "x".repeat(40_000) } }])
+      expect(readTableSave({ ...ask, ...bad }, grants)).toBeNull();
   });
 });
