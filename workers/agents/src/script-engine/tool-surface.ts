@@ -1174,6 +1174,14 @@ export class ScriptToolSurface {
       return { name: candidate, params: rest };
     }
 
+    // A helper without web search can still ask for it this way. It is a lookup, so it must be judged as one
+    // (and then told it has no such operation), not put in front of a person as an unknown action.
+    const webRead = params["operation"];
+    if (name === "web-search" && (webRead === "search" || webRead === "fetch_page" || webRead === "extract_content")) {
+      const { operation: _moved, ...rest } = params;
+      return { name: webRead, params: rest };
+    }
+
     // The bare script name, with the operation used as a KEY whose value is the real argument
     // object: `workspace-admin` + `{"project.create": {name: "..."}}`. Seen live, and the most
     // expensive of the three spellings — the model had assembled correct arguments, lost them
