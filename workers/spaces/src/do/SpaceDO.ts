@@ -8090,6 +8090,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           projectMemberIdMatch[2]
         );
       }
+      if (method === "GET" && url.pathname === "/agent-use") return Response.json({ allowed: this.mayUseAgent(
+        url.searchParams.get("project_id"), url.searchParams.get("agent_id") ?? "", url.searchParams.get("user_id")) });
       const closedMatch = url.pathname.match(/^\/projects\/([^/]+)\/closed$/);
       if (method === "GET" && closedMatch?.[1]) return Response.json({ closed: this.closedTo(closedMatch[1], url.searchParams.get("user_id")) });
       // F-36: GET /projects/:id/assistant-access?user_id=U — the effective role an assistant has
@@ -13584,6 +13586,28 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const project = queryOne<{ private_to_owner?: number; created_by: string | null }>(this.ctx.storage.sql as never,
       "SELECT private_to_owner, created_by FROM projects WHERE id = ?", projectId);
     return project?.private_to_owner === 1 && project.created_by !== userId;
+  }
+
+  /** May a run of `projectId`, for this person, start or message `agentId`? The bot's helper list must allow it,
+   *  and the person must be able to open every bot involved, including any bot whose own agent it is. Nobody
+   *  (no person) reaches only bots that are open to the whole Space. */
+  private mayUseAgent(projectId: string | null, agentId: string, userId: string | null): boolean {
+    if (!agentId) return false;
+    // The general assistant belongs to no bot.
+    if (agentId === "naelao-agent") return true;
+    type Bot = { id: string; space_id: string; visibility: string; private_to_owner: number; created_by: string | null; default_agent_id: string | null; allowed_agent_ids: string | null };
+    const columns = "id, space_id, visibility, private_to_owner, created_by, default_agent_id, allowed_agent_ids";
+    const project = projectId ? queryOne<Bot>(this.ctx.storage.sql as never, `SELECT ${columns} FROM projects WHERE id = ?`, projectId) : null;
+    if (projectId && !project) return false;
+    const listed = safeJsonParseAgentIds(project?.allowed_agent_ids ?? null);
+    if (project && project.default_agent_id !== agentId && listed?.length && !listed.includes(agentId)) return false;
+    const owners = queryAll<Bot>(this.ctx.storage.sql as never, `SELECT ${columns} FROM projects WHERE entity_type = 'bot' AND default_agent_id = ?`, agentId);
+    return [...owners, ...(project ? [project] : [])].every((bot) => {
+      if (userId && bot.created_by === userId) return true;
+      if (bot.private_to_owner === 1) return false;
+      if (bot.visibility === "public" && !this.isLegacySharingRetired(bot.space_id)) return true;
+      return Boolean(userId && (this.getProjectMemberRole(bot.id, userId) || this.isSpaceOwnerOrAdmin(userId, bot.space_id)));
+    });
   }
 
   private canManageProjectMemory(projectId: string, userId: string): boolean {
