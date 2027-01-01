@@ -23,6 +23,36 @@ function setup() {
 
 type T = { id: string; project_id: string; group_project_ids: string[] | null };
 
+describe("starting or messaging another agent", () => {
+  it("allows only an agent the bot lists and the person can open", async () => {
+    const { call, storage } = setup();
+    storage.sql.exec("UPDATE projects SET private_to_owner=1 WHERE id='p2'");
+    storage.sql.exec("UPDATE projects SET visibility='private' WHERE id='p3'");
+    const may = async (project: string, agent: string, user: string) =>
+      (await (await call("GET", `/agent-use?project_id=${project}&agent_id=${agent}&user_id=${user}`)).json() as { allowed: boolean }).allowed;
+    // Another person's own bot, and a private bot they are not in.
+    expect(await may("p1", "bot-p2", "owner-p1")).toBe(false);
+    expect(await may("p1", "bot-p3", "owner-p1")).toBe(false);
+    // Their own bot, a bot shared with the Space, a helper that belongs to no bot, and the owner of the private one.
+    expect(await may("p1", "bot-p1", "owner-p1")).toBe(true);
+    expect(await may("p1", "bot-p4", "owner-p1")).toBe(true);
+    expect(await may("p1", "my-helper", "owner-p1")).toBe(true);
+    expect(await may("p2", "bot-p2", "owner-p2")).toBe(true);
+    // A member of a private bot reaches it.
+    storage.sql.exec("INSERT INTO project_members(project_id,user_id,role) VALUES('p3','owner-p1','viewer')");
+    expect(await may("p1", "bot-p3", "owner-p1")).toBe(true);
+    // Nobody known reaches open bots only.
+    expect(await may("p1", "bot-p4", "")).toBe(true);
+    expect(await may("p1", "bot-p2", "")).toBe(false);
+    // A bot's helper list narrows it, and an unknown bot is refused.
+    storage.sql.exec(`UPDATE projects SET allowed_agent_ids='["my-helper"]' WHERE id='p1'`);
+    expect(await may("p1", "bot-p4", "owner-p1")).toBe(false);
+    expect(await may("p1", "my-helper", "owner-p1")).toBe(true);
+    expect(await may("missing", "my-helper", "owner-p1")).toBe(false);
+    expect(await may("p1", "naelao-agent", "owner-p1")).toBe(true);
+  });
+});
+
 describe("group threads", () => {
   it("lists only bot identity metadata for current Space members so owners can invite private bots", async () => {
     const { call, storage } = setup();

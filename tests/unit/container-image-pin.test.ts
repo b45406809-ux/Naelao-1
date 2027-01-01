@@ -14,7 +14,20 @@ describe("agent sandbox container base images", () => {
     const dockerfile = readFileSync(new URL("../../workers/agents/Dockerfile.sandbox", import.meta.url), "utf8");
     expect(dockerfile).toMatch(/\bffmpeg\b/);
     expect(dockerfile).toMatch(/\bpoppler-utils\b/);
+    expect(dockerfile).toMatch(/apt-get install[\s\S]*\bgit\b/);
     for (const retired of ["Dockerfile.toolsandbox", "Dockerfile.documents", "Dockerfile.media"])
       expect(existsSync(new URL(`../../workers/agents/${retired}`, import.meta.url))).toBe(false);
+  });
+
+  it("ships every file its harness imports", () => {
+    const read = (file: string) => readFileSync(new URL(`../../workers/agents/${file}`, import.meta.url), "utf8");
+    const copied = new Set(read("Dockerfile.sandbox").replace(/\\\n/g, " ").match(/^COPY .*\.mjs.*$/m)?.[0].split(/\s+/));
+    expect(read("Dockerfile.sandbox")).toMatch(/^COPY container\/\.vendor\/node_modules \/app\/node_modules\/$/m);
+    const pending = ["server.mjs"];
+    for (const file of pending) {
+      expect(copied, file).toContain(`container/${file}`);
+      for (const [, next] of read(`container/${file}`).matchAll(/(?:from\s+|import\(|new URL\()\s*["']\.\/([\w-]+\.mjs)["']/g))
+        if (!pending.includes(next!)) pending.push(next!);
+    }
   });
 });

@@ -75,6 +75,7 @@
   "workers/spaces/src/data-export-job.ts": 6,
   "workers/spaces/src/erasure-request-state.ts": 5,
   "workers/spaces/src/index.ts": 17,
+  "workers/spaces/src/partner-accounts.ts": 3,
   "workers/spaces/src/product-account-security-outbox.ts": 5,
   "workers/spaces/src/product-auth-email-outbox.ts": 6,
   "workers/spaces/src/product-auth-email-reconciler.ts": 1,

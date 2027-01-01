@@ -81,6 +81,9 @@ export function isPlannerOperationAllowed(scope: PlannerScope, name: string): bo
   // D09.M7.1: the bot the person talks to owns its schedules (a helper has no Project of its own to
   // schedule for). Writes still go through the approval gate and Spaces' bot rules.
   if (name.startsWith("schedule.")) return true;
+  // No helper carries these: the bot the person talks to adds a client's Project and runs the partner tools
+  // (spec Part 33, 33.15). Writes still go through the approval gate; Spaces checks the person and the partner.
+  if (name.startsWith("partner.") || name === "project.create_from_template") return true;
   // D07.P15: every planner has a board, the Space bot included (its chats are sessions of one bot too).
   if (name === "project_journal.list_sessions" || name === "project_journal.ask_session" || name === "project_journal.tell_session" || name === "project_journal.say_in_project") return true;
   if (name === "project_journal.read_decision" || name === "project_journal.read_workspace_excerpt") return scope === "project";

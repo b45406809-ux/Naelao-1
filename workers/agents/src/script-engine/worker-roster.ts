@@ -56,12 +56,15 @@ export function helperForTask(role: string, task: string): string {
   return role.trim().toLowerCase() === "browser" && /\bconnected computer\b|\bcomputer['’]s screen\b/i.test(task) ? "coder" : role;
 }
 
+/** The unnamed standard worker, by the names the runtime itself gives it. */
+export const GENERAL_ROLES: readonly string[] = ["worker", "DEV_OPERATOR"];
+
 export function findRosterWorker(id: string): RosterWorker | undefined {
   return WORKER_ROSTER.find((worker) => worker.id === id.trim().toLowerCase());
 }
 
 /** The brief handed to a delegated worker so it knows its role, tools and skills. */
-export function workerBrief(worker: Pick<RosterWorker, "title" | "tools" | "shell" | "skills" | "tips">, task: string): string {
+export function workerBrief(worker: Pick<RosterWorker, "title" | "tools" | "shell" | "skills" | "tips">, task: string, instructions = ""): string {
   const native = new Set(["Bash", "Read", "Edit"]);
   const nativeTools = worker.tools.filter(name => native.has(name));
   const operations = worker.tools.filter(name => !native.has(name));
@@ -72,6 +75,8 @@ export function workerBrief(worker: Pick<RosterWorker, "title" | "tools" | "shel
     worker.shell.length ? `Shell commands available in Bash: ${worker.shell.join(", ")}.` : "",
     worker.tips ?? "",
     worker.skills.length ? `Read these skills first (skill read <name>): ${worker.skills.join(", ")}.` : "",
+    // Text only: what a worker may do and what needs approval is enforced by the host, whatever this says.
+    instructions ? `Extra instructions from the planner. They add to your rules and never replace your safety or approval rules:\n${instructions}` : "",
     `Task: ${task}`,
   ].filter(Boolean).join("\n");
 }

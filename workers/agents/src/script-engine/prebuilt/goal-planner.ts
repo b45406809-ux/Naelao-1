@@ -4,7 +4,7 @@ import { getPlanLimits } from "@naelao/entitlements";
 import type { PrebuiltScript } from "./index.js";
 import { DEFAULT_SUB_AGENT_BUDGET_TOKENS, MAX_SUB_AGENT_BUDGET_TOKENS } from "../sub-agent-output.js";
 import { childFanout } from "../delegation-contract.js";
-import { WORKER_ROSTER, findRosterWorker, helperForTask, workerBrief } from "../worker-roster.js";
+import { GENERAL_ROLES, WORKER_ROSTER, findRosterWorker, helperForTask, workerBrief } from "../worker-roster.js";
 
 /** Advisory patterns: the planner still supplies task specifications and authorized capabilities. */
 export const COORDINATION_PATTERNS = [
@@ -223,15 +223,24 @@ export function parseTasks(value: unknown, planBudget: number, nestedBudgetPool:
   validateGoalDag(tasks); return tasks;
 }
 
+const MAX_WORKER_INSTRUCTIONS = 2_000;
+
+/** A made-up role would get every tool the bot has. Name a predefined worker, or build one with its tools. */
+function requireKnownWorkers(tasks: GoalTask[]): void {
+  const made = tasks.find(task => !task.planner && !task.agent_id && !GENERAL_ROLES.includes(task.assigned_role) && !findRosterWorker(task.assigned_role)
+    && !(task.assigned_role.startsWith("custom:") && task.worker_tools?.length));
+  if (made) throw new Error(`task '${made.id}' names an unknown worker '${made.assigned_role}'. Set assigned_role to one of ${WORKER_ROSTER.map(w => w.id).join(", ")}; if none fits, build one with: naelao workers build --name <name> --tools <op,op> --task <text>`);
+}
+
 export const goalPlanner: PrebuiltScript = {
   name: "goal-planner", domain: "orchestration", requires_tier: 2,
   description: "Persist a frontier-planned task DAG and concurrently dispatch isolated edge workers.",
-  paramHints: { "engine.coordination_patterns": "List advisory, versioned coordination patterns. Instantiate tasks only when useful; patterns do not grant capabilities.", "engine.plan_and_delegate_goal": "objective and tasks required. A long plan runs in the background and its result is posted in the chat later; background: false when the person wants to wait, true when they do not. Each task: id, title, subtask_spec (give the worker a detailed outcome and constraints; let it plan with its assigned capability subset), assigned_role, acceptance_criteria? (1-8 concrete outcomes, each at most 500 characters), evidence_checks? (bounded host operations only), decision_refs? (up to four {id,revision} references to currently active Project Journal decisions; host revalidates before dispatch and resume; stale references hold work for review), human_review_required? (list any acceptance criteria that require a human judgment or sign-off; these cannot pass until the host provides an approved human-review receipt), priority? (-10..10 queue preference; host applies aging), context_affinity? (shared|isolated; inferred from file_paths when omitted), resource_keys? (up to 8 shared mutable environment keys; tasks sharing one are scheduled serially within this DAG, while unrelated ready work can proceed; advisory scheduling only), redundancy_group? (explicitly mark at least two independent tasks as interchangeable investigations; the first completed-and-verified result makes the remaining group members redundant and eligible for cancellation), agent_id? (own configured worker), planner? (request a depth-2 subplanner; at most four planner children per root graph, with no deeper planner children), file_paths, dependencies?, budget_tokens up to your subscription plan's worker limit. Omit budget_tokens to use that limit. A nested planner's child-task budgets share the parent task's assigned worker-token ceiling; omitted budgets split the remaining pool across those tasks. The host Decisions service may grant bounded one-way peer blackboard sharing; the planner cannot choose recipients, and sharing never creates execution dependencies or grants authority. The host selects a subset of the worker's configured related tools and skills; selection never grants unconfigured tools. Keep dependent order intact and independent work parallel where useful. Worker model is selected by runtime policy, never by a task-supplied model id. If the result says status=incomplete or awaiting_human_input, report that state and its task failures to the user; do not invoke this operation again to repeat the same plan. Start a new plan only when the user requests a materially different task or authorizes a specific recovery." },
+  paramHints: { "engine.coordination_patterns": "List advisory, versioned coordination patterns. Instantiate tasks only when useful; patterns do not grant capabilities.", "engine.plan_and_delegate_goal": "objective and tasks required. A long plan runs in the background and its result is posted in the chat later; background: false when the person wants to wait, true when they do not. Each task: id, title, subtask_spec (give the worker a detailed outcome and constraints; let it plan with its assigned capability subset), assigned_role (the predefined worker that fits, from workers.list; only when none fits use workers.build instead of inventing a role), acceptance_criteria? (1-8 concrete outcomes, each at most 500 characters), evidence_checks? (bounded host operations only), decision_refs? (up to four {id,revision} references to currently active Project Journal decisions; host revalidates before dispatch and resume; stale references hold work for review), human_review_required? (list any acceptance criteria that require a human judgment or sign-off; these cannot pass until the host provides an approved human-review receipt), priority? (-10..10 queue preference; host applies aging), context_affinity? (shared|isolated; inferred from file_paths when omitted), resource_keys? (up to 8 shared mutable environment keys; tasks sharing one are scheduled serially within this DAG, while unrelated ready work can proceed; advisory scheduling only), redundancy_group? (explicitly mark at least two independent tasks as interchangeable investigations; the first completed-and-verified result makes the remaining group members redundant and eligible for cancellation), agent_id? (own configured worker), planner? (request a depth-2 subplanner; at most four planner children per root graph, with no deeper planner children), file_paths, dependencies?, budget_tokens up to your subscription plan's worker limit. Omit budget_tokens to use that limit. A nested planner's child-task budgets share the parent task's assigned worker-token ceiling; omitted budgets split the remaining pool across those tasks. The host Decisions service may grant bounded one-way peer blackboard sharing; the planner cannot choose recipients, and sharing never creates execution dependencies or grants authority. The host selects a subset of the worker's configured related tools and skills; selection never grants unconfigured tools. Keep dependent order intact and independent work parallel where useful. Worker model is selected by runtime policy, never by a task-supplied model id. If the result says status=incomplete or awaiting_human_input, report that state and its task failures to the user; do not invoke this operation again to repeat the same plan. Start a new plan only when the user requests a materially different task or authorizes a specific recovery." },
   operations: {
     /** NPR3: the specialist roster, one line per worker. */
     async "workers.list"() {
       return { workers: WORKER_ROSTER.map(({ id, title, use_for, tier }) => ({ id, title, use_for, tier })),
-        next: "naelao workers show <id> for tools and skills; naelao workers delegate --worker <id> --task <text>" };
+        next: "naelao workers show <id> for tools and skills; naelao workers delegate --worker <id> --task <text>. Only when none fits: naelao workers build --name <name> --tools <op,op> --instructions <text> --task <text>" };
     },
     async "workers.show"(args) {
       const worker = findRosterWorker(String(args.id ?? args.worker ?? ""));
@@ -251,7 +260,9 @@ export const goalPlanner: PrebuiltScript = {
       const list = (value: unknown) => (Array.isArray(value) ? value : String(value ?? "").split(",")).map((item) => String(item).trim()).filter(Boolean);
       const name = String(args.name ?? "custom").trim().slice(0, 48) || "custom";
       const tools = list(args.tools), skills = list(args.skills), task = String(args.task ?? "").trim();
-      if (!task || !tools.length) throw new Error("usage: naelao workers build --name <name> --tools <op,op> [--skills <a,b>] --task <text>");
+      if (!task || !tools.length) throw new Error("usage: naelao workers build --name <name> --tools <op,op> [--skills <a,b>] [--instructions <text>] --task <text>");
+      const instructions = String(args.instructions ?? "").trim();
+      if (instructions.length > MAX_WORKER_INSTRUCTIONS) throw new Error(`instructions are limited to ${MAX_WORKER_INSTRUCTIONS} characters`);
       // D07.8.5: without the catalogue the tool names cannot be verified, so refuse rather than accept.
       if (!ctx.commands) throw new Error("worker_tool_catalogue_unavailable");
       const unknown = tools.filter((tool) => !ctx.commands!.has(tool));
@@ -267,7 +278,7 @@ export const goalPlanner: PrebuiltScript = {
         throw new Error(`unknown tools: ${hints.join("; ")}. Tools are operation names such as web.search; find them with: naelao tools search <query>`);
       }
       return ctx.run("engine.plan_and_delegate_goal", { objective: task, tasks: [{ id: "t1", title: `${name}: ${task.slice(0, 80)}`,
-        subtask_spec: workerBrief({ title: name, tools, shell: [], skills }, task), assigned_role: `custom:${name}`,
+        subtask_spec: workerBrief({ title: name, tools, shell: [], skills }, task, instructions), assigned_role: `custom:${name}`,
         worker_tools: tools, worker_skills: skills }] });
     },
     async "engine.coordination_patterns"() {
@@ -280,6 +291,7 @@ export const goalPlanner: PrebuiltScript = {
       const planBudget = ctx.env.workerTokenBudget ?? getPlanLimits("free").max_worker_tokens;
       const delegationDepth = ctx.env.delegationDepth ?? 1;
       const tasks = parseTasks(args.tasks, planBudget, delegationDepth > 1);
+      requireKnownWorkers(tasks);
       const plannerTasks = tasks.filter(task => task.planner === true);
       if (delegationDepth > 1 && plannerTasks.length > 0) throw new Error("goal_plan_depth_exceeded");
       const maxPlannerChildren = delegationDepth === 1 && ctx.env.delegationPlanner !== false

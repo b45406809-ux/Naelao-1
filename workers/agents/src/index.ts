@@ -1,4 +1,5 @@
 import { scheduledRunEnd } from "./scheduled-run-chat.js";
+import { scheduledAccountAccess } from "./connectors/private-run.js";
 import { withPlanRunSlot } from "./plan-run-slot.js";
 import { planLimitCheck } from "@naelao/http";
 import { errorLabel, storageAllowsUpload, STORAGE_FULL_MESSAGE } from "@naelao/http";
@@ -2899,6 +2900,18 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   const agentId = requestedAgentId?.startsWith(`${spaceId}:`)
     ? requestedAgentId.slice(spaceId.length + 1)
     : (requestedAgentId || "naelao-agent");
+  // Another bot's agent needs the person's right to that bot. The Agent DO asks again when the run starts; asking here
+  // answers with a clear refusal before a task is queued or that agent's configuration is touched.
+  if (body.agent_definition_id && agentId !== "naelao-agent" && !groupExecution && !signedGroupMentionDispatch
+      && !(verifiedProjectId && (await resolveMentionRoster(c.env, tenantId, spaceId, verifiedProjectId)).defaultAgentId === agentId)) {
+    const query = new URLSearchParams({ agent_id: agentId, user_id: userId ?? "", ...(verifiedProjectId ? { project_id: verifiedProjectId } : {}) });
+    const allowed = await (async () => {
+      const response = await traced(c.env.SPACES_WORKER!).fetch(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/agent-use?${query}`,
+        { headers: { "x-naelao-platform-secret": c.env.PLATFORM_SECRET, "x-naelao-tenant-id": tenantId } }));
+      return response.ok && (await response.json<{ allowed?: boolean }>()).allowed === true;
+    })().catch(() => false);
+    if (!allowed) return c.json({ error_code: "agent_not_allowed", message: "This bot or person may not use that agent" }, 403);
+  }
 
   // §A1 Harness Excellence Phase HX2: implicit signals — cheap, regex-based frustration/
   // agent-forgot detection on the incoming goal text, alongside the existing moderation checks
@@ -3940,6 +3953,10 @@ async function runInChat(env: AgentsEnv, chat: { spaceId: string; tenantId: stri
   const post = (role: "user" | "assistant", content: string, kind: string) => postRunMessage(env, chat.spaceId, chat.tenantId, chat.sessionId,
     { role, content, client_message_id: `run:${chat.runId}:${kind}` });
   await post("user", chat.request, "ask");
+  const jobId = /^scheduled-job:([A-Za-z0-9_-]{1,128}):/.exec(chat.runId)?.[1];
+  const access = jobId ? await scheduledAccountAccess(env, { tenantId: chat.tenantId, spaceId: chat.spaceId, jobId, chatSessionId: chat.sessionId }).catch(() => null) : null;
+  if (access && "withheld" in access && access.withheld.length) await post("assistant",
+    `I'm not using your own account (${access.withheld.join(", ")}) in this run. Other people in this Space can reach this chat, so a schedule only uses accounts shared with the Space. You can share it under Apps.`, "accounts");
   let response: Response;
   try { response = await run(); } catch (error) {
     await post("assistant", "This run didn't finish: the bot could not be reached.", "note");

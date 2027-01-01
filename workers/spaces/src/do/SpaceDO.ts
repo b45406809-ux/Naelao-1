@@ -14,6 +14,7 @@ import { buildBotTotals, buildDailyBotSeries, parseAnalyticsWindowDays, type Bot
 import { previewLegacyGroup, previewLegacySharedProject, type LegacyShareBotCandidate, type LegacyShareIssueCode } from "../bot-sharing-migration-preview.js";
 import { EntitlementsChecker, assertExecutionPlanResources, getExecutionLimits } from "@naelao/entitlements";
 import { parseScratchpadCiphertext } from "@naelao/agent-sdk";
+import type { BlueprintProjectPattern } from "@naelao/agent-sdk";
 import { parseArtifactLinters, lintArtifact } from "@naelao/agent-sdk";
 import { normalizeWorkspacePath } from "../../../agents/src/script-engine/workspace-paths.js";
 import { writeAgentConfig } from "../../../agents/src/script-engine/agent-config.js";
@@ -7020,6 +7021,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     // This also ignores a caller's attempted ownership override because the proxy always replaces
     // this query parameter from the verified product-session claim.
     const sessionOwnerMatch = url.pathname.match(/^\/sessions\/([^/]+)(?:\/|$)/);
+    // P28.05: a Bot reading a chat of its own choosing marks the read, and gets only what its person could open.
+    if (request.headers.has("x-naelao-bot-read") && (method !== "GET" || !sessionOwnerMatch?.[1]
+      || !(await this.personCanOpenSession(sessionOwnerMatch[1], request.headers.get("x-naelao-user-id") ?? "")))) {
+      return Response.json({ error_code: "not_found", message: "Session not found" }, { status: 404 });
+    }
     // P24.06: every member reads and writes a shared chat, not only whoever opened it; nobody truncates it.
     const member = sessionOwnerMatch?.[1] ? request.headers.get("x-naelao-user-id") : null;
     if (member && queryOne(this.ctx.storage.sql as never,
@@ -8090,6 +8096,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           projectMemberIdMatch[2]
         );
       }
+      if (method === "GET" && url.pathname === "/agent-use") return Response.json({ allowed: this.mayUseAgent(
+        url.searchParams.get("project_id"), url.searchParams.get("agent_id") ?? "", url.searchParams.get("user_id")) });
       const closedMatch = url.pathname.match(/^\/projects\/([^/]+)\/closed$/);
       if (method === "GET" && closedMatch?.[1]) return Response.json({ closed: this.closedTo(closedMatch[1], url.searchParams.get("user_id")) });
       // F-36: GET /projects/:id/assistant-access?user_id=U — the effective role an assistant has
@@ -9305,6 +9313,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         }
       });
       projectRowsCommitted = true;
+      for (const pattern of compiled.projectPatterns ?? []) await this.ctx.storage.put(`project-pattern:${pattern.id}`, pattern);
       if (compiled.assistantChannels !== undefined) await this.ctx.storage.put("channels:template",compiled.assistantChannels);
       for (const project of compiled.projects) if(project.configuration?.assistantChannels !== undefined) await this.ctx.storage.put(`channels:template-project:${ids.get(project.id ?? project.name)!}`,validateAssistantChannelPatch(project.configuration.assistantChannels));
       for (const project of compiled.projects) if(project.configuration?.assistantEmailProvisioning!==undefined)await this.ctx.storage.put(`channels:template-email-project:${ids.get(project.id??project.name)!}`,validateAssistantEmailProvisioning(project.configuration.assistantEmailProvisioning));
@@ -9342,7 +9351,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   ): Promise<{ projectId: string; templateId: string; kind: string; viewport: Record<string, unknown>; taskCount: number; fileCount: number }> {
     this.ensureInit();
     const definition = getProjectTemplate(templateId);
-    if (!definition) throw new Error(`unknown_project_template:${templateId}`);
+    // A pattern an activated Space template left here, such as "one Project per client".
+    if (!definition) return this.stampProjectPattern(spaceId, templateId, overrides, tenantId);
     const name = overrides.name?.trim() || definition.name;
     if (name.length > 120) throw new Error("project_template_name_too_long");
     const blueprint: SpaceBlueprint = {
@@ -9361,6 +9371,22 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (agent?.default_agent_id) execute(this.ctx.storage.sql as never,
       "UPDATE agent_definitions SET name = ? WHERE id = ? AND space_id = ?", definition.agentName, agent.default_agent_id, spaceId);
     return { projectId, templateId: definition.id, kind: definition.kind, viewport: { ...definition.viewport },
+      taskCount: stamped.taskCount, fileCount: stamped.fileCount };
+  }
+
+  private async stampProjectPattern(spaceId: string, patternId: string, overrides: { name?: string }, tenantId: string):
+    Promise<{ projectId: string; templateId: string; kind: string; viewport: Record<string, unknown>; taskCount: number; fileCount: number }> {
+    const pattern = await this.ctx.storage.get<BlueprintProjectPattern>(`project-pattern:${patternId}`);
+    if (!pattern) throw new Error(`unknown_project_template:${patternId}`);
+    const name = overrides.name?.trim() || pattern.project.name;
+    if (name.length > 120) throw new Error("project_template_name_too_long");
+    const stamped = await this.instantiateBlueprint({ id: patternId, schemaVersion: "2.0", metadata: { name }, templateCategory: "project",
+      projects: [{ ...pattern.project, name }], requiredExtensions: [], requiredCredentials: [] }, spaceId, tenantId);
+    const projectId = stamped.projectIds[0]!;
+    for (const trigger of pattern.eventTriggers ?? []) execute(this.ctx.storage.sql as never,
+      "INSERT INTO event_triggers (id, space_id, project_id, event_type, condition, script_name, params, enabled, priority) VALUES (?, ?, ?, ?, ?, ?, '{}', 1, 0)",
+      crypto.randomUUID(), spaceId, projectId, trigger.event, JSON.stringify({ type: "always" }), `notify.${trigger.notify}`);
+    return { projectId, templateId: patternId, kind: pattern.project.kind, viewport: { ...pattern.project.viewports },
       taskCount: stamped.taskCount, fileCount: stamped.fileCount };
   }
 
@@ -9536,6 +9562,30 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   /** Scheduled runs used to save their chat with no owner, so nobody could open it. The person who
    *  created that schedule, and only they, take it over the first time they open it. */
+  /** Whether this person could open this chat's messages in the app. A Bot's own choice of transcript is held to
+   *  it (P28.05): the thread's visibility, then whose session it is. */
+  private async personCanOpenSession(sessionId: string, userId: string): Promise<boolean> {
+    if (!userId) return false;
+    const session = queryOne<{ space_id: string; end_user_id: string | null; metadata: string | null }>(this.ctx.storage.sql as never,
+      "SELECT space_id, end_user_id, metadata FROM sessions WHERE id = ?", sessionId);
+    if (!session) return false;
+    const thread = queryOne<{ id: string; chat_kind: string | null; shared: number }>(this.ctx.storage.sql as never,
+      `SELECT t.id, t.chat_kind, p.entity_type IS 'shared_project' AS shared FROM threads t LEFT JOIN projects p ON p.id = t.project_id
+        WHERE t.session_id = ? LIMIT 1`, sessionId);
+    if (thread && !this.getThread(thread.id, userId).ok) return false;
+    // A shared Project's chat follows membership, and a customer chat belongs to the bot's owner: both just checked.
+    if (thread && (thread.shared || thread.chat_kind === "customer")) return true;
+    if (session.end_user_id === userId) return true;
+    if (thread && this.hasActiveAcceptedGroupSessionAccess(thread.id, userId)) return true;
+    if (session.end_user_id) return false;
+    let kind: { session_kind?: string; service_identity_id?: string } = {};
+    try { kind = JSON.parse(session.metadata ?? "{}") as typeof kind; } catch { /* unlabeled */ }
+    if (kind.session_kind !== "heartbeat") return false;
+    // A schedule's run opens only for whoever made it; any other wake-up is listed to every member.
+    return String(kind.service_identity_id ?? "").startsWith("scheduled_job:")
+      ? this.claimScheduledRunSession(sessionId, userId) : this.hasLiveSpaceMembership(session.space_id, userId);
+  }
+
   private async claimScheduledRunSession(sessionId: string, userId: string): Promise<boolean> {
     const session = queryOne<{ space_id: string; tenant_id: string; job_id: string | null }>(this.ctx.storage.sql as never,
       `SELECT space_id, tenant_id, substr(json_extract(metadata, '$.service_identity_id'), 15) AS job_id FROM sessions
@@ -13584,6 +13634,28 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const project = queryOne<{ private_to_owner?: number; created_by: string | null }>(this.ctx.storage.sql as never,
       "SELECT private_to_owner, created_by FROM projects WHERE id = ?", projectId);
     return project?.private_to_owner === 1 && project.created_by !== userId;
+  }
+
+  /** May a run of `projectId`, for this person, start or message `agentId`? The bot's helper list must allow it,
+   *  and the person must be able to open every bot involved, including any bot whose own agent it is. Nobody
+   *  (no person) reaches only bots that are open to the whole Space. */
+  private mayUseAgent(projectId: string | null, agentId: string, userId: string | null): boolean {
+    if (!agentId) return false;
+    // The general assistant belongs to no bot.
+    if (agentId === "naelao-agent") return true;
+    type Bot = { id: string; space_id: string; visibility: string; private_to_owner: number; created_by: string | null; default_agent_id: string | null; allowed_agent_ids: string | null };
+    const columns = "id, space_id, visibility, private_to_owner, created_by, default_agent_id, allowed_agent_ids";
+    const project = projectId ? queryOne<Bot>(this.ctx.storage.sql as never, `SELECT ${columns} FROM projects WHERE id = ?`, projectId) : null;
+    if (projectId && !project) return false;
+    const listed = safeJsonParseAgentIds(project?.allowed_agent_ids ?? null);
+    if (project && project.default_agent_id !== agentId && listed?.length && !listed.includes(agentId)) return false;
+    const owners = queryAll<Bot>(this.ctx.storage.sql as never, `SELECT ${columns} FROM projects WHERE entity_type = 'bot' AND default_agent_id = ?`, agentId);
+    return [...owners, ...(project ? [project] : [])].every((bot) => {
+      if (userId && bot.created_by === userId) return true;
+      if (bot.private_to_owner === 1) return false;
+      if (bot.visibility === "public" && !this.isLegacySharingRetired(bot.space_id)) return true;
+      return Boolean(userId && (this.getProjectMemberRole(bot.id, userId) || this.isSpaceOwnerOrAdmin(userId, bot.space_id)));
+    });
   }
 
   private canManageProjectMemory(projectId: string, userId: string): boolean {

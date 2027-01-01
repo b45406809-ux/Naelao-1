@@ -54,3 +54,13 @@ describe("schedule approvals", () => {
     }
   });
 });
+
+describe("partner desk operations (Part 33, 33.15)", () => {
+  it("lets the bot the person talks to run them, since no helper carries them", async () => {
+    const { isPlannerOperationAllowed } = await import("./agent-topology.js");
+    for (const operation of ["partner.clients", "partner.invite", "partner.remove", "project.create_from_template"]) {
+      expect(isPlannerOperationAllowed("project", operation)).toBe(true);
+    }
+    expect(isPlannerOperationAllowed("project", "project.archive")).toBe(false);
+  });
+});

@@ -72,7 +72,7 @@ function makeProjectAssistantRun(decision: "passed" | "uncertain") {
     },
     {
       id: "verify", title: "Verify the extracted result", subtask_spec: "Independently check the inspection artifact and report evidence.",
-      assigned_role: "REVIEWER", file_paths: ["reports/verification.txt"], dependencies: ["inspect"], budget_tokens: 500,
+      assigned_role: "worker", file_paths: ["reports/verification.txt"], dependencies: ["inspect"], budget_tokens: 500,
       acceptance_criteria: ["Verification artifact exists"], evidence_checks: [{ criterion: "Verification artifact exists", operation: "workspace.exists:reports/verification.txt" }],
     },
   ];

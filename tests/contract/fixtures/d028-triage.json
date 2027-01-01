@@ -373,7 +373,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1468"
+        "apps/shell/src/lib/api/spaces.ts:1472"
       ],
       "shell_functions": [
         "inheritSkills"
@@ -553,7 +553,7 @@
       "downstream": null,
       "shell_caller_file": [
         "apps/shell/src/lib/api/spaces.ts:460",
-        "apps/shell/src/lib/api/spaces.ts:1427"
+        "apps/shell/src/lib/api/spaces.ts:1431"
       ],
       "shell_functions": [
         "listAssistantChannels",
@@ -572,7 +572,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1383"
+        "apps/shell/src/lib/api/spaces.ts:1387"
       ],
       "shell_functions": [
         "listArtifactsPage"
@@ -610,8 +610,8 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1268",
-        "apps/shell/src/lib/api/spaces.ts:1276"
+        "apps/shell/src/lib/api/spaces.ts:1272",
+        "apps/shell/src/lib/api/spaces.ts:1280"
       ],
       "shell_functions": [
         "listGoalActivity",
@@ -668,7 +668,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1091"
+        "apps/shell/src/lib/api/spaces.ts:1095"
       ],
       "shell_functions": [
         "getSubAgentUsage"
@@ -1289,7 +1289,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1090"
+        "apps/shell/src/lib/api/spaces.ts:1094"
       ],
       "shell_functions": [
         "getSubAgentUsage"

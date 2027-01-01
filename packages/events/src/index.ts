@@ -54,6 +54,9 @@ export type NaelaoEventType =
   | "scheduled_job.paused"
   | "scheduled_job.deleted"
   | "scheduled_job.disabled"
+  // Part 33: a client who accepted this partner has scheduled work that broke, or is near its spending limit.
+  // Payload: { client_id, client, kind, at, subject, title, body, message }.
+  | "partner.client_problem"
   | (string & {});
 
 export interface EventEnvelope {
@@ -171,6 +174,9 @@ export function buildFireParams(
   conditionResult: ConditionResult
 ): Record<string, unknown> {
   return {
+    // Partner events are written by the host, never by a run, so their facts may fill a script's params (a notice's
+    // subject and body). Other events' payloads can hold text a bot chose, and stay out.
+    ...(event.type.startsWith("partner.") ? event.payload : {}),
     ...action.params,
     event_type: event.type,
     thread_id: conditionResult.targetThreadId ?? event.thread_id,
