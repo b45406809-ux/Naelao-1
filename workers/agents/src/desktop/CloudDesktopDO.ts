@@ -22,7 +22,9 @@ export interface DesktopCall extends DesktopScope {
   input?: Record<string, unknown>;
   control?: "take" | "give";
 }
-interface Session { scope: DesktopScope; reservationId: string; startedAt: number; lastUsedAt: number; holder?: string | undefined; fencingToken?: number | undefined }
+interface Session { scope: DesktopScope; reservationId: string; startedAt: number; lastUsedAt: number; holder?: string | undefined; fencingToken?: number | undefined;
+  /** Set once the screen answers; a computer that never started is not charged. */
+  readyAt?: number | undefined; endedAt?: number | undefined }
 export interface DesktopContainer {
   running: boolean;
   images?: Record<string, string>;
@@ -107,7 +109,7 @@ export class CloudDesktopDO extends DurableObject<Env> {
     const container = this.desktop, env = this.env;
     if (env.CLOUD_DESKTOP_ENABLED !== "true" || !container?.images?.base) throw new Error("desktop_not_available");
     const existing = await this.ctx.storage.get<Session>("session");
-    if (existing && container.running) return;
+    if (existing && container.running && existing.endedAt === undefined) return;
     if (existing) await this.stop(); // It died on its own: settle that session before a new one.
     const scope = { tenantId: call.tenantId, spaceId: call.spaceId, projectId: call.projectId };
     if (!env.PLATFORM_DB) throw new Error("desktop_not_available");
@@ -132,6 +134,8 @@ export class CloudDesktopDO extends DurableObject<Env> {
       await container.interceptOutboundHttps("*", egress);
       container.start({ enableInternet: false, image: container.images.base, instance: DESKTOP_PROFILE });
       await this.ready(container);
+      session.readyAt = Date.now();
+      await this.ctx.storage.put("session", session);
     } catch (error) {
       await this.stop();
       throw error;
@@ -149,10 +153,15 @@ export class CloudDesktopDO extends DurableObject<Env> {
 
   private async stop(): Promise<void> {
     const session = await this.ctx.storage.get<Session>("session");
+    // Destroying it is also the wipe: its disk goes with it, and no snapshot is ever taken.
     if (this.desktop?.running) await this.desktop.destroy();
     if (!session) return;
-    const used = Math.min(MAX_SESSION_MS, Math.max(0, Date.now() - session.startedAt));
-    await finalizeWorkflowBudget(this.env, session.scope.tenantId, session.reservationId, "settle",
+    // The end is written down first, so a billing retry later does not charge for the wait.
+    session.endedAt ??= Date.now();
+    await this.ctx.storage.put("session", session);
+    const used = Math.min(MAX_SESSION_MS, Math.max(0, session.endedAt - session.startedAt));
+    if (session.readyAt === undefined) await finalizeWorkflowBudget(this.env, session.scope.tenantId, session.reservationId, "release");
+    else await finalizeWorkflowBudget(this.env, session.scope.tenantId, session.reservationId, "settle",
       Math.ceil(executionProfileCreditsPerHour(DESKTOP_PROFILE) * used / 3_600_000));
     if (session.fencingToken) await this.admission("release", session);
     await this.ctx.storage.delete("session");

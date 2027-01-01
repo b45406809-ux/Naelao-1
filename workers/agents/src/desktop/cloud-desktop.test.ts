@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
-import { EntitlementsChecker } from "@naelao/entitlements";
+import { EntitlementsChecker, executionProfileCreditsPerHour } from "@naelao/entitlements";
 
 vi.mock("cloudflare:workers", () => ({
   DurableObject: class { constructor(public ctx: unknown, public env: unknown) {} },
@@ -10,8 +10,8 @@ vi.mock("cloudflare:workers", () => ({
 const budget = vi.hoisted(() => ({ reserve: vi.fn(async () => "r"), finalize: vi.fn(async () => undefined) }));
 vi.mock("../workflows/report-infra-usage.js", () => ({ reserveWorkflowBudget: budget.reserve, finalizeWorkflowBudget: budget.finalize }));
 
-import { CloudDesktopDO, type DesktopCall } from "./CloudDesktopDO.js";
-import { refusedDesktopRequest } from "./desktop-egress.js";
+import { CloudDesktopDO, callCloudDesktop, type DesktopCall } from "./CloudDesktopDO.js";
+import { DesktopEgress, refusedDesktopRequest } from "./desktop-egress.js";
 
 const SECRET = "test-secret-test-secret-test-secret";
 
@@ -97,6 +97,72 @@ describe("cloud desktop", () => {
     expect(h.container.destroy).toHaveBeenCalled();
     expect(budget.finalize).toHaveBeenCalledWith(expect.anything(), "t", expect.stringContaining("desktop:"), "settle", 2);
     expect(h.store.has("session")).toBe(false);
+  });
+
+  it("charges from start to stop only, even when billing has to be retried later", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const h = harness();
+    await h.call("/start");
+    vi.setSystemTime(Date.now() + 60 * 60_000 / 4);
+    budget.finalize.mockRejectedValueOnce(new Error("billing down"));
+    expect(await h.call("/stop")).toMatchObject({ ok: false });
+    expect(h.container.running).toBe(false);
+    vi.setSystemTime(Date.now() + 30 * 60_000);
+    await h.desktop.alarm();
+    const quarterHour = Math.ceil(executionProfileCreditsPerHour("standard-2") / 4);
+    expect(budget.finalize.mock.calls.map(call => (call as unknown[])[4])).toEqual([quarterHour, quarterHour]);
+    expect(h.store.has("session")).toBe(false);
+  });
+
+  it("charges nothing for a computer that never started", async () => {
+    const h = harness();
+    h.container.start.mockImplementationOnce(() => { throw new Error("no capacity"); });
+    expect(await h.call("/start")).toMatchObject({ ok: false });
+    expect(budget.finalize).toHaveBeenCalledWith(expect.anything(), "t", expect.any(String), "release");
+  });
+
+  it("is wiped by a stop: the next start is a fresh computer from the image, with no snapshot", async () => {
+    const h = harness();
+    await h.call("/start"); await h.call("/control", { control: "take" }); await h.call("/stop");
+    expect(h.container.destroy).toHaveBeenCalledTimes(1);
+    expect([...h.store.keys()]).toEqual(["owner"]);
+    expect(await h.call("/start")).toMatchObject({ on: true, held_by: null });
+    expect(h.container.start).toHaveBeenLastCalledWith({ enableInternet: false, image: "image", instance: "standard-2" });
+  });
+
+  it("gives each Project its own computer", async () => {
+    const names: string[] = [];
+    const env = { PLATFORM_SECRET: SECRET, CLOUD_DESKTOP: { idFromName: (name: string) => { names.push(name); return name; }, get: () => ({ fetch: async () => Response.json({}) }) } };
+    for (const scope of [["t", "s", "p1"], ["t", "s", "p2"], ["t2", "s", "p1"]])
+      await callCloudDesktop(env as never, "/status", { tenantId: scope[0]!, spaceId: scope[1]!, projectId: scope[2]!, userId: "u", by: "person" });
+    expect(new Set(names).size).toBe(3);
+  });
+
+  it("refuses a request that is not signed for its tenant", async () => {
+    const h = harness();
+    const response = await h.desktop.fetch(new Request("http://desktop-do/start", { method: "POST", body: JSON.stringify({ tenantId: "t", spaceId: "s", projectId: "p", userId: "u", by: "bot" }) }));
+    expect(response.status).toBe(403);
+    expect(h.container.start).not.toHaveBeenCalled();
+  });
+
+  it("checks every request, so a redirect or a changed name cannot reach inside", async () => {
+    const seen: Array<{ url: string; redirect: RequestRedirect | undefined }> = [];
+    let address = "93.184.215.14";
+    vi.stubGlobal("fetch", vi.fn(async (input: Request | string, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.url;
+      if (url.startsWith("https://cloudflare-dns.com") || url.includes("dns-query"))
+        return Response.json({ Status: 0, Answer: url.includes("type=AAAA") ? [] : [{ type: 1, data: address }] });
+      seen.push({ url, redirect: init?.redirect });
+      return new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest" } });
+    }));
+    const egress = new DesktopEgress({} as never, {} as never);
+    const first = await egress.fetch(new Request("https://example.com/"));
+    expect(first.status).toBe(302);
+    expect((await egress.fetch(new Request(first.headers.get("location")!))).status).toBe(403);
+    address = "10.0.0.5";
+    expect((await egress.fetch(new Request("https://example.com/again"))).status).toBe(403);
+    expect(seen).toEqual([{ url: "https://example.com/", redirect: "manual" }]);
+    vi.unstubAllGlobals();
   });
 
   it("opens public sites only", async () => {
