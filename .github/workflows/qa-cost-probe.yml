@@ -1,0 +1,38 @@
+name: QA cost probe (read only, one-off)
+
+on:
+  push:
+    branches: [claude/project-thread-dk9mt9]
+    paths: [.github/workflows/qa-cost-probe.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    steps:
+      - name: Read the analytics schema and the unpriced events
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+        run: |
+          set -uo pipefail
+          gql() { curl -sS https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" -d "$(jq -cn --arg q "$1" '{query:$q}')"; }
+          echo ACCESS
+          gql "{viewer{accounts(filter:{accountTag:\"$CLOUDFLARE_ACCOUNT_ID\"}){workersInvocationsAdaptive(limit:1,filter:{date_geq:\"2026-12-30\"}){sum{requests}}}}}" | jq -c '{errors, data}'
+          echo SCHEMA
+          fields() { gql "{__type(name:\"$1\"){fields{name type{name ofType{name ofType{name ofType{name}}}}}}}" | jq -r '.data.__type.fields[]? | "\(.name)=\([.type|..|.name?|strings]|last)"'; }
+          fields account | grep -iE "^(workersInvocationsAdaptive|workersAnalyticsEngine|durableObjects|d1|r2|kv|queue|containers|browser|vectorize|workflows|images|stream|calls|pipelines|sandbox|email)" > /tmp/sets
+          cat /tmp/sets
+          while IFS== read -r name type; do
+            echo "## $name"
+            fields "$type" | while IFS== read -r group gtype; do
+              case "$group" in sum|max|dimensions) echo "$group: $(fields "$gtype" | cut -d= -f1 | tr '\n' ' ')";; esac
+            done
+          done < /tmp/sets
+          echo UNPRICED
+          npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --remote --json --command \
+            "SELECT event_type,provider,model_id,connector_provider,unit,COUNT(*) n,SUM(quantity) q,MIN(recorded_at) first,MAX(recorded_at) last FROM usage_events WHERE recorded_at LIKE '2026-12%' AND provider_cost_micros IS NULL AND charge_micros IS NULL AND seed_batch_id IS NULL GROUP BY 1,2,3,4,5 ORDER BY n DESC" | jq -c '.[0].results[]'
