@@ -4,6 +4,7 @@
  * `case "scheduled_job"` moved verbatim (dedented), with the index-local helpers and wakePolicy
  * passed in through `deps` and `Date.now()` for the sweep instant routed through `deps.now`.
  */
+import { scheduledRunEnd } from "./scheduled-run-chat.js";
 import { hasLeftSpace } from "./connectors/private-run.js";
 import { errorLabel } from "@naelao/http";
 import { cronDueAtInZone } from "@naelao/events";
@@ -103,6 +104,22 @@ export function scheduledJobActionDecision(
     { runCreditsUsed: 0, runsToday: 0, outboundThisRun: 0, outboundToday: 0 },
     { kind: "action", action },
   );
+}
+
+/** Handing work to another agent stays refused unless the schedule approved it: a helper's own run is not
+ *  held to this schedule's rules yet. */
+const HANDOFF_ACTIONS = new Set(["Delegate", "engine.plan_and_delegate_goal", "agent.spawn", "agent.send"]);
+
+/** An action the schedule did not approve in advance is not refused here: it follows the ordinary rules, so a
+ *  sensitive one waits for a person. `granted` says the schedule approved it itself. */
+export function scheduledRunActionDecision(
+  grants: Pick<ScheduledJobGrantConfig, "approvedActions" | "maxRunCredits">,
+  action: string,
+): ScheduledJobGateDecision & { granted?: boolean } {
+  const decision = scheduledJobActionDecision(grants, action);
+  if (decision.allow) return { allow: true, granted: true };
+  if (decision.reason !== "action_not_allowed" || HANDOFF_ACTIONS.has(action)) return decision;
+  return { allow: true, granted: false };
 }
 
 /** D10.8.6: output-token share of a scheduled run's plan hold (the billing worker's own worst-case
@@ -365,6 +382,7 @@ export async function handleScheduledJobMessage(
           serviceIdentity: { id: serviceIdentity.serviceIdentityId, authorizationRevision: serviceIdentity.authorizationRevision },
           ...(row.max_run_credits > 0 ? { sessionCreditCeiling: row.max_run_credits } : {}),
           goal: [wakeBrief, row.goal].filter(Boolean).join("\n"),
+          request: row.goal,
           ...(wakePolicy.airGappedOnly ? { airGappedOnly: true } : {}),
           ...(row.created_by_user_id ? { sessionOwnerId: row.created_by_user_id } : {}),
         })
@@ -477,9 +495,12 @@ export async function handleScheduledJobMessage(
       await env.PLATFORM_DB.prepare(
         `UPDATE scheduled_jobs SET last_run_at = ?, consecutive_failures = 0, last_error = NULL${oneShot ? ", enabled = 0, status = 'completed'" : ""} WHERE id = ?`
       ).bind(now, row.id).run();
+      // A 200 only says the exchange happened; the body says whether the work did.
+      const end = row.goal ? scheduledRunEnd(doResp.status, await doResp.clone().json().catch(() => null)) : { state: "done" as const };
       // The run id lets the history show what this run cost.
-      await recordRun({ ok: true, durationMs: Date.now() - dispatchStarted, firedAt: now, runId: serviceIdentity.runId });
-      claimStatus = "completed";
+      await recordRun({ ok: end.state === "done", durationMs: Date.now() - dispatchStarted, firedAt: now, runId: serviceIdentity.runId,
+        ...(end.state === "done" ? {} : { outcomeStatus: end.state, error: end.note ?? (end.state === "waiting" ? "Waiting for your approval" : "This run didn't finish") }) });
+      claimStatus = end.state === "failed" ? "failed" : "completed";
     } else {
       const errText = await doResp.text().catch(() => `HTTP ${doResp.status}`);
       console.error(`[scheduled-jobs] fire failed job=${row.id} space=${row.space_id}: ${doResp.status}`);

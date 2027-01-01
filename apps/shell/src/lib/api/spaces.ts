@@ -280,7 +280,7 @@ export interface ScheduledJobRun {
   error: string | null;
   duration_ms: number | null;
   skipped_busy: number;
-  outcome_status: "completed" | "failed" | "skipped" | "outcome_unknown" | "reconciled_completed" | "reconciled_no_effect";
+  outcome_status: "completed" | "failed" | "skipped" | "outcome_unknown" | "reconciled_completed" | "reconciled_no_effect" | "waiting";
   attempt_receipt: string | null;
   resolved_at: number | null;
   resolved_by: string | null;

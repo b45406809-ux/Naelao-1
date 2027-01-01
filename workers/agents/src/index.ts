@@ -1,3 +1,4 @@
+import { scheduledRunEnd } from "./scheduled-run-chat.js";
 import { withPlanRunSlot } from "./plan-run-slot.js";
 import { planLimitCheck } from "@naelao/http";
 import { errorLabel, storageAllowsUpload, STORAGE_FULL_MESSAGE } from "@naelao/http";
@@ -3564,7 +3565,7 @@ async function fireScriptDirectly(
       params.projectId, undefined, undefined, params.serviceIdentity, params.sessionOwnerId);
     if (!sessionId) return Response.json({ error_code: "scheduled_script_session_unavailable" }, { status: 503 });
   }
-  return traced(stub).fetch(
+  const dispatch = () => traced(stub).fetch(
     new Request("http://agent-do/triggers/fire", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -3583,6 +3584,9 @@ async function fireScriptDirectly(
       }),
     })
   );
+  return sessionId && params.runId
+    ? runInChat(env, { spaceId: params.spaceId, tenantId: params.tenantId, sessionId, runId: params.runId, request: `Run ${params.scriptName}` }, dispatch)
+    : dispatch();
 }
 
 // F: a scheduled job whose row.goal is set wakes the FULL reasoning loop (OBSERVE/FIND/GATE,
@@ -3907,6 +3911,37 @@ async function createHeartbeatSession(env: AgentsEnv, spaceId: string, tenantId:
   }
 }
 
+/** One line of a scheduled run's chat. Best-effort: the run matters more than its transcript. */
+async function postRunMessage(env: AgentsEnv, spaceId: string, tenantId: string, sessionId: string,
+  message: { role: "user" | "assistant"; content: string; client_message_id: string }): Promise<void> {
+  try {
+    const response = await traced(env.SPACES_WORKER!).fetch(await upgradeInternalRequest(new Request(
+      `http://spaces-worker/spaces/${spaceId}/sessions/${sessionId}/messages`,
+      { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
+        "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) }, body: JSON.stringify(message) },
+    ), env.PLATFORM_SECRET));
+    if (!response.ok) console.warn(JSON.stringify({ event: "scheduled_run_message_failed", sessionId, status: response.status }));
+  } catch {
+    console.warn(JSON.stringify({ event: "scheduled_run_message_failed", sessionId }));
+  }
+}
+
+/** Says what was asked, runs, and says why there is no answer when there is none. */
+async function runInChat(env: AgentsEnv, chat: { spaceId: string; tenantId: string; sessionId: string; runId: string; request: string },
+  run: () => Promise<Response>): Promise<Response> {
+  const post = (role: "user" | "assistant", content: string, kind: string) => postRunMessage(env, chat.spaceId, chat.tenantId, chat.sessionId,
+    { role, content, client_message_id: `run:${chat.runId}:${kind}` });
+  await post("user", chat.request, "ask");
+  let response: Response;
+  try { response = await run(); } catch (error) {
+    await post("assistant", "This run didn't finish: the bot could not be reached.", "note");
+    throw error;
+  }
+  const end = scheduledRunEnd(response.status, await response.clone().json().catch(() => null));
+  if (end.note) await post("assistant", end.note, "note");
+  return response;
+}
+
 async function isActiveTenantSpace(env: AgentsEnv, spaceId: string, tenantId: string): Promise<boolean> {
   const row = await env.PLATFORM_DB.prepare(
     `SELECT s.id FROM spaces s WHERE s.id = ? AND s.tenant_id = ? AND s.status = 'active'
@@ -4013,7 +4048,9 @@ async function wakeAgentGoal(
     /** D10.8.6 part 2: the scheduled run's plan hold (`<runId>:allowance`) the AgentDO adopts and settles. */
     allowanceReservationId?: string;
     serviceIdentity?: { id: string; authorizationRevision: string }; trigger?: "scheduled_job" | "blackboard_wake";
-    sessionOwnerId?: string },
+    sessionOwnerId?: string;
+    /** The schedule's own words, shown in its chat as what was asked. */
+    request?: string },
   reqId?: string
 ): Promise<Response> {
   const agentId = params.agentId ?? "naelao-agent";
@@ -4101,7 +4138,10 @@ async function wakeAgentGoal(
     })
   );
   // Only a schedule is a workflow; a wake from the shared board is part of work already running.
-  return params.serviceIdentity ? withPlanRunSlot(env, params.tenantId, params.spaceId, startWake, {}, "workflows") : startWake();
+  const dispatch = () => params.serviceIdentity ? withPlanRunSlot(env, params.tenantId, params.spaceId, startWake, {}, "workflows") : startWake();
+  return params.request && params.runId
+    ? runInChat(env, { spaceId: params.spaceId, tenantId: params.tenantId, sessionId: heartbeatSessionId, runId: params.runId, request: params.request }, dispatch)
+    : dispatch();
 }
 
 // ── GET /internal/spaces/:spaceId/approval-decision-stats — Analytics "Your decisions" ──────

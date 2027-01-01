@@ -76,7 +76,7 @@ export async function scheduledGoalGrantConfig(
   const match = /^scheduled_job:([A-Za-z0-9_-]{1,128})$/.exec(input.serviceIdentityId);
   if (!match || !input.authorizationRevision || input.authorizationRevision.length > 128) return null;
   const row = await db.prepare(`SELECT approved_actions_json,max_run_credits FROM scheduled_jobs
-    WHERE id=? AND tenant_id=? AND space_id=? AND project_id=? AND enabled=1
+    WHERE id=? AND tenant_id=? AND space_id=? AND project_id=? AND (enabled=1 OR status='completed')
       AND updated_at=? AND goal IS NOT NULL AND ((agent_id IS NULL AND ?='naelao-agent') OR agent_id=?) LIMIT 1`)
     .bind(match[1], input.tenantId, input.spaceId, input.projectId, input.authorizationRevision, input.agentId, input.agentId)
     .first<{ approved_actions_json: string; max_run_credits: number }>();

@@ -147,12 +147,14 @@ export function restrictAutonomousServiceApprovalPlan(
   autonomousServiceRun: boolean,
   availableActions: readonly string[],
   ownerApprovedActions: readonly string[] = [],
+  /** Core tools such as Bash are not prebuilt operations, so these are listed whether or not one is "available". */
+  alwaysUnasked: readonly string[] = [],
 ): AssistantApprovalPlan {
   if (!autonomousServiceRun) return plan;
   const explicitlyApproved = new Set(ownerApprovedActions);
   return {
     approvalMode: "gate_unless_listed",
-    requiresApprovalFor: [...new Set(availableActions.filter(action => isReadSafeOperation(action) || explicitlyApproved.has(action)))].sort(),
+    requiresApprovalFor: [...new Set([...availableActions.filter(action => isReadSafeOperation(action) || explicitlyApproved.has(action)), ...alwaysUnasked])].sort(),
   };
 }
 
@@ -183,6 +185,12 @@ export const UNASKED_READS: readonly string[] = [APP_READ_ACTION, ...APP_LISTING
   "thread.list", "thread.read", "thread.search", "thread.list_project_models", "thread.list_project_agents",
   "skill.health", "skill.inspect", "tunnel.list", "tunnel.inspect", "agent37.list",
   "workers.list", "workers.show", "engine.coordination_patterns", "task_blackboard.read", "task_blackboard.recipients"];
+
+/** What a scheduled run does without asking, as a chat does: lookups, the sandbox shell and its own files.
+ * The shell's own guards still apply (platform commands, sending data out and private text each ask), and so does
+ * anything the owner asked to approve. Sending, paying, changing outside data and deleting are not here. */
+export const SCHEDULED_RUN_UNASKED: readonly string[] = [...UNASKED_READS, "Read", "Glob", "Grep", "Discover",
+  "Bash", "Edit", "Write", "environment.status", "tunnel.status"];
 
 /**
  * Intersect the space-wide assistant policy with the verified acting caller's role

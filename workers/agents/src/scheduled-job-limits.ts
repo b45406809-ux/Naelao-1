@@ -51,7 +51,8 @@ async function addressesOf(db: D1Database, tenantId: string, action: string, par
 /** The extra check for one tool action of one run. `sentThisRun` is the run's own counter. */
 export function scheduledJobLimitChecker(input: { db: D1Database; jobId: string; spaceId: string; tenantId: string; now?: () => number }) {
   let sentThisRun = 0;
-  return async (action: string, params: Record<string, unknown> = {}): Promise<ScheduledJobGateDecision> => {
+  /** `record: false` judges without counting a message: nobody has said yes to it yet. */
+  return async (action: string, params: Record<string, unknown> = {}, record = true): Promise<ScheduledJobGateDecision> => {
     const limits = await scheduledJobRevisionLimits(input.db, input.jobId, input.tenantId);
     if (limits.kind === "unreadable") return { allow: false, reason: "rules_unreadable" };
     if (limits.kind === "none") return { allow: true };
@@ -71,6 +72,7 @@ export function scheduledJobLimitChecker(input: { db: D1Database; jobId: string;
     }
     if (sentThisRun >= rules.outbound.max_messages_per_run) return { allow: false, reason: "outbound_run_cap" };
     if (rules.outbound.max_messages_per_day < 1) return { allow: false, reason: "outbound_day_cap" };
+    if (!record) return { allow: true };
     // One statement, so parallel workers of a run cannot both take the last message of the day.
     const day = Math.floor((input.now?.() ?? Date.now()) / 86_400_000);
     sentThisRun += 1;

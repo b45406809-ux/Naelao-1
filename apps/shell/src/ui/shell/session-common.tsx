@@ -12,7 +12,12 @@ import { useShell } from "./ShellData";
 export const TODAY = "Today";
 export const isHash = (thread: ThreadSummary) => /^#[a-z]+$/.test(thread.title ?? "");
 /** The name to show. The stored title stays as it is: code compares it. */
-export const sessionName = (thread: ThreadSummary) => thread.title === TODAY ? t("shell.today") : thread.title?.trim() || t("shell.newSession");
+export const sessionName = (thread: ThreadSummary) => thread.title === TODAY ? t("shell.today") : localRunTitle(thread.title?.trim() || t("shell.newSession"));
+/** A scheduled run's chat is named with its UTC start; show the reader's own clock. */
+export const localRunTitle = (title: string) => title.replace(/^(Project routine|Heartbeat) — (\d{4}-\d\d-\d\d) (\d\d:\d\d)$/, (all, kind: string, day: string, time: string) => {
+  const at = new Date(`${day}T${time}:00Z`), two = (n: number) => String(n).padStart(2, "0");
+  return Number.isNaN(at.getTime()) ? all : `${kind} — ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+});
 export const threadPath = (thread: ThreadSummary, spaceBotId?: string | null) => {
   if (thread.project_id && thread.project_id === spaceBotId) {
     const hash = isHash(thread) ? hashSession(thread.title!.slice(1)) : undefined;
