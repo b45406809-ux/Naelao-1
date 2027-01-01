@@ -4851,3 +4851,7 @@ Owner, 2026-12-31: approves the privacy and terms wording; D23-06 done (W7 20 of
 ### 2027-01-01 — W7: translation and journeys
 
 Help articles and shared-helper words translated; J1.3, J1.6, J3.1, J3.5 steps updated and passed locally. Local: 4,336 unit tests and 735 shell tests pass, main route 194,153 B gz of 204,800. Next: push on a staging turn, then run J1/J3 on staging. Adversarial note: D22.W10 stays partial (server messages and id-built names are English).
+
+### 2027-01-01 — W7: the eight missing J1/J3 journeys
+
+Steps added (scripts/qa). J1 mail cases need NAELAO_MAIL_LINK_CMD; none exists for staging, since bot output redacts links. Found: the model panel shows no catalog search or plan-gated reason (part of J3.3 unreachable), no DEFAULT badge; resend now says when it was rate limited. Next: push, then J3.2, J3.3, J3.4, J3.6 on staging.

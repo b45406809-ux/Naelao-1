@@ -96,7 +96,7 @@ async function call<T>(path: string, body: unknown): Promise<T> {
     } catch {
       /* use default message */
     }
-    throw new Error(message);
+    throw Object.assign(new Error(message), { status: res.status });
   }
   return res.json() as Promise<T>;
 }
