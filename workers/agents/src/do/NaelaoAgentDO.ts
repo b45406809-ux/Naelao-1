@@ -143,7 +143,7 @@ import { createNamedTunnelGateway } from "../tunnels/host.js";
 import { reserveWorkflowBudget, finalizeWorkflowBudget } from "../workflows/report-infra-usage.js";
 import { validPhoneExtensionEvent } from "../communications/phone-extension-event.js";
 import { verifyHeartbeatSession } from "../communications/heartbeat-scope.js";
-import { reserveScheduledRunAllowance, scheduledJobActionDecision } from "../scheduled-job-consumer.js";
+import { reserveScheduledRunAllowance, scheduledRunActionDecision } from "../scheduled-job-consumer.js";
 import { scheduledJobLimitChecker } from "../scheduled-job-limits.js";
 import { connectorPollIsCurrent, reconcileScheduledServiceResumeContext, scheduledDirectScriptGrantConfig, scheduledGoalIsCurrent,
   scheduledGoalGrantConfig } from "../scheduled-direct-authorization.js";
@@ -228,7 +228,7 @@ import { applyDurableObjectJurisdiction, issueDelegationClaim, verifyDelegationC
 import { routeMentionsWithSentry } from "../script-engine/mention-router.js";
 import { GatewayReasoner, OpenRouterEmbedder } from "../script-engine/reasoner.js";
 import { readVisibleSpaceCoordinationFacts, renderSpaceCoordinationContext } from "../script-engine/prebuilt/space-coordination.js";
-import { askFirstPolicy, resolveAssistantApprovalPlan, restrictAutonomousServiceApprovalPlan, restrictStrangerApprovalPlan, withGranted, type AssistantEffectiveRole } from "../script-engine/assistant-access.js";
+import { askFirstPolicy, resolveAssistantApprovalPlan, restrictAutonomousServiceApprovalPlan, SCHEDULED_RUN_UNASKED, restrictStrangerApprovalPlan, withGranted, type AssistantEffectiveRole } from "../script-engine/assistant-access.js";
 import { resolveGroupGuestFileAccess } from "../group-guest-access.js";
 import { buildCodeRunner, type WorkerLoaderBinding } from "../script-engine/code-runner.js";
 import { SkillLibrary } from "../script-engine/skill-library.js";
@@ -9385,7 +9385,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const sharedGranted = !sharedRun ? [] : ["memory.remember", "code.execute_python", "project.shell", "project.apps", "project.app_tools", "project.app_call", ...(engineEnv.sharedProjectWorkflows ? ["workflow.run"] : []), ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit", "project.add_task", "project.finish_task"])];
     const approvalPlanForRun = (plan: ReturnType<typeof resolveAssistantApprovalPlan>) =>
       withGranted(restrictStrangerApprovalPlan(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun, scheduledReadSafeActions,
-        scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : []), askFirst), sharedGranted);
+        scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : [], scheduledServiceRun ? SCHEDULED_RUN_UNASKED : []), askFirst), sharedGranted);
+    if (scheduledServiceRun) engineEnv.scheduledRun = true;
     // A task from a live call is a model's words too: it asks before acting, whatever the Space is set to.
     const askFirst = stranger || voiceBrief;
     const planFor = (policy: Parameters<typeof resolveAssistantApprovalPlan>[0]) =>
@@ -10102,9 +10103,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         sessionId,
         // D09.8.10: every tool action of a scheduled run is checked against the exact approved grants of
         // the job revision loaded for this run; a denied action is refused before its tool runs.
-        ...(scheduledJobGrants ? { authorizeAction: async (name: string, params: Record<string, unknown>) => {
-          const granted = scheduledJobActionDecision(scheduledJobGrants!, name);
-          const decision = granted.allow && scheduledJobLimits ? await scheduledJobLimits(name, params) : granted;
+        ...(scheduledJobGrants ? { authorizeAction: async (name: string, params: Record<string, unknown>, approved?: boolean) => {
+          const granted = scheduledRunActionDecision(scheduledJobGrants!, name);
+          const decision = granted.allow && scheduledJobLimits ? await scheduledJobLimits(name, params, Boolean(granted.granted || approved)) : granted;
           // D09.M5.2: a refused action is recorded (the run goes on). Names and reason only, never the parameters.
           if (!decision.allow) console.log(JSON.stringify({ event: "scheduled_action_refused", run_id: runId, action: name, reason: decision.reason ?? "action_denied" }));
           return decision;

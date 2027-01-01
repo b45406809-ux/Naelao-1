@@ -399,7 +399,7 @@ export function isGated(actionName: string, gatedActions: Set<string>, mode: App
  *  answered yet, the request is still open, and the run should suspend rather than fail. */
 type GateOutcome =
   | { verdict: "proceed" }
-  | { verdict: "denied"; reason?: string }
+  | { verdict: "denied"; reason?: string; byScheduleRule?: boolean }
   /** `why` is what the person is told when a rule, not their settings, is the reason for asking. */
   | { verdict: "pending"; approvalId: string; expiresAt?: number; why?: string };
 
@@ -836,7 +836,7 @@ export interface RunLoopOptions {
   alwaysGatedActions?: string[];
   refreshApprovalPolicy?: () => Promise<{ requiresApprovalFor: string[]; approvalMode: ApprovalMode; alwaysGatedActions?: string[]; policyVersion?: string }>;
   /** D09.8.10: a host action gate checked before every tool action; a denial is a refusal, never a run. */
-  authorizeAction?: (name: string, params: Record<string, unknown>) => { allow: boolean; reason?: string } | Promise<{ allow: boolean; reason?: string }>;
+  authorizeAction?: (name: string, params: Record<string, unknown>, approved?: boolean) => { allow: boolean; reason?: string } | Promise<{ allow: boolean; reason?: string }>;
   /**
    * Resuming a run that suspended waiting on a human: the actions a human has since approved.
    * The gate lets these through once without re-asking — otherwise every resume would open a
@@ -1149,10 +1149,10 @@ export async function runScriptLoop(
       }
     }
     if (opts.authorizeAction) {
-      const decision = await opts.authorizeAction(name, params);
+      const decision = await opts.authorizeAction(name, params, preApproved.has(approvalEvidenceKey(name, stableStringify(params))));
       if (!decision.allow) {
         notes.push(`Action ${name} was refused by the scheduled job gate (${decision.reason ?? "denied"})`);
-        return { verdict: "denied", reason: decision.reason ?? "action_denied" };
+        return { verdict: "denied", reason: decision.reason ?? "action_denied", byScheduleRule: true };
       }
     }
     // D14.M1.4: typed limits are a ceiling. They are checked before anyone is asked, so no approval lifts them.
@@ -1190,7 +1190,7 @@ export async function runScriptLoop(
     const standingAllowed = appGrantApproval || overreach ? false : await checkStanding();
     // A signed-in person's own lookup in a connected app. Unattended, shared and guest runs still ask.
     const mayReadUnasked = approvalMode === "gate_unless_listed" && gatedActions.has(APP_READ_ACTION)
-      && !appGrantApproval && !overreach && !alwaysGatedActions.has(name) && Boolean(env.callerRole) && !env.sharedChat
+      && !appGrantApproval && !overreach && !alwaysGatedActions.has(name) && Boolean(env.callerRole || env.scheduledRun) && !env.sharedChat
       && env.groupGuestOwnerApprovalRequired !== true;
     const appRead = mayReadUnasked && name === "mcp.call" && await isReadOnlyAppCall(env, params);
     // The same for a script that loops over lookups, when the person has not asked to approve shell commands.
@@ -2167,6 +2167,14 @@ export async function runScriptLoop(
                 "the task needs that doesn't depend on it, then answer describing what you did and " +
                 "what is still waiting. Do not retry this call.",
             });
+            stallSteps++;
+            continue;
+          }
+          if (gate.verdict === "denied" && gate.byScheduleRule) {
+            // The run goes on and says what it could not do, rather than ending with nothing to show.
+            pushTrace({ phase: "gate", name: decision.name, detail: "refused_by_schedule", params: decision.params });
+            priorSteps.push({ name: decision.name, params: decision.params, ok: false,
+              error: `This schedule does not allow '${subject.name}'. It has NOT run and must not be retried. Do what you can without it, then answer saying what you could not do.` });
             stallSteps++;
             continue;
           }

@@ -23,7 +23,7 @@ import type { PanelId, PanelProps } from "../panels/registry";
 import { hashSession } from "../sessions";
 import { Canvas, CanvasControls, PhoneBar, useCanvas, type Accent } from "./Canvas";
 import { SessionProviders, type SessionTools } from "./SessionContext";
-import { useShell } from "./ShellData";
+import { useShell, useThreadStates } from "./ShellData";
 import { SessionSkeleton, Shut, TODAY, isHash, opening, sessionName, threadPath } from "./session-common";
 
 const titleFrom = (words: string) => { const line = words.replace(/\s+/g, " ").trim(); return line.length > 44 ? `${line.slice(0, 43).trimEnd()}…` : line || "New session"; };
@@ -161,7 +161,9 @@ function SessionView({ bot, thread, createThread: make, hash, today, rest, group
   const paused = !isSpace && Boolean(bot.bot_paused);
   const unpause = () => setBotPaused(spaceId, bot.id, false, session).then(() => { window.dispatchEvent(new CustomEvent("naelao:session-created", { detail: { spaceId } })); say(t("t.backAtWork", { name })); }).catch((cause) => say(plainError(cause)));
   const waiting = shell.approvals.filter((item) => threads.find((other) => other.session_id === item.session_id)?.project_id === bot.id).length;
-  const status = paused ? st("shell.session.paused") : engine.isLoading ? st("shell.session.working") : isSpace ? (shell.approvals.length ? st("shell.session.waiting", { count: shell.approvals.length }) : st("shell.session.nothingWaiting")) : waiting ? st("shell.session.waiting", { count: waiting }) : st("shell.ready");
+  // A run that stopped is not "nothing waiting": say so on its own chat.
+  const stateOf = useThreadStates(React.useMemo(() => thread ? [thread] : [], [thread]));
+  const status = paused ? st("shell.session.paused") : engine.isLoading ? st("shell.session.working") : thread && stateOf(thread) === "failed" ? st("shell.session.failed") : isSpace ? (shell.approvals.length ? st("shell.session.waiting", { count: shell.approvals.length }) : st("shell.session.nothingWaiting")) : waiting ? st("shell.session.waiting", { count: waiting }) : st("shell.ready");
   return (<>
     <SessionFrame engine={engine} canvas={canvas} title={name} status={status} icon={face(28)} strip={strip} newPath={isSpace ? "tickets/new" : `bots/${bot.id}/new`} startOn={hash || today ? "canvas" : "chat"}
       panelProps={{ bot, thread, rest }}
