@@ -642,6 +642,19 @@ app.on(["GET", "PUT"], defaultLanguagePath, async (c) => {
   const written = await writeSpaceDefaultLanguage(c.env.PLATFORM_DB, tenantId, spaceId, body.default_language);
   return written.ok ? c.json({ default_language: written.default_language }) : c.json({ error_code: "invalid_language", message: written.message }, 400);
 });
+// D10.M11.6: the caller's own usage windows, for the Plan screen.
+const usageWindowsPath = "/spaces/:spaceId/usage-windows";
+app.use(usageWindowsPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use(usageWindowsPath, requireSpaceMembership({ GET: "member" }));
+app.get(usageWindowsPath, async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
+  if (!c.env.BILLING_WORKER) return c.json({ available: false });
+  const response = await traced(c.env.BILLING_WORKER).fetch(await signInternalRequest(new Request(
+    `http://billing-worker/internal/usage/windows?user_id=${encodeURIComponent(c.req.header("x-naelao-user-id") ?? "")}`,
+    { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }), c.env.PLATFORM_SECRET)).catch(() => null);
+  return response?.ok ? c.json(await response.json() as Record<string, unknown>) : c.json({ available: false });
+});
 const incidentAlertsPath = "/spaces/:spaceId/incident-alerts";
 app.use(incidentAlertsPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use(incidentAlertsPath, requireSpaceMembership({ GET: "admin", PUT: "admin" }));

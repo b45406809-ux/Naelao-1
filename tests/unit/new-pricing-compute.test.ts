@@ -169,3 +169,17 @@ describe("new pricing: counts per plan", () => {
     await expect((await exempt.call("/internal/usage/plan-limit?what=phone_numbers&space_id=sams")).json()).resolves.toEqual({ applies: false });
   });
 });
+
+describe("new pricing: what the usage screen is told", () => {
+  it("gives each window's share and refill time, and nothing while the switch is off", async () => {
+    const { db, call } = await setup();
+    db.db.exec("INSERT INTO usage_events(id,org_id,event_type,quantity,unit,recorded_at,schema_version,payer_kind,charge_micros) VALUES('u','org-a','infra_credits',12,'credits','" + new Date().toISOString() + "',2,'plan_quota',120000)");
+    const body = await (await call("/internal/usage/windows?user_id=owner")).json() as { available: boolean; windows: Array<{ kind: string; used_percent: number; resets_at: string }> };
+    expect(body.available).toBe(true);
+    expect(body.windows.map((window) => window.kind)).toEqual(["5h", "week"]);
+    expect(body.windows[1]!.used_percent).toBe(20);
+    expect(Date.parse(body.windows[0]!.resets_at)).toBeGreaterThan(Date.now());
+    const off = await setup(false);
+    await expect((await off.call("/internal/usage/windows?user_id=owner")).json()).resolves.toEqual({ available: false });
+  });
+});

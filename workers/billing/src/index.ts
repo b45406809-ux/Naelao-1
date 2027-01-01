@@ -2593,6 +2593,23 @@ app.get("/internal/usage/infra-credits/check", async (c) => {
   return c.json({ ...quota, plan_tier: planTier });
 });
 
+// D10.M11.6: what the usage screen shows. A share and a refill time for each window, never another account's.
+app.use("/internal/usage/windows", requireInternalHmac((c) => (c as unknown as { env: BillingEnv }).env.PLATFORM_SECRET));
+app.get("/internal/usage/windows", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  if (!newPricing(c.env)) return c.json({ available: false });
+  const db = c.env.PLATFORM_DB;
+  const scope = await quotaScope(db, orgId, c.req.query("user_id") ?? "");
+  const limits = await creditLimitsFor(db, orgId, await resolvePlanTier(db, orgId), true, scope, { open: false });
+  // An account allowed over its limits is not stopped, so it is not warned either.
+  const unlimited = overageFor(await resolveAllowOverage(db, orgId), scope, true, c.env.QUOTA_OVERAGE_PEOPLE);
+  const windows = await getWindowUse(db, orgId, limits, scope);
+  return c.json({ available: true, unlimited, credits_cover: (limits.creditRoomMicros ?? 0) > 0,
+    windows: windows.map((window) => ({ kind: window.kind, resets_at: window.resetsAt,
+      used_percent: window.openMicros > 0 ? Math.min(100, Math.floor(window.usedMicros * 100 / window.openMicros)) : 100 })) });
+});
+
 // D10.M11.9: may this account (for people: this Space) have one more? Asked before something new is made.
 app.use("/internal/usage/plan-limit", requireInternalHmac((c) => (c as unknown as { env: BillingEnv }).env.PLATFORM_SECRET));
 app.get("/internal/usage/plan-limit", async (c) => {

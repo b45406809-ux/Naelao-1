@@ -881,6 +881,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/model$/,
   /^\/spaces\/([^/]+)\/customer-portal$/,
   /^\/spaces\/([^/]+)\/default-language$/,
+  /^\/spaces\/([^/]+)\/usage-windows$/,
   // D21.7: owner/admin-only at the Spaces Worker.
   /^\/spaces\/([^/]+)\/incident-alerts$/,
   /^\/spaces\/([^/]+)\/api-keys(?:\/[^/]+(?:\/(?:rotate|usage))?)?$/,

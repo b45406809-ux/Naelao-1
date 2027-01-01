@@ -103,3 +103,13 @@ export const openBillingPortal = (session: SessionCredentials) => paymentPage(ap
 export const startCustomerCheckout = (spaceId: string, session: SessionCredentials, plan: PaidTier, returnTo: string) => paymentPage(apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/customer-checkout`, post(session, { plan, success_url: returnTo })));
 export const openCustomerPortal = (spaceId: string, session: SessionCredentials) => paymentPage(apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/customer-portal`, post(session)));
 export const getBillingInvoices = (session: SessionCredentials) => apiFetch<InvoiceList>("/v1/billing/invoices", { session, cache: "no-store" });
+
+// D10.M11.6: included usage and extra usage.
+export interface UsageWindows { available: boolean; unlimited?: boolean; credits_cover?: boolean; windows?: Array<{ kind: "5h" | "week"; used_percent: number; resets_at: string }> }
+export interface ExtraUsage { available: boolean; enabled?: boolean; monthly_limit_usd?: number | null; spent_this_month_usd?: number; balance_credits?: number }
+
+export const getUsageWindows = (spaceId: string, session: SessionCredentials) =>
+  apiFetch<UsageWindows>(`/v1/spaces/${encodeURIComponent(spaceId)}/usage-windows`, { session, cache: "no-store" });
+export const getExtraUsage = (session: SessionCredentials) => apiFetch<ExtraUsage>("/v1/billing/extra-usage", { session, cache: "no-store" });
+export const setExtraUsage = (session: SessionCredentials, enabled: boolean, monthlyLimitUsd?: number) =>
+  apiFetch<{ enabled: boolean }>("/v1/billing/extra-usage", { session, method: "PUT", body: JSON.stringify({ enabled, ...(monthlyLimitUsd === undefined ? {} : { monthly_limit_usd: monthlyLimitUsd }) }) });

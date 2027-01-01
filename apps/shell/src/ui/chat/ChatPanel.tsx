@@ -5,6 +5,7 @@
 import { t, dateLocale } from "@/lib/i18n/translator";
 import { t as st } from "@/lib/i18n/screens/chat";
 import { LiveStatus, ProblemNote, SendNotices } from "./SystemNotices";
+import { NearLimit } from "../UsageWindows";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { compactSession, deleteAssistantMemory, getAssistantMemory, getContextUsage, type Message, type SessionCredentials } from "@/lib/api";
@@ -205,6 +206,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
           {engine.chatSessionId && <ContextStrip spaceId={spaceId} session={session} sessionId={engine.chatSessionId} model={engine.model.selected} turn={engine.messages.length} />}
           {!shared && !engine.temporary && <Remembered spaceId={spaceId} session={session} running={engine.isLoading} />}
           <SendNotices engine={engine} bot={lead.name} />
+          {!engine.isLoading && <NearLimit spaceId={spaceId} session={session} turn={messages.length} />}
           {engine.backgroundNotice && <span className="n-status">{engine.backgroundNotice}</span>}
           <Composer engine={call.on ? { ...engine, send: (...args: Parameters<typeof engine.send>) => { call.typed(args[0]); return engine.send(...args); } } : engine} spaceId={spaceId} session={session} projectId={projectId} placeholder={placeholder} mentions={mentions}
             menu={[!shared && messages.length === 0 && { label: engine.temporary ? st("chat.temp.remember") : st("chat.temp.forget"), icon: "memory", onSelect: () => engine.setTemporary(!engine.temporary) }, ...menu]} />

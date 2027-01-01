@@ -36,7 +36,7 @@ export interface PlanQuoteDto {
 }
 
 // English stays as it was written for the US; other languages use their own way.
-const locale = () => currentLocale() === "en" ? "en-US" : dateLocale();
+export const locale = () => currentLocale() === "en" ? "en-US" : dateLocale();
 
 export function formatUsd(n: number): string {
   const v = Number.isFinite(n) ? n : 0;

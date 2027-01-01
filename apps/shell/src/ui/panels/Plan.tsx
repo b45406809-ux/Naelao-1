@@ -13,6 +13,7 @@ import { getSpaceUsage } from "@/lib/usage-api";
 import { Bar, Button, Failed, Loading, More, Note, PanelHead, Pill, plainError, Row, Rows, Switch, useFeedback, useLoad } from "../kit";
 import { useShell } from "../shell/ShellData";
 import type { PanelProps } from "./registry";
+import { IncludedUsage } from "../UsageWindows";
 import { Blank, SoftLine, SoftLines, Table, refused } from "./work/parts";
 import { compareRows, overLines, planLine, quoteWords } from "./work/plan-words";
 import { cycleUsage } from "./work/trend";
@@ -178,6 +179,7 @@ export default function Plan({ spaceId, session, small }: PanelProps) {
               : canChange ? <Button tone="line" style={{ width: "100%" }} busy={picked && change?.state === "asking"} disabled={busy} onClick={() => void choose(offer)}>{mine && offer.retailMonthlyUsd < mine.retailMonthlyUsd ? st("panelsB.plan.switchTo", { plan: offer.name }) : st("panelsB.plan.moveTo", { plan: offer.name })}</Button> : null}</span>
           </div>); })}
       </div> : null}
+      <IncludedUsage spaceId={spaceId} session={session} />
       {offers.length && !canChange ? <p className="n-grey n-small" style={{ marginTop: 10 }}>{st("panelsB.plan.onlyChange")}</p> : null}
 
       {change && change.state !== "asking" ? <div className="n-soft" role="status" style={{ marginTop: 14, padding: "14px 16px", flexWrap: "wrap" }}>
