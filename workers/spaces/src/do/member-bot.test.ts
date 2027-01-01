@@ -53,4 +53,22 @@ describe("a member's own bot", () => {
       expect(listed.data.length, user).toBe(open ? 1 : 0);
     }
   });
+
+  it("D34.05: its instructions and notes are closed to everyone else, admins included", async () => {
+    const storage = createDOStorage();
+    const space = new SpaceDO({ storage, waitUntil: () => undefined } as never, { PLATFORM_SECRET: "member-bot-test" } as never);
+    await space.fetch(new Request("http://space/"));
+    storage.sql.exec("INSERT INTO spaces(id,name,space_type,depth) VALUES('s','S','business',0)");
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s','ana','owner'),('s','ben','member'),('s','bea','member'),('s','cy','admin')");
+    const make = async (path: string, body: unknown) => ((await (await space.fetch(new Request(`http://space${path}`, { method: "POST", body: JSON.stringify(body) }))).json()) as { id: string }).id;
+    const lead = await make("/projects/space-bot", { space_id: "s" });
+    const own = await make("/projects/member-bot", { space_id: "s", user_id: "ben", label: "Ben" });
+    const access = async (bot: string, user: string) => (await (await space.fetch(new Request(`http://space/projects/${bot}/files-access?user_id=${user}`))).json()) as { manage: boolean; log: boolean };
+    expect(await access(own, "ben")).toMatchObject({ manage: true, log: true });
+    for (const user of ["ana", "cy", "bea", ""]) expect(await access(own, user), user).toMatchObject({ manage: false, log: false });
+    // The Space bot's files are for owners and admins, and its log (other people's chats) for nobody.
+    for (const user of ["ana", "cy"]) expect(await access(lead, user), user).toMatchObject({ manage: true, log: false });
+    for (const user of ["ben", "bea"]) expect(await access(lead, user), user).toMatchObject({ manage: false, log: false });
+    expect(await access("missing", "ana")).toMatchObject({ manage: false });
+  });
 });
