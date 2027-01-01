@@ -7367,7 +7367,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           const result = projectId
             ? this.ctx.storage.sql.exec(`UPDATE extension_instances SET status='removed',removed_at=datetime('now') WHERE instance_id=? AND tenant_id=? AND space_id=? AND project_id=? AND scope IN ('PROJECT_BOUND','PROJECT_SHARED') AND status IN ('active','disabled','staging')`, instanceId, tenantId, spaceId, projectId)
             : this.ctx.storage.sql.exec(`UPDATE extension_instances SET status='removed',removed_at=datetime('now') WHERE instance_id=? AND tenant_id=? AND space_id=? AND scope='SPACE_SHARED' AND status IN ('active','disabled','staging')`, instanceId, tenantId, spaceId);
-          if (result.rowsWritten !== 1) return false;
+          if (result.rowsWritten < 1) return false;
           execute(this.ctx.storage.sql as never, "DELETE FROM extension_shared_filesystem_grants WHERE instance_id=?", instanceId);
           execute(this.ctx.storage.sql as never,
             "DELETE FROM extension_resource_objects WHERE tenant_id=? AND space_id=? AND project_id=? AND instance_id=?",
@@ -22171,7 +22171,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
               AND publisher_key_id=? AND publisher_revoked_at IS NULL)`,
         claims.toVersion, claims.installationId, claims.extensionId, tenantId, body.spaceId, claims.fromVersion,
         claims.extensionId, claims.toVersion, claims.artifactSha256, claims.publisherKeyId);
-        if (changed.rowsWritten !== 1) throw new Error("extension_update_installation_must_be_paused_at_reviewed_version");
+        if (changed.rowsWritten < 1) throw new Error("extension_update_installation_must_be_paused_at_reviewed_version");
         execute(this.ctx.storage.sql as never, `INSERT INTO space_shared_extension_update_receipts
           (request_id,tenant_id,space_id,installation_id,extension_id,from_version,to_version,source_manifest_sha256,
            candidate_manifest_sha256,source_artifact_sha256,artifact_sha256,publisher_key_id,actor_id,created_at,authority_expansion_json,
@@ -22336,7 +22336,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
             AND (r.publisher_revoked_at IS NOT NULL OR p.key_id IS NOT NULL)))`,
       status, body.instanceId, body.tenantId, body.spaceId, status,
     ));
-    if (result.rowsWritten !== 1) {
+    if (result.rowsWritten < 1) {
       const exists = queryOne<{ instance_id: string }>(this.ctx.storage.sql as never,
         "SELECT instance_id FROM extension_instances WHERE instance_id=? AND tenant_id=? AND space_id=? AND scope='SPACE_SHARED'",
         body.instanceId, body.tenantId, body.spaceId);
@@ -22366,7 +22366,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
             AND (r.publisher_revoked_at IS NOT NULL OR p.key_id IS NOT NULL)))`,
       status, body.instanceId, body.tenantId, body.spaceId, body.projectId, status,
     ));
-    if (result.rowsWritten !== 1) {
+    if (result.rowsWritten < 1) {
       const exists = queryOne<{ instance_id: string }>(this.ctx.storage.sql as never,
         "SELECT instance_id FROM extension_instances WHERE instance_id=? AND tenant_id=? AND space_id=? AND project_id=? AND scope IN ('PROJECT_BOUND','PROJECT_SHARED')",
         body.instanceId, body.tenantId, body.spaceId, body.projectId);
@@ -23745,7 +23745,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       WHERE instance_id=? AND extension_id=? AND tenant_id=? AND space_id=? AND scope=?
         AND project_id IS ? AND user_id IS ? AND status='staging'`,
       body.installationId, body.extensionId, body.tenantId, body.spaceId, body.scope, body.projectId ?? null, body.userId ?? null);
-    if (changed.rowsWritten !== 1) return Response.json({ error_code: "staged_extension_activation_race" }, { status: 409 });
+    if (changed.rowsWritten < 1) return Response.json({ error_code: "staged_extension_activation_race" }, { status: 409 });
     if (body.projectUpdateRequestId) execute(this.ctx.storage.sql as never,
       "UPDATE project_extension_update_receipts SET status='active',updated_at=? WHERE request_id=? AND status='staged'",
       new Date().toISOString(), body.projectUpdateRequestId);
@@ -23770,7 +23770,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (body.projectUpdateRequestId) execute(this.ctx.storage.sql as never,
       "UPDATE project_extension_update_receipts SET status='aborted',updated_at=? WHERE request_id=? AND instance_id=? AND status='staged'",
       new Date().toISOString(), body.projectUpdateRequestId, body.installationId);
-    return Response.json({ aborted: changed.rowsWritten === 1, installationId: body.installationId });
+    return Response.json({ aborted: changed.rowsWritten > 0, installationId: body.installationId });
   }
 
   private isNewerExtensionVersion(currentJson: string, nextVersion: string): boolean {
@@ -23841,7 +23841,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       return this.ctx.storage.sql.exec(`UPDATE extension_instances SET release_version=?
         WHERE instance_id=? AND extension_id=? AND tenant_id=? AND space_id=? AND project_id=? AND release_version IS ?
           AND status='disabled' AND scope IN ('PROJECT_BOUND','PROJECT_SHARED')`,
-      body.version, body.installationId, body.extensionId, body.tenantId, body.spaceId, body.projectId, body.expectedCurrentVersion).rowsWritten === 1;
+      body.version, body.installationId, body.extensionId, body.tenantId, body.spaceId, body.projectId, body.expectedCurrentVersion).rowsWritten > 0;
     });
     if (!changed) return Response.json({ error: failure ?? "extension_installation_version_changed_or_release_revoked" }, { status: 409 });
     return Response.json({ rolledBack: true, manifest, release: { version: body.version, artifactSha256: release.artifact_sha256, hostSignature: release.host_signature, signer: "naelao-host" } });
@@ -23865,14 +23865,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         this.ctx.storage.sql as never,
         `SELECT revoked_by,revoked_at,release_count,disabled_installation_count FROM extension_publisher_revocation_receipts
          WHERE tenant_id=? AND space_id=? AND key_id=?`, body.tenantId, body.spaceId, body.keyId);
-      const releases = this.ctx.storage.sql.exec(`UPDATE extension_releases SET publisher_revoked_at=COALESCE(publisher_revoked_at,?)
-        WHERE publisher_key_id=?`, now, body.keyId);
-      releaseCount = releases.rowsWritten;
-      const disabled = this.ctx.storage.sql.exec(`UPDATE extension_instances SET status='disabled'
+      // Counted from the returned rows: rowsWritten also counts index writes.
+      releaseCount = this.ctx.storage.sql.exec(`UPDATE extension_releases SET publisher_revoked_at=COALESCE(publisher_revoked_at,?)
+        WHERE publisher_key_id=? RETURNING version`, now, body.keyId).toArray().length;
+      disabledInstallationCount = this.ctx.storage.sql.exec(`UPDATE extension_instances SET status='disabled'
         WHERE tenant_id=? AND space_id=? AND status='active'
           AND EXISTS (SELECT 1 FROM extension_releases r WHERE r.extension_id=extension_instances.extension_id
-            AND r.version=extension_instances.release_version AND r.publisher_key_id=?)`, body.tenantId, body.spaceId, body.keyId);
-      disabledInstallationCount = disabled.rowsWritten;
+            AND r.version=extension_instances.release_version AND r.publisher_key_id=?)
+        RETURNING instance_id`, body.tenantId, body.spaceId, body.keyId).toArray().length;
       this.ctx.storage.sql.exec(`UPDATE extension_runtime_work_leases SET status='expired',updated_at=?
         WHERE tenant_id=? AND space_id=? AND status='active' AND expires_at<=?
           AND EXISTS (SELECT 1 FROM extension_instances i JOIN extension_releases r
