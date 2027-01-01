@@ -98,6 +98,18 @@ describe("extension public forms", () => {
     expect([...w.files.keys()]).toEqual([]);
   });
 
+  it("needs a signed internal request, and forgets forms of a removed extension at the limit", async () => {
+    const w = world();
+    const unsigned = await w.app.request("/spaces/space-a/projects/project-a/extensions/install-a/forms/desk/signup", { method: "POST", headers: { "x-naelao-tenant-id": "tenant-a" } }, w.env as never);
+    expect(unsigned.status).toBeGreaterThanOrEqual(400);
+    expect(w.files.size).toBe(0);
+    w.files.set("public-forms-index/tenant-a/space-a/install-old/desk.signup", "b".repeat(32));
+    const live = w.env.SPACE_DO.get();
+    w.env.SPACE_DO.get = () => ({ fetch: async (request: Request) => new URL(request.url).searchParams.get("instance_id") === "install-old" ? new Response("{}", { status: 404 }) : live.fetch(request) });
+    expect((await w.publish()).status).toBe(201);
+    expect([...w.files.keys()].some(key => key.includes("install-old"))).toBe(false);
+  });
+
   it("holds the plan's form count and stays off without the flag", async () => {
     const w = world();
     w.state.forms = [form, { ...form, id: "second" }];

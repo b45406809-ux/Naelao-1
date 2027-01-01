@@ -8,13 +8,13 @@
  */
 import type { Context, Hono } from "hono";
 import { extensionFormRecord, type ExtensionForm, type ExtensionFormField } from "@naelao/agent-sdk";
-import { getDOName } from "@naelao/crypto";
-import { readBoundedRequestBytes, requireInternalHmac, upgradeInternalRequest } from "@naelao/http";
+import { deriveSubkey, readBoundedRequestBytes, requireInternalHmac, upgradeInternalRequest } from "@naelao/http";
 import { getPlanLimits, isPlanTier } from "@naelao/entitlements";
 import { traced } from "@naelao/tracing";
 import type { Env } from "../index.js";
 import { gadgetActorId } from "../do/MicroAppDO.js";
 import { requireSpaceMembership } from "../space-auth.js";
+import { getDOName, signHmac } from "@naelao/crypto";
 import { extensionRuntimeWork, releaseRuntimeWorkAfterResponse } from "./gadget-mcp.js";
 
 type Ctx = Context<{ Bindings: Env }>;
@@ -38,11 +38,18 @@ const publicUrl = (env: Env, key: string) => `${env.PUBLIC_FORMS_URL!.replace(/\
 
 interface Installed { projectId: string; instanceKey: string; gadgets: Array<{ id: string; forms: ExtensionForm[] }> }
 
-/** The installation as it is now, or why it may not take answers. */
-async function installedForms(env: Env, tenantId: string, spaceId: string, installationId: string): Promise<Installed | { error: string; status: 403 | 404 | 503 }> {
+async function installation(env: Env, tenantId: string, spaceId: string, installationId: string, includeDisabled = false) {
   const name = await getDOName("space", spaceId, tenantId, env.PLATFORM_SECRET);
   const stub = env.SPACE_DO.get(env.SPACE_DO.idFromName(name));
-  const response = await traced(stub).fetch(await upgradeInternalRequest(new Request("http://space-do/workflow-installation?" + new URLSearchParams({ instance_id: installationId, tenant_id: tenantId, space_id: spaceId })), env.PLATFORM_SECRET));
+  const query = new URLSearchParams({ instance_id: installationId, tenant_id: tenantId, space_id: spaceId, ...(includeDisabled ? { include_disabled: "1" } : {}) });
+  return traced(stub).fetch(await upgradeInternalRequest(new Request(`http://space-do/workflow-installation?${query}`), env.PLATFORM_SECRET));
+}
+/** Neither active nor paused. */
+const removed = async (env: Env, tenantId: string, spaceId: string, installationId: string) => (await installation(env, tenantId, spaceId, installationId, true)).status === 404;
+
+/** The installation as it is now, or why it may not take answers. */
+async function installedForms(env: Env, tenantId: string, spaceId: string, installationId: string): Promise<Installed | { error: string; status: 403 | 404 | 503 }> {
+  const response = await installation(env, tenantId, spaceId, installationId);
   if (!response.ok) return { error: "extension_installation_unavailable", status: response.status === 404 ? 404 : 503 };
   const value = await response.json<{ instance?: { instance_id?: string; tenant_id?: string; space_id?: string; project_id?: string | null; instance_key?: string | null; status?: string; scope?: string };
     manifest?: { capabilityRequirements?: string[]; bundle?: { primitives?: Array<{ id: string; kind: string; forms?: ExtensionForm[] }> } };
@@ -136,7 +143,15 @@ function registerOwnerRoutes(app: Hono<{ Bindings: Env }>, manageable: ProjectGa
     if (!before) {
       const space = await activeSpace(c.env.PLATFORM_DB, tenantId, spaceId);
       const limit = limitsOf(space?.plan_tier ?? null).public_forms;
-      const count = (await c.env.SCRIPTS_R2!.list({ prefix: indexPrefix(tenantId, spaceId) })).objects.length;
+      let listed = (await c.env.SCRIPTS_R2!.list({ prefix: indexPrefix(tenantId, spaceId) })).objects;
+      if (listed.length >= limit) {
+        // An extension that went away with its Project left its forms behind: they must not use up the plan.
+        const gone = new Set<string>();
+        for (const id of new Set(listed.map(item => item.key.split("/")[3]!)))
+          if (await removed(c.env, tenantId, spaceId, id)) { gone.add(id); await removePublicForms(c.env, tenantId, spaceId, id); }
+        listed = listed.filter(item => !gone.has(item.key.split("/")[3]!));
+      }
+      const count = listed.length;
       if (count >= limit) return c.json({ error_code: "plan_limit_reached", message: `Your plan allows ${limit} published ${limit === 1 ? "form" : "forms"}.` }, 402);
     }
     // Publishing again keeps the address people already have.
@@ -246,7 +261,8 @@ function registerVisitorRoutes(app: Hono<{ Bindings: Env }>): void {
     if (c.req.header("origin") !== new URL(c.env.PUBLIC_FORMS_URL!).origin) return back("This came from another site.", 403);
     const ip = c.req.header("cf-connecting-ip")?.trim().slice(0, 128);
     if (!ip) return back("Something went wrong.", 503);
-    const visitor = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`public-form:${record.key}:${ip}`))).slice(0, 12), byte => byte.toString(16).padStart(2, "0")).join("");
+    // Keyed, so the stored bucket cannot be turned back into an address by trying them all.
+    const visitor = await signHmac(JSON.stringify(["public-form-visitor-v1", record.key, ip]), await deriveSubkey(c.env.PLATFORM_SECRET, "page_client"));
     const db = c.env.PLATFORM_DB;
     if (!await within(db, record.spaceId, `form-try:${visitor}`, VISITOR_TRIES_PER_HOUR, 3600)) return back("Too many tries. Wait an hour.", 429);
     if (!c.req.header("content-type")?.startsWith("application/x-www-form-urlencoded")) return back("Something went wrong.", 415);
