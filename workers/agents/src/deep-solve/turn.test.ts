@@ -31,3 +31,10 @@ describe("a node's reply through the agent loop", () => {
     expect(coerceDecision(JSON.parse(text))).toEqual({ action: "answer", text });
   });
 });
+
+// Seen on staging 2027-01-01: the model put the number where "answer" belongs, and the person was shown the JSON.
+describe("a reply with the wrong word under deep_solve", () => {
+  it("still gives the report", () => {
+    expect(parseTurnReply('{"deep_solve":129,"report":"129 chairs"}')).toEqual({ kind: "done", report: "129 chairs" });
+  });
+});

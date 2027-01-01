@@ -41,7 +41,7 @@ function lastObject(text: string): Record<string, unknown> | null {
 /** A reply that is not the JSON object is taken as the answer, so work already paid for is not lost. */
 export function parseTurnReply(text: string): TurnResult {
   const reply = lastObject(text);
-  if (reply?.deep_solve === "split" && Array.isArray(reply.workers)) {
+  if (reply && reply.deep_solve !== "answer" && Array.isArray(reply.workers)) {
     const children = reply.workers.flatMap(item => {
       const { task, credits } = (item ?? {}) as { task?: unknown; credits?: unknown };
       return typeof task === "string" && task.trim() && typeof credits === "number" && Number.isFinite(credits) && credits > 0
@@ -49,7 +49,7 @@ export function parseTurnReply(text: string): TurnResult {
     }).slice(0, 12);
     if (children.length) return { kind: "spawn", children, progress: reply.nothing_new !== true };
   }
-  if (reply?.deep_solve === "answer" && typeof reply.report === "string") {
+  if (typeof reply?.report === "string") {
     return { kind: "done", report: reply.report, ...(typeof reply.dead_end === "string" && reply.dead_end.trim() ? { deadEnd: reply.dead_end } : {}) };
   }
   return text.trim() ? { kind: "done", report: text.trim() } : { kind: "failed", error: "empty_reply" };
