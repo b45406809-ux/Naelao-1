@@ -60,6 +60,8 @@ import { resolveEndUserSpaceRole } from "../../spaces/src/space-auth.js";
 import { canAssignChannelInboxTo } from "./channel-inbox-assignee.js";
 import { roleRankFor } from "./script-engine/project-memory-client.js";
 import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES } from "./voice/dictation-stt.js";
+import { OWN_KEY_FAILURES, ownKeyAllowed, spaceUsesOwnOpenRouterKey } from "./shared/own-key.js";
+export { spaceUsesOwnOpenRouterKey };
 import { planSttCatalog, DEFAULT_STT_MODEL } from "@naelao/billing-core";
 import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyQaSeedRequest, isQaLabTenant, deriveSubkey, verifyInternalRequest, signInternalRequest, resignForwardedRequest, upgradeInternalRequest, upgradeInternalInit, signingFetcher } from "@naelao/http";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
@@ -6882,14 +6884,6 @@ async function validateByokOpenRouterModel(
   return isOpenRouterPlannerCandidate(candidate) ? { ...candidate!, payer: "byok" } : null;
 }
 
-/** Space setting "Use my own OpenRouter key (BYOK)", stored in `productConfig.modelConfig`. */
-export function spaceUsesOwnOpenRouterKey(configJson: string | null | undefined): boolean {
-  try {
-    return (JSON.parse(configJson || "{}") as { productConfig?: { modelConfig?: { useOwnOpenRouterKey?: unknown } } })
-      .productConfig?.modelConfig?.useOwnOpenRouterKey === true;
-  } catch { return false; }
-}
-
 /**
  * Admission for an OpenRouter model: decides the payer (platform key metered against the owning
  * organization's plan, or the Space's own key) and returns capability evidence tagged with it.
@@ -6918,10 +6912,12 @@ export async function validateDynamicOpenRouterPlannerModel(
   const useOwnKey = spaceUsesOwnOpenRouterKey(spaceRow?.config_json);
   const platformKeyConfigured = Boolean(env.OPENROUTER_API_KEY);
   const needsByokLookup = useOwnKey || !platformKeyConfigured || !isPlatformPaidModel(plan, model);
-  const byokKey = needsByokLookup ? await activeOpenRouterByokKey(env, tenantId, spaceId) : null;
+  const ownAllowed = normalizeCatalogPlan(plan) !== "free";
+  if (useOwnKey && !ownAllowed) throw new Error("own_key_plan_required");
+  const byokKey = needsByokLookup && ownAllowed ? await activeOpenRouterByokKey(env, tenantId, spaceId) : null;
   const decision = resolveOpenRouterPayer({ model, plan, useOwnKey, hasByokKey: Boolean(byokKey), platformKeyConfigured,
     extraModelAllowed: planAllowsPlatformExtraModels(plan) });
-  if (!decision.ok) throw new Error(decision.error_code);
+  if (!decision.ok) throw new Error(!ownAllowed && decision.error_code === "byok_key_required" ? "own_key_plan_required" : decision.error_code);
   if (decision.payer === "platform" && decision.reason === "plan_extra_model_platform") {
     // An extra model on the platform key: capability and price come from the live catalog read
     // with the platform key; the run route then applies the plan's price ceiling to that price.
@@ -6936,6 +6932,7 @@ export async function validateDynamicOpenRouterPlannerModel(
 /** Customer-facing text for an OpenRouter admission refusal code, or undefined for other codes. */
 function openRouterRefusalMessage(code: string): { status: 409 | 503; message: string } | undefined {
   switch (code) {
+    case "own_key_plan_required": return { status: 409, message: OWN_KEY_FAILURES.own_key_plan_required };
     case "byok_toggle_requires_key": return { status: 409, message: "\"Use my own OpenRouter key\" is on but this Space has no OpenRouter key. Add a key in Space settings or turn the setting off." };
     case "byok_key_required": return { status: 409, message: "This model is outside your plan's included models. Add your own OpenRouter key in Space settings to use it, or choose one of the included models." };
     case "platform_key_unavailable": return { status: 503, message: "Naelao's model connection for this plan is temporarily unavailable. Try again shortly or add your own OpenRouter key in Space settings." };
@@ -7067,7 +7064,7 @@ app.post("/spaces/:spaceId/voice/transcribe", async (c) => {
     projectId: c.req.query("project_id") ?? null, chatId: c.req.query("chat_id") ?? null, originatorUserId: c.req.header("x-naelao-end-user-id") ?? null,
     language: c.req.query("language") ?? null,
     declaredSeconds: Number.isFinite(durationMs) && durationMs > 0 ? durationMs / 1000 : null,
-    loadByokKey: () => activeOpenRouterByokKey(c.env, tenantId, spaceId),
+    loadByokKey: async () => await ownKeyAllowed(c.env.PLATFORM_DB, tenantId) ? activeOpenRouterByokKey(c.env, tenantId, spaceId) : null,
   });
   return c.json(result.body, result.status as 200);
 });
@@ -7094,6 +7091,7 @@ app.get("/spaces/:spaceId/llm-byok", async (c) => {
   const spaceId = c.req.param("spaceId");
   const rows = await listByokCredentials(c.env, tenantId, spaceId);
   return c.json({
+    plan_allowed: await ownKeyAllowed(c.env.PLATFORM_DB, tenantId),
     providers: BYOK_PROVIDERS.map((provider) => providerMetadata(provider, rows)),
   });
 });
@@ -7153,6 +7151,7 @@ app.post("/spaces/:spaceId/llm-byok/models/activate", async (c) => {
   const policyResult = validateModelForSpacePolicy(body.model, policy);
   if (!policyResult.ok) return c.json({ error_code: policyResult.error_code, message: policyResult.message }, 400);
   if (airGappedOnlyFromConfig(JSON.stringify(config))) return c.json({ error_code: "compliance_violation", message: "Air-gapped spaces cannot activate cloud models" }, 400);
+  if (!await ownKeyAllowed(c.env.PLATFORM_DB, tenantId)) return c.json({ error_code: "own_key_plan_required", message: OWN_KEY_FAILURES.own_key_plan_required }, 403);
   if (body.preflight_confirmed !== true) return c.json({ error_code: "explicit_confirmation_required", message: "Confirm the provider may charge the selected Space key for a fixed one-token model access check" }, 400);
 
   let candidate: OpenRouterModelCandidate | null;
@@ -7386,6 +7385,7 @@ app.put("/spaces/:spaceId/llm-byok", async (c) => {
   if (!body.key || !body.key.trim()) {
     return c.json({ error_code: "bad_request", message: "key is required" }, 400);
   }
+  if (!await ownKeyAllowed(c.env.PLATFORM_DB, tenantId)) return c.json({ error_code: "own_key_plan_required", message: OWN_KEY_FAILURES.own_key_plan_required }, 403);
   const keyName = `${byokCredentialPrefix(body.provider)}::key_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
   const label = typeof body.label === "string" ? body.label.trim().slice(0, 80) : "";
   const stored = await storeConnectorCredential(c.env, {
