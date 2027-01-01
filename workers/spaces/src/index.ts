@@ -75,6 +75,7 @@ import { registerRecipeRoutes } from "./routes/recipes.js";
 import { registerMarketplaceRoutes } from "./routes/marketplace.js";
 import { loadPlanCatalog } from "./plan-catalog.js";
 import { registerPlanClassRoutes } from "./routes/plan-classes.js";
+import { registerPartnerReleaseRoutes } from "./partner-releases.js";
 import { memberIds, noticesForViewer, type ViewerNoticeRow } from "./notification-privacy.js";
 import { registerNotificationKindRoutes, registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
 import { insertScheduledJobRow } from "./scheduled-job-dao.js";
@@ -172,6 +173,8 @@ export interface Env {
   TEMPLATE_PLANS_ENABLED?: string;
   /** Comma list of tenant ids whose owners/admins may edit plan classes (/platform/plan-classes). */
   PLATFORM_OPERATOR_ORG_IDS?: string;
+  /** Part 33 P33.02: "true" opens partner releases, which another customer can install. Off everywhere by default. */
+  PARTNER_RELEASES_ENABLED?: string;
   /** Plan classes, staging only: POST /spaces/:id/plan/change applies a change without payment. Off = 409 plan_change_requires_checkout. */
   PLAN_CHANGE_SELF_SERVE_ENABLED?: string;
   /** Opt-in bounded hash-only verification; does not change the read source. */
@@ -3127,6 +3130,23 @@ async function installReviewedSpaceExtension(env: Env, tenantId: string, spaceId
   return installedRoot.ok ? { ok: true, installationId: installedRoot.installationId, dependencyInstallations }
     : { ok: false, error: installedRoot.error, dependencyInstallations };
 }
+
+registerPartnerReleaseRoutes<Env>(app, {
+  adminSpace: async (c, spaceId) => {
+    const owned = await loadOwnedSpace(c, spaceId);
+    return owned.ok && await canAdministerSpace(c.env, owned.tenantId, spaceId, getCallerIdentity(c)) ? { tenantId: owned.tenantId } : null;
+  },
+  inspect: (env, tenantId, spaceId, extensionId, version) => inspectSignedSpacePackageRelease(env, tenantId, spaceId, extensionId, version),
+  existingKeyIds: async (env, tenantId, spaceId, extensionId) => {
+    const stub = await spaceDoStub(env, spaceId, tenantId);
+    const response = await traced(stub).fetch(new Request(`http://space-do/extension-releases?${new URLSearchParams({ extension_id: extensionId })}`));
+    const body = response.ok ? await readBoundedResponseJson<{ releases?: Array<{ publisher?: { keyId?: string } }> }>(response, 2 * 1024 * 1024).catch(() => null) : null;
+    return body?.releases ? body.releases.map(release => release.publisher?.keyId ?? "unsigned") : null;
+  },
+  persist: (env, tenantId, spaceId, importedBy, pkg) => persistImportedSpacePackageRelease(env, tenantId, spaceId, importedBy,
+    { ...pkg, permissions: [], capabilities: [], sharedFilesystem: [], businessActions: [], connections: [], dependencies: [] }),
+  reportWrite: (env, write) => reportExtensionArtifactWrite(env, write).then(() => undefined),
+});
 
 const botModelPath = "/spaces/:spaceId/projects/:projectId/model";
 app.use(botModelPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));

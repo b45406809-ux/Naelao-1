@@ -279,8 +279,21 @@ async function eraseSandboxWorkspaceBlobs(db: D1Database, bucket: R2Bucket | und
   }
 }
 
+/** Part 33: a partner's offered releases are their code, so deleting the Space or organisation removes the copies and
+ * rows. Copies already installed in other customers' Spaces are theirs to keep. */
+async function erasePartnerReleases(db: D1Database, bucket: R2Bucket | undefined, column: "publisher_space_id" | "publisher_tenant_id", id: string): Promise<void> {
+  if (bucket) {
+    const { results } = await db.prepare(`SELECT id, artifact_paths_json FROM partner_releases WHERE ${column} = ?`).bind(id)
+      .all<{ id: string; artifact_paths_json: string }>();
+    const keys = (results ?? []).flatMap(row => (JSON.parse(row.artifact_paths_json) as string[]).map(path => `partner-releases/${row.id}/${path.slice(2)}`));
+    for (let start = 0; start < keys.length; start += R2_DELETE_BATCH_SIZE) await bucket.delete(keys.slice(start, start + R2_DELETE_BATCH_SIZE));
+  }
+  await db.prepare(`DELETE FROM partner_releases WHERE ${column} = ?`).bind(id).run();
+}
+
 export async function eraseSpaceD1Records(db: D1Database, spaceId: string, bucket?: R2Bucket, tenantId?: string): Promise<void> {
   await eraseSandboxWorkspaceBlobs(db, bucket, { spaceId, ...(tenantId ? { tenantId } : {}) });
+  await erasePartnerReleases(db, bucket, "publisher_space_id", spaceId);
   await queueSandboxProviderDeletions(db, { spaceId, ...(tenantId ? { tenantId } : {}) });
   // Children precede parents where the migrations declare foreign keys.
   await db.batch([
@@ -319,6 +332,7 @@ export async function eraseSpaceD1Records(db: D1Database, spaceId: string, bucke
 /** Retain financial/audit records, but remove tenant login, notification, API, and registry state. */
 export async function eraseOrgOperationalRecords(db: D1Database, orgId: string, bucket?: R2Bucket): Promise<void> {
   await eraseSandboxWorkspaceBlobs(db, bucket, { tenantId: orgId });
+  await erasePartnerReleases(db, bucket, "publisher_tenant_id", orgId);
   await queueSandboxProviderDeletions(db, { tenantId: orgId });
   await db.batch([
     db.prepare("DELETE FROM org_members WHERE org_id = ?").bind(orgId),

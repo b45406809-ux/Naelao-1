@@ -1127,6 +1127,9 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // (the Project history requires read access to that Project), so only the product session is resolved here.
   /^\/spaces\/([^/]+)\/shared-extensions\/[^/]+\/(?:install|install-review)$/,
   /^\/spaces\/([^/]+)\/shared-extension-imports(?:\/review)?$/,
+  // Part 33 P33.02: a partner submits a release; a customer admin reads the catalog and imports. Spaces requires a Space admin.
+  /^\/spaces\/([^/]+)\/partner-releases$/,
+  /^\/spaces\/([^/]+)\/partner-catalog(?:\/[^/]+\/import)?$/,
   // Publishing a Space as a template; Spaces requires Space owner or admin on each.
   /^\/spaces\/([^/]+)\/export-template(?:\/[^/]+)?$/,
   /^\/spaces\/([^/]+)\/export-template-artifact\/[^/]+$/,
