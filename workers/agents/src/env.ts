@@ -25,6 +25,10 @@ export interface Env extends DurableWorkflowHostEnv, Cloudflare.Env {
   TASK_DO: DurableObjectNamespace<TaskDO>;
   KNOWLEDGE_WORKER: Fetcher;
   SPACES_WORKER: Fetcher;
+  CLOUD_DESKTOP?: DurableObjectNamespace;
+  CLOUD_DESKTOP_ENABLED?: string;
+  CONCURRENCY_DO?: DurableObjectNamespace;
+  DYNAMIC_CONTAINER_MAX_INSTANCES?: string;
   AGENTS_WORKER: Fetcher;
   /** Already bound in wrangler.toml (naelao-billing); added here so Workflow classes (which
    *  share this Env, not AgentDOEnv) can report §A1.26 infra-credit usage for their own steps. */

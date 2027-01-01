@@ -668,6 +668,15 @@ export async function saveActionLimits(spaceId: string, session: SessionCredenti
 export interface ScreenPicture { image: string; mime: string; width: number; height: number }
 export interface ScreenReply { ok: boolean; error?: string; result?: Partial<ScreenPicture> & { done?: string } }
 
+export interface DesktopReply extends ScreenReply { on?: boolean; held_by?: string | null; credits_per_hour?: number }
+/** The Project's cloud desktop: its state, one picture or input, on and off, and who holds the controls. */
+export async function cloudDesktop(spaceId: string, projectId: string, session: SessionCredentials,
+  action: "status" | "screen" | "start" | "stop" | "take" | "give", input?: Record<string, unknown>): Promise<DesktopReply> {
+  const reply = await apiFetch<DesktopReply & { result?: { data?: string } }>(`/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/desktop`,
+    { method: "POST", body: JSON.stringify({ action, ...(input ? { input } : {}) }), session, retries: 0 });
+  return reply.result?.data ? { ...reply, result: { ...reply.result, image: reply.result.data } } : reply;
+}
+
 /** D16.M12: a picture of a connected computer's screen, or one input when `input` is given. */
 export function computerScreen(spaceId: string, machineId: string, session: SessionCredentials,
   body: { projectId: string; input?: Record<string, unknown> }): Promise<ScreenReply> {

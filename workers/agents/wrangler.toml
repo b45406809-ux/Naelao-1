@@ -33,6 +33,10 @@ class_name = "TaskDO"
 name = "DYNAMIC_SANDBOX"
 class_name = "DynamicSandboxDO"
 
+[[durable_objects.bindings]]
+name = "CLOUD_DESKTOP"
+class_name = "CloudDesktopDO"
+
 # §A1.17 Phase M — local-machine-as-container (spec gap G-3). One instance per (spaceId, userId);
 # holds the WebSocket to a builder's own Naelao Local Agent client. No [[containers]] binding —
 # this is not a CF Container, it relays to a real human's machine over WS.
@@ -164,6 +168,10 @@ new_sqlite_classes = ["ShellSqliteDO"]
 tag = "v21-realtime-voice"
 new_sqlite_classes = ["RealtimeVoiceCall"]
 
+[[migrations]]
+tag = "v22-cloud-desktop"
+new_sqlite_classes = ["CloudDesktopDO"]
+
 # The only container: DynamicSandboxDO, one per Project (owner decision 2026-11-29). The base image is
 # Dockerfile.sandbox (node, python, ffmpeg, poppler); pinned profiles are generated below.
 [[containers]]
@@ -173,6 +181,13 @@ scheduling_policy = "durable_object"
 dockerfile = "./Dockerfile.sandbox"
 # BEGIN GENERATED DYNAMIC IMAGES default
 # END GENERATED DYNAMIC IMAGES default
+
+# The cloud desktop: a screen with a browser, apart from the command computer.
+[[containers]]
+class_name = "CloudDesktopDO"
+scheduling_policy = "durable_object"
+[containers.images.base]
+dockerfile = "./Dockerfile.desktop"
 
 # Script-first engine (authoritative agent model; spec appendix ~6672k):
 # skill library + agent 4-file config + agent workspace, all keyed by space.
@@ -379,6 +394,7 @@ migrations_dir = "../../infra/migrations"
 # PIPEDREAM_ENVIRONMENT and an explicit PIPEDREAM_SUPPORTED_APPS comma-list as plain vars
 # only after verifying those app slugs are enabled in the project; unset disables overrides.
 [vars]
+CLOUD_DESKTOP_ENABLED = "false"
 PLATFORM_APEX = "naelao.com"
 PORTAL_APEX = "naelao.app"
 KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false"
@@ -455,6 +471,7 @@ workers_dev = false
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
 # entirely, so repeat any plain var an environment needs.
 [env.staging.vars]
+CLOUD_DESKTOP_ENABLED = "true"
 # Live speech-to-speech voice calls (spec Part 31). Staging only; production needs the owner.
 VOICE_REALTIME = "on"
 # Limit AI use by the plan's monthly credits (money) instead of tokens. Staging only.
@@ -559,6 +576,7 @@ service = "naelao-browser-staging"
 workers_dev = false
 # See [env.staging]'s comment above — same wrangler vars-replacement gotcha.
 [env.production.vars]
+CLOUD_DESKTOP_ENABLED = "false"
 PLATFORM_APEX = "naelao.com"
 PORTAL_APEX = "naelao.app"
 KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false"
@@ -658,6 +676,10 @@ class_name = "TaskDO"
 name = "DYNAMIC_SANDBOX"
 class_name = "DynamicSandboxDO"
 
+[[env.staging.durable_objects.bindings]]
+name = "CLOUD_DESKTOP"
+class_name = "CloudDesktopDO"
+
 # §A1.17 Phase M — local-machine-as-container (spec gap G-3). One instance per (spaceId, userId);
 # holds the WebSocket to a builder's own Naelao Local Agent client. No [[containers]] binding —
 # this is not a CF Container, it relays to a real human's machine over WS.
@@ -709,6 +731,13 @@ scheduling_policy = "durable_object"
 dockerfile = "./Dockerfile.sandbox"
 # BEGIN GENERATED DYNAMIC IMAGES env.staging.
 # END GENERATED DYNAMIC IMAGES env.staging.
+
+# The cloud desktop: a screen with a browser, apart from the command computer.
+[[env.staging.containers]]
+class_name = "CloudDesktopDO"
+scheduling_policy = "durable_object"
+[env.staging.containers.images.base]
+dockerfile = "./Dockerfile.desktop"
 
 # Script-first engine (authoritative agent model; spec appendix ~6672k):
 # skill library + agent 4-file config + agent workspace, all keyed by space.
@@ -941,6 +970,10 @@ class_name = "TaskDO"
 name = "DYNAMIC_SANDBOX"
 class_name = "DynamicSandboxDO"
 
+[[env.production.durable_objects.bindings]]
+name = "CLOUD_DESKTOP"
+class_name = "CloudDesktopDO"
+
 # §A1.17 Phase M — local-machine-as-container (spec gap G-3). One instance per (spaceId, userId);
 # holds the WebSocket to a builder's own Naelao Local Agent client. No [[containers]] binding —
 # this is not a CF Container, it relays to a real human's machine over WS.
@@ -992,6 +1025,13 @@ scheduling_policy = "durable_object"
 dockerfile = "./Dockerfile.sandbox"
 # BEGIN GENERATED DYNAMIC IMAGES env.production.
 # END GENERATED DYNAMIC IMAGES env.production.
+
+# The cloud desktop: a screen with a browser, apart from the command computer.
+[[env.production.containers]]
+class_name = "CloudDesktopDO"
+scheduling_policy = "durable_object"
+[env.production.containers.images.base]
+dockerfile = "./Dockerfile.desktop"
 
 # Script-first engine (authoritative agent model; spec appendix ~6672k):
 # skill library + agent 4-file config + agent workspace, all keyed by space.

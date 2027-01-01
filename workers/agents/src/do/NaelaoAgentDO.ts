@@ -139,6 +139,7 @@ import { mintInternalToken, broadcastSpaceEvent, readBoundedRequestText, readBou
 import { getDOName } from "@naelao/crypto";
 import { environmentJobs } from "../tunnels/environment-jobs.js";
 import { ExecutionSessions } from "../tunnels/execution-sessions.js";
+import { callCloudDesktop } from "../desktop/CloudDesktopDO.js";
 import { createNamedTunnelGateway } from "../tunnels/host.js";
 import { reserveWorkflowBudget, finalizeWorkflowBudget } from "../workflows/report-infra-usage.js";
 import { validPhoneExtensionEvent } from "../communications/phone-extension-event.js";
@@ -857,6 +858,8 @@ export interface AgentDOEnv {
   BROWSER_WORKER?: Fetcher;
   /** DynamicSandboxDO namespace — Tier 6, the single per-Project container (CF Container, full Linux). */
   DYNAMIC_SANDBOX?: DurableObjectNamespace;
+  CLOUD_DESKTOP?: DurableObjectNamespace;
+  CLOUD_DESKTOP_ENABLED?: string;
   /** Operator-approved image digests and fixed deployment resource envelopes. */
   CONTAINER_IMAGE_REGISTRY?: string;
   /** §A1.17 Phase M — local-machine-as-container. One DO per (spaceId, userId); the
@@ -3748,6 +3751,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ...(projectId ? { projectId } : {}), runId: () => env.runId,
         authorizeDiscovery: async () => Boolean(userId && !airGappedOnly),
         authorize: () => nativeGrantActive({ tenantId, spaceId, projectId, userId, agentId, runId: env.runId }) });
+    }
+
+    if (this.env.CLOUD_DESKTOP && this.env.CLOUD_DESKTOP_ENABLED === "true" && userId && projectId && !airGappedOnly) {
+      env.cloudDesktop = async (input) => (await callCloudDesktop(this.env, "/screen",
+        { tenantId, spaceId, projectId, userId, by: "bot", ...(input ? { input } : {}) })).json();
     }
 
     if (this.env.AGENT_CACHE) env.scheduleToolOutputExpiry = (storageKey, expiresAt) => scheduleToolOutputExpiry(this.env.AGENT_CACHE!, storageKey, expiresAt);

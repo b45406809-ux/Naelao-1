@@ -1,0 +1,21 @@
+# The cloud desktop: a bot's screen with a browser and a few apps, apart from the project's command computer.
+# It holds no project files and no sign-ins, and nothing on it outlives the container.
+FROM node:22-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      xvfb fluxbox xdotool imagemagick x11-utils chromium xterm mousepad pcmanfm \
+      ca-certificates libnss3-tools fonts-dejavu-core fonts-noto-color-emoji fonts-noto-cjk \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -m 1777 /tmp/.X11-unix \
+    && useradd -u 10001 -m -d /home/desktop -s /bin/bash desktop \
+    && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
+
+# No sign-in prompts, saved passwords or side channels for names (QUIC and DNS-over-HTTPS would skip the proxy's rules).
+RUN mkdir -p /etc/chromium/policies/managed \
+    && echo '{"BrowserSignin":0,"PasswordManagerEnabled":false,"SyncDisabled":true,"MetricsReportingEnabled":false,"DnsOverHttpsMode":"off","QuicAllowed":false,"DefaultBrowserSettingEnabled":false}' > /etc/chromium/policies/managed/naelao.json
+
+COPY container/desktop/server.mjs container/desktop/screen.mjs container/desktop/start.sh container/desktop/menu /app/
+
+# The screen and everything on it run as the ordinary user; only the start script is root, to trust the proxy's certificate.
+EXPOSE 8080
+CMD ["/app/start.sh"]
