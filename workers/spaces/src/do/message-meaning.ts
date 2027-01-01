@@ -36,19 +36,24 @@ export function packVector(values: number[]): Uint8Array {
 }
 const unpack = (blob: ArrayBuffer | Uint8Array) => blob instanceof Uint8Array ? new Int8Array(blob.buffer, blob.byteOffset, blob.byteLength) : new Int8Array(blob);
 
-async function embed(key: string, input: string[], doFetch: typeof fetch): Promise<number[][]> {
+/** What one search paid the embedding host, so the caller can count it toward the person's usage. */
+export interface Spent { tokens: number; usd: number }
+
+async function embed(key: string, input: string[], doFetch: typeof fetch, spent: Spent): Promise<number[][]> {
   const response = await doFetch("https://openrouter.ai/api/v1/embeddings", {
     method: "POST", signal: AbortSignal.timeout(TIMEOUT_MS),
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({ model: MEANING_MODEL, input, provider: MEANING_PROVIDER }),
+    body: JSON.stringify({ model: MEANING_MODEL, input, provider: MEANING_PROVIDER, usage: { include: true } }),
   });
   if (!response.ok) throw new Error(`embeddings ${response.status}`);
-  const body = await response.json() as { data?: Array<{ index: number; embedding: number[] }> };
+  const body = await response.json() as { data?: Array<{ index: number; embedding: number[] }>; usage?: { total_tokens?: number; cost?: number } };
+  spent.tokens += body.usage?.total_tokens ?? 0;
+  spent.usd += body.usage?.cost ?? 0;
   if (body.data?.length !== input.length) throw new Error("embeddings_incomplete");
   return [...body.data].sort((a, b) => a.index - b.index).map((row) => row.embedding);
 }
 
-export async function searchByMeaning(sql: Sql, key: string, sessionId: string, userId: string, query: string, limit: number, doFetch: typeof fetch = fetch) {
+export async function searchByMeaning(sql: Sql, key: string, sessionId: string, userId: string, query: string, limit: number, doFetch: typeof fetch = fetch, spent: Spent = { tokens: 0, usd: 0 }) {
   const words = () => searchMessages(sql, sessionId, userId, query, limit);
   const asked = askedWords(query);
   if (!asked.length) return words();
@@ -65,15 +70,17 @@ export async function searchByMeaning(sql: Sql, key: string, sessionId: string, 
         WHERE rowid NOT IN (SELECT message_rowid FROM message_vectors) LIMIT ${EMBED_PER_SEARCH}`, JSON.stringify(reachable()));
     const batches = Array.from({ length: Math.ceil(missing.length / BATCH) }, (_, i) => missing.slice(i * BATCH, (i + 1) * BATCH));
     const save = async (batch: typeof missing) => {
-      const vectors = await embed(key, batch.map((row) => row.content), doFetch);
+      const vectors = await embed(key, batch.map((row) => row.content), doFetch, spent);
       // The message may have been deleted or rewritten while we waited: save only what still reads the same.
       batch.forEach((row, i) => sql.exec(`INSERT OR REPLACE INTO message_vectors (message_rowid, vector)
         SELECT rowid, ? FROM messages WHERE rowid = ? AND substr(content, 1, ${TEXT}) = ?`, packVector(vectors[i]!), row.rowid, row.content));
     };
-    const [asQuestion] = await Promise.all([embed(key, [query], doFetch), ...batches.map((batch) => save(batch).catch((error) => {
+    // Wait for every request even when one fails, so that all that was paid for is counted.
+    const [asQuestion] = await Promise.allSettled([embed(key, [query], doFetch, spent), ...batches.map((batch) => save(batch).catch((error) => {
       console.warn("message_embedding_failed", errorLabel(error));
     }))]);
-    question = unpack(packVector(asQuestion[0]!));
+    if (asQuestion.status === "rejected") throw asQuestion.reason;
+    question = unpack(packVector((asQuestion.value as number[][])[0]!));
   } catch (error) {
     console.warn("meaning_search_unavailable", errorLabel(error));
     return words();

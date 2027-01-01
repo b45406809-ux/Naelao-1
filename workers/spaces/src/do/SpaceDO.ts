@@ -8148,7 +8148,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const session = url.searchParams.get("session_id") ?? "", user = url.searchParams.get("user_id") ?? "", query = (url.searchParams.get("q") ?? "").slice(0, 2_000);
         // `meaning=1` comes only from a run that may send text to OpenRouter; the switch is off unless set.
         const key = this.env.CHAT_MEANING_SEARCH === "true" && this.env.DATA_JURISDICTION !== "eu" && url.searchParams.get("meaning") === "1" ? this.env.OPENROUTER_API_KEY : undefined;
-        return Response.json({ data: key ? await searchByMeaning(sql, key, session, user, query, limit) : searchMessages(sql, session, user, query, limit) });
+        if (!key) return Response.json({ data: searchMessages(sql, session, user, query, limit) });
+        const spent = { tokens: 0, usd: 0 };
+        const data = await searchByMeaning(sql, key, session, user, query, limit, fetch, spent);
+        return Response.json({ data, ...(spent.tokens ? { embedding: spent } : {}) });
       }
       if (url.pathname.startsWith("/data-export/")) return handleDataExport(this.ctx.storage.sql as never, request, this.env.PLATFORM_SECRET);
       if (url.pathname.startsWith("/imports/")) return handleChatImport(this.ctx.storage as never, request,
