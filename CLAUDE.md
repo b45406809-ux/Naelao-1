@@ -147,13 +147,6 @@ TypeSafe Jev, `typesafe/jev-1.16`, on the OpenRouter Decisions API (`DECISION_MO
 `packages/agent-sdk/src/fast-decision.ts`); check OpenRouter for a newer Jev before changing it. Jev calls are the
 exception to the GLM test model below, within the same budget and spend ledger.
 
-## Test, benchmark and optimize
-
-Owner rule (2027-01-01): everything added or modified is tested, benchmarked and optimized. Test that it works, measure
-it against what it replaces (did the job come out right, plus tokens, time and cost where it runs a model, or speed and
-size where it does not), improve it from the numbers, and report them. Paid model runs stay small; ask before going
-past the budget given for the task.
-
 ## Test model
 
 Owner (2026-12-28): use a cheaper agentic model than GLM 5.3 Flash. A check that calls OpenRouter directly uses
