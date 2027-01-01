@@ -4681,6 +4681,10 @@ Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 
   3. Compare those records with each provider's bill and explain any difference.
   4. Set or correct each plan's limit from the real numbers.
   The check **fails** while anything we pay for has no tracking or no plan limit.
+  *Reuse:* `infra/scripts/cloudflare_usage_collect.py`, `cloudflare_cost_receipts.py --cloudflare-account` and
+  `infra/release/cloudflare-prices.json` (commit `23c3d68`, branch `claude/project-thread-dk9mt9`) cover Cloudflare
+  account usage at list prices. Still untracked when written: web search, direct OpenRouter test calls, Email Sending,
+  Images, Calls, Workflows steps, Workers Logs, Cloudflare cost per Bot, and matching against bills.
 - **D10.M11.4 Template sales** — bought separately from the subscription: free, a one-time license ($49 to $499,
   built) or a monthly add-on (not built). Naelao keeps 10%; the seller's payment fees come out of the seller's
   share. Seller payouts are not built.
