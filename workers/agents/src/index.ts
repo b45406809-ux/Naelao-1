@@ -6005,7 +6005,7 @@ app.get("/spaces/:spaceId/sessions/:sessionId/approvals", async (c) => {
     if (!groupScoped) {
       // Ordinary members receive only approvals assigned to their bot owner identity. Legacy
       // Space-wide approvals remain visible to Space owners/admins and authenticated builders.
-      if (!isProductEndUser || canReviewSpaceApprovals) approvals.push(approval);
+      if (!isProductEndUser || canReviewSpaceApprovals || (activeMember && approval["approver_user_id"] === viewerUserId)) approvals.push(approval);
       continue;
     }
     if (await approvalGroupScopeIsCurrent(c.env as AgentsEnv, tenantId, spaceId, viewerUserId, approval)) approvals.push(approval);
