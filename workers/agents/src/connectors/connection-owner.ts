@@ -40,6 +40,23 @@ export async function accountNameFor(db: D1Database, scope: Scope, input: { app:
   return { name, existing: inApp.length > 0 };
 }
 
+/** Whether an action may use an account shared with the Space (or one with no recorded owner) that is not this
+ *  person's, which the sharer or an admin approves (P28.15). Unsure answers yes. */
+export async function usesBusinessAccount(db: D1Database | undefined, scope: Scope, userId: string, action: string, input: unknown): Promise<boolean> {
+  if (!db) return false;
+  try {
+    const all = await rows(db, scope);
+    const business = all.filter((row) => row.connected_by !== userId && (row.shared === 1 || !row.connected_by));
+    if (!business.length) return false;
+    const server = action === "mcp.call" ? (input as { server?: unknown } | null)?.server : undefined;
+    if (typeof server === "string") return !all.some((row) => row.connected_by === userId && (row.name === server || row.id === server));
+    const text = `${action} ${JSON.stringify(input) ?? ""}`.toLowerCase().split(/[^a-z0-9-]+/);
+    return business.some((row) => [row.name, row.id, row.app].some((ref) => ref && text.includes(ref.toLowerCase())));
+  } catch {
+    return true;
+  }
+}
+
 /** After a sign-in. The account is its owner's alone again unless the same person had already shared it. */
 export async function recordConnectionOwner(db: D1Database, scope: Scope, name: string, userId: string, connectionId?: string): Promise<void> {
   if (!(await members(db, scope)).has(userId)) return;

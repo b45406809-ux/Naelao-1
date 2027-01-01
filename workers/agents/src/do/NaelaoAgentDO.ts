@@ -16,6 +16,7 @@ import { JUDGE_INSTRUCTIONS } from "../script-engine/tool-result-classifier.js";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
 import { isPrivateChatOf, onlyTheyCanSee, scheduleCreator } from "../connectors/private-run.js";
+import { usesBusinessAccount } from "../connectors/connection-owner.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
 import type { SharedRunScope } from "../communications/shared-reply.js";
@@ -3227,8 +3228,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // Wire HITL gateway (spec §10 / CLAUDE.md task #10): polls HITLApprovalDO per space.
     if (this.env.HITL_APPROVAL_DO) {
       const hitlDO = this.env.HITL_APPROVAL_DO;
-      // A bot made for one member is closed to everyone else, Space admins included, so what it asks is that
-      // member's alone to see and decide. "unknown" files nothing rather than showing it to admins.
+      // What a private chat asks is its person's alone to see and decide, and so is anything from a bot made for one
+      // member, which is closed to Space admins too. "unknown" files nothing rather than showing it to admins.
       let botOwner: Promise<string | undefined | "unknown"> | undefined;
       const memberBotOwner = () => botOwner ??= (async () => {
         if (!userId || !projectId || !this.env.SPACES_WORKER) return undefined;
@@ -3238,11 +3239,16 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const body = answer?.ok ? await answer.json<{ closed?: boolean }>().catch(() => null) : null;
         return !body ? "unknown" : body.closed === true ? userId : undefined;
       })();
+      // A helper files under its parent's chat, so the chat asked about is always the one the person sees.
+      const askerOnly = async (sessionId: string) => userId
+        && await isPrivateChatOf(this.env, { tenantId, spaceId, sessionId, userId, needsThread: true }) ? userId : memberBotOwner();
       env.hitlGateway = {
         requestApproval: async (params) => {
-          const owner = await memberBotOwner();
+          const owner = await askerOnly(params.sessionId);
           if (owner === "unknown") return { approvalId: "", approved: false, reason: "approval_unavailable: could not check who may see the request" };
-          const approverUserId = params.approverUserId ?? owner;
+          // A send from a business account stays with whoever shared it or an admin.
+          const approverUserId = params.approverUserId ?? (owner && !await usesBusinessAccount(this.env.PLATFORM_DB,
+            { tenantId, spaceId }, owner, params.actionName, params.actionInput) ? owner : undefined);
           const doId = hitlDO.idFromName(`hitl:${spaceId}`);
           const stub = hitlDO.get(doId);
 
@@ -3343,7 +3349,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           return { callId: approval_id, expiresAt: Date.now() + APPROVAL_TTL_MS };
         },
         requestQuestion: async (params) => {
-          const owner = await memberBotOwner();
+          const owner = await askerOnly(params.sessionId);
           if (owner === "unknown") return { questionId: "", answer: "Nobody can be asked right now. Put your question in your reply." };
           const doId = hitlDO.idFromName(`hitl:${spaceId}`);
           const stub = hitlDO.get(doId);

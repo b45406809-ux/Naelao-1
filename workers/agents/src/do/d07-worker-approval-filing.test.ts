@@ -91,3 +91,39 @@ describe("a bot made for one member", () => {
     expect(outcome).toMatchObject({ approved: false });
   });
 });
+
+describe("a private chat's approval", () => {
+  const mine = { thread_tier: "tier_4_scratchpad", created_by: "member" };
+  const send = { ...browserCall, actionName: "mcp.call", actionInput: { server: "gmail", tool: "GMAIL_SEND_EMAIL" } };
+  const filed = async (threads: Array<Record<string, unknown>>, connections: Array<Record<string, unknown>> = [], params: Record<string, unknown> = send) => {
+    const record: Recorded[] = [];
+    const instance = new NaelaoAgentDO({ storage: createDOStorage(), id: { toString: () => "do" }, waitUntil: () => undefined } as never, {
+      PLATFORM_SECRET: "secret", SCRIPTS_R2: {}, HITL_APPROVAL_DO: hitlStub(201, { approval_id: "appr-1" }, record),
+      PLATFORM_DB: { prepare: (sql: string) => ({ bind: () => ({ all: async () => ({ results: sql.includes("FROM mcp_servers WHERE space_id") ? connections : [] }), first: async () => null, run: async () => ({}) }) }) },
+      SPACES_WORKER: { fetch: async (request: Request) => {
+        const path = new URL(request.url).pathname;
+        return path.endsWith("/threads") ? Response.json({ data: threads }) : path.endsWith("/closed") ? Response.json({ closed: false }) : new Response(null, { status: 404 });
+      } },
+    } as never);
+    const env = await buildGateway(instance)("space", "agent", "tenant", "member", "project", { goal: "g", taskId: "t", threadId: "parent-chat" });
+    await env!.hitlGateway!.requestApproval(params);
+    return record.find((item) => item.method === "POST")!.body!;
+  };
+  const account = (name: string, connected_by: string, shared: number) => ({ id: `id-${name}`, name, app: "gmail", connected_by, shared });
+
+  it("belongs to its person", async () => {
+    expect(await filed([mine])).toMatchObject({ approver_user_id: "member" });
+    expect(await filed([mine], [account("gmail", "member", 0), account("gmail-2", "boss", 1)])).toMatchObject({ approver_user_id: "member" });
+  });
+
+  it("stays with the admins in a chat others see, or a session with no chat", async () => {
+    expect(await filed([{ ...mine, thread_tier: "tier_2_task" }])).not.toHaveProperty("approver_user_id");
+    expect(await filed([])).not.toHaveProperty("approver_user_id");
+  });
+
+  it("stays with the sharer or an admin when it may use a business account", async () => {
+    expect(await filed([mine], [account("gmail", "boss", 1)])).not.toHaveProperty("approver_user_id");
+    expect(await filed([mine], [account("gmail-2", "boss", 1), account("gmail", "member", 0)],
+      { ...send, actionName: "Bash.platform_commands", actionInput: { commands: "mcp.call --server gmail-2 --tool send" } })).not.toHaveProperty("approver_user_id");
+  });
+});
