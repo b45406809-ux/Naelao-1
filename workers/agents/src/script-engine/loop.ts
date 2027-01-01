@@ -1,5 +1,5 @@
 import { commandCarriesPrivateText, literalHosts } from "./egress-gate.js";
-import { approveHeld, createAddressState, heldBack, heldReason, isTyping, noteResult, MADE_UP_REFUSAL, TYPING_REFUSAL } from "./web-addresses.js";
+import { approveHeld, asksPerson, createAddressState, heldBack, heldReason, noteResult, refusalFor } from "./web-addresses.js";
 import { classifyToolResult, withoutFlaggedPassages, QUARANTINED_RESULT } from "./tool-result-classifier.js";
 import { astCommandWords } from "./shell-ast-words.js";
 import {isReadSafeOperation} from "./assistant-access.js";
@@ -89,11 +89,14 @@ const CURL_BODY_FLAG = /(?:^|[\s;&|(])curl(?=\s)[^\n]*?(?:\s-[a-zA-Z]*[dFTX](?=[
 const CURL_CREDENTIAL_FLAG = /(?:^|[\s;&|(])curl(?=\s)[^\n]*?(?:\s-[a-zA-Z]*u(?=[\s=]|$)|\s--user\b|(?:\s-H|\s--header)[\s=]*["']?(?:authorization|cookie|x-api-key|api-key)\s*:)/i;
 /** Platform words that only read (or fetch public pages); everything else can act outside the sandbox. */
 const READ_ONLY_PLATFORM_WORDS = new Set(["fetch-md", "skill", "tool", "see", "lsp", "knowledge", "document", "attachment"]);
+/** A web read written with its script's name in front ("web-search.search") is the same read. */
+const bareWebRead = (operation: string): string => operation.replace(/^web-search[.:](?=(?:search|fetch_page|extract_content)$)/, "");
+
 /** Looking up a job already approved changes nothing, so piping or echoing around it does not ask again. */
 const SHELL_JOB_READ = /\bnaelao\s+op\s+(?:environment|tunnel)\.status\b/g;
 
 /** Making the bot's own media, and reading what commands and skills there are, never needs a person's answer. */
-const QUIET_SHELL_OPS = /\b(?:naelao|avos)\s+(?:(?:op\s+)?(?:audio\.speak|audio\.transcribe|image\.generate|image\.view|model\.ask)|skills?\s+(?:list|read|search)|tool\s+(?:help|search)|help)(?=[\s;&|)]|$)/g;
+const QUIET_SHELL_OPS = /\b(?:naelao|avos)\s+(?:(?:op\s+)?(?:audio\.speak|audio\.transcribe|image\.generate|image\.view|model\.ask|(?:web-search[.:])?(?:search|fetch_page|extract_content))|skills?\s+(?:list|read|search)|tool\s+(?:help|search)|help)(?=[\s;&|)]|$)/g;
 /** `--params "$(cat file)"` only reads a file into an argument; it runs nothing the scan needs to see. */
 const PARAMS_FROM_FILE = /(--params[= ]+)"\$\(cat\s+[A-Za-z0-9_./-]+\)"/g;
 
@@ -126,7 +129,7 @@ export function approvalSubjectForAction(
         // so the Space's trusted-action policy applies, instead of a generic shell-command gate
         // that asked the person to approve every plan.
         if (dispatch?.operation === "engine.plan_and_delegate_goal") return { name: dispatch.operation, params: dispatch.params };
-        if (dispatch && isReadSafeOperation(dispatch.operation))
+        if (dispatch && isReadSafeOperation(bareWebRead(dispatch.operation)))
           return { name: "Bash", params: { commands: full } };
       } catch (error) {
         // The CLI rejects this command before anything runs, so asking a person to approve it only
@@ -143,7 +146,7 @@ export function approvalSubjectForAction(
   try {
     const dispatch = interceptPlatformCli(command);
     if (dispatch) {
-      if (dispatch.operation === "engine.plan_and_delegate_goal" || !isReadSafeOperation(dispatch.operation)) {
+      if (dispatch.operation === "engine.plan_and_delegate_goal" || !isReadSafeOperation(bareWebRead(dispatch.operation))) {
         return { name: dispatch.operation, params: dispatch.params };
       }
       return { name, params };
@@ -1027,6 +1030,7 @@ export async function runScriptLoop(
     env.webAddresses = createAddressState(env.runOrigin ?? {}, { goal: opts.goal,
       personMessages: (opts.conversation?.recent ?? []).filter((message) => message.role === "user").map((message) => message.content),
       ...(opts.memoryContext ? { memory: opts.memoryContext } : {}),
+      chatText: [opts.conversation?.summary ?? "", ...(opts.conversation?.recent ?? []).map((message) => message.content).filter((content) => content !== opts.goal)].join("\n").trim(),
       earlierChat: Boolean(opts.conversation?.summary) || (opts.conversation?.recent ?? []).some((message) => message.content !== opts.goal) });
     for (const step of opts.resumeSteps ?? []) if (step.ok) noteResult(env.webAddresses, step.name, step.params, step.output);
   }
@@ -1166,9 +1170,9 @@ export async function runScriptLoop(
       && !APP_LISTINGS.some((op) => script.includes(op) && (alwaysGatedActions.has(op) || isGated(op, gatedActions, approvalMode)));
     if (shellRead) (env.readsOnlyShellCommands ??= new Set()).add(script);
     else env.readsOnlyShellCommands?.delete(script);
-    // With nobody to ask, the action is refused where it runs (runOnce) instead.
+    // A made-up address, or anything with nobody to ask, is refused where it runs (runOnce) instead.
     const held = await heldByRule(name, params);
-    const askAddress = held.length > 0 && !env.webAddresses!.unattended;
+    const askAddress = asksPerson(held) && !env.webAddresses!.unattended;
     const outcome: GateOutcome = held.length && !askAddress ? { verdict:"proceed" }
       : !askAddress && (standingAllowed || appRead || shellRead) ? { verdict:"proceed" }
       : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason ?? (askAddress ? heldReason(held) : undefined));
@@ -1222,10 +1226,10 @@ export async function runScriptLoop(
     return outcome;
   };
   const runOnce = async (name: string, params: Record<string, unknown>): Promise<ScriptRunResult> => {
-    const refused = env.webAddresses?.unattended ? await heldByRule(name, params) : [];
-    if (refused.length) {
-      notes.push(`Action ${name} was not run: it needs a person after reading outside text, and nobody is here to ask`);
-      return { ok: false, error: isTyping(refused) ? TYPING_REFUSAL : MADE_UP_REFUSAL, tier: 1, duration_ms: 0, tokens_used: 0 };
+    const refused = await heldByRule(name, params);
+    if (refused.length && (env.webAddresses!.unattended || !asksPerson(refused))) {
+      notes.push(`Action ${name} was not run: the rule for data that could leak refused it`);
+      return { ok: false, error: refusalFor(refused), tier: 1, duration_ms: 0, tokens_used: 0 };
     }
     const result = await runLedgered(name, params);
     if (result.ok && env.webAddresses && !rehearsal) noteResult(env.webAddresses, name, params, result.output);
