@@ -271,6 +271,8 @@ jobs:
           # D19.8.6: the synthetics probe runs on staging only; it binds to the router deployed above.
           if [ "$TARGET" = staging ]; then
             npx wrangler deploy --env staging --config workers/synthetics/wrangler.toml
+            # Running apps are shown on an address of their own; it binds to the agents Worker deployed above.
+            npx wrangler deploy --env staging --config workers/preview/wrangler.toml
           fi
 
       - name: Deploy shell and dashboard (Pages)

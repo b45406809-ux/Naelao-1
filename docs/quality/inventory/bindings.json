@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 662,
+    "rows": 664,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -99,6 +99,8 @@
     {"from":"notifications","scope":"staging","binding":"SPACES_WORKER","to":"naelao-spaces-staging"},
     {"from":"notifications","scope":"top-level","binding":"CREDENTIALS_WORKER","to":"naelao-credentials"},
     {"from":"notifications","scope":"top-level","binding":"SPACES_WORKER","to":"naelao-spaces"},
+    {"from":"preview","scope":"production","binding":"AGENTS_WORKER","to":"naelao-agents-production"},
+    {"from":"preview","scope":"staging","binding":"AGENTS_WORKER","to":"naelao-agents-staging"},
     {"from":"provisioner","scope":"production","binding":"AGENTS_WORKER","to":"naelao-agents-production"},
     {"from":"provisioner","scope":"production","binding":"SPACES_WORKER","to":"naelao-spaces-production"},
     {"from":"provisioner","scope":"staging","binding":"AGENTS_WORKER","to":"naelao-agents-staging"},
@@ -584,6 +586,8 @@
     {"worker":"portal-router","scope":"staging","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-staging","detail":{"database_id_set":true}},
     {"worker":"portal-router","scope":"staging","kind":"durable_object","binding":"INTERNAL_NONCES","target":"NonceStoreDO","detail":{"script_name":"naelao-analytics-staging"}},
     {"worker":"portal-router","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"database_id_set":true}},
+    {"worker":"preview","scope":"production","kind":"service","binding":"AGENTS_WORKER","target":"naelao-agents-production"},
+    {"worker":"preview","scope":"staging","kind":"service","binding":"AGENTS_WORKER","target":"naelao-agents-staging"},
     {"worker":"provisioner","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"database_id_set":true}},
     {"worker":"provisioner","scope":"production","kind":"kv","binding":"PORTAL_KV","target":"<id set>"},
     {"worker":"provisioner","scope":"production","kind":"kv","binding":"SPACES_KV","target":"<id set>"},

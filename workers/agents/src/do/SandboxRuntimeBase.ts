@@ -277,7 +277,7 @@ export abstract class SandboxRuntimeBase extends DurableObject {
     if (path === "/output") return this.enqueueSerialized(() => this.output(request));
     if (path === "/cancel") return this.cancel(request);
     // A page of an app a person is looking at. Not queued: a slow page must not hold up the bot's commands.
-    if (path.startsWith("/app/http/")) return this.appPage(request);
+    if (path === "/app/state" || path.startsWith("/app/http/")) return this.appPage(request);
     return this.enqueueSerialized(() => ["/exec", "/shell", "/build", "/prewarm", "/app/start", "/app/stop", "/computer/action", "/computer/screenshot", "/pdf/render", "/media/extract-audio", "/media/extract-video-frames", ...WORKSPACE_ROUTES].includes(path)
       ? this.executeScoped(request) : (async () => {
         try { await this.authenticatedScope(request); }
@@ -629,9 +629,12 @@ export abstract class SandboxRuntimeBase extends DurableObject {
     const container = this.container;
     const meter = await this.ctx.storage.get<ContainerMeter>("container_meter");
     if (!container?.running || !meter || meter.expiresAt <= Date.now()) return Response.json({ error: "app_closed" }, { status: 410 });
-    this.lastUsedAt = Date.now();
-    await this.ctx.storage.put("last_used_at", this.lastUsedAt);
-    await this.ctx.storage.setAlarm(Math.min(this.lastUsedAt + BASE_IDLE_WINDOW_MS, meter.expiresAt));
+    // Asking whether it runs does not keep it running; opening a page does.
+    if (new URL(request.url).pathname !== "/app/state") {
+      this.lastUsedAt = Date.now();
+      await this.ctx.storage.put("last_used_at", this.lastUsedAt);
+      await this.ctx.storage.setAlarm(Math.min(this.lastUsedAt + BASE_IDLE_WINDOW_MS, meter.expiresAt));
+    }
     return container.getTcpPort(HARNESS_PORT).fetch(request);
   }
 
