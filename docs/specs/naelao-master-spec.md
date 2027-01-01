@@ -12989,3 +12989,172 @@ into Settings.
 2. Accounting or bookkeeping goes first, and Whop is asked whether software for law firms is allowed.
 3. When a partner leaves, customers keep the paid period, then choose a Naelao plan or Free. All data is
    kept. No extra month at Naelao's cost.
+
+## Part 36 — Business tools on Naelao: a small set of platform APIs, everything else an extension
+
+**Research and plan · 2027-01-01 · nothing built.** This part adds no leaf to the wave counts, does not change the
+Part 12 wave order and authorizes no build, spend, flag or deploy. Code was read on `Mcbt5s-Backup-2` and on the
+unmerged branches for SDK gaps (`claude/project-thread-vdtkz6`) and courses (`claude/project-thread-4aqczh`, Part 35).
+Nothing was run live. External facts come from the linked pages as read on that date.
+
+### 36.1 The model (owner, 2027-01-01)
+
+1. Naelao provides only what a platform has to provide, as general APIs.
+2. Everything a business sees is an extension or template built on those APIs with the SDK. Naelao's own get no private
+   shortcut.
+3. Whop is one payment company and one connectable business, not the limit. A business uses Naelao's tools, builds its
+   own, or mixes them.
+4. Extensions in one Space can share data and stay in step when that is needed and approved.
+5. Some businesses need only payments. Others keep their own systems and only connect them.
+
+```
+ Your business
+      |
+ Extensions (ours and anyone's,
+ picked, forked or built)
+      |
+ Naelao APIs: data, screens, bots,
+ approvals, shared records, events,
+ payments and access, customer pages
+      |                  |
+ Payment company    Your own systems
+ (Whop first)       (Composio, MCP)
+```
+
+### 36.2 Whop subaccounts: what we then do not build
+
+A subaccount is created by our platform key from a title and an email, with our own `external_id`
+([enroll](https://docs.whop.com/developer/platforms/enroll-connected-accounts)). The seller verifies identity through a
+link, and balance, withdrawal and identity screens can be embedded in our app
+([payout portal](https://docs.whop.com/developer/platforms/render-payout-portal)). Whop emails that address about
+the account, so it is not invisible.
+
+| Area | Use | Note |
+|---|---|---|
+| Seller account, identity check, balance, payouts | Whop | Do not build |
+| Card checkout and saved cards | Whop | Direct charges on the subaccount with `application_fee_amount` ([docs](https://docs.whop.com/developer/platforms/collect-payments-for-subaccounts)) |
+| Recurring billing and dunning | Whop | Our fee on renewals is **unconfirmed** |
+| Refunds and disputes | Whop moves the money | The seller carries both on direct charges. We show them and record the result |
+| Products and prices | Ours is the record | Sent to Whop at checkout. Whop has products and variants, **not tried** on subaccounts |
+| Orders, members, who has access | Ours | Fed by signed [webhooks](https://docs.whop.com/developer/guides/webhooks): at least once, unordered, off after 72 hours of failures, so reconcile by API |
+| Checkout page | Whop's embed inside our page | |
+| Tax | Whop | Three options: Whop remits, Whop collects and the seller remits, or the seller does both ([taxes](https://docs.whop.com/payments-and-billing/fees/taxes)). Connected accounts are not mentioned. Which one is an owner choice before live payments |
+| Invoices | Whop | Draft, send, pay, void ([invoices](https://docs.whop.com/developer/guides/invoices)); store the id and status |
+| Promo codes and trials | Whop | One source of truth. Not tried on subaccounts |
+| Affiliates | Whop, later | Affiliates need a Whop account and there is no affiliate webhook ([affiliates](https://docs.whop.com/developer/guides/affiliates)) |
+| Customer messages, chat, courses, events, bookings | Ours | Using [Whop's apps](https://whop.com/blog/whop-app-store/) would move customers onto Whop |
+| Analytics | Ours from our records | Whop statistics for money only |
+
+**Independence rule.** Naelao holds everything needed to run the business (products, prices, orders, members, access,
+content). Card details and identity checks stay at the payment company and do not move, so changing company means
+sellers verify again and subscribers may re-enter cards.
+
+**Still unknown:** the renewal fee; an email that already has a Whop account; which API areas above work for a
+subaccount with our key. Payout countries: Part 35.4. Whop
+[prohibits](https://docs.whop.com/trust-and-safety/trust-safety-overview/what-is-not-allowed-on-whop) professional legal
+advice and medical services, so such a business may not be able to take client payments through it (33.14).
+
+### 36.3 What Whop and others offer
+
+| Platform | Tools, from its pages |
+|---|---|
+| Whop | Products, checkout, memberships, invoices, promo codes, affiliates, payouts, shipments, reviews, waitlists, bounties, ads, messages, livestreams, automations, websites, apps ([API](https://docs.whop.com/api-reference/beta/overview), [apps](https://whop.com/blog/whop-app-store/)). Outside developers' apps are installed by businesses and granted permissions ([installs](https://docs.whop.com/developer/guides/app-installations)) |
+| Circle | Courses, discussions, events, chat, points, website, paywalls, email and CRM, workflows, AI agents, affiliates, analytics ([product](https://circle.so/_llms/product.md)) |
+| Kajabi | Courses, coaching, communities, downloads, newsletters, podcasts, client portals, website, funnels, email, CRM, payments ([products](https://kajabi.com/products)) |
+| Skool | Community, classroom, calendar, [levels](https://help.skool.com/article/31-how-do-points-and-levels-work), payments (its own feature page could not be read; all but levels rest on third-party reviews) |
+| GoHighLevel | CRM, pipelines, calendars, forms and funnels, SMS and email, reviews, social planner, workflows, invoicing, memberships, white label ([pricing](https://www.gohighlevel.com/pricing-info)) |
+| Shopify | Products, inventory, orders, fulfilment, discounts ([help](https://help.shopify.com/en/manual/products)); apps own data and grant access to it ([access](https://shopify.dev/docs/apps/custom-data/metaobjects/access-controls)) |
+| Clio (law) | Matters, contacts, tasks, calendar, documents, billing ([tools](https://docs.composio.dev/toolkits/clio_manage)) |
+
+### 36.4 Can the SDK build each one
+
+**On the default branch:** tables, a screen that reads them, workflows, chat channels, widgets, settings, stock
+actions. **On the SDK-gaps branch:** screen saves, timers, public forms, saves from a chat, reads of connected apps
+([guide on that branch](https://github.com/b45406809-ux/Naelao-1/blob/claude/project-thread-vdtkz6/docs/extensions/building-templates.md)).
+**On the courses branch:** a members' site with sign-in, test checkout and paid access. **Nowhere:** reading another
+extension's data, extensions raising events, sending or changing anything from a workflow, acting on a form answer,
+files on public pages, upgrading a bot-written extension, and installing an extension published by another customer
+(33.2; the partner-release branch allows pages and tables only).
+
+| Tool | With the current SDK and branches | General API still needed (36.5) |
+|---|---|---|
+| Inventory | Yes | none |
+| Forms, lead capture, simple CRM and pipeline | Yes | B to follow up |
+| Internal dashboards and reports | Yes | A across tools |
+| Chat bot for customers | Yes (channels) | none |
+| Courses and member chat | Partly (courses branch) | D for files, video, quizzes |
+| Products, checkout, subscriptions, invoices | Partly: only inside the course site | C |
+| Community, forums, events, points | No | D |
+| Bookings and calendar | No for customers; reads only for the owner | D, B |
+| Website, landing pages, funnels | Fixed pages only | D |
+| Email and SMS campaigns, sequences, reminders | No | B, with sending limits and unsubscribe |
+| Reviews | No | D |
+| Cart, variants, shipping | No | C, D |
+| Promo codes, affiliates, bounties | No | C |
+| Client portal | No | D, A |
+| Ads, social posting | Bots through connected apps only | B |
+| A firm's own system | Bots read and write with approval; extensions read only | B, F |
+
+### 36.5 The smallest general APIs
+
+- **A. Shared records and events.** See 36.6.
+- **B. Actions with approval, and triggers.** A workflow can ask for an outward action (send, post, write to a
+  connected app); it waits for an owner's yes or a narrow standing rule with a daily limit. Events can start a
+  workflow. Reuse `event_triggers`, which today serves only host events and scripts, and the approval path.
+- **C. Payments and access.** Any extension declares something to sell. The host owns the order, the charge, the refund
+  and the grant, as Part 35 does for courses. Extensions read them and never write them.
+- **D. Customer pages.** Naelao draws pages from declared blocks (list, detail, form, thread, calendar slot, file) over
+  the extension's tables, with rows limited to the signed-in customer or to a paid grant. Part 35's `site` requires
+  exactly the tables `products, lessons, chat, progress, members`, which fits courses only: generalize it before a
+  second kind of site copies it.
+- **E. Publish and install across customers**, with code, after review: signed releases, permissions shown at install,
+  approval for updates that ask for more, suspension of a harmful release. Reuse the marketplace review and partner
+  release code. Until then "anyone can build and share" holds only for templates.
+- **F. A business's own system.** Extensions may call one owner-approved host with a secret kept by Naelao (the Vault
+  and egress policy already do this for bot commands, `docs/composio-custom-api-access.md`) and receive signed
+  incoming webhooks as events.
+
+### 36.6 How extensions stay in sync
+
+**Already there:** exact version pins between packages (no data access), `shared_data` references in template role
+proposals (a proposal, no grant), stock actions shared across a Space, and host-written widget events (display only).
+None lets one extension read another's rows.
+
+1. **One owner per record, no copies.** An extension *provides* a versioned record type (`naelao.product@1`: a table
+   with fixed fields). Another *uses* it. Readers keep ids, not copies, so two versions cannot disagree. Start with
+   four types: product, order, customer, booking. Anyone may define more under their publisher name.
+2. **Host records.** Orders, payments, grants and customer identity belong to Naelao and are read-only to extensions.
+3. **Approval.** At install the owner or an admin picks which extension supplies each type and sees the fields and
+   whether access is read or ask-to-change. Revocable at any time. Same Space and permitted project only.
+4. **Writes** go only through an action the owning extension declares, checked like any other write and audited.
+5. **Events** (`created`, `updated`, `deleted`) are written by the host, carry the type and id, and may arrive twice or
+   out of order. The reader reads the record back.
+6. **Removal.** Removing a reader changes nothing else. Removing a provider shows readers "not connected", keeps or
+   exports the rows as the owner chooses, and never lets a reader delete them.
+7. **Outside systems.** When Shopify, Clio or a connected Whop store holds the record, it is the owner. Naelao keeps the
+   external id and reads again on change or on a timer. Writing back is an approved action.
+
+### 36.7 Four businesses
+
+| | Course seller | Small shop | Agency | Law firm |
+|---|---|---|---|---|
+| Installs | Store, courses, members, chat | Store, inventory, order form | Partner desk (33.15), CRM | Intake form, deadline tracker |
+| Connects | Whop subaccount, or an existing Whop by OAuth ([47 tools](https://composio.dev/toolkits/whop)) | Subaccount or Shopify | Its clients' apps | Clio, mail, calendar |
+| Builds | Own lesson types | Own delivery list | Its service extension | Conflict check, matter summaries |
+| Works today | Test checkout and lessons (branch) | Stock, forms | Client projects, alerts | Bots act in Clio with approval |
+| Breaks | Video, files, student emails (B, D); real payments untested | Cart, variants, shipping (C, D); Shopify read only in extensions (B) | Cannot sell its extension to clients (E); follow-ups (B); bookings (D) | Composio has no managed Clio sign-in, so an app must be registered with Clio; no Clio triggers listed (B, F); Whop may refuse its payments |
+
+For the law firm, client material needs the no-store, no-train model hosts already required, and no free test models
+on real data.
+
+### 36.8 Order, and what is the owner's to decide
+
+1. **A** first: the course split needs it now.
+2. **B**: most tools that feel "AI native" need to act, not only read.
+3. **C**, so payments are not tied to courses.
+4. **D**, generalizing Part 35 before copies appear.
+5. **E**, after A to D have settled, because published packages are hard to change.
+6. **F**.
+
+Nothing needs an owner decision to keep planning. Before live payments: who remits tax, and Naelao's fee. Before E:
+whether outside developers may sell code to other customers, and who reviews it.
