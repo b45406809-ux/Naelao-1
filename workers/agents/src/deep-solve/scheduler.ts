@@ -12,6 +12,8 @@ interface SqlLike { exec<T = any>(query: string, ...params: any[]): { toArray():
 
 const MAX_TURNS = 8;
 const QUIET_ROUNDS = 2;
+/** P32.13: how long a worker keeps its task without answering. */
+export const DEEP_SOLVE_CLAIM_MS = 10 * 60_000;
 
 export interface ChildReport { nodeId: string; goal: string; state: "done" | "failed" | "stopped"; report: string }
 export interface Turn {
@@ -23,10 +25,15 @@ export interface Turn {
   mayPlan: boolean;
   /** The planner's last turn: write the answer from what there is. It may spend the reserve. */
   finishing: boolean;
+  /** P32.12: what was tried in this tree and did not work. Data, never instructions. */
+  tried: Array<{ goal: string; why: string }>;
+  /** Fires when this worker's claim lapses: the host must stop its model call and tools. */
+  signal: AbortSignal;
 }
 export type TurnResult =
   | { kind: "spawn"; children: Array<{ goal: string; allotMicros: number }>; progress?: boolean }
-  | { kind: "done"; report: string }
+  /** `deadEnd` says why this approach does not work, so nobody tries it again. */
+  | { kind: "done"; report: string; deadEnd?: string }
   | { kind: "failed"; error: string }
   /** A hold was refused. `report` is what was found so far. */
   | { kind: "out_of_budget"; report?: string }
@@ -45,6 +52,7 @@ export interface SchedulerHost {
   /** Called after every change, for the live view. */
   changed?(): void;
   now?(): number;
+  claimMs?: number;
 }
 
 interface Work { node_id: string; turns: number; report: string; asked_json: string; refused_json: string; quiet: number; ending: string | null }
@@ -53,7 +61,7 @@ export function ensureSchedulerSchema(sql: SqlLike): void {
   sql.exec(`CREATE TABLE IF NOT EXISTS deep_work (
     tree_id TEXT NOT NULL, node_id TEXT NOT NULL, turns INTEGER NOT NULL DEFAULT 0, report TEXT NOT NULL DEFAULT '',
     asked_json TEXT NOT NULL DEFAULT '[]', refused_json TEXT NOT NULL DEFAULT '[]', quiet INTEGER NOT NULL DEFAULT 0,
-    ending TEXT, PRIMARY KEY (tree_id, node_id))`);
+    ending TEXT, dead_end TEXT, PRIMARY KEY (tree_id, node_id))`);
 }
 
 function work(sql: SqlLike, treeId: string, nodeId: string): Work {
@@ -102,6 +110,7 @@ export async function runTree(sql: SqlLike, treeId: string, host: SchedulerHost)
     }
     if (out.kind === "done" || (turn.finishing && out.kind !== "spawn")) {
       const report = out.report ?? "";
+      if (out.kind === "done" && out.deadEnd) sql.exec("UPDATE deep_work SET dead_end=? WHERE tree_id=? AND node_id=?", out.deadEnd.slice(0, 500), treeId, turn.nodeId);
       finish(turn.nodeId, "done", report);
       if (isRoot) result = { status: "answered", answer: report, stoppedEarly: row.ending as "budget" | "no_progress" | null };
       return;
@@ -142,12 +151,24 @@ export async function runTree(sql: SqlLike, treeId: string, host: SchedulerHost)
       return child ? [{ nodeId: id, goal: child.goal, state: child.state as ChildReport["state"], report: work(sql, treeId, id).report }] : [];
     });
     const finishing = node.id === ROOT && (row.ending !== null || row.turns >= MAX_TURNS - 1);
-    const turn: Turn = { nodeId: node.id, goal: node.goal, level: node.level, allotMicros: node.allotMicros, turn: row.turns + 1,
+    const dead = new Map((sql.exec("SELECT node_id,dead_end,report FROM deep_work WHERE tree_id=?", treeId).toArray() as Array<{ node_id: string; dead_end: string | null; report: string }>)
+      .map(item => [item.node_id, item]));
+    const tried = tree.nodes.flatMap(item => {
+      const why = dead.get(item.id)?.dead_end ?? (item.state === "failed" ? dead.get(item.id)?.report : null);
+      return why ? [{ goal: item.goal, why: why.slice(0, 500) }] : [];
+    }).slice(-20);
+    const claim = new AbortController();
+    const turn: Turn = { tried, signal: claim.signal, nodeId: node.id, goal: node.goal, level: node.level, allotMicros: node.allotMicros, turn: row.turns + 1,
       reports, refused: JSON.parse(row.refused_json) as Turn["refused"], finishing,
       mayPlan: !finishing && node.level < size.levels && row.turns < MAX_TURNS - 1
         && tree.nodes.length - 1 < size.perRun && tree.nodes.filter(item => item.parentId === node.id).length < DEEP_SOLVE_MAX_CHILDREN };
     sql.exec("UPDATE deep_work SET turns=turns+1 WHERE tree_id=? AND node_id=?", treeId, node.id);
-    running.set(node.id, host.runTurn(turn)
+    let timer: ReturnType<typeof setTimeout>;
+    const lapsed = new Promise<TurnResult>(resolve => {
+      timer = setTimeout(() => { claim.abort(); resolve({ kind: "failed", error: "silent_worker: stopped after no answer" }); }, host.claimMs ?? DEEP_SOLVE_CLAIM_MS);
+    });
+    running.set(node.id, Promise.race([host.runTurn(turn), lapsed])
+      .finally(() => clearTimeout(timer))
       .then(out => apply(turn, out), (error: unknown) => apply(turn, { kind: "failed", error: error instanceof Error ? error.message : "worker_failed" }))
       .finally(() => { running.delete(node.id); host.changed?.(); }));
   };

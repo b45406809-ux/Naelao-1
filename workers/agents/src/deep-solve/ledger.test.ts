@@ -43,10 +43,11 @@ describe("Deep Solve tree ledger (P32.04-P32.06)", () => {
 
   it("does not let a worker draw the reserve even when it asks to finish", () => {
     const sql = tree(100);
-    expect(spawn(sql, ROOT, "a", 86)).toEqual({ ok: false, reason: "allotment" });
-    expect(spawn(sql, ROOT, "a", 85)).toEqual({ ok: true });
+    // P32.14: one line of attack gets at most half of the working 85.
+    expect(spawn(sql, ROOT, "a", 43)).toEqual({ ok: false, reason: "allotment" });
+    expect(spawn(sql, ROOT, "a", 42)).toEqual({ ok: true });
     expect(hold(sql, "a", "h", 86, true)).toEqual({ ok: false, reason: "budget" });
-    expect(hold(sql, "a", "h", 85)).toEqual({ ok: true });
+    expect(hold(sql, "a", "h", 42)).toEqual({ ok: true });
   });
 
   it("keeps each child inside its allotment and away from a sibling's share", () => {
@@ -65,12 +66,13 @@ describe("Deep Solve tree ledger (P32.04-P32.06)", () => {
 
   it("returns what a finished child did not use", () => {
     const sql = tree(100);
-    spawn(sql, ROOT, "a", 85);
-    expect(hold(sql, ROOT, "h", 1)).toEqual({ ok: false, reason: "allotment" });
+    spawn(sql, ROOT, "a", 42);
+    spawn(sql, ROOT, "b", 42);
+    expect(hold(sql, ROOT, "h", 2)).toEqual({ ok: false, reason: "allotment" });
     hold(sql, "a", "a-h", 10);
     settle(sql, "a-h", 4);
     closeNode(sql, { treeId: T, nodeId: "a", state: "done" });
-    expect(hold(sql, ROOT, "h", 81)).toEqual({ ok: true });
+    expect(hold(sql, ROOT, "h", 39)).toEqual({ ok: true });
     expect(hold(sql, "a", "late", 1)).toEqual({ ok: false, reason: "node_closed" });
   });
 

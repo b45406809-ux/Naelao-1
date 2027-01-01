@@ -4,7 +4,7 @@
  * one is atomic. The account's own admission (usage windows, extra credits) is a separate, additional check.
  */
 import {
-  DEEP_SOLVE_FINISHING_PERCENT, DEEP_SOLVE_MAX_CHILDREN, DEEP_SOLVE_MIN_ALLOTMENT_MICROS, type DeepSolveSize,
+  DEEP_SOLVE_FINISHING_PERCENT, DEEP_SOLVE_LINE_PERCENT, DEEP_SOLVE_MAX_CHILDREN, DEEP_SOLVE_MIN_ALLOTMENT_MICROS, type DeepSolveSize,
 } from "@naelao/billing-core";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -124,6 +124,8 @@ export function spawnNode(sql: SqlLike, input: { treeId: string; parentId: strin
   if (allot < DEEP_SOLVE_MIN_ALLOTMENT_MICROS) return { ok: false, reason: "allotment_too_small" };
   const available = parent.allot_micros - consumed(tree, parent.node_id) - (parent.node_id === ROOT ? reserve(budget) : 0);
   if (allot > available) return { ok: false, reason: "allotment" };
+  // P32.14: children of a line draw from its first node, so capping that node caps the line.
+  if (parent.node_id === ROOT && allot > Math.floor(working * DEEP_SOLVE_LINE_PERCENT / 100)) return { ok: false, reason: "allotment" };
   sql.exec("INSERT INTO deep_nodes(tree_id,node_id,parent_id,level,goal,goal_key,state,allot_micros) VALUES(?,?,?,?,?,?,'waiting',?)",
     input.treeId, input.nodeId, parent.node_id, level, input.goal, key, allot);
   return { ok: true };

@@ -26,3 +26,5 @@ export function deepSolveSize(plan: string): DeepSolveSize | null {
   if (plan === "business" || plan === "enterprise") return BUSINESS;
   return null;
 }
+/** P32.14: the most one child of the planner, with everything below it, may be given. */
+export const DEEP_SOLVE_LINE_PERCENT = 50;

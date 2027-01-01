@@ -141,6 +141,32 @@ describe("Deep Solve scheduler", () => {
     await expect(runTree(sql, T, h)).resolves.toMatchObject({ status: "answered", answer: "failed" });
   });
 
+  it("takes the task back from a silent worker and tells the planner", async () => {
+    const sql = setup();
+    const h = { ...host(sql, turn => turn.reports.length ? { kind: "done", report: turn.reports[0]!.report } as TurnResult
+      : turn.level === 0 ? ask(20, "hang") : new Promise<TurnResult>(() => {})), claimMs: 5 };
+    await expect(runTree(sql, T, h)).resolves.toMatchObject({ status: "answered", answer: expect.stringContaining("silent_worker") });
+    expect(h.turns.find(turn => turn.goal === "hang")!.signal.aborted).toBe(true);
+  });
+
+  it("shows new workers what did not work, and does not start it again", async () => {
+    const sql = setup();
+    let round = 0;
+    const h = host(sql, turn => {
+      if (turn.level > 0) return turn.goal === "guess" ? { kind: "done", report: "no", deadEnd: "nothing to guess from" } : { kind: "done", report: "yes" };
+      return ++round === 1 ? ask(20, "guess") : round === 2 ? ask(20, "guess", "measure") : { kind: "done", report: "answer" };
+    });
+    await expect(runTree(sql, T, h)).resolves.toMatchObject({ status: "answered" });
+    expect(h.turns.filter(turn => turn.goal === "guess")).toHaveLength(1);
+    expect(h.turns.find(turn => turn.goal === "measure")!.tried).toEqual([{ goal: "guess", why: "nothing to guess from" }]);
+  });
+
+  it("caps what one line of attack can be given", async () => {
+    const sql = setup(100);
+    const h = host(sql, turn => turn.refused.length ? { kind: "done", report: turn.refused[0]!.reason } : turn.level === 0 ? ask(60, "all in") : { kind: "done", report: "x" });
+    await expect(runTree(sql, T, h)).resolves.toMatchObject({ status: "answered", answer: "allotment" });
+  });
+
   it("ends at the plan's time limit", async () => {
     const sql = setup();
     const h = { ...host(sql, () => ask(20, "a")), now: () => business.maxMs };
