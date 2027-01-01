@@ -5,6 +5,7 @@ import {
 import { requireInternalHmac } from "@naelao/http";
 import type { Context, Hono } from "hono";
 import { registerPartnerAccountRoutes } from "./partner-accounts.js";
+import { registerPartnerClientRoutes } from "./partner-clients.js";
 import { partnerReleaseProblems } from "./partner-release-policy.js";
 import { canEditPlanClasses } from "./routes/plan-classes.js";
 
@@ -84,7 +85,8 @@ export function registerPartnerReleaseRoutes<T extends PartnerReleaseEnv>(app: H
   const review = "/platform/partner-releases";
   const account = "/spaces/:spaceId/partner-account";
   for (const path of [submissions, catalog, install, review, `${review}/:releaseId`, account, `${account}/leave`,
-    "/platform/partners", "/platform/partners/:partnerSpaceId"]) {
+    "/platform/partners", "/platform/partners/:partnerSpaceId", "/spaces/:spaceId/partner-clients", "/spaces/:spaceId/partner-clients/:linkId",
+    "/spaces/:spaceId/partner-links", "/spaces/:spaceId/partner-links/:linkId"]) {
     app.use(path, requireInternalHmac(c => (c as unknown as { env: T }).env.PLATFORM_SECRET ?? ""));
     app.use(path, async (c, next) => (c.env as T).PARTNER_RELEASES_ENABLED === "true" ? next() : c.json({ error_code: "not_found" }, 404));
   }
@@ -92,6 +94,7 @@ export function registerPartnerReleaseRoutes<T extends PartnerReleaseEnv>(app: H
     c.req.header("x-naelao-role") ?? "");
 
   registerPartnerAccountRoutes<T>(app, { adminSpace: (c, spaceId) => host.adminSpace(c, spaceId), operator });
+  registerPartnerClientRoutes<T>(app, { adminSpace: (c, spaceId) => host.adminSpace(c, spaceId) });
 
   app.post(submissions, async c => {
     const spaceId = c.req.param("spaceId")!;

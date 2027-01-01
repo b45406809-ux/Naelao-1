@@ -289,6 +289,10 @@ async function erasePartnerReleases(db: D1Database, bucket: R2Bucket | undefined
     for (let start = 0; start < keys.length; start += R2_DELETE_BATCH_SIZE) await bucket.delete(keys.slice(start, start + R2_DELETE_BATCH_SIZE));
   }
   await db.prepare(`DELETE FROM partner_releases WHERE ${column} = ?`).bind(id).run();
+  const partnerColumn = column === "publisher_space_id" ? "partner_space_id" : "partner_tenant_id";
+  const clientColumn = column === "publisher_space_id" ? "client_space_id" : "client_tenant_id";
+  await db.prepare(`DELETE FROM partner_client_alerts WHERE link_id IN (SELECT id FROM partner_clients WHERE ${partnerColumn} = ? OR ${clientColumn} = ?)`).bind(id, id).run();
+  await db.prepare(`DELETE FROM partner_clients WHERE ${partnerColumn} = ? OR ${clientColumn} = ?`).bind(id, id).run();
   await db.prepare(`DELETE FROM partner_accounts WHERE ${column === "publisher_space_id" ? "space_id" : "tenant_id"} = ?`).bind(id).run();
 }
 

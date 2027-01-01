@@ -2,9 +2,9 @@
   "_meta": {
     "source": "infra/migrations/*.sql CREATE TABLE / ALTER TABLE ADD COLUMN",
     "counts": {
-      "tables_with_state_columns": 209,
+      "tables_with_state_columns": 210,
       "outbox_tables": 10,
-      "with_check_values": 170
+      "with_check_values": 171
     },
     "limitations": ["allowed_values is null when no inline CHECK(col IN (...)) exists (enforced in code only)","later table rebuilds may change CHECK lists; the first definition seen in migration order is overwritten by later ones","transitions, triggers and reconcilers are not derived (NQA09)"]
   },
@@ -154,6 +154,7 @@
     {"table":"oauth_sessions","outbox":false,"state_columns":[{"column":"state","allowed_values":null,"default":null,"defined_in":"0019_oauth_providers.sql"}],"migrations":["0019_oauth_providers.sql"]},
     {"table":"orgs","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":"active","defined_in":"0002_orgs.sql"}],"migrations":["0002_orgs.sql"]},
     {"table":"partner_accounts","outbox":false,"state_columns":[{"column":"status","allowed_values":["applied","approved","rejected","suspended","left"],"default":"applied","defined_in":"0389_partner_releases.sql"}],"migrations":["0389_partner_releases.sql"]},
+    {"table":"partner_clients","outbox":false,"state_columns":[{"column":"status","allowed_values":["invited","linked","ended"],"default":"invited","defined_in":"0389_partner_releases.sql"}],"migrations":["0389_partner_releases.sql"]},
     {"table":"partner_releases","outbox":false,"state_columns":[{"column":"status","allowed_values":["submitted","listed","rejected","revoked"],"default":"submitted","defined_in":"0389_partner_releases.sql"}],"migrations":["0389_partner_releases.sql"]},
     {"table":"payment_connections","outbox":false,"state_columns":[{"column":"status","allowed_values":["pending","active","disabled","error"],"default":"pending","defined_in":"0063_payment_connections.sql"}],"migrations":["0063_payment_connections.sql"]},
     {"table":"payout_destinations","outbox":false,"state_columns":[{"column":"status","allowed_values":["pending","verified","error"],"default":"pending","defined_in":"0064_whop_sub_merchants.sql"}],"migrations":["0064_whop_sub_merchants.sql"]},

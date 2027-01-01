@@ -41,3 +41,30 @@ CREATE TABLE IF NOT EXISTS partner_accounts (
 );
 CREATE INDEX IF NOT EXISTS idx_partner_accounts_status ON partner_accounts (status, applied_at);
 CREATE INDEX IF NOT EXISTS idx_partner_accounts_tenant ON partner_accounts (tenant_id);
+
+-- Part 33 P33.04a: a client Space that agreed to let a partner see whether its bots run. One row per invite.
+CREATE TABLE IF NOT EXISTS partner_clients (
+  id TEXT PRIMARY KEY,
+  partner_space_id TEXT NOT NULL,
+  partner_tenant_id TEXT NOT NULL,
+  label TEXT NOT NULL,
+  code_sha256 TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'invited' CHECK(status IN ('invited','linked','ended')),
+  client_space_id TEXT,
+  client_tenant_id TEXT,
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  linked_by TEXT,
+  linked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_partner_clients_partner ON partner_clients (partner_space_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_partner_clients_linked ON partner_clients (partner_space_id, client_space_id) WHERE status = 'linked';
+CREATE INDEX IF NOT EXISTS idx_partner_clients_client ON partner_clients (client_space_id);
+
+-- Which problems a partner was already told about.
+CREATE TABLE IF NOT EXISTS partner_client_alerts (
+  link_id TEXT NOT NULL,
+  alert_key TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (link_id, alert_key)
+);

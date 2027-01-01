@@ -75,6 +75,7 @@ import { registerRecipeRoutes } from "./routes/recipes.js";
 import { registerMarketplaceRoutes } from "./routes/marketplace.js";
 import { loadPlanCatalog } from "./plan-catalog.js";
 import { registerPlanClassRoutes } from "./routes/plan-classes.js";
+import { runPartnerClientAlerts, type PartnerAlert } from "./partner-clients.js";
 import { registerPartnerReleaseRoutes } from "./partner-releases.js";
 import { selectTemplateWorkflows } from "./template-workflows.js";
 import { memberIds, noticesForViewer, type ViewerNoticeRow } from "./notification-privacy.js";
@@ -11373,6 +11374,30 @@ app.put("/spaces/:spaceId/preferences", async (c) => {
 // through /internal/spaces/:spaceId/notifications instead — same path as agent-activity's own
 // internal/public split, chosen deliberately so this file gains no NEW dynamic-segment-then-
 // static-suffix route shape (the documented Hono RegExpRouter corruption, items 40/52/60).
+/** Part 33: the notice in the partner's Space inbox, and the same words by email to its owner. */
+async function deliverPartnerAlert(env: Env, partner: { tenantId: string; spaceId: string }, alert: PartnerAlert): Promise<boolean> {
+  const { tenantId, spaceId } = partner;
+  const stub = await spaceDoStub(env, spaceId, tenantId);
+  const posted = await forwardToSpaceDO(stub, "/notifications", "POST", JSON.stringify({
+    space_id: spaceId, kind: "partner_client_alert", severity: "warning", ...alert,
+  }));
+  if (!posted.ok) return false;
+  // The inbox notice is the record; a failed email is logged and not repeated, so it cannot post twice.
+  try {
+    const owner = await env.PLATFORM_DB.prepare(`SELECT u.email FROM partner_accounts a JOIN users u ON u.id=a.applied_by
+      WHERE a.space_id=? AND a.tenant_id=?`).bind(spaceId, tenantId).first<{ email: string }>();
+    if (owner?.email && env.NOTIFICATIONS_WORKER) {
+      const sent = await traced(env.NOTIFICATIONS_WORKER).fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
+        method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
+        body: JSON.stringify({ channel: "email", space_id: spaceId, to: owner.email, subject: alert.title, body: alert.body,
+          notification_id: alert.related_id }),
+      }), env.PLATFORM_SECRET));
+      if (!sent.ok) console.warn("[partner-alerts] email_refused", sent.status);
+    }
+  } catch (error) { console.warn("[partner-alerts] email_failed", errorLabel(error)); }
+  return true;
+}
+
 app.use("/internal/spaces/:spaceId/notifications", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.post("/internal/spaces/:spaceId/notifications", async (c) => {
   const spaceId = c.req.param("spaceId");
@@ -13645,6 +13670,12 @@ export default traceHandlers({
       await sweepDataExports(env, dataDeps);
       await sweepAccountDeletions(env, dataDeps);
     } catch (error) { console.error("[data-export] sweep failed", error instanceof Error ? error.name : "unknown"); }
+    if (env.PARTNER_RELEASES_ENABLED === "true") {
+      try {
+        const alerted = await runPartnerClientAlerts(env.PLATFORM_DB, _controller.scheduledTime, (partner, alert) => deliverPartnerAlert(env, partner, alert));
+        if (alerted.sent) console.log(`[partner-alerts] checked=${alerted.checked} sent=${alerted.sent}`);
+      } catch (error) { console.error("[partner-alerts]", errorLabel(error)); }
+    }
     try {
       const retention = await sweepChatRetention(env);
       if (retention.spaces) console.log(`[chat-retention] spaces=${retention.spaces} deleted=${retention.deleted} failed=${retention.failed}`);
