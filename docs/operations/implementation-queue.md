@@ -4843,3 +4843,7 @@ Ruling: the server words its HTML in the request's language through a render-tim
 Not done: D22.W10 (help articles and shared-helper words stay English), D22.W2. From the staging run: J1.3 steps need updating to the new screens; J3.5 upload refusals are wrong (a `.exe` is accepted; a too-large file gets a generic message). Passwords: after repeated wrong tries the right one is refused with "Incorrect email or password" (deliberate generic text).
 
 Owner, 2026-12-31: approves the privacy and terms wording; D23-06 done (W7 20 of 27). No production until everything is done on staging.
+
+### 2027-01-01 — W7: translation and journeys
+
+Help articles and shared-helper words translated; J1.3, J1.6, J3.1, J3.5 steps updated and passed locally. Local: 4,336 unit tests and 735 shell tests pass, main route 194,153 B gz of 204,800. Next: push on a staging turn, then run J1/J3 on staging. Adversarial note: D22.W10 stays partial (server messages and id-built names are English).

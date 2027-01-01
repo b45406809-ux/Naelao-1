@@ -51,9 +51,12 @@ function fakeBrowser({ dashboardAfter }) {
   const page = {
     goto: async (url) => { events.push(["goto", new URL(url).pathname]); visits += 1; },
     evaluate: async () => events.push(["clear-storage"]),
-    getByText: () => ({ first: () => ({ waitFor: async () => { if (visits < dashboardAfter || events.at(-1)?.[0] === "goto" && events.at(-1)[1] === "/login") throw new Error("hidden"); } }) }),
     locator: (selector) => ({ first: () => ({ fill: async (value) => events.push(["fill", selector, value === "pw" ? "<password>" : value]) }) }),
-    getByRole: (role, { name }) => ({ first: () => ({ click: async () => { events.push(["click", name]); visits = dashboardAfter; } }) }),
+    // Only the app's sidebar says someone is signed in; no text on a page does.
+    getByRole: (role, { name }) => ({ first: () => ({
+      waitFor: async () => { if (role !== "navigation" || name !== "Naelao" || visits < dashboardAfter || events.at(-1)?.[0] === "goto" && events.at(-1)[1] === "/login") throw new Error("hidden"); },
+      click: async () => { events.push(["click", name]); visits = dashboardAfter; },
+    }) }),
   };
   const context = { clearCookies: async () => events.push(["clear-cookies"]), storageState: async ({ path }) => events.push(["save", path.endsWith("state.json")]) };
   return { page, context, events };
@@ -115,4 +118,63 @@ test("offline, online and upload drive a real page", async (t) => {
     process.chdir(cwd);
     server.close();
   }
+});
+
+/** Runs actions against one local page. Returns null where no browser is installed. */
+async function runOnPage(t, html, actions) {
+  const server = createServer((_req, res) => res.writeHead(200, { "content-type": "text/html" }).end(html));
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const cwd = process.cwd();
+  process.chdir(mkdtempSync(join(tmpdir(), "qa-run-")));
+  try {
+    const out = await runCase({ journey: { id: "J3" }, case: { id: "J3.local", actions: [{ do: "goto", path: "/" }, ...actions] } },
+      { origin: `http://127.0.0.1:${server.address().port}`, viewport: { width: 1280, height: 800 } });
+    if (/Executable doesn't exist|Cannot find module/.test(out.error ?? "")) { t.skip("no browser installed"); return null; }
+    return out;
+  } catch (error) {
+    if (/Executable doesn't exist|Cannot find module/.test(String(error))) { t.skip("no browser installed"); return null; }
+    throw error;
+  } finally {
+    process.chdir(cwd);
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+// The chat as apps/shell/src/ui draws it: a message log, the composer under it, and a canvas with its own words.
+const chatPage = (reply) => `<div class="n-msgs"><div class="n-msg" id="m1"><div class="n-said">ping</div></div><div class="n-msg" id="m2"><div class="n-bubble">old answer</div></div></div>
+<form class="n-compose"><textarea></textarea></form><aside>Canvas words</aside>
+<script>document.querySelector("textarea").onkeydown=(e)=>{if(e.key!=="Enter")return;e.preventDefault();const log=document.querySelector(".n-msgs");
+log.insertAdjacentHTML("beforeend",'<div class="n-msg" id="m3"><div class="n-said">'+e.target.value+'</div></div>');e.target.value="";${reply}};</script>`;
+
+test("await_reply needs a new answer in the chat, not words elsewhere or an earlier answer", async (t) => {
+  const actions = [{ do: "send_message", text: "ping" }, { do: "await_reply", timeout_ms: 8000 }];
+  const silent = await runOnPage(t, chatPage(""), actions);
+  if (!silent) return;
+  assert.equal(silent.status, "failed");
+  assert.match(silent.error, /reply_timeout/);
+  const answered = await runOnPage(t, chatPage(`log.insertAdjacentHTML("beforeend",'<div class="n-msg" id="m4"><div class="n-bubble">pong</div></div>')`), actions);
+  assert.equal(answered.error, null);
+  assert.equal(answered.assertions[0].detail, "pong");
+  // While the Stop button shows, the reply is still being written.
+  const streaming = await runOnPage(t, chatPage(`log.insertAdjacentHTML("beforeend",'<div class="n-msg" id="m4"><div class="n-bubble">po</div></div>');document.body.insertAdjacentHTML("beforeend",'<button aria-label="Stop">x</button>')`), actions);
+  assert.match(streaming.error, /reply_timeout/);
+  const broken = await runOnPage(t, chatPage(`log.insertAdjacentHTML("afterend",'<p class="n-note">The run failed</p>')`), actions);
+  assert.match(broken.error, /reply_failed/);
+  // A send the server refused: the app takes the message back out of the chat and says why under it.
+  const refused = await runOnPage(t, chatPage(`document.getElementById("m3").remove();log.insertAdjacentHTML("afterend",'<div class="n-note bad">The included model connection is temporarily unavailable.</div>')`), actions);
+  assert.match(refused.error, /reply_failed/);
+});
+
+test("expect_visible and expect_no_request check controls by role and what the page sent", async (t) => {
+  assert.equal(validateActions([{ do: "expect_no_request" }]), "action_0_pattern_missing");
+  const html = `<nav aria-label="Naelao">n</nav><button onclick="fetch('/x/uploads',{method:'POST'})">Attach</button>`;
+  const quiet = await runOnPage(t, html, [{ do: "expect_visible", role: "navigation", name: "Naelao" }, { do: "expect_no_request", method: "POST", pattern: "/uploads" }]);
+  if (!quiet) return;
+  assert.equal(quiet.error, null);
+  assert.equal(quiet.assertions.length, 2);
+  const sent = await runOnPage(t, html, [{ do: "click", role: "button", name: "Attach" }, { do: "expect_no_request", method: "POST", pattern: "/uploads" }]);
+  assert.match(sent.error, /expect_no_request_failed/);
+  const missing = await runOnPage(t, html, [{ do: "expect_visible", role: "button", name: "Sign out", timeout_ms: 1000 }]);
+  assert.match(missing.error, /expect_visible_failed/);
 });

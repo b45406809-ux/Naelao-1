@@ -19,8 +19,10 @@
 //   {"do":"expect_no_text","text":"Sign in"}
 //   {"do":"expect_url","pattern":"/login"}
 //   {"do":"expect_hidden","role":"button","name":"WhatsApp"}
+//   {"do":"expect_visible","role":"navigation","name":"Naelao"}  or {"do":"expect_visible","selector":"..."}
+//   {"do":"expect_no_request","method":"POST","pattern":"/uploads"}  nothing like it left the page since its persona opened
 //   {"do":"send_message","text":"Reply with the single word: ok"}   composer rule 4.3.1
-//   {"do":"await_reply","timeout_ms":120000}                   settled assistant text, not "is thinking"
+//   {"do":"await_reply","timeout_ms":120000}                   a new assistant answer under the sent message, Stop gone
 //   {"do":"http","method":"GET","path":"/health/dependencies","api":true,"expect_status":200}
 //   {"do":"screenshot","name":"after-login"}
 //   {"do":"offline"} / {"do":"online"}                          cuts and restores the browser's network
@@ -39,7 +41,8 @@ const PERSONA_STATE = {
   owner_b: ".qa-storage-state/w0-owner-b-20261213T194000Z-1.json",
 };
 const PERSONA_ACCOUNT = { owner_a: "QA_ACCOUNT_1", owner_b: "QA_ACCOUNT_OWNER_B_1" };
-const SIGNED_IN = /^Dashboard$/;
+// Only a signed-in page has the app's sidebar (apps/shell/src/ui/shell/Sidebar.tsx).
+const signedInMark = (page) => page.getByRole("navigation", { name: "Naelao", exact: true }).first();
 
 /**
  * A saved session can be revoked legitimately (J1.3 signs out, which advances the account's security
@@ -48,7 +51,7 @@ const SIGNED_IN = /^Dashboard$/;
  */
 export async function ensureSignedIn(page, context, { persona, statePath, secrets, origin = SHELL_ORIGIN }) {
   await page.goto(origin + "/", { waitUntil: "domcontentloaded", timeout: 60000 });
-  const signedIn = await page.getByText(SIGNED_IN).first().waitFor({ state: "visible", timeout: 20000 }).then(() => true, () => false);
+  const signedIn = await signedInMark(page).waitFor({ state: "visible", timeout: 20000 }).then(() => true, () => false);
   if (signedIn) return { refreshed: false };
   const prefix = PERSONA_ACCOUNT[persona];
   const email = secrets[`${prefix}_EMAIL`], password = secrets[`${prefix}_PASSWORD`];
@@ -59,14 +62,14 @@ export async function ensureSignedIn(page, context, { persona, statePath, secret
   await page.locator("#login-email").first().fill(email, { timeout: 30000 });
   await page.locator("#login-password").first().fill(password, { timeout: 30000 });
   await page.getByRole("button", { name: "Sign in", exact: true }).first().click({ timeout: 30000 });
-  const ok = await page.getByText(SIGNED_IN).first().waitFor({ state: "visible", timeout: 60000 }).then(() => true, () => false);
+  const ok = await signedInMark(page).waitFor({ state: "visible", timeout: 60000 }).then(() => true, () => false);
   if (!ok) throw new Error(`persona_sign_in_failed:${persona}`);
   await context.storageState({ path: resolve(statePath) });
   return { refreshed: true };
 }
 
 const KNOWN = new Set(["persona", "viewport", "goto", "reload", "click", "fill", "press", "wait_hydrated", "expect_text",
-  "expect_no_text", "expect_url", "expect_hidden", "send_message", "await_reply", "http", "screenshot", "offline", "online", "upload"]);
+  "expect_no_text", "expect_url", "expect_hidden", "expect_visible", "expect_no_request", "send_message", "await_reply", "http", "screenshot", "offline", "online", "upload"]);
 
 const REGISTER = new URL("../../../docs/quality/journeys.json", import.meta.url);
 
@@ -97,6 +100,7 @@ export function validateActions(actions) {
     if (a.do === "goto" && (typeof a.path !== "string" || !a.path.startsWith("/"))) return `action_${i}_goto_path_invalid`;
     if (a.do === "persona" && !["owner_a", "owner_b", "anonymous"].includes(a.name)) return `action_${i}_persona_unknown`;
     if (a.do === "upload" && (!a.selector || typeof a.name !== "string" || !Number.isInteger(a.size) || a.size < 0)) return `action_${i}_upload_invalid`;
+    if (a.do === "expect_no_request" && (typeof a.pattern !== "string" || !a.pattern)) return `action_${i}_pattern_missing`;
     if (a.nth !== undefined && a.nth !== "last" && !(Number.isInteger(a.nth) && a.nth >= 0)) return `action_${i}_nth_invalid`;
   }
   return null;
@@ -108,7 +112,21 @@ export function isSettledReply(after) {
   return Boolean(after) && !/is thinking|· step \d+/i.test(after);
 }
 
-const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * Runs in the page. `reply` is the answer bubbles under the message just sent, empty while the Stop button shows;
+ * `notices` is whatever the chat column says from that message on.
+ */
+function readReply({ prompt, seen }) {
+  const log = [...document.querySelectorAll(".n-msgs")].pop();
+  const rows = log ? [...log.querySelectorAll(".n-msg")] : [];
+  const at = rows.findLastIndex((row) => row.querySelector(".n-said")?.innerText.trim() === prompt);
+  // No new row: a refused send is taken back out of the log, and the reason shows outside it.
+  if (at < 0 || seen.includes(rows[at].id)) return { reply: "", notices: [...(log?.parentElement.querySelectorAll(".n-note") ?? [])].filter((note) => !log.contains(note)).map((note) => note.innerText).join("\n") };
+  const column = log.parentElement.innerText;
+  const reply = document.querySelector('button[aria-label="Stop"]') ? ""
+    : rows.slice(at + 1).map((row) => row.querySelector(".n-bubble")?.innerText.trim() ?? "").filter(Boolean).join("\n");
+  return { reply, notices: column.slice(column.lastIndexOf(prompt) + prompt.length) };
+}
 
 export async function runCase({ journey, case: item }, { now = () => new Date(), origin = SHELL_ORIGIN, viewport: startViewport } = {}) {
   if (!Array.isArray(item.actions)) {
@@ -128,12 +146,15 @@ export async function runCase({ journey, case: item }, { now = () => new Date(),
   const browser = await chromium.launch();
   let context = null, page = null, viewport = startViewport ?? registerViewport(process.env.NAELAO_JOURNEY_VIEWPORT || undefined);
   const consoleErrors = [];
+  let requests = [];
   const open = async (persona) => {
     if (context) await context.close();
     const state = PERSONA_STATE[persona];
     if (state && !existsSync(state)) throw new Error(`persona_state_missing:${persona}`);
     context = await browser.newContext({ ...(state ? { storageState: resolve(state) } : {}), viewport, deviceScaleFactor: 1 });
     page = await context.newPage();
+    requests = [];
+    page.on("request", (r) => requests.push({ method: r.method(), path: new URL(r.url()).pathname }));
     page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text().slice(0, 200)); });
     if (state) {
       const { refreshed } = await ensureSignedIn(page, context, { persona, statePath: state, secrets, origin });
@@ -193,28 +214,48 @@ export async function runCase({ journey, case: item }, { now = () => new Date(),
           if (!ok) throw new Error("expect_hidden_failed");
           break;
         }
+        case "expect_visible": {
+          const ok = await locate(a).waitFor({ state: "visible", timeout: a.timeout_ms ?? 30000 }).then(() => true, () => false);
+          const name = `visible: ${a.role ?? ""} ${a.name ?? a.text ?? a.selector}`.replace("  ", " ");
+          assertions.push({ step, name, ok });
+          if (!ok) throw new Error(`expect_visible_failed:${a.name ?? a.text ?? a.selector}`);
+          break;
+        }
+        case "expect_no_request": {
+          await page.waitForTimeout(a.settle_ms ?? 1500);
+          const re = new RegExp(a.pattern);
+          const sent = requests.find((r) => (!a.method || r.method === a.method) && re.test(r.path));
+          assertions.push({ step, name: `no request: ${a.method ?? "any"} ${a.pattern}`, ok: !sent, ...(sent ? { detail: `${sent.method} ${sent.path}` } : {}) });
+          if (sent) throw new Error(`expect_no_request_failed:${a.pattern}`);
+          break;
+        }
         case "send_message": {
-          await page.getByRole("button", { name: "Message", exact: true }).first().click().catch(() => {});
-          const box = page.locator("textarea:visible").first();
+          const box = page.locator(".n-compose textarea").first();
+          // A phone shows one side of a session at a time.
+          const chat = page.getByRole("group", { name: "Show", exact: true }).getByRole("button", { name: "Chat", exact: true });
+          await box.or(chat).first().waitFor({ state: "attached", timeout: 30000 });
+          if (!(await box.isVisible()) && await chat.isVisible()) await chat.click();
           await box.waitFor({ state: "visible", timeout: 30000 });
+          // Let the chat's history arrive, so an earlier run's same message is not taken for this one.
+          await page.waitForLoadState("networkidle", { timeout: 10000 }).catch(() => {});
+          page.__seen = await page.locator(".n-msg[id]").evaluateAll((rows) => rows.map((row) => row.id));
           await box.fill(a.text);
-          await page.keyboard.press("Enter");
+          await box.press("Enter");
           page.__lastPrompt = a.text;
           page.__sentAt = Date.now();
           break;
         }
         case "await_reply": {
-          const prompt = page.__lastPrompt ?? "";
           const sentAt = page.__sentAt ?? Date.now();
           let after = "", settled = 0, failure = "";
           while (Date.now() - sentAt < (a.timeout_ms ?? 120000)) {
-            const text = await page.locator("main, body").first().innerText().catch(() => "");
-            const idx = text.lastIndexOf(prompt);
-            after = idx >= 0 ? text.slice(idx + prompt.length).trim() : "";
-            if (/Agent run failed|run failed|something went wrong|could not be verified|temporarily unavailable/i.test(after)) { failure = after.slice(0, 200); break; }
+            const chat = await page.evaluate(readReply, { prompt: page.__lastPrompt ?? "", seen: page.__seen ?? [] }).catch(() => ({ reply: "", notices: "" }));
+            const failed = /(Agent run failed|run failed|something went wrong|could not be verified|temporarily unavailable).*/i.exec(chat.notices);
+            if (failed) { failure = failed[0].slice(0, 200); break; }
+            after = chat.reply;
             settled = isSettledReply(after) ? settled + 1 : 0;
             if (settled >= 2) break;
-            await page.waitForTimeout(3000);
+            await page.waitForTimeout(2000);
           }
           const ok = settled >= 2;
           assertions.push({ step, name: "assistant reply settled", ok, detail: (failure || after).slice(0, 200) });
