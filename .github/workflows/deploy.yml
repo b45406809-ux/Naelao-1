@@ -175,6 +175,16 @@ jobs:
           WHOP_TOPUP_20000_PLAN_ID: ${{ secrets.WHOP_TOPUP_20000_PLAN_ID || vars.WHOP_TOPUP_20000_PLAN_ID }}
         run: node infra/scripts/sync-whop-staging.mjs
 
+      # Owner-approved (2027-01-01): web search on staging uses the owner's Tavily key. Staging only.
+      - name: Load web search key into staging knowledge
+        if: env.TARGET == 'staging'
+        env:
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+        run: |
+          if [ -z "$TAVILY_API_KEY" ]; then echo "skip TAVILY_API_KEY: GitHub secret not set"; exit 0; fi
+          printf '%s' "$TAVILY_API_KEY" | npx wrangler secret put TAVILY_API_KEY --name naelao-knowledge-staging > /dev/null
+          echo "set TAVILY_API_KEY on naelao-knowledge-staging"
+
       # Owner-approved (2026-12-02): staging Workers get their keys from this repository's GitHub
       # secrets, so nobody pastes them by hand. Values go to wrangler on stdin and are never printed.
       # A GitHub secret that is not set is skipped. Never runs for production.
