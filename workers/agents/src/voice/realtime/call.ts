@@ -152,6 +152,11 @@ export class RealtimeCall {
     });
   }
 
+  /** The app's hang-up, taken in turn so that what it just reported as heard is saved first. */
+  hangup(): Promise<void> {
+    return this.serial(() => this.end("hangup"));
+  }
+
   provider(event: any): Promise<void> {
     return this.serial(async () => {
       if (this.state === "ended") return;
@@ -219,7 +224,7 @@ export class RealtimeCall {
           return;
         }
         case "error":
-          this.deps.client({ type: "notice", code: String(event.error?.code ?? "voice_provider_error").slice(0, 80) });
+          this.deps.client({ type: "notice", code: String(event.error?.code ?? "voice_provider_error").slice(0, 80), message: String(event.error?.message ?? "").slice(0, 200) });
           return;
       }
     });
