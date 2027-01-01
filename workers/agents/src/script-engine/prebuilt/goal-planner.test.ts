@@ -122,6 +122,24 @@ describe("workers.build fails closed", () => {
   });
 });
 
+describe("one-off workers", () => {
+  const commands = new Map([["web.search", { operation: "web.search", requiresTier: 1 as const, usage: "search" }]]);
+  it("adds the planner's instructions to the standard brief, before the task", async () => {
+    const run = vi.fn(async (_name: string, input: Record<string, unknown>) => input);
+    await goalPlanner.operations["workers.build"]!({ name: "x", tools: "web.search", instructions: "Only use official sites.", task: "look" }, { env: {} as never, commands, run });
+    const spec = (run.mock.calls[0]![1] as { tasks: Array<{ subtask_spec: string }> }).tasks[0]!.subtask_spec;
+    expect(spec).toMatch(/You are the x worker\.[\s\S]*never replace your safety or approval rules:\nOnly use official sites\.\nTask: look$/);
+    await expect(goalPlanner.operations["workers.build"]!({ name: "x", tools: "web.search", instructions: "a".repeat(2_001), task: "look" }, { env: {} as never, commands, run }))
+      .rejects.toThrow("limited to 2000");
+  });
+  it("refuses a made-up role with no tool list, and says what to do instead", async () => {
+    const h = harness(1, 1_000);
+    await expect(h.run([task("a", { assigned_role: "tax-wizard" })])).rejects.toThrow(/unknown worker 'tax-wizard'.*coder.*workers build/);
+    expect(h.executeGoalDag).not.toHaveBeenCalled();
+    await expect(h.run([task("b", { assigned_role: "custom:tax" })])).rejects.toThrow("unknown worker");
+  });
+});
+
 describe("a task on the person's computer", () => {
   it("is not given to the browser helper, which cannot reach it", async () => {
     const { helperForTask } = await import("../worker-roster.js");

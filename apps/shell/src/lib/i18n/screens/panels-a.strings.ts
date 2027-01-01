@@ -385,6 +385,7 @@ export const SYSTEM = {
 "panelsA.helpers.advice": ["Asked for advice","طُلبت المشورة","Consultas pedidas","Avis demandés","Pedidos de conselho","Запросы совета","征求过意见","सलाह माँगी गई","পরামর্শ চাওয়া হয়েছে","مشورہ مانگا گیا"],
 "panelsA.helpers.question": ["A question to a helper","سؤال لمساعد","Una pregunta a un ayudante","Une question à un assistant","Uma pergunta a um ajudante","Вопрос помощнику","向助手提问","सहायक से एक सवाल","সহায়ককে একটি প্রশ্ন","مددگار سے ایک سوال"],
 "panelsA.helpers.split": ["How the work was split ({count})","كيف قُسّم العمل ({count})","Cómo se repartió el trabajo ({count})","Comment le travail a été réparti ({count})","Como o trabalho foi dividido ({count})","Как разделили работу ({count})","工作如何分配（{count}）","काम कैसे बाँटा गया ({count})","কাজ কীভাবে ভাগ হয়েছে ({count})","کام کیسے بانٹا گیا ({count})"],
+"panelsA.helpers.planner": ["Planner","المخطِّط","Planificador","Planificateur","Planejador","Планировщик","规划者","योजनाकार","পরিকল্পনাকারী","منصوبہ ساز"],
 "panelsA.helpers.another": ["another step","خطوة أخرى","otro paso","une autre étape","outra etapa","другой шаг","另一步骤","दूसरा चरण","অন্য একটি ধাপ","ایک اور مرحلہ"],
 "panelsA.helpers.after": ["after {list}","بعد {list}","después de {list}","après {list}","depois de {list}","после: {list}","在 {list} 之后","{list} के बाद","{list}-এর পরে","{list} کے بعد"],
 "panelsA.helpers.fixing": ["being fixed","قيد الإصلاح","en reparación","en cours de correction","sendo corrigido","исправляется","修复中","ठीक किया जा रहा है","ঠিক করা হচ্ছে","درست کیا جا رہا ہے"],

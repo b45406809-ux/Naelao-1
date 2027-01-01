@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentPolicy, DurableAgentTask, MemoryFact, Message, ThreadSummary } from "@/lib/api";
 import {
   asksBeforeCommands, autonomyOf, autonomyPatch, briefCandidates, byDay, canStop, clockOf, decodeText, factKey, factSentence, filesFromChat, filterMemory, glimpse, helperInstructions, helperReady, isActive, mergeTasks, minutesOf, modelName, niceName, offered,
-  presetChoices, resultText, sessionBots, sharedSessions, skillName, taskCalls, taskFiles, taskOutcome, taskRequests, teamwork, withCommandRule, words, workState,
+  presetChoices, resultText, sessionBots, sharedSessions, skillName, taskCalls, taskFiles, taskOutcome, taskRequests, teamwork, withCommandRule, words, workState, workTrees,
 } from "./logic";
 
 const task = (over: Partial<DurableAgentTask>) => ({ task_id: "t1", space_id: "s", session_id: "c", status: "complete", result: null, error: null, created_at: "2026-12-29T08:00:00Z", expires_at: "2099-01-01T00:00:00Z", ...over }) as DurableAgentTask;
@@ -118,4 +118,21 @@ describe("helpers", () => {
   it("needs every guided answer", () => { expect(helperReady(draft)).toBe(true); expect(helperReady({ ...draft, guided: true })).toBe(false); expect(helperReady({ ...draft, guided: true, limits: "l" })).toBe(true); });
   it("builds instructions with the fixed safety lines", () => { expect(helperInstructions(draft)).toBe("Check it"); expect(helperInstructions({ ...draft, guided: true, limits: "l" })).toContain("ask before taking actions"); });
   it("reads a result in any shape", () => { expect(resultText('{"summary":"All good"}')).toBe("All good"); expect(resultText("plain")).toBe("plain"); expect(resultText('{"x":1}')).toMatch(/^Finished/); expect(resultText(null)).toBe(""); });
+});
+
+describe("the tree of who is working", () => {
+  const one = (id: string, parent: string, status = "running", at = id) => ({ id, parent_run_id: parent, goal: `goal ${id}`, status, progress_note: null, created_at: at, updated_at: at });
+
+  it("hangs a worker's own helpers under it and everyone else under their planner turn, newest turn first", () => {
+    const trees = workTrees([one("w2", "run1", "completed"), one("w1", "run1", "completed"), one("child", "w1", "completed"), one("later", "run2", "running", "z")], []);
+    expect(trees.map((tree) => [tree.runId, tree.status])).toEqual([["run2", "running"], ["run1", "completed"]]);
+    expect(trees[1]!.nodes.map((node) => node.id)).toEqual(["w1", "w2"]);
+    expect(trees[1]!.nodes[0]!.children.map((node) => node.id)).toEqual(["child"]);
+  });
+
+  it("names planned steps, says what each waits for and shows the ones not started yet", () => {
+    const goal = { id: "g", tasks: [{ id: "t1", title: "Read", status: "running", dependencies: [], workerId: "g:t1" }, { id: "t2", title: "Write", status: "pending", dependencies: ["t1"] }] };
+    const [tree] = workTrees([one("g:t1", "run1")], [goal as never]);
+    expect(tree!.nodes.map((node) => [node.title, node.after, node.helper !== null])).toEqual([["Read", [], true], ["Write", ["Read"], false]]);
+  });
 });

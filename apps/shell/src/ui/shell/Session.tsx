@@ -18,9 +18,11 @@ import type { MentionTarget } from "../chat/mentions";
 import { useChatEngine } from "../chat/useChatEngine";
 import { Icon } from "../icons";
 import { Button, IconButton, Note, plainError, useFeedback, useIsPhone } from "../kit";
+import { panelsFor } from "../panels/registry";
 import { InviteBots } from "../panels/bots/InviteBots";
 import type { PanelId, PanelProps } from "../panels/registry";
 import { hashSession } from "../sessions";
+import { HelpersRunning } from "./HelpersRunning";
 import { Canvas, CanvasControls, PhoneBar, useCanvas, type Accent } from "./Canvas";
 import { SessionProviders, type SessionTools } from "./SessionContext";
 import { useShell, useThreadStates } from "./ShellData";
@@ -250,6 +252,7 @@ function SessionFrame({ engine, canvas, title, status, icon, strip, newPath, ext
         {extra}<CanvasControls canvas={canvas} />
       </header>
       {note && <div style={{ padding: "0 8px" }}>{note}</div>}
+      {panelsFor(canvas.home).includes("helpers") && (phone ? view === "chat" || canvas.panels[0] !== "helpers" : !canvas.panels.includes("helpers")) && <HelpersRunning engine={engine} onWatch={() => tools.openPanel("helpers")} />}
       <Canvas canvas={canvas} chat={chat(tools.openPanel)} panelProps={props} view={view} live={live} worked={worked} />
       <PhoneBar canvas={canvas} view={view} setView={setView} waiting={engine.unattachedApprovals.length > 0} />
     </SessionProviders>

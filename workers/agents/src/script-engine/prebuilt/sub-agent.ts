@@ -9,6 +9,7 @@
 
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import type { OrchestrationHooks } from "../types.js";
+import { GENERAL_ROLES, WORKER_ROSTER, findRosterWorker } from "../worker-roster.js";
 import {
   ALLOWED_MODELS,
   DEFAULT_WORKING_MODEL,
@@ -126,6 +127,13 @@ export const subAgent: PrebuiltScript = {
           ok: false,
           reason: "sub-agent spawning not available in this environment",
         };
+      // A made-up role would get every tool the bot has.
+      for (const t of Array.isArray(args["tasks"]) ? args["tasks"] as Array<Record<string, unknown>> : []) {
+        const role = typeof t?.["role"] === "string" ? t["role"] as string : "";
+        if (role && !GENERAL_ROLES.includes(role) && !t["agent_id"] && !findRosterWorker(role)
+            && !(role.startsWith("custom:") && Array.isArray(t["worker_tools"]) && t["worker_tools"].length))
+          return { ok: false, error: `unknown worker '${role}'. Use one of ${WORKER_ROSTER.map(w => w.id).join(", ")}, or build one with: naelao workers build --name <name> --tools <op,op> --task <text>` };
+      }
       // Validate any explicitly-named model BEFORE delegating. A wrong id must get a real
       // "not available / did you mean" answer, not a silent clamp (which read as a misleading
       // "too expensive for your Effort" reason, since resolveEscalationModel can't tell an

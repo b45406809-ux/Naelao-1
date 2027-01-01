@@ -261,6 +261,17 @@ describe("host delegation admission", () => {
     expect(asked).toEqual(["?agent_id=someone-elses-bot&user_id=person&project_id=project"]);
     expect(f.requests).toHaveLength(0);
   });
+  it("signs a one-off worker with only the operations it was given", async () => {
+    const f = fixture();
+    f.runtime.workerPrebuiltCapabilities = ["assistant-mail", "web-search", "code-exec"];
+    const run = f.spawn(f.host(), [{ goal: "read my mail", role: "custom:inbox", worker_tools: ["mail.read"], worker_skills: [] }]);
+    await vi.waitFor(() => expect(f.requests).toHaveLength(1));
+    const capabilities = f.requests[0]!.context.worker_capabilities;
+    expect(capabilities.enabledPrebuilts).toEqual(["assistant-mail", "code-exec"]);
+    expect(capabilities.operations).toContain("mail.read");
+    expect(capabilities.operations).not.toContain("mail.send");
+    f.finishes[0]!(); await run;
+  });
   it("inherits the assigned task budget as a delegated planner's child budget ceiling", async () => {
     const f = fixture();
     f.runtime.delegationDepth = 1;

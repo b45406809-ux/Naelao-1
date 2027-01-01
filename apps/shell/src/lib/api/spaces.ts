@@ -1058,6 +1058,8 @@ export async function setAssistantChannelMemberRoutingMode(
 
 export interface SubAgentSummary {
   id: string;
+  /** The planner turn that started it, or the worker that did, which is what makes the list a tree. */
+  parent_run_id?: string;
   goal: string;
   status: string;
   progress_note: string | null;
