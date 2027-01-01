@@ -186,7 +186,7 @@ import { backgroundGoalPrompt } from "../script-engine/background-goal.js";
 import { microsPerToken, openDeepSolve, outcomeMessage, runDeepSolve, stopDeepSolve } from "../deep-solve/run.js";
 import { ensureDeepSolveSchema, readTree } from "../deep-solve/ledger.js";
 import { callAssistantCommunication } from "../script-engine/prebuilt/assistant-mail.js";
-import { OWN_KEY_FAILURES, spaceRequiresOwnKey, type OwnKeyFailure } from "../shared/own-key.js";
+import { OWN_KEY_FAILURES, ownKeyAllowed, spaceRequiresOwnKey, type OwnKeyFailure } from "../shared/own-key.js";
 import { authorizedFailoversForModel, openRouterChatRouting, byokProviderForModel, BYOK_PROVIDER_KEY_FIELD, openRouterComplete, OPENROUTER_KEY_MISSING_CODE, OPENROUTER_KEY_MISSING_MESSAGE } from "../shared/ai-client.js";
 import { inheritPlatformPayerEvidence } from "../shared/openrouter-child-payer.js";
 import { REHEARSAL_TOOL_OUTPUT, type RehearsalRecorder } from "../script-engine/loop.js";
@@ -9532,8 +9532,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (!requestedModel.startsWith("local/") && !engineEnv.airGappedOnly && !engineEnv.localModelMachine
       && !this.openRouterCredentials(byokOverride).openRouterApiKey) {
       if (byokOverride.ownKeyOnly) {
-        void this.notifyOwnKeyFailure(spaceId, tenantId, "own_openrouter_key_missing");
-        return this.finishScriptFailure(runId, OWN_KEY_FAILURES.own_openrouter_key_missing, 409, "own_openrouter_key_missing");
+        const code = await ownKeyAllowed(this.env.PLATFORM_DB, tenantId) ? "own_openrouter_key_missing" : "own_key_plan_required";
+        void this.notifyOwnKeyFailure(spaceId, tenantId, code);
+        return this.finishScriptFailure(runId, OWN_KEY_FAILURES[code], 409, code);
       }
       return this.finishScriptFailure(runId, OPENROUTER_KEY_MISSING_MESSAGE, 503, OPENROUTER_KEY_MISSING_CODE);
     }
@@ -15628,6 +15629,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return Response.json({ error_code: "tenant_suspended" }, { status: 403 });
     };
 
+    // Only a batch that reached its messages may start a follow-up drain: a setup refusal (no model
+    // key, no price) would refuse the next one too, and loop for as long as messages wait.
+    let reachedMessages = false;
     try {
     // Status can change between the initial check and the claim. Do not leave the batch stuck
     // in the in-flight state if the tenant was suspended during that window.
@@ -15739,6 +15743,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     let escalated = 0;
     let spendCapped = 0;
 
+    reachedMessages = true;
     for (const msg of authorizedPending) {
       let channelRuntimeLeaseAttempted = false;
       try {
@@ -16346,7 +16351,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
            AND m.session_id IN (${sessions.map(() => "?").join(",")}) AND m.id NOT IN (${ids.map(() => "?").join(",")}) LIMIT 1`,
         ...sessions, ...ids,
       ).toArray().length > 0;
-      if (arrived) this.ctx.waitUntil(this.handleChannelHeartbeat(new Request("http://agent-do/channels/heartbeat", {
+      if (arrived && reachedMessages) this.ctx.waitUntil(this.handleChannelHeartbeat(new Request("http://agent-do/channels/heartbeat", {
         method: "POST", headers: request.headers, body: JSON.stringify(body),
       })).catch((error) => console.error(`[channels] follow-up drain failed space=${spaceId}:`, errorLabel(error))));
     }
@@ -16798,7 +16803,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    */
   private async resolveBusinessLlmOverride(spaceId: string, tenantId: string, model: string): Promise<OwnKeyOverride> {
     const ownKeyOnly = await spaceRequiresOwnKey(this.env.PLATFORM_DB, tenantId, spaceId);
-    const keys = await this.resolveSpaceOpenRouterKeys(spaceId, tenantId, model);
+    const keys = await ownKeyAllowed(this.env.PLATFORM_DB, tenantId) ? await this.resolveSpaceOpenRouterKeys(spaceId, tenantId, model) : {};
     return ownKeyOnly ? { ...keys, ownKeyOnly } : keys;
   }
 
@@ -16806,7 +16811,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    *  setting asks for that, else Naelao's. */
   private async sideTaskKey(spaceId: string, tenantId: string): Promise<string | undefined> {
     if (!await spaceRequiresOwnKey(this.env.PLATFORM_DB, tenantId, spaceId)) return this.env.OPENROUTER_API_KEY;
-    return (await this.resolveSpaceOpenRouterKeys(spaceId, tenantId, UTILITY_MODEL)).openRouterApiKey;
+    return (await this.resolveBusinessLlmOverride(spaceId, tenantId, UTILITY_MODEL)).openRouterApiKey;
   }
 
   /** Tells the Space's owners and admins, once a day each, that their key stopped working. */

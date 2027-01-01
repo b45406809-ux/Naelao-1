@@ -15,8 +15,8 @@ export function OwnKeys({ spaceId, session, edit }: Scope & { edit: boolean }) {
   const { say, confirm } = useFeedback();
   const { busy, error, act } = useAct();
   const { data, error: failed, reload } = useLoad(async () => {
-    const [providers, manifest] = await Promise.all([getByokStatus(spaceId, session), getShellManifest(spaceId, session)]);
-    return { providers, own: manifest.use_own_openrouter_key === true };
+    const [status, manifest] = await Promise.all([getByokStatus(spaceId, session), getShellManifest(spaceId, session)]);
+    return { ...status, own: manifest.use_own_openrouter_key === true };
   }, [spaceId]);
   const [key, setKey] = React.useState(""), [name, setName] = React.useState("");
   if (failed) return <Failed onRetry={() => void reload()}>{st("people.keys.failed")}</Failed>;
@@ -30,18 +30,19 @@ export function OwnKeys({ spaceId, session, edit }: Scope & { edit: boolean }) {
   return (
     <div className="n-stack">
       <Rows>
-        <Row title={st("people.keys.useOwn")} sub={data.own ? st("people.keys.ownOn") : st("people.keys.ownOff")}>{edit ? <Switch label={st("people.keys.useOwn")} on={data.own} disabled={busy !== "" || (!has && !data.own)} onChange={use} /> : <Pill>{data.own ? st("people.keys.on") : st("people.keys.off")}</Pill>}</Row>
+        <Row title={st("people.keys.useOwn")} sub={data.own ? st("people.keys.ownOn") : st("people.keys.ownOff")}>{edit ? <Switch label={st("people.keys.useOwn")} on={data.own} disabled={busy !== "" || ((!has || !data.planAllowed) && !data.own)} onChange={use} /> : <Pill>{data.own ? st("people.keys.on") : st("people.keys.off")}</Pill>}</Row>
         {keys.map((item) => <Row key={item.id} title={item.label || st("people.keys.unnamed")} sub={[item.provider === "openrouter" ? "OpenRouter" : plainName(item.provider), item.created_at ? st("people.keys.added", { date: shortDate(item.created_at) }) : ""].filter(Boolean).join(", ")}>{item.active ? <Pill tone="green">{st("people.keys.usedFirst")}</Pill> : null}
           {edit ? <Menu label={st("people.keys.moreFor", { name: item.label || st("people.keys.thisKey") })} items={[!item.active && item.provider === "openrouter" && { label: st("people.keys.useFirst"), icon: "star", onSelect: () => void act("pick", async () => { await selectByokKey(spaceId, session, item.provider, item.id); await reload(); }, st("people.keys.usedFirstNow")) }, { label: st("people.remove"), icon: "trash", bad: true, onSelect: () => remove(item) }]} /> : null}</Row>)}
       </Rows>
       <p className="n-grey n-small">{st("people.keys.providers")} <a href="https://openrouter.ai/docs/guides/overview/auth/byok" target="_blank" rel="noreferrer">{st("people.keys.providersLink")}</a></p>
+      {data.planAllowed ? null : <Note>{st("people.keys.paidOnly")}</Note>}
       {data.own && !has ? <Note tone="warn">{st("people.keys.noKeyWarn")}</Note> : null}
-      {edit ? <More title={has ? st("people.keys.addAnother") : st("people.keys.add")}><form className="n-stack" onSubmit={(event) => { event.preventDefault(); void act("add", async () => { await setByokKey(spaceId, session, "openrouter", key.trim(), name.trim()); setKey(""); setName(""); await reload(); }, st("people.keys.saved")); }}>
+      {!data.planAllowed ? null : edit ? <More title={has ? st("people.keys.addAnother") : st("people.keys.add")}><form className="n-stack" onSubmit={(event) => { event.preventDefault(); void act("add", async () => { await setByokKey(spaceId, session, "openrouter", key.trim(), name.trim()); setKey(""); setName(""); await reload(); }, st("people.keys.saved")); }}>
         <Field label={st("people.keys.field")} hint={st("people.keys.fieldHint")}><Input type="password" autoComplete="new-password" placeholder="sk-or-..." value={key} onChange={(event) => setKey(event.target.value)} /></Field>
         <Field label={st("people.keys.nameField")}><Input autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} /></Field>
         <div><Button type="submit" tone="dark" size="big" disabled={!key.trim()} busy={busy === "add"}>{st("people.keys.saveKey")}</Button></div></form></More> : <p className="n-grey">{st("people.keys.onlyAdmins")}</p>}
       <Problem>{error}</Problem>
-      {has ? <KeyModels key={keys.map((item) => item.id).join()} spaceId={spaceId} session={session} edit={edit} /> : null}
+      {has && data.planAllowed ? <KeyModels key={keys.map((item) => item.id).join()} spaceId={spaceId} session={session} edit={edit} /> : null}
     </div>
   );
 }

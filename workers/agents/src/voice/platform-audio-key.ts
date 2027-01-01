@@ -1,6 +1,6 @@
 import type { RuntimeVault } from "@naelao/agent-sdk";
 import { isSpaceNetworkEgressDenied, scanAndScrubEgress } from "@naelao/security";
-import { spaceRequiresOwnKey } from "../shared/own-key.js";
+import { ownKeyAllowed, spaceRequiresOwnKey } from "../shared/own-key.js";
 import { auditModeEnabled, auditPayloadHash, withAuditGate } from "../shared/audit-gate.js";
 
 /** What the platform key needs from the Worker environment. */
@@ -17,6 +17,12 @@ export function withPlatformAudioKey(own: RuntimeVault, env: PlatformAudioEnv, s
   let platform = false;
   return Object.freeze({
     async fetchWithAuth(url: string, init: Parameters<RuntimeVault["fetchWithAuth"]>[1]): Promise<Response> {
+      // On Free a saved key is not used: the call runs like a Space without one.
+      if (!platform && !await ownKeyAllowed(env.PLATFORM_DB, scope.tenantId)) {
+        if (await spaceRequiresOwnKey(env.PLATFORM_DB, scope.tenantId, scope.spaceId)) throw new Error("own_key_plan_required");
+        if (!env.OPENROUTER_API_KEY) throw new Error("voice_key_unavailable");
+        platform = true;
+      }
       if (!platform) {
         try { return await own.fetchWithAuth(url, init); }
         catch (error) {

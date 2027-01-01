@@ -10,6 +10,7 @@ function baseUserFacingErrorMessage(raw: unknown, errorCode?: string, fallback =
   if (value.includes("group_authority_unavailable")) {
     return t("err.groupWorkspace");
   }
+  if (value.includes("own_key_plan_required")) return t("err.ownKeyPlan");
   if (value.includes("own_openrouter_key_missing")) return t("err.ownKeyMissing");
   if (value.includes("own_openrouter_key_rejected")) return t("err.ownKeyRejected");
   if (value.includes("own_openrouter_key_out_of_credit")) return t("err.ownKeyCredit");

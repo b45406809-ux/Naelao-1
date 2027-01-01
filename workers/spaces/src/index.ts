@@ -56,7 +56,7 @@ import { requireSpaceMembership, resolveEndUserSpaceRole } from "./space-auth.js
 import { registerActionLimitRoutes } from "./routes/action-limits.js";
 import { traced, traceHandlers, traceparentFor, withTrace } from "@naelao/tracing";
 import { canAssignSubspaceMemberRole } from "./subspace-member-role.js";
-import { ALLOWED_MODELS, isAllowedModel, evaluatePlanModelAccess, isValidEffortLevel, priceExtensionResourceUnits, isKnownSttModel, isSttModelAllowedForPlan, MEDIA_MODEL_FIELDS, isValidMediaModel } from "@naelao/billing-core";
+import { ALLOWED_MODELS, isAllowedModel, evaluatePlanModelAccess, normalizeCatalogPlan, isValidEffortLevel, priceExtensionResourceUnits, isKnownSttModel, isSttModelAllowedForPlan, MEDIA_MODEL_FIELDS, isValidMediaModel } from "@naelao/billing-core";
 import { registerProjectMcpRoutes } from "./routes/mcp.js";
 import { copyGroupWorkspaceFile, listGroupWorkspacePublishCandidates, validGroupPublishPath } from "./group-workspace-publish.js";
 import { extensionRuntimeWork, registerGadgetMcpRoutes } from "./routes/gadget-mcp.js";
@@ -11032,6 +11032,11 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
   }
   // Toggle-only update: "Use my own OpenRouter key (BYOK)" never changes the selected model. Turning
   // it on needs no key here (the run prompts for one); the key check happens at admission.
+  // Own keys are for Growth and Business; turning the setting off is always possible.
+  if (body.use_own_openrouter_key === true) {
+    const ownPlan = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(owned.tenantId).first<{ plan_tier: string | null }>().catch(() => null);
+    if (normalizeCatalogPlan(ownPlan?.plan_tier) === "free") return c.json({ error_code: "own_key_plan_required", message: "Your own OpenRouter key needs the Growth or Business plan." }, 403);
+  }
   if (!body.model && typeof body.use_own_openrouter_key === "boolean") {
     let toggleConfig: { productConfig?: Partial<SpaceTypeProductConfig> } & Record<string, unknown> = {};
     if (owned.configJson) { try { toggleConfig = JSON.parse(owned.configJson); } catch { /* start clean on malformed */ } }

@@ -2,6 +2,7 @@
  * Part 34: a Space with "Use my own OpenRouter key" on runs its bots' chat models on that key only.
  * When the key is missing, refused or used up, the run says so and never moves to Naelao's key.
  */
+import { normalizeCatalogPlan } from "@naelao/billing-core";
 
 /** Space setting "Use my own OpenRouter key (BYOK)", stored in `productConfig.modelConfig`. */
 export function spaceUsesOwnOpenRouterKey(configJson: string | null | undefined): boolean {
@@ -18,7 +19,15 @@ export async function spaceRequiresOwnKey(db: D1Database | undefined, tenantId: 
   return spaceUsesOwnOpenRouterKey(row?.config_json);
 }
 
+/** Own keys are for Growth and Business (owner, 2027-01-01). Removing a key is always possible. */
+export async function ownKeyAllowed(db: D1Database | undefined, tenantId: string): Promise<boolean> {
+  if (!db?.prepare) return true;
+  const row = await db.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>();
+  return normalizeCatalogPlan(row?.plan_tier) !== "free";
+}
+
 export const OWN_KEY_FAILURES = {
+  own_key_plan_required: "Your own OpenRouter key needs the Growth or Business plan. Upgrade, choose one of your plan's models, or turn \"Use my own OpenRouter key\" off in Settings.",
   own_openrouter_key_missing: "This Space uses its own OpenRouter key, and no key could be read. An owner or admin needs to add it again in Settings.",
   own_openrouter_key_rejected: "OpenRouter refused this Space's own key. An owner or admin needs to check it in Settings.",
   own_openrouter_key_out_of_credit: "This Space's own OpenRouter key is out of credit or over its limit. An owner or admin needs to add credit or change the key.",

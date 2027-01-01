@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ownKeyFailure, spaceRequiresOwnKey } from "./own-key.js";
+import { ownKeyAllowed, ownKeyFailure, spaceRequiresOwnKey } from "./own-key.js";
 
 const db = (config: unknown) => ({ prepare: () => ({ bind: () => ({ first: async () => ({ config_json: JSON.stringify(config) }) }) }) }) as unknown as D1Database;
 
@@ -10,6 +10,10 @@ describe("a Space's own OpenRouter key", () => {
     expect(ownKeyFailure(403, "Key limit exceeded (total limit)")).toBe("own_openrouter_key_out_of_credit");
     expect(ownKeyFailure(403, "flagged by moderation")).toBeNull();
     expect(ownKeyFailure(429, "rate limited")).toBeNull();
+  });
+  it("is for paid plans only", async () => {
+    const plan = (plan_tier: string | null) => ({ prepare: () => ({ bind: () => ({ first: async () => ({ plan_tier }) }) }) }) as unknown as D1Database;
+    await expect(Promise.all([null, "free", "starter", "growth", "pro"].map((tier) => ownKeyAllowed(plan(tier), "t")))).resolves.toEqual([false, false, true, true, true]);
   });
   it("reads the setting and refuses to guess when the read fails", async () => {
     await expect(spaceRequiresOwnKey(db({ productConfig: { modelConfig: { useOwnOpenRouterKey: true } } }), "t", "s")).resolves.toBe(true);

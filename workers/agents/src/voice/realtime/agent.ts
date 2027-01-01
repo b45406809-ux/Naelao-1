@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { spaceRequiresOwnKey } from "../../shared/own-key.js";
+import { ownKeyAllowed, spaceRequiresOwnKey } from "../../shared/own-key.js";
 import { holdPlanSlot } from "../../plan-run-slot.js";
 import { errorLabel, mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
@@ -205,7 +205,7 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
     const upgrade = { upgrade: "websocket" };
     let response: Response | null = null;
     let platformKey: string | undefined;
-    if (this.env.CREDENTIALS_WORKER) {
+    if (this.env.CREDENTIALS_WORKER && await ownKeyAllowed(this.env.PLATFORM_DB, ticket.tenantId)) {
       const token = await realtimeKeyToken(this.env.PLATFORM_SECRET, ticket);
       response = await traced(this.env.CREDENTIALS_WORKER).fetch(new Request(
         `http://credentials/v1/internal/spaces/${encodeURIComponent(ticket.spaceId)}/realtime`,

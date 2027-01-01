@@ -472,9 +472,9 @@ export async function deleteDomainGlossary(spaceId: string, session: SessionCred
 }
 
 /** GET /v1/spaces/:spaceId/llm-byok — which providers are wired (member+). */
-export async function getByokStatus(spaceId: string, session: SessionCredentials): Promise<ByokProviderStatus[]> {
-  const res = await apiFetch<{ providers: ByokProviderStatus[] }>(`/v1/spaces/${spaceId}/llm-byok`, { session });
-  return res.providers;
+export async function getByokStatus(spaceId: string, session: SessionCredentials): Promise<{ providers: ByokProviderStatus[]; planAllowed: boolean }> {
+  const res = await apiFetch<{ providers: ByokProviderStatus[]; plan_allowed?: boolean }>(`/v1/spaces/${spaceId}/llm-byok`, { session });
+  return { providers: res.providers, planAllowed: res.plan_allowed !== false };
 }
 
 /** Fetch the public OpenRouter model catalog after the selected Space key is validated. Catalog

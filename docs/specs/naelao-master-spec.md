@@ -12654,8 +12654,9 @@ OpenRouter's key management API. This part adds no leaf to the wave counts and a
   the run with a plain message. It never moves to Naelao's key.
 - **P34.04** When the key is refused or used up, the Space's owners and admins get a notice, at most one a day.
 - **P34.05** Settings has one line and a link on adding providers inside OpenRouter.
-- **Plans:** own keys work on every plan today, including Free. The owner's words named Growth and Business; taking
-  it from Free needs their decision, so nothing is gated.
+- **P34.06** Growth and Business only (owner, 2027-01-01). On Free no key can be added or switched on, and a saved
+  one is not used; with the setting still on, runs stop and say so. Removing a key and turning the setting off
+  always work. Gap: phone call audio does not check the plan.
 
 ### 34.2 What uses the Space's key with the setting on
 
