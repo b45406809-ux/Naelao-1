@@ -43,8 +43,8 @@ describe("splitting and plain answers", () => {
   const turn = { nodeId: "root", goal: "compare these", level: 0, allotMicros: 1e6, turn: 1, reports: [], refused: [], mayPlan: true, finishing: false, tried: [], signal: new AbortController().signal };
 
   it("tells a first turn when to split, and not a turn that has reports or may not plan", () => {
-    expect(buildTurnPrompt(turn)).toContain("Split now if");
-    expect(buildTurnPrompt({ ...turn, mayPlan: false })).not.toContain("Split now if");
+    expect(buildTurnPrompt(turn)).toContain("count the documents, files or sources");
+    expect(buildTurnPrompt({ ...turn, mayPlan: false })).not.toContain("count the documents, files or sources");
   });
 
   it("gives a worker the whole request as material", () => {
