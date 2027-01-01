@@ -64,3 +64,21 @@ describe("partner desk operations (Part 33, 33.15)", () => {
     expect(isPlannerOperationAllowed("project", "project.archive")).toBe(false);
   });
 });
+
+describe("the Partner desk's commands (33.15)", () => {
+  it("parses the exact commands the template gives its bot into operations the bot may run", async () => {
+    const { interceptPlatformCli } = await import("./virtual-cli.js");
+    const { isPlannerOperationAllowed } = await import("./agent-topology.js");
+    const { PARTNER_SPACE_TEMPLATE } = await import("@naelao/agent-sdk");
+    const commands = PARTNER_SPACE_TEMPLATE.projects[0]!.systemPrompt!.match(/naelao op [a-z_.]+ --params '[^']*'/g)!;
+    expect(commands).toHaveLength(3);
+    for (const command of commands) expect(isPlannerOperationAllowed("project", interceptPlatformCli(command)!.operation)).toBe(true);
+  });
+
+  it("takes the flag spelling a model writes, and names `naelao op` when it cannot", async () => {
+    const { interceptPlatformCli } = await import("./virtual-cli.js");
+    expect(interceptPlatformCli('naelao project.create_from_template --template_id client --name "Oak Bakery"'))
+      .toEqual({ operation: "project.create_from_template", params: { template_id: "client", name: "Oak Bakery" } });
+    expect(() => interceptPlatformCli("naelao create_from_template")).toThrow(/naelao op <operation>/);
+  });
+});
