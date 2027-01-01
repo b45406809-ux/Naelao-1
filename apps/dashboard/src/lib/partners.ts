@@ -7,6 +7,9 @@ export interface Partner {
   status: PartnerStatus; applied_at: string;
 }
 export interface Release { id: string; publisher_space_id: string; extension_id: string; version: string; created_at: string }
+/** A release that was offered at some point, so copies may be running. */
+export interface LiveRelease extends Release { status: "listed" | "revoked"; paused_at: string | null }
+export interface PauseResult { notified: number; notice_failed: number }
 
 const REGULATED = new Set(["law", "finance", "health"]);
 
@@ -28,9 +31,12 @@ export async function listPartners(): Promise<Partner[]> {
 export async function reviewPartner(spaceId: string, status: string): Promise<void> {
   await apiFetch(`/v1/platform/partners/${encodeURIComponent(spaceId)}`, { method: "PATCH", body: JSON.stringify({ status }) });
 }
-export async function listReleases(): Promise<Release[]> {
-  return (await apiFetch<{ releases: Release[] }>("/v1/platform/partner-releases")).releases;
+export async function listReleases(): Promise<{ releases: Release[]; live: LiveRelease[] }> {
+  return apiFetch<{ releases: Release[]; live: LiveRelease[] }>("/v1/platform/partner-releases");
 }
 export async function reviewRelease(id: string, status: "listed" | "rejected"): Promise<void> {
   await apiFetch(`/v1/platform/partner-releases/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) });
+}
+export async function pauseRelease(id: string, paused: boolean): Promise<PauseResult> {
+  return apiFetch<PauseResult>(`/v1/platform/partner-releases/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ paused }) });
 }

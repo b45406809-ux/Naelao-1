@@ -12779,7 +12779,14 @@ agency's alerts and client view came first.
 - Nothing in an installed extension changes without the client: a new version is only offered, and their
   admin imports it and approves the install. A partner has no route into a client's chats, files, memory,
   accounts or secrets.
-- Still open: revoking or suspending stops new imports only, not copies already installed (33.8).
+- Revoking or suspending stops new imports only: when a partner leaves or stops paying, installed copies keep
+  working, because clients keep what they paid for.
+
+**Emergency pause, 2027-01-01** (same branch), for a harmful release. The Naelao team presses "Pause everywhere" on
+the dashboard's Partners page. At once, in every Space, the release's screen shows a notice, it takes no writes,
+and bots get none of the publisher's actions, only reading of the saved records. Nothing is deleted. It cannot be
+installed or offered while paused. Spaces holding a copy get a notice in their inbox, which can be sent again.
+The team can turn it back on.
 
 ### 33.12 Accept
 

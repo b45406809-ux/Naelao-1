@@ -3152,6 +3152,8 @@ registerPartnerReleaseRoutes<Env>(app, {
     const owned = await loadOwnedSpace(c, spaceId);
     return owned.ok && await canAdministerSpace(c.env, owned.tenantId, spaceId, getCallerIdentity(c)) ? { tenantId: owned.tenantId } : null;
   },
+  notify: async (env, space, notice) => (await forwardToSpaceDO(await spaceDoStub(env, space.spaceId, space.tenantId), "/notifications", "POST",
+    JSON.stringify({ space_id: space.spaceId, kind: "partner_release_paused", severity: "warning", ...notice }))).ok,
   inspect: (env, tenantId, spaceId, extensionId, version) => inspectSignedSpacePackageRelease(env, tenantId, spaceId, extensionId, version),
   existingKeyIds: async (env, tenantId, spaceId, extensionId) => {
     const stub = await spaceDoStub(env, spaceId, tenantId);

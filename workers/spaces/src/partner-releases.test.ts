@@ -80,13 +80,19 @@ async function setup(options: { manifest?: ReturnType<typeof makeManifest>; html
       const bytes = new TextEncoder().encode(value);
       return { size: bytes.byteLength, arrayBuffer: async () => bytes.slice().buffer };
     },
+    async head(key: string) { return objects.has(key) ? {} : null; },
     async put(key: string, value: string) { if (objects.has(key)) return null; objects.set(key, value); return {}; },
   };
   const releases = new Map<string, Record<string, unknown>>([["partner", release]]);
   const customerReleases = new Map<string, Array<{ publisher: { keyId: string } }>>();
+  const notices: Array<{ space: string; title: string }> = [];
   const spaceDo = { idFromName: (name: string) => name, get: (name: string) => ({ fetch: async (request: Request) => {
     const space = ["client-a", "client-b", "partner"].find(id => String(name).includes(id))!;
     const path = new URL(request.url).pathname;
+    if (path === "/notifications") {
+      notices.push({ space, title: (await request.json() as { title: string }).title });
+      return Response.json({ ok: true });
+    }
     if (path === "/extension-package-release") {
       const stored = releases.get(space);
       return stored ? Response.json({ release: stored }) : Response.json({}, { status: 404 });
@@ -118,7 +124,9 @@ async function setup(options: { manifest?: ReturnType<typeof makeManifest>; html
   const list = (id: string, status = "listed") => call("PATCH", `/platform/partner-releases/${id}`, { status }, { tenant: "tenant-ops", user: "operator" });
   const listed = async () => { const { body } = await submit(); await list(body.id); return body.id as string; };
   const bring = (space: string, id: string) => call("POST", `/spaces/${space}/partner-catalog/${id}/import`, {});
-  return { call, submit, list, listed, bring, db, objects, releases, customerReleases, keyId: signed.keyId, manifest };
+  const pause = (id: string, paused = true, who: Record<string, string> = { tenant: "tenant-ops", user: "operator" }) =>
+    call("PATCH", `/platform/partner-releases/${id}`, { paused }, who);
+  return { call, submit, list, listed, bring, pause, notices, db, objects, releases, customerReleases, keyId: signed.keyId, manifest };
 }
 
 describe("partner releases across customers (P33.02)", () => {
@@ -295,6 +303,37 @@ describe("partner approval (P33.04)", () => {
     expect((await apply(t, { ...application, country: "Nigeria" })).status).toBe(400);
     expect((await apply(t, { ...application, field: "casino" })).status).toBe(400);
     expect((await apply(t, application, { role: "member" })).status).toBe(403);
+  });
+});
+
+describe("the emergency pause", () => {
+  it("stops a release at once and tells the Spaces that hold it, and nobody else", async () => {
+    const t = await setup();
+    const id = await t.listed();
+    await t.bring("client-a", id);
+    expect((await t.pause(id, true, { tenant: "tenant-1" })).status).toBe(403);
+    const paused = await t.pause(id);
+    expect(paused.body).toMatchObject({ paused: true, notice_failed: 0 });
+    // The partner's own copy is stopped too; client-b never brought it in.
+    expect(t.notices.map(notice => notice.space).sort()).toEqual(["client-a", "partner"]);
+    expect((await t.call("GET", "/spaces/client-b/partner-catalog")).body.releases).toEqual([]);
+    expect((await t.bring("client-b", id)).status).toBe(404);
+    const screen = await t.call("GET", "/platform/partner-releases", undefined, { tenant: "tenant-ops", user: "operator" });
+    expect(screen.body.live).toMatchObject([{ id, status: "listed" }]);
+    expect(screen.body.live[0].paused_at).toBeTruthy();
+    expect((await t.pause(id, false)).body.paused).toBe(false);
+    expect((await t.call("GET", "/spaces/client-b/partner-catalog")).body.releases).toHaveLength(1);
+    // Nothing of the client's was removed.
+    expect(t.objects.has(`spaces/client-a/extensions/${EXT}/1.0.0/books.html`)).toBe(true);
+  });
+
+  it("can pause a revoked release, but not one that was never offered", async () => {
+    const t = await setup();
+    const { body } = await t.submit();
+    expect((await t.pause(body.id)).status).toBe(409);
+    await t.list(body.id);
+    await t.list(body.id, "revoked");
+    expect((await t.pause(body.id)).status).toBe(200);
   });
 });
 

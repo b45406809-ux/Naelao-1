@@ -39,6 +39,8 @@ export interface PartnerReleaseHost<T extends PartnerReleaseEnv> {
   existingKeyIds(env: T, tenantId: string, spaceId: string, extensionId: string): Promise<string[] | null>;
   persist(env: T, tenantId: string, spaceId: string, importedBy: string, pkg: VerifiedPartnerSource):
     Promise<{ ok: true; imported: boolean } | { ok: false; error: string }>;
+  /** Puts a notice in a Space's inbox. */
+  notify(env: T, space: { tenantId: string; spaceId: string }, notice: { title: string; body: string; related_id: string }): Promise<boolean>;
   reportWrite(env: T, write: { tenantId: string; spaceId: string; bundleId: string; version: string; path: string; bytes: number }): Promise<void>;
 }
 
@@ -171,13 +173,17 @@ export function registerPartnerReleaseRoutes<T extends PartnerReleaseEnv>(app: H
     if (!operator(c)) return c.json({ error_code: "forbidden" }, 403);
     const rows = await c.env.PLATFORM_DB.prepare(`SELECT id, publisher_space_id, extension_id, version, manifest_json, status, created_at
       FROM partner_releases WHERE status='submitted' ORDER BY created_at LIMIT 100`).all();
-    return c.json({ releases: rows.results ?? [] });
+    // Anything once offered may be installed somewhere, so it stays on the screen to be paused.
+    const live = await c.env.PLATFORM_DB.prepare(`SELECT id, publisher_space_id, extension_id, version, status, paused_at, created_at
+      FROM partner_releases WHERE status IN ('listed','revoked') ORDER BY paused_at IS NULL, created_at DESC LIMIT 200`).all();
+    return c.json({ releases: rows.results ?? [], live: live.results ?? [] });
   });
 
   app.patch(`${review}/:releaseId`, async c => {
     if (!operator(c)) return c.json({ error_code: "forbidden" }, 403);
-    const body = await c.req.json<{ status?: unknown }>().catch(() => ({} as { status?: unknown }));
+    const body = await c.req.json<{ status?: unknown; paused?: unknown }>().catch(() => ({} as { status?: unknown; paused?: unknown }));
     const status = body.status;
+    if (typeof body.paused === "boolean" && status === undefined) return setPaused(c, c.req.param("releaseId"), body.paused);
     if (status !== "listed" && status !== "rejected" && status !== "revoked") return c.json({ error_code: "bad_request" }, 400);
     // Revoked is final. Only a submitted release can be listed or rejected.
     const changed = await c.env.PLATFORM_DB.prepare(`UPDATE partner_releases SET status=?, reviewed_by=?, reviewed_at=datetime('now')
@@ -186,6 +192,37 @@ export function registerPartnerReleaseRoutes<T extends PartnerReleaseEnv>(app: H
     return changed.meta.changes ? c.json({ id: c.req.param("releaseId"), status }) : c.json({ error_code: "partner_release_state_conflict" }, 409);
   });
 
+  /** Every Space holding a copy: it trusted the publisher's key and has this version's files. */
+  async function holders(env: T, release: Row): Promise<Array<{ tenantId: string; spaceId: string }>> {
+    const rows = await env.PLATFORM_DB.prepare(`SELECT tenant_id, space_id FROM extension_publisher_keys WHERE key_id=? AND publisher_id=?`)
+      .bind(release.publisher_key_id, release.publisher_id).all<{ tenant_id: string; space_id: string }>();
+    const path = (JSON.parse(release.artifact_paths_json) as string[])[0];
+    const found: Array<{ tenantId: string; spaceId: string }> = [];
+    for (const row of rows.results ?? [])
+      if (path && await env.SCRIPTS_R2?.head(`spaces/${row.space_id}/extensions/${release.extension_id}/${release.version}/${path.slice(2)}`))
+        found.push({ tenantId: row.tenant_id, spaceId: row.space_id });
+    return found;
+  }
+
+  /** Pausing again sends the notices again, which is how a failed one is retried. */
+  async function setPaused(c: Context<{ Bindings: T }>, releaseId: string, paused: boolean) {
+    const release = await c.env.PLATFORM_DB.prepare("SELECT * FROM partner_releases WHERE id=? AND status IN ('listed','revoked')")
+      .bind(releaseId).first<Row>();
+    if (!release) return c.json({ error_code: "partner_release_state_conflict" }, 409);
+    await c.env.PLATFORM_DB.prepare(paused
+      ? "UPDATE partner_releases SET paused_at=COALESCE(paused_at,datetime('now')), paused_by=? WHERE id=?"
+      : "UPDATE partner_releases SET paused_at=NULL, paused_by=? WHERE id=?").bind(callerId(c) || "operator", releaseId).run();
+    const notice = paused
+      ? { title: "An add-on was paused", body: `Naelao paused ${release.extension_id} ${release.version} to keep you safe. Its screen and changes are stopped. Your data is kept.` }
+      : { title: "An add-on works again", body: `Naelao turned ${release.extension_id} ${release.version} back on.` };
+    let notified = 0, failed = 0;
+    for (const space of await holders(c.env, release)) {
+      const sent = await host.notify(c.env, space, { ...notice, related_id: `release:${releaseId}:${paused ? "paused" : "resumed"}` }).catch(() => false);
+      if (sent) notified++; else failed++;
+    }
+    return c.json({ id: releaseId, paused, notified, notice_failed: failed });
+  }
+
   // A Space sees a partner's releases only after it accepted that partner, and a release made for one client
   // is that client's alone.
   const offered = `SELECT p.*, a.name AS partner FROM partner_releases p
@@ -193,7 +230,7 @@ export function registerPartnerReleaseRoutes<T extends PartnerReleaseEnv>(app: H
     JOIN partner_accounts a ON a.space_id=p.publisher_space_id AND a.tenant_id=p.publisher_tenant_id AND a.status='approved'
     JOIN partner_clients l ON l.partner_space_id=p.publisher_space_id AND l.partner_tenant_id=p.publisher_tenant_id
       AND l.client_space_id=? AND l.client_tenant_id=? AND l.status='linked'
-    WHERE p.status='listed' AND (p.only_client_link_id IS NULL OR p.only_client_link_id=l.id)`;
+    WHERE p.status='listed' AND p.paused_at IS NULL AND (p.only_client_link_id IS NULL OR p.only_client_link_id=l.id)`;
 
   app.get(catalog, async c => {
     const spaceId = c.req.param("spaceId")!;

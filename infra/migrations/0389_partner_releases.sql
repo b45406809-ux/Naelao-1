@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS partner_releases (
   status TEXT NOT NULL DEFAULT 'submitted' CHECK(status IN ('submitted','listed','rejected','revoked')),
   -- Set when the release is for one client only.
   only_client_link_id TEXT,
+  -- The emergency pause: while set, no Space may run this release.
+  paused_at TEXT,
+  paused_by TEXT,
   submitted_by TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   reviewed_by TEXT,

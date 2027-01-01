@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { withErrorRef } from "@/lib/api";
 import {
-  isForbidden, isSwitchedOff, listPartners, listReleases, partnerActions, reviewPartner, reviewRelease,
-  type Partner, type Release,
+  isForbidden, isSwitchedOff, listPartners, listReleases, partnerActions, reviewPartner, reviewRelease, pauseRelease,
+  type LiveRelease, type Partner, type Release,
 } from "@/lib/partners";
 
 // Theme tokens, not Tailwind grays: this page is read on a phone in light or dark.
@@ -18,12 +18,15 @@ export default function PartnersPage() {
   const [status, setStatus] = useState<"loading" | "ready" | "forbidden" | "off">("loading");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [live, setLive] = useState<LiveRelease[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const [nextPartners, nextReleases] = await Promise.all([listPartners(), listReleases()]);
       setPartners(nextPartners);
-      setReleases(nextReleases);
+      setReleases(nextReleases.releases);
+      setLive(nextReleases.live);
       setStatus("ready");
     } catch (err) {
       if (isForbidden(err)) setStatus("forbidden");
@@ -38,10 +41,18 @@ export default function PartnersPage() {
     if (busy || !window.confirm(question)) return;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try { await write(); }
     catch (err) { setError(withErrorRef(err, "Could not save")); }
     await load();
     setBusy(false);
+  }
+
+  async function setPaused(release: LiveRelease, paused: boolean) {
+    const result = await pauseRelease(release.id, paused);
+    setNotice(result.notice_failed
+      ? `Done. ${result.notified} Spaces were told and ${result.notice_failed} were not. Use “Send notices again”.`
+      : `Done. ${result.notified} Spaces were told.`);
   }
 
   if (status === "forbidden") return <p role="alert" className="text-base text-[var(--text)]">Only the Naelao team can do this.</p>;
@@ -56,6 +67,7 @@ export default function PartnersPage() {
         <p className={muted}>An approved partner can link clients, see whether their scheduled work runs, set a monthly limit and offer releases.</p>
       </div>
       {error && <p role="alert" className="rounded-lg border border-red-500 px-3 py-2 text-sm">{error}</p>}
+      {notice && <p role="status" className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm">{notice}</p>}
       {status === "loading" ? <p className={muted}>Loading…</p> : (
         <>
           <section aria-labelledby="apps-title" className="space-y-3">
@@ -87,6 +99,29 @@ export default function PartnersPage() {
                 </div>
               </article>
             ))}
+          </section>
+          <section aria-labelledby="live-title" className="space-y-3">
+            <h2 id="live-title" className="text-lg font-semibold">Offered releases</h2>
+            <p className={muted}>If one is harmful, pause it. It stops in every Space at once. Nobody loses data.</p>
+            {!live.length ? <p className={muted}>None.</p> : live.map((release) => {
+              const name = `${release.extension_id} ${release.version}`;
+              return (
+                <article key={release.id} className={card}>
+                  <h3 className="font-semibold">{name}</h3>
+                  <p className={muted}>From {nameOf(release.publisher_space_id)}{release.paused_at ? " · paused" : ""}</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {release.paused_at ? (
+                      <>
+                        <button type="button" disabled={busy} className={`${button} btn-primary`} onClick={() => void send(`Turn ${name} back on everywhere?`, () => setPaused(release, false))}>Turn back on</button>
+                        <button type="button" disabled={busy} className={`${button} btn-secondary`} onClick={() => void send(`Send the pause notice for ${name} again?`, () => setPaused(release, true))}>Send notices again</button>
+                      </>
+                    ) : (
+                      <button type="button" disabled={busy} className={`${button} btn-secondary`} onClick={() => void send(`Pause ${name} in every Space now?`, () => setPaused(release, true))}>Pause everywhere</button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </section>
         </>
       )}
