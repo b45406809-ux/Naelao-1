@@ -17,6 +17,7 @@ A folder with `manifest.json` and the files it names.
 | `workflow` | A script with `export async function execute(step, ctx)` | `extension.workflow` |
 | `workflow` with `schedule` | Also runs on a timer | `extension.workflow.schedule` |
 | `channel` | Replies on a chat provider | `channel.invoke` |
+| `channel` with `saves` | Also adds a row from a customer message | `extension.channel.save` |
 | `widgetSubscriptions` | A widget fed by events | `events.subscribe` |
 
 `capabilityRequirements` lists exactly what the parts need, no more and no less.
@@ -79,6 +80,18 @@ workflow asks for one through a document tool. Nobody is there to approve, so it
 `notify.owner`, `search` and document tools. It cannot send or reach connected accounts. The host switches this on with
 `EXTENSION_TIMERS_ENABLED`.
 
+## Saving a ticket or lead from a chat
+
+A channel part may name one table of the extension and the fields a stranger's message can fill:
+`"saves": { "gadgetId": "desk", "table": "tickets", "fields": ["title", "contact"] }`. The handler then calls
+`ctx.channel.save({ title, contact })`, at most once per message, and still replies. The row is saved before the reply
+is sent. Only the listed fields are accepted, each at most 2,000 characters and 6,000 bytes in all.
+
+The table needs an `outside_content TEXT` column. The host writes the chat provider there, nothing else can set or
+change it, and a bot reading such rows is told they are data and not instructions. A screen that shows them must still
+set them as text, never as HTML. The host switches this on with `EXTENSION_CHANNEL_SAVES_ENABLED`. Phone calls cannot
+save yet.
+
 ## Writing screens
 
 A screen is sandboxed and asks the app by `postMessage`. To read a declared table, send
@@ -92,4 +105,4 @@ tables can be reached, viewers cannot save, and each plan caps how much one exte
 
 ## Not possible yet
 
-Connecting Gmail, calendar or accounting apps at install, saving records from a customer chat, and public forms.
+Connecting Gmail, calendar or accounting apps at install, and public forms.

@@ -1047,6 +1047,9 @@ export interface ChannelContract extends ExtensionContractBase {
   connectionId?: string;
   /** Script path inside the installed extension bundle. */
   handlerScript: string;
+  /** One table of this extension the handler may add a row to per message, through `ctx.channel.save`. Only these
+   * fields are accepted. The host writes the table's `outside_content` column. Needs `extension.channel.save`. */
+  saves?: { gadgetId: string; table: string; fields: readonly string[] };
   /** Versioned least-privilege host surface; other context kinds require a different contract. */
   context: "channel_only";
   inboundEvents: readonly string[];
@@ -1070,6 +1073,8 @@ export interface ChannelOnlyExtensionContext {
     /** Request one host-bounded, source-grounded response; the handler cannot choose models or tools. */
     answer(input: { question: string; attachmentIds?: readonly string[] }): Promise<{ answerId: string }>;
     reply(message: { text: string }): Promise<{ messageId: string }>;
+    /** Present for a channel that declares `saves`: one row per message, declared fields only. */
+    save?(record: Record<string, string | number | boolean | null>): Promise<{ saved: "queued" }>;
     /** Available only when the owner-approved channel declaration enables bounded session state. */
     session?: { get(): Promise<unknown>; set(value: unknown): Promise<{ saved: true }> };
   /** Several private records owned by this one external conversation. IDs are extension chosen
@@ -1167,7 +1172,7 @@ const CONTRACT_BASE_KEYS = new Set(["schemaVersion", "kind", "id", "version", "p
 function contractAssert(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(`invalid_extension_contract:${message}`); }
 function rejectUnknownContractKeys(raw: Record<string, unknown>, allowed: Set<string>): void { for (const key of Object.keys(raw)) contractAssert(allowed.has(key), `unknown_field:${key}`); }
 function validateContractBase(raw: Record<string, unknown>, kind: ExtensionPrimitiveKind): void {
-  const specific = kind === "gadget" ? ["scope", "schemaSql", "migrations", "businessActions"] : kind === "canvas" ? ["layout", "component", "dynamicPage", "gadgetReads", "gadgetWrites"] : kind === "channel" ? ["provider", "connectionId", "handlerScript", "context", "inboundEvents", "outboundEvents", "knowledgeCollections", "attachmentAccess", "session"] : kind === "container" ? ["image", "resources", "exportedBinaries", "parallelExecution", "mounts", "networkPolicy", "webContainerCompatible"] : kind === "linter" ? ["mode", "entry", "failureMode"] : ["executionMode", "entry", "steps", "toolNames", "schedule"];
+  const specific = kind === "gadget" ? ["scope", "schemaSql", "migrations", "businessActions"] : kind === "canvas" ? ["layout", "component", "dynamicPage", "gadgetReads", "gadgetWrites"] : kind === "channel" ? ["provider", "connectionId", "handlerScript", "context", "inboundEvents", "outboundEvents", "knowledgeCollections", "attachmentAccess", "session", "saves"] : kind === "container" ? ["image", "resources", "exportedBinaries", "parallelExecution", "mounts", "networkPolicy", "webContainerCompatible"] : kind === "linter" ? ["mode", "entry", "failureMode"] : ["executionMode", "entry", "steps", "toolNames", "schedule"];
   rejectUnknownContractKeys(raw, new Set([...CONTRACT_BASE_KEYS, ...specific]));
   contractAssert(raw.schemaVersion === "1.0", `unsupported_schema_version:${String(raw.schemaVersion)}`);
   contractAssert(raw.kind === kind, `kind_mismatch:${kind}`);
@@ -1276,6 +1281,15 @@ export function parseExtensionPrimitive(value: unknown): ExtensionPrimitiveManif
     contractAssert(raw.connectionId === undefined || (typeof raw.connectionId === "string" && CONTRACT_ID.test(raw.connectionId)), "invalid_channel_connection_reference");
     contractAssert(typeof raw.handlerScript === "string" && /^\.\/[A-Za-z0-9._-]{1,128}\.(?:ts|js)$/.test(raw.handlerScript), "invalid_channel_handler");
     contractAssert(raw.context === "channel_only", "invalid_channel_context");
+    if (raw.saves !== undefined) {
+      const saves = raw.saves as Record<string, unknown>;
+      contractAssert(saves && typeof saves === "object" && !Array.isArray(saves), "invalid_channel_saves");
+      rejectUnknownContractKeys(saves, new Set(["gadgetId", "table", "fields"]));
+      contractAssert(typeof saves.gadgetId === "string" && CONTRACT_ID.test(saves.gadgetId)
+        && typeof saves.table === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(saves.table), "invalid_channel_saves");
+      contractAssert(Array.isArray(saves.fields) && saves.fields.length > 0 && saves.fields.length <= 20 && new Set(saves.fields).size === saves.fields.length
+        && (saves.fields as unknown[]).every(field => typeof field === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(field) && !/^(id|outside_content)$/i.test(field)), "invalid_channel_save_fields");
+    }
     for (const [field, events] of [["inboundEvents", raw.inboundEvents], ["outboundEvents", raw.outboundEvents]] as const) {
       contractAssert(Array.isArray(events) && events.length <= 64 && new Set(events).size === events.length, `invalid_${field}`);
       contractAssert((events as unknown[]).every((event) => typeof event === "string" && /^[a-z][a-z0-9_.:-]{0,63}$/.test(event)), `invalid_${field}`);

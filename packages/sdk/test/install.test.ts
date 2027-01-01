@@ -44,6 +44,26 @@ describe("support desk example", () => {
       expect(checkProjectExtension({ manifest: edit(canvas), artifacts })).toMatchObject({ ok: false });
   });
 
+  it("lets a chat handler declare one table it saves into", () => {
+    const schemaSql = "CREATE TABLE leads(id INTEGER PRIMARY KEY, contact TEXT, outside_content TEXT)";
+    const input = (saves: object, capabilities = ["channel.invoke", "extension.channel.save", "extension.project_canvas"], sql = schemaSql, provider = "telegram") => ({
+      manifest: { id: "ext_leads", type: "extension", declaredPermissions: [], capabilityRequirements: capabilities, daemons: [], commands: [], gadgets: [],
+        bundle: { schemaVersion: "1.0", kind: "extension_bundle", id: "ext_leads", version: "1.0.0",
+          connections: [{ id: "chat", provider, required: true, purpose: "Answer customers" }],
+          primitives: [
+            { schemaVersion: "1.0", kind: "gadget", id: "book", version: "1.0.0", permissions: [], capabilityRequirements: [], lifecycle: {}, scope: "PROJECT_BOUND", schemaSql: sql },
+            { schemaVersion: "1.0", kind: "channel", id: "intake", version: "1.0.0", permissions: [], capabilityRequirements: [], lifecycle: {}, provider, connectionId: "chat",
+              handlerScript: "./intake.ts", context: "channel_only", inboundEvents: ["message.received"], outboundEvents: ["message.reply"], saves },
+          ] } }, artifacts: { "./intake.ts": "export async function run() {}" } });
+    const saves = { gadgetId: "book", table: "leads", fields: ["contact"] };
+    const code = (value: Parameters<typeof checkProjectExtension>[0]) => { const result = checkProjectExtension(value); return result.ok ? "ok" : result.problem.code; };
+    expect(code(input(saves))).toBe("ok");
+    expect(code(input(saves, ["channel.invoke", "extension.project_canvas"]))).toBe("project_bundle_capability_declaration_mismatch");
+    expect(code(input(saves, undefined, "CREATE TABLE leads(contact TEXT)"))).toBe("channel_saves_columns_missing");
+    expect(code(input({ ...saves, gadgetId: "other" }))).toBe("channel_saves_target_invalid");
+    expect(code(input({ ...saves, fields: ["outside_content"] }))).toContain("invalid_channel_save_fields");
+  });
+
   it("allows a timer only on a workflow that cannot send anything", () => {
     const edit = (workflow: object, capabilities: string[] = []) => ({ ...manifest, capabilityRequirements: [...manifest.capabilityRequirements, ...capabilities],
       bundle: { ...manifest.bundle, primitives: manifest.bundle.primitives.map((part: { kind: string }) => part.kind === "workflow" ? { ...part, ...workflow } : part) } });

@@ -171,6 +171,7 @@ export interface Env {
   REFERENCE_TEMPLATES_ENABLED?: string;
   /** "true" lets an extension screen save rows in its own tables. Off in production. */
   EXTENSION_SCREEN_WRITES_ENABLED?: string;
+  EXTENSION_CHANNEL_SAVES_ENABLED?: string;
   /** "true" lets an extension's workflow run on a timer. Off in production. */
   EXTENSION_TIMERS_ENABLED?: string;
   /** "true" lets a bot draft an extension for a person to review and add. Off in production. */
@@ -6662,6 +6663,8 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
   try {
     manifest = validateProjectInstallManifest(body.manifest);
     checkProjectInstallRules(manifest);
+    if (c.env.EXTENSION_CHANNEL_SAVES_ENABLED !== "true" && manifest.capabilityRequirements.includes("extension.channel.save"))
+      throw new Error("extension_channel_saves_unavailable");
     if (manifest.bundle!.primitives.some(item => item.kind === "channel" && item.attachmentAccess !== undefined) && body.attachmentAccessApproved !== true) {
       return c.json({ error_code: "channel_attachment_access_approval_required" }, 409);
     }

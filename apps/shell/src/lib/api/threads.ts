@@ -1059,7 +1059,7 @@ export function callProjectExtensionCanvasGadgetSave(spaceId: string, projectId:
 }
 
 export interface ExtensionDraft { draft_id: string; sha256: string; extension_id: string; name: string; created_at: string;
-  access: Array<{ kind: "screens" | "tables" | "screen_saves" | "stock_changes" | "workflow_tools" | "timer" | "channels" | "events"; values: string[] }> }
+  access: Array<{ kind: "screens" | "tables" | "screen_saves" | "stock_changes" | "workflow_tools" | "timer" | "channels" | "chat_saves" | "events"; values: string[] }> }
 const draftsPath = (spaceId: string, projectId: string) => `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/extension-drafts`;
 /** Add-ons a bot wrote for this project that nobody has added yet. Empty where the host has the feature off. */
 export function listExtensionDrafts(spaceId: string, projectId: string, session: SessionCredentials) {
