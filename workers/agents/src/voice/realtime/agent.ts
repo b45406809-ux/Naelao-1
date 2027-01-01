@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
+import { errorLabel, mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
 import type { AssistantVoiceSettings } from "@naelao/agent-sdk";
 import { traced, traceClass } from "@naelao/tracing";
@@ -144,7 +144,7 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
       if (typeof event.data !== "string") return;
       let parsed: unknown;
       try { parsed = JSON.parse(event.data); } catch { return; }
-      this.ctx.waitUntil(active.call.provider(parsed).catch((error: unknown) => console.warn(JSON.stringify({ event: "realtime_voice_event_failed", error: String(error).slice(0, 200) }))));
+      this.ctx.waitUntil(active.call.provider(parsed).catch((error: unknown) => console.warn(JSON.stringify({ event: "realtime_voice_event_failed", error: errorLabel(error) }))));
     });
     const lost = () => {
       if (this.active !== active || active.upstream !== upstream || active.call.state !== "live") return;

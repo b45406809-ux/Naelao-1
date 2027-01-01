@@ -13505,7 +13505,7 @@ export default traceHandlers({
   },
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
     try { await checkpointRecentAuditDays(env, _controller.scheduledTime); await pruneAuditLog(env, _controller.scheduledTime); }
-    catch (error) { console.error("[audit-chain]", error instanceof Error ? error.message : String(error)); }
+    catch (error) { console.error("[audit-chain]", errorLabel(error)); }
     if (env.ENVIRONMENT === "staging" && env.QA_SEED_RUN_REQUEST) {
       try { await runPrivateStagingSeedSmoke(env, _controller.scheduledTime); }
       catch (error) { console.error("[staging-qa]", errorLabel(error)); }

@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 // 11.G5: platform-operator incident records. Mounted under the admin Worker's secret check.
 import { Hono } from "hono";
 
@@ -18,7 +19,7 @@ type Bindings = { PLATFORM_DB: D1Database; onUpdate?: ((update: IncidentUpdate) 
 
 // The write has happened by now, so telling subscribers must never fail it.
 function tell(env: Bindings, update: IncidentUpdate) {
-  try { env.onUpdate?.(update); } catch (error) { console.error("incident_notify_failed", error instanceof Error ? error.message : "unknown"); }
+  try { env.onUpdate?.(update); } catch (error) { console.error("incident_notify_failed", errorLabel(error)); }
 }
 
 export const incidents = new Hono<{ Bindings: Bindings }>();
