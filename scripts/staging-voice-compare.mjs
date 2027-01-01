@@ -67,7 +67,7 @@ async function talk(design, lines, space, chat) {
   const path = live ? `/voice-realtime/${ticket.name}` : `/agents/${ticket.agent.toLowerCase().replaceAll("_", "-")}/${ticket.name}`;
   const socket = new WebSocket(`${HUB.replace("https", "wss")}${path}?ticket=${encodeURIComponent(ticket.ticket)}`);
   socket.binaryType = "arraybuffer";
-  const seen = { lines: [], jobs: [], notices: [], ready: false, ended: undefined, audioAt: 0, firstAudioAt: 0, status: "", playing: 0, format: "mp3", sampleRate: 16_000, seconds: 0 };
+  const seen = { lines: [], jobs: [], notices: [], usage: [], ready: false, ended: undefined, audioAt: 0, firstAudioAt: 0, status: "", playing: 0, format: "mp3", sampleRate: 16_000, seconds: 0 };
   const send = (message) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message)); };
   const heard = (seconds) => {
     seen.audioAt = Date.now(); seen.firstAudioAt ||= Date.now();
@@ -89,6 +89,7 @@ async function talk(design, lines, space, chat) {
     else if (event.type === "line" || event.type === "transcript") seen.lines.push(`${event.role}: ${event.text}`);
     else if (event.type === "transcript_end") { seen.lines.push(`assistant: ${event.text}`); if (!FILLER.test(event.text)) seen.answerAt ||= Date.now(); }
     else if (event.type === "job") seen.jobs.push(event.status);
+    else if (event.type === "usage") seen.usage.push({ cost_usd: event.cost_usd, usage: event.usage });
     else if (event.type === "notice" || event.type === "error") seen.notices.push(`${event.type}: ${event.code ?? ""} ${event.message ?? ""}`);
     else if (event.type === "ended") seen.ended = event.reason;
   };
@@ -108,7 +109,7 @@ async function talk(design, lines, space, chat) {
     await until(() => false, 1_000);
     for (const line of lines) {
       if (seen.ended) break;
-      const said = seen.lines.length, replied = seen.seconds;
+      const said = seen.lines.length, replied = seen.seconds, used = seen.usage.length;
       spokeUntil = 0; queued = speech(line, rate);
       await until(() => spokeUntil, 30_000);
       seen.firstAudioAt = 0; seen.answerAt = 0;
@@ -116,7 +117,7 @@ async function talk(design, lines, space, chat) {
       await until(() => seen.firstAudioAt && (live || seen.answerAt) && Date.now() - seen.audioAt > 5_000 && Date.now() > seen.playing && !["thinking", "speaking"].includes(seen.status), 60_000);
       turns.push({ said: line, delay_ms: seen.firstAudioAt ? seen.firstAudioAt - spokeUntil : null,
         // Live speech is the answer itself; the basic design may first say it is still working.
-        answer_ms: live ? (seen.firstAudioAt ? seen.firstAudioAt - spokeUntil : null) : (seen.answerAt ? seen.answerAt - spokeUntil : null), spoken_seconds: +(seen.seconds - replied).toFixed(1), heard: seen.lines.slice(said) });
+        answer_ms: live ? (seen.firstAudioAt ? seen.firstAudioAt - spokeUntil : null) : (seen.answerAt ? seen.answerAt - spokeUntil : null), spoken_seconds: +(seen.seconds - replied).toFixed(1), heard: seen.lines.slice(said), usage: seen.usage.slice(used) });
       await wait(1_000);
     }
     send({ type: live ? "end" : "end_call" });
