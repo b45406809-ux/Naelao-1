@@ -10517,7 +10517,8 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
     if (!checked.ok) return c.json({ error_code: "bad_request", message: checked.reason }, 400);
   }
 
-  const full = await planLimitCheck(c.env.BILLING_WORKER, c.env.PLATFORM_SECRET, owned.tenantId, spaceId, "schedules");
+  // A schedule created paused is not active yet; turning it on is checked then.
+  const full = body.enabled === false ? null : await planLimitCheck(c.env.BILLING_WORKER, c.env.PLATFORM_SECRET, owned.tenantId, spaceId, "schedules");
   if (full && !full.allowed) return c.json({ error_code: "plan_limit_reached", message: full.message }, 402);
 
   const id = crypto.randomUUID();
