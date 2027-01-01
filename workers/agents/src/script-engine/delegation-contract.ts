@@ -26,7 +26,7 @@ export interface DelegationContract {
   /** Exact project files a task worker may access through the host VFS. [] means none. */
   filePaths?: string[];
   /** Host-selected subset of the worker agent's configured tools and learned skills. */
-  workerCapabilities?: { enabledPrebuilts: string[]; selectedSkills: string[] };
+  workerCapabilities?: { enabledPrebuilts: string[]; selectedSkills: string[]; operations?: string[] };
   /** Knowledge scopes the parent has already authorized; current KB service exposes Space scope. */
   knowledgeScopes?: Array<"space" | "project">;
   maxTier: number; localOnly: boolean; localModelMachine?: string;
@@ -56,7 +56,8 @@ function resource(contract: DelegationContract): string {
     const validNames = (values: unknown): values is string[] => Array.isArray(values) && values.length <= 128
       && values.every(value => typeof value === "string" && /^[a-zA-Z0-9._-]{1,128}$/.test(value))
       && new Set(values).size === values.length;
-    if (!selection || !validNames(selection.enabledPrebuilts) || !validNames(selection.selectedSkills)) throw new Error("delegation_worker_capabilities_invalid");
+    if (!selection || !validNames(selection.enabledPrebuilts) || !validNames(selection.selectedSkills)
+      || (selection.operations !== undefined && !validNames(selection.operations))) throw new Error("delegation_worker_capabilities_invalid");
   }
   // D07.P10: "project" knowledge is available only to a worker whose parent is inside that project.
   if (contract.knowledgeScopes !== undefined && (!Array.isArray(contract.knowledgeScopes)
@@ -73,7 +74,8 @@ function resource(contract: DelegationContract): string {
     ...(contract.workerAttempt === undefined ? [] : [contract.workerAttempt]),
     ...(contract.resumeAuthorized === undefined ? [] : [contract.resumeAuthorized]),
     contract.depth, contract.planner, contract.maxTokens, contract.maxSteps, contract.model, contract.role, contract.callerRole ?? null, contract.workspaceBranch ?? null, contract.maxTier, contract.localOnly, contract.localModelMachine ?? null, contract.runtimeCapability ?? null, contract.filePaths === undefined ? null : [...contract.filePaths].sort(), contract.knowledgeScopes === undefined ? null : [...contract.knowledgeScopes].sort(),
-    contract.workerCapabilities === undefined ? null : [ [...contract.workerCapabilities.enabledPrebuilts].sort(), [...contract.workerCapabilities.selectedSkills].sort() ],
+    contract.workerCapabilities === undefined ? null : [ [...contract.workerCapabilities.enabledPrebuilts].sort(), [...contract.workerCapabilities.selectedSkills].sort(),
+      ...(contract.workerCapabilities.operations === undefined ? [] : [[...contract.workerCapabilities.operations].sort()]) ],
     ...(requirements ? [[...requirements.inputModalities].sort(), requirements.minContextTokens] : []),
     // Signed only when present, so contracts issued before this field keep their signature.
     ...(contract.knowledgeScopes === undefined ? [] : [[...contract.knowledgeScopes].sort()]),

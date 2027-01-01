@@ -42,6 +42,7 @@ import { isLegacyShellSyntaxError } from "./shell-parser.js";
 import { validProviderUsage, type UniversalAgentRole } from "@naelao/agent-sdk";
 import { appToolHint, appToolOperation, splitUiBlocks } from "@naelao/agent-sdk";
 import { isToolAllowedForRole } from "./agent-firewall.js";
+import { workerKeeps } from "./worker-operations.js";
 import { isPlannerOperationAllowed, type AssistantInteractionRole, type PlannerScope } from "./agent-topology.js";
 import { WORKER_ROSTER, type RosterWorker } from "./worker-roster.js";
 import { isAppOfferedToBot } from "../connectors/bot-app-grants.js";
@@ -98,7 +99,9 @@ export const PLANNER_SHELL_COMMANDS: ReadonlySet<string> = new Set([
   "awk", "cut", "tr", "column", "stat", "file", "basename", "dirname", "nl", "tac", "rev", "md5sum", "sha256sum", "date", "seq",
 ]);
 
-export interface ToolSurfaceContext { roomType?: RoomType; role?: UniversalAgentRole; plannerScope?: PlannerScope; assistantRole?: AssistantInteractionRole; defaultSkills?: string[]; skillAllowlist?: string[] }
+export interface ToolSurfaceContext { roomType?: RoomType; role?: UniversalAgentRole; plannerScope?: PlannerScope; assistantRole?: AssistantInteractionRole; defaultSkills?: string[]; skillAllowlist?: string[];
+  /** A one-off worker: inside these tool groups, only these operations exist. */
+  narrowed?: { groups: string[]; operations: string[] } }
 const PRIVATE_SCRIPT_NAMES = new Set(["schedule", "local-machine", "file-manager", "r2-workspace", "code-exec"]);
 const HIGH_PRIVILEGE_OPERATIONS = /(?:^|\.)(?:send|delete|write|edit|bash|execute|provision|add_destination|transfer|payout)(?:$|\.)/i;
 const MEDIA_AND_CODE_MANUAL = `# Media, files and writing your own code
@@ -528,6 +531,10 @@ export class ScriptToolSurface {
     return result;
   }
 
+  /** Operations a one-off worker was not given. */
+  private readonly withheld = new Set<string>();
+  private narrowedTo: ReadonlySet<string> | undefined;
+
   constructor(
     private readonly env: ScriptEngineEnv,
     /** Enabled prebuilt scripts from the agent's scripts.json `prebuilt` list. */
@@ -547,6 +554,13 @@ export class ScriptToolSurface {
       // list includes the worker's workspace tools. Coordination operations remain installed
       // for typed delegation; domain actions are still guarded at invocation.
       if (this.plannerScope && ["Edit", "Write"].includes(name)) this.ops.delete(name);
+    }
+    if (context.narrowed) {
+      const groups = new Set(context.narrowed.groups), allowed = new Set(context.narrowed.operations);
+      this.narrowedTo = allowed;
+      for (const [name, { prebuilt }] of this.ops) {
+        if (groups.has(prebuilt.name) && !workerKeeps(prebuilt.name, name, allowed)) { this.ops.delete(name); this.withheld.add(name); }
+      }
     }
     if (isPublicRoom(context.roomType)) {
       for (const [name, { prebuilt }] of this.ops) {
@@ -1214,6 +1228,13 @@ export class ScriptToolSurface {
     const started = Date.now();
     // "web-search.search" is how it is often written in a script; without this the script could not search at all.
     name = name.replace(/^web-search[.:](?=(?:search|fetch_page|extract_content|download_file)$)/, "");
+
+    if (this.withheld.has(name)) return { ok: false, error: `not_given_to_this_worker: '${name}' is not one of the tools this worker was given; say what you need in your answer`, tier: 1, duration_ms: 0, tokens_used: 0 };
+    // A workflow runs outside this surface, so a narrowed worker may only write one that uses what it has.
+    if (name === "workflow.create" && this.narrowedTo) {
+      const extra = (Array.isArray(params["capabilities"]) ? params["capabilities"] : []).filter((item) => typeof item !== "string" || !this.narrowedTo!.has(item));
+      if (extra.length) return { ok: false, error: `not_given_to_this_worker: the workflow asks for ${extra.map(String).join(", ")}`, tier: 1, duration_ms: 0, tokens_used: 0 };
+    }
 
     // Spec P29.02, for web operations called from inside a script, which the loop's gate does not see one by one.
     const addresses = this.env.webAddresses;

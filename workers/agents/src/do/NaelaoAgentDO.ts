@@ -277,6 +277,7 @@ import { isNamedProjectSpecialist as isProjectSpecialistFromRoster, PLANNER_ONLY
 import { prioritizeWorkerSkillNames, selectDefaultWorkerCapabilities } from "../script-engine/worker-capabilities.js";
 import { constrainRosterCapabilities, findRosterWorker } from "../script-engine/worker-roster.js";
 import { customWorkerPrebuilts } from "../script-engine/custom-worker.js";
+import { workerOperations } from "../script-engine/worker-operations.js";
 import {
   sanitizeSubAgentOutput,
   safeJsonParse,
@@ -5964,6 +5965,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               : customAllowedPrebuilts !== undefined ? new Set(customAllowedPrebuilts) : undefined;
             workerCapabilities = {
               enabledPrebuilts: savedCapabilities.enabledPrebuilts.filter(name => currentlyConfigured.has(name) && (!roleAllowed || roleAllowed.has(name))),
+              ...(savedCapabilities.operations ? { operations: savedCapabilities.operations } : {}),
               selectedSkills: savedCapabilities.selectedSkills.filter(name => !rosterWorker || rosterWorker.skills.includes(name))
                 .filter(name => requestedWorkerSkills === undefined || requestedWorkerSkills.includes(name)),
             };
@@ -5998,6 +6000,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               workerCapabilities = {
                 ...workerCapabilities,
                 enabledPrebuilts: customAllowedPrebuilts ?? [],
+                operations: workerOperations(requestedWorkerTools),
                 selectedSkills: workerCapabilities.selectedSkills.filter(name => requestedWorkerSkills?.includes(name)),
               };
             }
@@ -9506,6 +9509,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ? delegation.workerCapabilities.selectedSkills
         : config.skills.skills.filter(skill => skill.tier === "platform").map(skill => skill.name),
       ...(isLeaf && delegation?.workerCapabilities !== undefined ? { skillAllowlist: delegation.workerCapabilities.selectedSkills } : {}),
+      ...(delegation?.workerCapabilities?.operations
+        ? { narrowed: { groups: delegation.workerCapabilities.enabledPrebuilts, operations: delegation.workerCapabilities.operations } } : {}),
       // Persistent Space and Project agents plan and coordinate. The workers they dispatch keep
       // the configured tool set and use the same execution ladder, but do not receive this
       // planner-only boundary.
