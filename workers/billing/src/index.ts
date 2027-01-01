@@ -9,7 +9,8 @@ import { buildModelCatalogPreview } from "./model-cost-preview.js";
 // checkout/portal (previously the last Stripe-backed path) now runs through the same LS store as
 // every other money path. stripe.ts is deleted; /webhooks/stripe removed.
 import { Hono } from "hono";
-import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, creditLimitsFor, getPlanCreditUse, llmReservationAdmission, sttReservationAdmission, quotaScope, overageFor, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE, personPlanTier, getWindowUse, fullWindow, windowUsedUpMessage } from "./quota.js";
+import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, creditLimitsFor, getPlanCreditUse, llmReservationAdmission, sttReservationAdmission, quotaScope, overageFor, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE, personPlanTier, getWindowUse, fullWindow, windowUsedUpMessage, drawCredits } from "./quota.js";
+import { extraUsage, setExtraUsage } from "./extra-usage.js";
 import { usageWindows } from "./usage-windows.js";
 import { PLAN_STORAGE_BYTES, storedBytes } from "./storage-limit.js";
 import { recordCreditTopup, TOPUP_PLAN_ENV } from "./credit-topups.js";
@@ -432,6 +433,35 @@ app.post("/billing/topup", async (c) => {
     metadata: { kind: "credit_topup", org_id: orgId, credits: String(pack.credits) },
   }, c.env.WHOP_API_BASE);
   return c.json({ checkout_url, credits: pack.credits });
+});
+
+// D10.M11.3: whether bought credits carry on past a full window, and how much of them a month.
+app.get("/billing/extra-usage", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  if (!newPricing(c.env)) return c.json({ available: false });
+  const extra = await extraUsage(c.env.PLATFORM_DB, orgId);
+  return c.json({ available: true, enabled: extra.enabled, monthly_limit_usd: extra.monthlyLimitMicros === null ? null : extra.monthlyLimitMicros / 1_000_000,
+    spent_this_month_usd: extra.spentThisMonthMicros / 1_000_000, balance_credits: Math.floor(extra.balanceMicros / 10_000) });
+});
+
+app.put("/billing/extra-usage", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  if (!isOrgBillingAdmin(c.req.header("x-naelao-role"))) {
+    return c.json({ error_code: "forbidden", message: "Only organization owners and admins can change extra usage" }, 403);
+  }
+  if (!newPricing(c.env)) return c.json({ error_code: "unavailable", message: "Extra usage is not available" }, 404);
+  const body = await c.req.json<{ enabled?: unknown; monthly_limit_usd?: unknown }>().catch(() => null);
+  const limit = body?.monthly_limit_usd;
+  // No default amount: turning it on needs a limit the owner chose.
+  if (!body || typeof body.enabled !== "boolean" || (body.enabled && limit === undefined)
+    || (limit !== undefined && (typeof limit !== "number" || !Number.isFinite(limit) || limit < 1 || limit > 100_000))) {
+    throw badRequest("enabled is required, and turning it on needs monthly_limit_usd between 1 and 100000");
+  }
+  const previous = await extraUsage(c.env.PLATFORM_DB, orgId);
+  await setExtraUsage(c.env.PLATFORM_DB, orgId, body.enabled, typeof limit === "number" ? Math.round(limit * 1_000_000) : previous.monthlyLimitMicros ?? 0);
+  return c.json({ enabled: body.enabled });
 });
 
 // ── POST /billing/checkout ────────────────────────────────────────────────────
@@ -951,10 +981,10 @@ app.post("/billing/usage", async (c) => {
 
   // Resolve the canonical row by tenant-scoped event hash so retries repair the wallet journal
   // even though this generic ingestion route assigns a fresh candidate row ID on each attempt.
-  if (["llm_tokens", "project_llm_tokens", "decision_tokens", "stt_seconds", "infra_credits"].includes(body.event_type)) {
+  if (["llm_tokens", "project_llm_tokens", "decision_tokens", "stt_seconds", "infra_credits", "web_search"].includes(body.event_type)) {
     const canonical = await c.env.PLATFORM_DB.prepare("SELECT id FROM usage_events WHERE org_id=? AND event_hash=?")
       .bind(orgId, eventHash).first<{ id: string }>();
-    if (canonical) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, canonical.id);
+    if (canonical) await afterPlanUsage(c.env, orgId, canonical.id);
   }
 
   // If INSERT was ignored (duplicate), return success without re-enqueuing
@@ -1169,7 +1199,7 @@ app.post("/internal/decisions/reservations/settle", async (c) => {
   if (!prior) return c.json({ error_code: "reservation_not_found" }, 404);
   if (prior.status === "settled") {
     if (body.generation_id && prior.provider_generation_id !== body.generation_id) return c.json({ error_code: "decision_generation_receipt_conflict" }, 409);
-    await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `decision:${orgId}:${body.reservation_id}`);
+    await afterPlanUsage(c.env, orgId, `decision:${orgId}:${body.reservation_id}`);
     return c.json({ settled: true, deduplicated: true, reservation_id: body.reservation_id, cost_credits: prior.cost_credits,
       charge_micros: prior.charge_micros ?? null, provider_cost_micros: prior.provider_cost_micros ?? null });
   }
@@ -1197,7 +1227,7 @@ app.post("/internal/decisions/reservations/settle", async (c) => {
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,project_id,run_id,provider,model_id,payer_kind,decision,charge_micros,provider_cost_micros,price_status,payer_id,originator_user_id,trace_id) VALUES(?,?,?,'decision_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota','charged',?,?,'priced',?,?,?)`).bind(`decision:${orgId}:${body.reservation_id}`, orgId, prior.space_id, tokens, now, eventHash, rateCardVersion, prior.project_id, prior.run_id, "openrouter", prior.model_id, chargeMicros, providerCostMicros, payerId, originatorUserId, currentTrace()?.traceId ?? null),
   ]);
   if (!result[0]?.meta.changes && prior.status !== "settled") return c.json({ error_code: "decision_settlement_race" }, 409);
-  await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `decision:${orgId}:${body.reservation_id}`);
+  await afterPlanUsage(c.env, orgId, `decision:${orgId}:${body.reservation_id}`);
   await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "llm_tokens");
   return c.json({ settled: true, reservation_id: body.reservation_id, cost_credits: costCredits,
     charge_micros: chargeMicros, provider_cost_micros: providerCostMicros, generation_id: generationId });
@@ -1321,7 +1351,7 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
     }
     if (limits.windows) {
       const windows = await getWindowUse(c.env.PLATFORM_DB, orgId, limits, scope);
-      const full = fullWindow(windows, body?.max_charge_micros ?? tokens) ?? windows[0]!;
+      const full = fullWindow(windows, body?.max_charge_micros ?? tokens, limits.creditRoomMicros) ?? windows[0]!;
       return c.json({ error_code: "quota_exceeded", message: windowUsedUpMessage(full.kind),
         window: full.kind, unit: "credits", used: Math.ceil(full.usedMicros / 10_000), limit: full.openMicros / 10_000,
         resets_at: full.resetsAt, price_estimate: body?.max_charge_micros ?? null }, 402);
@@ -1409,7 +1439,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
     || (body.rate_card_version !== undefined && (typeof body.rate_card_version !== "string" || body.rate_card_version.length < 1 || body.rate_card_version.length > 80))) return c.json({ error_code: "bad_request" }, 400);
   const prior = await c.env.PLATFORM_DB.prepare("SELECT actual_tokens FROM llm_token_run_settlements WHERE org_id=? AND run_id=?").bind(orgId, body.run_id).first<{ actual_tokens: number }>();
   if (prior) {
-    await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `llm-run:${body.run_id}`);
+    await afterPlanUsage(c.env, orgId, `llm-run:${body.run_id}`);
     const cap = await c.env.PLATFORM_DB.prepare("SELECT SUM(max_charge_micros) AS max_charge_micros FROM llm_token_reservations WHERE org_id=? AND run_id=? AND max_charge_micros IS NOT NULL")
       .bind(orgId, body.run_id).first<{ max_charge_micros: number | null }>();
     return c.json({ settled: true, deduplicated: true, actual_tokens: prior.actual_tokens, max_charge_micros: cap?.max_charge_micros ?? null });
@@ -1493,7 +1523,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
       ...(body.model_id ? { model_id: body.model_id, provider } : {}),
     });
   }
-  if ((body.actual_tokens ?? 0) > 0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, eventId);
+  if ((body.actual_tokens ?? 0) > 0) await afterPlanUsage(c.env, orgId, eventId);
   // B7: most chat holds carry no price ceiling, so the shadow windows saw nothing. Look again once the real charge is
   // known. The charge is already in the usage counted, so nothing more is asked for. Never changes admission.
   if (maxChargeMicros === undefined && (chargeMicros ?? 0) > 0 && (batch[2]?.meta.changes ?? 0) > 0 && c.env.SPACES_WORKER) {
@@ -1532,14 +1562,14 @@ app.post("/internal/usage/llm-tokens/reservations/reprice", async (c) => {
   const maxChargeMicros = capRow?.max_charge_micros ?? metadataCap;
   if (!Number.isSafeInteger(maxChargeMicros) || (maxChargeMicros ?? 0) < 1 || chargeMicros > maxChargeMicros!) return c.json({ error_code: "charge_exceeds_reservation" }, 409);
   if (prior && prior.price_status === body.price_status && prior.charge_micros === chargeMicros && prior.provider_cost_micros === (providerCostMicros ?? null)) {
-    await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, prior.id);
+    await afterPlanUsage(c.env, orgId, prior.id);
     return c.json({ repriced: true, deduplicated: true, charge_micros: chargeMicros, price_status: body.price_status });
   }
   if (!prior || !["llm_tokens", "project_llm_tokens"].includes(prior.event_type) || prior.price_status !== "missing" || prior.charge_micros !== null) return c.json({ error_code: "missing_price_row_not_found" }, 409);
   const result = await c.env.PLATFORM_DB.prepare(`UPDATE usage_events SET charge_micros=?,provider_cost_micros=?,price_status=?,metadata_json=json_set(json_set(COALESCE(metadata_json,'{}'),'$.price_reconciled',json('true')),'$.price_capped',json(?))
     WHERE id=? AND org_id=? AND run_id=? AND event_type IN ('llm_tokens','project_llm_tokens') AND price_status='missing' AND charge_micros IS NULL`)
     .bind(chargeMicros, providerCostMicros ?? null, body.price_status, body.price_capped === true ? "true" : "false", prior.id, orgId, body.run_id).run();
-  if ((result.meta.changes ?? 0) >= 1) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, prior.id);
+  if ((result.meta.changes ?? 0) >= 1) await afterPlanUsage(c.env, orgId, prior.id);
   return (result.meta.changes ?? 0) >= 1 ? c.json({ repriced: true, deduplicated: false, charge_micros: chargeMicros, price_status: body.price_status })
     : c.json({ error_code: "missing_price_row_not_found" }, 409);
 });
@@ -1602,7 +1632,7 @@ app.post("/internal/usage/stt/settle", async (c) => {
     || (body.price_source !== undefined && !["provider_usage", "model_estimate"].includes(body.price_source))) return c.json({ error_code: "bad_request" }, 400);
   const prior = await c.env.PLATFORM_DB.prepare("SELECT actual_tokens FROM llm_token_run_settlements WHERE org_id=? AND run_id=?").bind(orgId, body.run_id).first<{ actual_tokens: number }>();
   if (prior) {
-    await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `stt-run:${body.run_id}`);
+    await afterPlanUsage(c.env, orgId, `stt-run:${body.run_id}`);
     return c.json({ settled: true, deduplicated: true, seconds: prior.actual_tokens });
   }
   const held = await c.env.PLATFORM_DB.prepare("SELECT space_id,project_id,chat_id,payer_id,originator_user_id,service_identity_id,service_authorization_revision FROM llm_token_reservations WHERE org_id=? AND run_id=? AND status='held' LIMIT 1").bind(orgId, body.run_id).first<{ space_id: string; project_id: string | null; chat_id: string | null; payer_id: string | null; originator_user_id: string | null; service_identity_id: string | null; service_authorization_revision: string | null }>();
@@ -1626,7 +1656,7 @@ app.post("/internal/usage/stt/settle", async (c) => {
         providerCostMicros ?? null, chargeMicros ?? null, body.cost_usd === undefined ? "priced" : body.price_source === "model_estimate" ? "estimated" : "priced",
         held.payer_id ?? orgId, held.originator_user_id, held.service_identity_id, held.service_authorization_revision, currentTrace()?.traceId ?? null),
   ]);
-  if (seconds > 0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `stt-run:${body.run_id}`);
+  if (seconds > 0) await afterPlanUsage(c.env, orgId, `stt-run:${body.run_id}`);
   return c.json({ settled: true, seconds, ...(providerCostMicros !== undefined ? { provider_cost_micros: providerCostMicros } : {}), charge_micros: chargeMicros, deduplicated: (batch[2]?.meta.changes ?? 0) === 0 });
 });
 app.get("/internal/usage/stt/summary", async (c) => {
@@ -1767,7 +1797,7 @@ app.post("/internal/workflows/budget/settle", async (c) => {
     const prior = await c.env.PLATFORM_DB.prepare("SELECT r.status,u.quantity FROM workflow_budget_reservations r LEFT JOIN usage_events u ON u.org_id=r.org_id AND u.run_id=r.workflow_id AND u.event_type='infra_credits' WHERE r.id=? AND r.org_id=?")
       .bind(body.reservation_id, orgId).first<{ status: string; quantity: number | null }>();
     if (prior?.status === "settled") {
-      if ((prior.quantity ?? 0) > 0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `workflow-run:${orgId}:${body.reservation_id}`);
+      if ((prior.quantity ?? 0) > 0) await afterPlanUsage(c.env, orgId, `workflow-run:${orgId}:${body.reservation_id}`);
       return c.json({ settled: true, reservation_id: body.reservation_id, charged: prior.quantity ?? 0, deduplicated: true });
     }
     return c.json({ settled: false, reservation_id: body.reservation_id });
@@ -1801,7 +1831,7 @@ app.post("/internal/workflows/budget/settle", async (c) => {
       .bind(body.reservation_id, orgId).first<{ status: string }>();
     if (state?.status !== "settled") return c.json({ settled: false, reservation_id: body.reservation_id });
   }
-  if (charged > 0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `workflow-run:${orgId}:${body.reservation_id}`);
+  if (charged > 0) await afterPlanUsage(c.env, orgId, `workflow-run:${orgId}:${body.reservation_id}`);
   return c.json({ settled: true, reservation_id: body.reservation_id, charged, deduplicated: (batch[1]?.meta.changes ?? 0) === 0 });
 });
 
@@ -2380,7 +2410,7 @@ app.post("/internal/managed-services/credits/settle", async (c) => {
   if (reservation.model_id && body.credits !== reservation.credits) return c.json({error_code:"managed_service_model_price_conflict"},409);
   if (reservation.status==="settled") {
     if (reservation.settled_credits!==body.credits) return c.json({error_code:"settlement_identity_conflict"},409);
-    if (body.credits>0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `managed-service:${orgId}:${body.reservation_id}`);
+    if (body.credits>0) await afterPlanUsage(c.env, orgId, `managed-service:${orgId}:${body.reservation_id}`);
     return c.json({settled:true,reservation_id:body.reservation_id,credits:body.credits,deduplicated:true});
   }
   if (!["held","uncertain"].includes(reservation.status) || body.credits!>reservation.credits)
@@ -2411,7 +2441,7 @@ app.post("/internal/managed-services/credits/settle", async (c) => {
   const final=await c.env.PLATFORM_DB.prepare("SELECT status,settled_credits FROM managed_service_credit_reservations WHERE id=? AND org_id=?")
     .bind(body.reservation_id,orgId).first<{status:string;settled_credits:number|null}>();
   if(final?.status!=="settled" || final.settled_credits!==body.credits) return c.json({error_code:"settlement_identity_conflict"},409);
-  if(body.credits!>0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, eventId);
+  if(body.credits!>0) await afterPlanUsage(c.env, orgId, eventId);
   if(body.credits!>0) await dispatchManagedServiceMeterOutbox(c.env).catch(()=>undefined);
   return c.json({settled:true,reservation_id:body.reservation_id,credits:body.credits,deduplicated:(batch[1]?.meta.changes??0)===0});
 });
@@ -2460,6 +2490,12 @@ export async function attributeScheduledRun(db: D1Database, orgId: string, body:
 
 const newPricing = (env: BillingEnv) => env.CREDIT_LIMITS_ENABLED === "true" && env.NEW_PRICING_ENABLED === "true";
 
+/** Every recorded plan use ends here: the wallet journal, then bought credits for what went past a window. */
+async function afterPlanUsage(env: BillingEnv, orgId: string, usageEventId: string): Promise<void> {
+  await journalFinalPlanQuotaUsageEvent(env.PLATFORM_DB, orgId, usageEventId);
+  if (newPricing(env)) await drawCredits(env.PLATFORM_DB, orgId, usageEventId, await resolvePlanTier(env.PLATFORM_DB, orgId));
+}
+
 /** Use with no named person (a cloud computer, a search) counts for the signed-up person whose Space it ran in. */
 export async function attributeSpaceOwner(db: D1Database, orgId: string, spaceId: unknown, body: { originator_user_id?: string | undefined; user_id?: string | undefined }): Promise<void> {
   if (body.originator_user_id || body.user_id || typeof spaceId !== "string") return;
@@ -2476,7 +2512,7 @@ async function windowCheck(env: BillingEnv, orgId: string, planTier: string, ori
   const limits = await creditLimitsFor(db, orgId, planTier, true, scope, { open: false });
   const overage = overageFor(await resolveAllowOverage(db, orgId), scope, true, env.QUOTA_OVERAGE_PEOPLE);
   const windows = await getWindowUse(db, orgId, limits, scope);
-  const full = fullWindow(windows, 0);
+  const full = fullWindow(windows, 0, limits.creditRoomMicros);
   const shown = full ?? windows.reduce((a, b) => b.usedMicros / b.openMicros > a.usedMicros / a.openMicros ? b : a);
   return { allowed: overage || !full, current: Math.ceil(shown.usedMicros / 10_000), limit: shown.openMicros / 10_000,
     window: shown.kind, resets_at: shown.resetsAt, ...(full && !overage ? { message: windowUsedUpMessage(full.kind) } : {}) };

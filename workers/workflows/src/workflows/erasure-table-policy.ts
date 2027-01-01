@@ -93,6 +93,7 @@ export const ERASURE_TABLE_POLICY: Readonly<Record<string, ErasureTablePolicy>> 
   account_deletions: "explicit_delete",
   data_export_jobs: "explicit_delete",
   account_usage_windows: "explicit_delete",
+  credit_settings: "explicit_delete",
   // Deleted by their owning worker during organization erasure.
   nemail_tenants: "owning_worker_erasure",
 };

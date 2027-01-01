@@ -12,15 +12,19 @@ const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as Execut
 async function setup(newPricing = true, extra: Record<string, unknown> = {}) {
   const db = createFakeD1([readFileSync(join(__dirname, "../../infra/release/staging-baseline-schema.sql"), "utf8"),
     readFileSync(join(__dirname, "../../infra/migrations/0380_credit_topups.sql"), "utf8"),
-    readFileSync(join(__dirname, "../../infra/migrations/0385_account_usage_windows.sql"), "utf8")]);
+    readFileSync(join(__dirname, "../../infra/migrations/0385_account_usage_windows.sql"), "utf8"),
+    readFileSync(join(__dirname, "../../infra/migrations/0386_extra_usage_credits.sql"), "utf8")]);
   db.db.exec("PRAGMA foreign_keys=OFF");
   const env = { ENVIRONMENT: "test", PLATFORM_SECRET: SECRET, PLATFORM_DB: db, CREDIT_LIMITS_ENABLED: "true",
     ...(newPricing ? { NEW_PRICING_ENABLED: "true" } : {}),
     QUOTA_CACHE: { async get() { return null; }, async put() {}, async delete() {} },
     BILLING_EVENTS: { async send() {} }, ...extra } as never;
   const headers = { "content-type": "application/json", "x-naelao-tenant-id": "org-a", "x-naelao-internal-token": await mintInternalToken(SECRET, "org-a") };
-  const call = async (path: string, body?: unknown) => billingWorker.fetch(await signInternalRequest(new Request(`https://billing.naelao.com${path}`,
-    body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) }), SECRET), env, ctx);
+  const call = async (path: string, body?: unknown, method = "POST", role?: string) => {
+    const sent = role ? { ...headers, "x-naelao-role": role } : headers;
+    return billingWorker.fetch(await signInternalRequest(new Request(`https://billing.naelao.com${path}`,
+      body === undefined ? { headers: sent } : { method, headers: sent, body: JSON.stringify(body) }), SECRET), env, ctx);
+  };
   const hold = (id: string, credits: number, spaceId = "space-a") => call("/internal/workflows/budget/reserve",
     { reservation_id: id, workflow_id: id, space_id: spaceId, budget_key: "container:x", credits, expires_at: new Date(Date.now() + 60_000).toISOString() });
   const spend = (micros: number, person: string | null = null) => db.db.prepare(`INSERT INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,payer_kind,charge_micros,originator_user_id,schema_version)
@@ -85,6 +89,32 @@ describe("new pricing: one pool of credits", () => {
     await expect((await call("/internal/usage/infra-credits/check?space_id=sams")).json()).resolves.toMatchObject({ current: 15, limit: 15 });
     // The organisation's own use is not touched by Sam's.
     expect((await hold("e", 15)).status).toBe(201);
+  });
+});
+
+describe("new pricing: extra usage", () => {
+  const llm = (credits: number, key: string, person?: string) => ({ schema_version: 2, space_id: "space-a", event_type: "llm_tokens", quantity: 1, unit: "tokens",
+    charge_micros: credits * 10_000, payer_kind: "plan_quota", decision: "charged", idempotency_key: key, ...(person ? { originator_user_id: person } : {}) });
+
+  it("spends bought credits only once turned on, only past a full window, and stops at the monthly limit", async () => {
+    const { db, hold, call } = await setup();
+    const put = (body: unknown) => call("/billing/extra-usage", body, "PUT", "owner");
+    const left = () => db.db.prepare("SELECT COALESCE(remaining_micros,micros) AS left FROM credit_topups").get() as { left: number };
+    db.db.prepare("INSERT INTO credit_topups(payment_id,org_id,micros,created_at,expires_at) VALUES('pay','org-a',10000000,?,?)")
+      .run(new Date().toISOString(), new Date(Date.now() + 30 * 86_400_000).toISOString());
+    expect((await hold("open", 15)).status).toBe(201); // the whole 5-hour window
+    expect((await hold("off", 1)).status).toBe(402);
+    expect((await put({ enabled: true })).status).toBe(400);
+    expect((await put({ enabled: true, monthly_limit_usd: 1 })).status).toBe(200);
+    db.db.exec("DELETE FROM workflow_budget_reservations");
+    await call("/billing/usage", llm(10, "a")); // inside the window: no credits
+    expect(left().left).toBe(10_000_000);
+    await call("/billing/usage", llm(25, "b")); // 5 included, 20 from credits
+    await call("/billing/usage", llm(25, "b"));
+    expect(left().left).toBe(9_800_000);
+    expect((await hold("more", 80)).status).toBe(201); // 80 credits of the $1 limit are left
+    expect((await hold("over", 1)).status).toBe(402);
+    await expect((await call("/billing/extra-usage")).json()).resolves.toMatchObject({ enabled: true, monthly_limit_usd: 1, spent_this_month_usd: 0.2, balance_credits: 980 });
   });
 });
 
