@@ -4069,7 +4069,7 @@ async function wakeAgentGoal(
   // the host/system principal so the owner's explicit autonomous policy can apply. The wake sweep
   // has already revalidated membership, assistant access, and the standing wake grant; ordinary
   // user calls still carry their verified role through the interactive route.
-  return traced(stub).fetch(
+  const startWake = async () => traced(stub).fetch(
     new Request("http://agent-do/script/run", {
       method: "POST",
       headers: { "content-type": "application/json", ...(params.userId ? { "x-naelao-user-id": params.userId } : {}) },
@@ -4097,6 +4097,8 @@ async function wakeAgentGoal(
       }),
     })
   );
+  // Only a schedule is a workflow; a wake from the shared board is part of work already running.
+  return params.serviceIdentity ? withPlanRunSlot(env, params.tenantId, params.spaceId, startWake, {}, "workflows") : startWake();
 }
 
 // ── GET /internal/spaces/:spaceId/approval-decision-stats — Analytics "Your decisions" ──────

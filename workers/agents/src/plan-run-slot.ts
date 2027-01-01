@@ -1,5 +1,5 @@
 /**
- * D10.M11.8: how many runs an account has working at once. A run over the plan's number waits its turn and starts
+ * D10.M11.8 and M11.9: how many runs, and how many scheduled workflows, an account has working at once. A run over the plan's number waits its turn and starts
  * by itself. Only runs a person started are counted: a Bot asking another Bot inside a run would otherwise wait
  * for its own caller. An account is also the most any one of its Projects can have, so this covers "chats at once
  * in a Project" too.
@@ -15,10 +15,10 @@ const RENEW_MS = 10_000;
 
 export interface SlotTiming { waitMs?: number; pollMs?: number; renewMs?: number }
 
-export async function withPlanRunSlot(env: AgentsEnv, tenantId: string, spaceId: string, run: () => Promise<Response>, timing: SlotTiming = {}): Promise<Response> {
-  const plan = env.CONCURRENCY_DO ? await planLimitCheck(env.BILLING_WORKER, env.PLATFORM_SECRET, tenantId, spaceId, "runs") : null;
+export async function withPlanRunSlot(env: AgentsEnv, tenantId: string, spaceId: string, run: () => Promise<Response>, timing: SlotTiming = {}, what: "runs" | "workflows" = "runs"): Promise<Response> {
+  const plan = env.CONCURRENCY_DO ? await planLimitCheck(env.BILLING_WORKER, env.PLATFORM_SECRET, tenantId, spaceId, what) : null;
   if (!plan) return run();
-  const resource = `plan-runs:${tenantId}:${plan.account}`.replace(/[^A-Za-z0-9._:/-]/g, "_").slice(0, 256);
+  const resource = `plan-${what}:${tenantId}:${plan.account}`.replace(/[^A-Za-z0-9._:/-]/g, "_").slice(0, 256);
   const holder = crypto.randomUUID();
   const stub = env.CONCURRENCY_DO!.get(env.CONCURRENCY_DO!.idFromName(resource));
   const ask = async (action: "request" | "renew" | "release" | "cancel", extra: Record<string, unknown> = {}) => {
@@ -37,7 +37,7 @@ export async function withPlanRunSlot(env: AgentsEnv, tenantId: string, spaceId:
     if (state.acquired && typeof state.token === "number") { token = state.token; break; }
     if (state.queue_full || Date.now() >= deadline) {
       await ask("cancel").catch(() => undefined);
-      return Response.json({ error_code: "plan_limit_reached", message: `${plan.message} Try again when a run finishes.` }, { status: 429 });
+      return Response.json({ error_code: "plan_limit_reached", message: `${plan.message} Try again when one finishes.` }, { status: 429 });
     }
     await new Promise((resolve) => setTimeout(resolve, timing.pollMs ?? POLL_MS));
   }

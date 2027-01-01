@@ -43,7 +43,7 @@ describe("runs at once by plan", () => {
     await new Promise((resolve) => setTimeout(resolve, 5));
     const refused = await withPlanRunSlot(env, "org", "space", ok, { ...timing, waitMs: 5 });
     expect(refused.status).toBe(429);
-    await expect(refused.json()).resolves.toMatchObject({ error_code: "plan_limit_reached", message: "Your plan allows 1 run at once. Try again when a run finishes." });
+    await expect(refused.json()).resolves.toMatchObject({ error_code: "plan_limit_reached", message: "Your plan allows 1 run at once. Try again when one finishes." });
     finish();
     await held;
   });
