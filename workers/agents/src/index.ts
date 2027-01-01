@@ -431,6 +431,8 @@ export { CompanyAutomationWorkflow } from "./workflows/company-automation-workfl
 // ── Env interface ─────────────────────────────────────────────────────────────
 
 export interface AgentsEnv extends Cloudflare.Env {
+  /** Spec Part 32. */
+  DEEP_SOLVE_ENABLED?: string;
   /** D12.M3.3: how many more Durable Objects a bot's customer chats are spread over. Unset: not split. */
   CUSTOMER_CHAT_SHARDS?: string;
   /** naelao-browser: task browser sessions, and their live view for the person who started them. */
@@ -2517,7 +2519,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     } },
   ), c.env.PLATFORM_SECRET)))()) : null;
   const spaceRoleP = early(callerRole === "product_end_user" ? resolveCallerSpaceRole(c, spaceId) : Promise.resolve(undefined));
-  const rawBodyP = early(c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; speed?: string; progressive_tool_disclosure?: boolean; upload_names?: string[]; app_tools?: unknown; app_tool_source?: unknown; memory?: unknown; client_message_id?: unknown }>());
+  const rawBodyP = early(c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; speed?: string; progressive_tool_disclosure?: boolean; upload_names?: string[]; app_tools?: unknown; app_tool_source?: unknown; memory?: unknown; client_message_id?: unknown; deep_solve_budget?: unknown }>());
   const resolvedGoalP = early(rawBodyP.then((b) => resolveRunGoal(c.env, tenantId, spaceId, sessionId, b.goal, userId)));
   const spaceRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT * FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<SpaceRow>())());
   const planRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>())().catch(() => null));
@@ -2801,6 +2803,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // One worker run is capped by the tenant's current subscription plan. Default to the
   // restrictive free allowance if plan lookup is unavailable or has corrupt data.
   let workerTokenBudget = getPlanLimits("free").max_worker_tokens;
+  let planTier = "free";
   // WHICH business this run is for. The same already-parsed config_json carries `template_id` and
   // `onboarding.status`, and spaceRow carries the name — so the agent can finally be told what it
   // is running for zero extra queries. Before this, the reasoner payload described the agent's
@@ -2926,6 +2929,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     const [tierResult, usageResult, orgResult] = await quotaP;
     if (tierResult.status === "rejected") throw tierResult.reason;
     const tier = tierResult.value;
+    planTier = tier;
     const limits = getPlanLimits(tier);
     workerTokenBudget = limits.max_worker_tokens;
     if (usageResult.status === "rejected") throw usageResult.reason;
@@ -2966,7 +2970,11 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // testing locally); absent either preference, or when AGENT_TASK_WORKFLOW/TASK_DO aren't
   // wired at all, this falls through to the synchronous path below unchanged.
   const preferHeader = (c.req.header("prefer") ?? "").toLowerCase();
-  const preferSync = Boolean(groupExecution || signedGroupMentionDispatch) || preferHeader.includes("respond-sync");
+  // Spec P32.01: Deep Solve is switched on by the person for one message. The Agent DO answers at once and runs the
+  // tree in the background, so it takes the direct path.
+  const deepBudget = c.env.DEEP_SOLVE_ENABLED === "true" && userId && !groupExecution && !signedGroupMentionDispatch && !voiceBrief && !voiceParentDoId
+    && typeof rawBody.deep_solve_budget === "number" ? rawBody.deep_solve_budget : undefined;
+  const preferSync = Boolean(groupExecution || signedGroupMentionDispatch) || deepBudget !== undefined || preferHeader.includes("respond-sync");
   const callbackUrl = (body as Record<string, unknown>)["callback_url"] as string | undefined;
   const doKey = voiceExecutionKey ?? (rawBody.agent_definition_id ? `${sessionId}:${rawBody.agent_definition_id}` : sessionId);
 
@@ -3126,7 +3134,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         } } : {}),
         // §A1 Harness Excellence Phase HX2: threaded through the same path as model above.
         sessionCreditCeiling,
-        context: { worker_token_budget: workerTokenBudget,...voiceBrief?{voice_brief:true}:{},...voiceParentDoId?{steering_parent_do_id:voiceParentDoId}:{},...(rawBody.memory === "off" ? { memory: "off" } : {}) },
+        context: { worker_token_budget: workerTokenBudget,...voiceBrief?{voice_brief:true}:{},...voiceParentDoId?{steering_parent_do_id:voiceParentDoId}:{},...(rawBody.memory === "off" ? { memory: "off" } : {}),...(deepBudget !== undefined ? { deep_solve_budget: deepBudget, deep_solve_plan: planTier } : {}) },
         // WHICH business this is — resolved above from the space row. Sent on BOTH dispatch paths
         // so a durable/async run knows exactly as much about the business as a sync one.
         spaceContext,
@@ -13101,6 +13109,23 @@ app.post("/spaces/:spaceId/assistant/sub-agents/:workerId/steer", async (c) => {
     body: JSON.stringify({ spaceId, actorId: identity.userId, workerId, message }),
   }), c.env.PLATFORM_SECRET));
 });
+
+// Spec P32.11: the live view of a chat's Deep Solve tree, and Stop all. Only people who may open the chat.
+for (const method of ["get", "post"] as const) {
+  app[method](method === "get" ? "/spaces/:spaceId/sessions/:sessionId/deep-solve" : "/spaces/:spaceId/sessions/:sessionId/deep-solve/stop", async (c) => {
+    const spaceId = c.req.param("spaceId") ?? "", sessionId = c.req.param("sessionId") ?? "";
+    const tenantId = await requireVerifiedTenant(c);
+    const identity = getCallerIdentity(c);
+    if (c.env.DEEP_SOLVE_ENABLED !== "true") return c.json({ error_code: "not_found" }, 404);
+    if (!identity.userId || (method === "post" && identity.role === "viewer") || !(await requireSpaceMembershipOrSessionAccess(c, spaceId, sessionId))) {
+      throw forbidden("You don't have access to this conversation");
+    }
+    const stub = await getAgentDO(c.env, tenantId, sessionId, c.get("requestId"));
+    return traced(stub).fetch(await signInternalRequest(new Request("http://agent-do/internal/deep-solve", {
+      method: method.toUpperCase(), headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+    }), c.env.PLATFORM_SECRET));
+  });
+}
 
 // Owner/admin-only worker cost detail. Worker IDs are merely selectors; Billing additionally
 // scopes every matching attempt run to this tenant, Space and Project before aggregating credits.

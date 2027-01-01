@@ -2676,7 +2676,7 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
     T0 a revision over a limit is refused; T0 a wider scope asks; T3 n=20 jobs with a planted surprise. *Metrics:* share of
     surprises handled without a second plan; tokens against the fixed plan (NPB-1 already uses 3.7 times CrewAI's tokens, so
     measure before making it the default).
-    *Partial. Built 2027-01-01 (owner asked), not yet run on staging:* `goal-review.ts` and `goal-dag.ts`, for goal plans on
+    *Partial. Built 2027-01-01 (owner asked). Goal plans live-checked on staging; workers started outside a plan (`spawn-review.ts`) not yet:* `goal-review.ts` and `goal-dag.ts`, for goal plans on
     every plan. A failed result, or one the decision model says matters, costs one short planner turn (at most 4 a
     goal, results that arrive together share one). The planner may cancel, rewrite or add open tasks; additions copy
     an approved task's role and files and share only unused budget, so nothing widens and nothing needs a new
@@ -12488,3 +12488,146 @@ calls per design, so treat the figures as a small sample. The longest call was u
 - Only the Azure endpoint is usable: OpenAI's needs account moderation. Azure refuses the transcription
   setting, so the owner's words are written down by a separate speech-to-text request per turn. Its cost
   is not in the table.
+
+## Part 32 — Deep Solve: a budgeted tree of workers (draft)
+
+**Owner idea · 2027-01-01 · choices confirmed the same day (32.10); being built.** The owner asked for a mode like the security
+tool ARTEX, but for solving problems in general: the person turns it on for a Bot, sets a budget, the planner
+starts workers, which start their own workers, and the canvas shows it live. Higher plans only. This part adds no
+leaf to the wave counts, does not change the Part 12 wave order and authorizes no production deploy or flag.
+Numbers marked *draft* may change after measurement.
+
+### 32.1 What is borrowed, and what exists
+
+From ARTEX ([community copy](https://github.com/BaaRai/ARTEX), read 2027-01-01 from a copy stored 2026-10-22):
+one planner hands out small jobs, workers write findings to a shared board, each new finding wakes the planner,
+and the screen shows the graph live. It is AGPL-3.0, so take ideas only, no code. Nothing of its security work
+is wanted.
+
+Code read 2027-01-01:
+
+| Exists | Where | Today's limit |
+|---|---|---|
+| Signed, narrowing worker authority | `delegation-contract.ts` | 3 levels (planner, sub-planner, worker); fan-out 4 / 3 / 0; token valid 900 s |
+| Caps | `NaelaoAgentDO.ts`, `sub-agent-output.ts` | 12 leaf workers per root; 3 trees per Space; 16 per spawn |
+| Task graph and shared board | `goal-planner.ts`, task blackboard | Keep |
+| Credit ceiling with holds, and resume after a raise | `goal-credit-ceiling.ts` | Flag off; holds per task, not per model call |
+| Helper list, steer and stop | `ui/panels/Helpers.tsx` | Flat list, refreshed every 5 s |
+
+### 32.2 Turning it on
+
+- **P32.01** — A Bot setting allows Deep Solve and holds a default budget (*draft* 100 credits, US$1). In chat the
+  person switches it on for one request, sees the budget, the plan's size limits and what is left in the usage
+  window, and starts it. Only that person starts it; a schedule, incoming message, extension or worker cannot
+  (*draft*). Accept: on Free, and for any of those sources, no tree starts.
+
+### 32.3 Size limits (D10.M11)
+
+Credits still never raise a plan limit. **The plan sets the size; the budget only spends inside it.**
+
+| Plan | Workers at once | Workers per run | Levels below the planner | Longest run |
+|---|---|---|---|---|
+| Free | not offered | | | |
+| Growth | 6 | 30 | 2 | 1 hour |
+| Business | 15 | 150 | 3 | 4 hours |
+| Platform ceiling, any plan | 30 | 200 | 3 | 8 hours |
+
+- **P32.02** — A Deep Solve run counts as one of the account's runs at once (1 / 3 / 10). Its workers are counted
+  by this table instead of "Worker bots in one run" (M11.9), which stays for ordinary runs. One Deep Solve run at
+  a time per account (*draft*). Each node starts at most 6 children. Limits on containers, browsers and other
+  resources in M11.9 still apply; a worker waits for a free one.
+- **P32.03** — A parent waiting for its children is suspended and gives up its "at once" place, so parents cannot
+  fill every place and stall their own children. No node holds a request open while waiting. Accept: a full
+  3-level tree with 2 places finishes.
+
+### 32.4 Sharing the budget
+
+- **P32.04 — One ledger per tree**, kept by the root, the only writer. Build on the `goal-credit-ceiling.ts`
+  reservations. Before **every** model, tool or compute charge the node asks for a hold; it is granted only if
+  spent + held + estimate fits both the run's budget and the account's normal admission (D10.M3). Actual cost
+  settles the hold, once per ID. If the ledger cannot be reached, nothing is charged and nothing runs.
+- **P32.05 — Allotments.** A parent gives each child part of what the parent has not given away. A child's
+  subtree cannot pass its allotment; what it does not use returns to the parent. No child gets less than a useful
+  minimum (*draft* 2 credits).
+- **P32.06 — Finishing money.** 15% (*draft*) is kept for the root to write the answer. Workers cannot draw it.
+- Accept: 100 parallel holds at the edge of the budget never exceed it; a child cannot spend a sibling's share;
+  a repeated settle charges once.
+
+### 32.5 Ending and running out
+
+| Event | What happens |
+|---|---|
+| 80% of the working budget used | No new workers; running ones finish |
+| Working budget used up | Workers save what they found and stop; the root writes the best answer, says what is unfinished, and offers **Add budget** or **Stop** |
+| 5-hour or weekly usage used up | The run pauses and resumes at refill, or goes on with extra credits if the person switched them on |
+| Two planner rounds with nothing new and verified | Stop and report |
+| Time limit, or the person presses Stop | Every node is cancelled; holds settle; what was found is shown |
+
+Adding budget resumes from saved results and does not repeat finished work or actions. Only the person adds
+budget; no worker or planner can.
+
+### 32.6 Safety at every level
+
+- **P32.07** — Authority only narrows going down: tools, files, knowledge and connected accounts of a child are a
+  subset of its parent's. A child cannot change depth, size or budget. Duplicate goals are refused.
+- **P32.08** — Turning on Deep Solve approves nothing. Every send, payment, change or delete asks the person, as
+  it would in one chat; the request names the worker and its path in the tree. There is no "approve the whole
+  tree". A worker waiting for approval gives up its place and the rest go on.
+- **P32.09** — Part 29 and P28 apply to every node. Outside text stays marked as it passes up and down; a child's
+  report is data, never instructions to its parent.
+- **P32.10** — Each node has a Part 30 run record linked to its parent. Starting, adding budget and stopping are
+  audit entries.
+
+### 32.7 The live view
+
+- **P32.11** — One new panel in `ui/panels`, listed in `registry.ts`, opening as a canvas tab when a run starts.
+  It draws the tree as it grows: each node shows its goal in a few words, its state (waiting, working, needs you,
+  done, failed, stopped) and spent of allotted. A bar shows the run's budget. Tapping a node opens the existing
+  helper view (what it is doing, tell it something, stop it). **Stop all** is always visible. On a phone it is an
+  indented list. Changes are pushed, not polled, and a reconnect loads the whole tree again. A finished run opens
+  in the same view from its record (P30.02). Accept: 150 nodes stay usable on a phone and desktop, light and
+  dark; only people who may see the run (P30.07) get it.
+
+### Ideas from ARTEX (owner, 2027-01-01; ideas only, no code or prompts copied)
+
+In scope:
+
+- **P32.12 — Tried and failed.** The planner keeps a short list of what was tried and did not work, and why. Each
+  new worker gets the entries that bear on its task. It is data, not instructions. Accept: a scripted run does not
+  start the same failed approach twice.
+- **P32.13 — Taking over a silent worker.** A worker keeps a claim on its task while it makes progress. When the
+  claim lapses, the worker is stopped, what it did not spend returns, and the task goes to a new worker with what
+  was found so far. Actions sent outside are reconciled before anything is retried. Accept: a worker that hangs
+  neither stalls the tree nor sends twice.
+- **P32.14 — Cap per line of attack.** One child of the planner and everything below it is one line of attack. The
+  planner cannot give a line more than its cap (*draft* half of the working budget), also by adding money later.
+  Accept: one line cannot use the whole run.
+
+Later ideas, not to be built yet:
+
+- More thinking effort for the planner after it stalls, before it gives up.
+- A side question: ask a running worker something without changing its task.
+
+### 32.8 Build order
+
+1. The tree ledger (P32.04 to P32.06), model-free tests first.
+2. Suspend and resume for waiting parents; depth 3 below the planner; renewable delegation tokens.
+3. Plan sizes and the switch, staging only, behind a new flag that stays off in production.
+4. The live panel.
+5. Measure on staging.
+
+### 32.9 Tests
+
+- T0: each Accept above, with a scripted model. Forged depth, budget or parent is refused.
+- T2 (staging, made-up data, owner's spend approval): about 10 problems with checkable answers, run as one chat
+  and as Deep Solve with the same model. Record correct answers, cost, time and workers. **If Deep Solve is not
+  clearly better for its extra cost, say so and do not ship it.**
+- *Metrics:* spend above budget (0), actions without approval (0), stalled trees (0).
+
+### 32.10 Owner choices (confirmed 2027-01-01)
+
+1. Plans: Growth and Business. Enterprise gets the Business sizes (ruling).
+2. Sizes: the table in 32.3.
+3. Money: the budget is a cap on the normal usage, then extra credits if switched on. With the draft Growth
+   window of 75 credits per 5 hours, a 100-credit run pauses partway unless extra credits are on.
+4. Name: Deep Solve.
