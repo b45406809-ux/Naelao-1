@@ -1,4 +1,5 @@
 import { scheduledRunEnd } from "./scheduled-run-chat.js";
+import { scheduledAccountAccess } from "./connectors/private-run.js";
 import { withPlanRunSlot } from "./plan-run-slot.js";
 import { planLimitCheck } from "@naelao/http";
 import { errorLabel, storageAllowsUpload, STORAGE_FULL_MESSAGE } from "@naelao/http";
@@ -3940,6 +3941,10 @@ async function runInChat(env: AgentsEnv, chat: { spaceId: string; tenantId: stri
   const post = (role: "user" | "assistant", content: string, kind: string) => postRunMessage(env, chat.spaceId, chat.tenantId, chat.sessionId,
     { role, content, client_message_id: `run:${chat.runId}:${kind}` });
   await post("user", chat.request, "ask");
+  const jobId = /^scheduled-job:([A-Za-z0-9_-]{1,128}):/.exec(chat.runId)?.[1];
+  const access = jobId ? await scheduledAccountAccess(env, { tenantId: chat.tenantId, spaceId: chat.spaceId, jobId, chatSessionId: chat.sessionId }).catch(() => null) : null;
+  if (access && "withheld" in access && access.withheld.length) await post("assistant",
+    `I'm not using your own account (${access.withheld.join(", ")}) in this run. Other people in this Space can reach this chat, so a schedule only uses accounts shared with the Space. You can share it under Apps.`, "accounts");
   let response: Response;
   try { response = await run(); } catch (error) {
     await post("assistant", "This run didn't finish: the bot could not be reached.", "note");

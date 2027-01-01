@@ -16,7 +16,7 @@ import { clipChannelText, handoffFollowUp, runChannelHandoff } from "../communic
 import { JUDGE_INSTRUCTIONS } from "../script-engine/tool-result-classifier.js";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
-import { hasLeftSpace, isPrivateChatOf, onlyTheyCanSee, scheduleCreator, scheduledHelperAccess } from "../connectors/private-run.js";
+import { hasLeftSpace, isPrivateChatOf, onlyTheyCanSee, scheduledAccountAccess } from "../connectors/private-run.js";
 import { sharedAccountOwner, usesBusinessAccount } from "../connectors/connection-owner.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
@@ -8375,7 +8375,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return rejectStaleScheduledRun("scheduled_script_authorization_unavailable", 503);
       }
       if (!current) return rejectStaleScheduledRun("scheduled_script_authorization_changed", 409);
-      engineEnv.privateConnectionUser = await scheduleCreator(this.env, { tenantId: body.tenantId, spaceId: body.spaceId, serviceIdentityId: identityId });
+      engineEnv.privateConnectionUser = await this.scheduledAccountUser({ tenantId: body.tenantId, spaceId: body.spaceId,
+        jobId: identityId.slice("scheduled_job:".length), chatSessionId: body.sessionId });
     }
 
     const tools = new ScriptToolSurface(engineEnv, config.scripts.prebuilt);
@@ -8980,8 +8981,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const current = this.env.PLATFORM_DB ? await scheduledGoalGrantConfig(this.env.PLATFORM_DB, { tenantId, spaceId,
           projectId: ownerProject, agentId: owner, serviceIdentityId: `scheduled_job:${jobId}`, authorizationRevision: revision }).catch(() => null) : null;
         if (!current) return this.finishScriptFailure(runId, "The schedule this helper works for was changed or revoked", 409, "scheduled_job_authorization_changed");
-        let access: Awaited<ReturnType<typeof scheduledHelperAccess>>;
-        try { access = await scheduledHelperAccess(this.env, { tenantId, spaceId, jobId, chatSessionId: delegation.schedule.chatSessionId }); }
+        let access: Awaited<ReturnType<typeof scheduledAccountAccess>>;
+        try { access = await scheduledAccountAccess(this.env, { tenantId, spaceId, jobId, chatSessionId: delegation.schedule.chatSessionId }); }
         catch { return this.finishScriptFailure(runId, "Scheduled job authority is unavailable", 503, "scheduled_job_authority_unavailable"); }
         if ("refused" in access) return this.finishScriptFailure(runId, "The person who made this schedule no longer belongs to the Space", 403, access.refused);
         helperAccountUser = access.accountUser;
@@ -9256,7 +9257,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (scheduleRules) engineEnv.scheduleRules = scheduleRules;
     // A person's own app accounts answer only to them: their private chat, or their own schedule.
     engineEnv.privateConnectionUser = helperAccountUser !== undefined ? helperAccountUser : scheduleRules
-      ? await scheduleCreator(this.env, { tenantId, spaceId, serviceIdentityId: `scheduled_job:${scheduleRules.jobId}` })
+      ? await this.scheduledAccountUser({ tenantId, spaceId, jobId: scheduleRules.jobId, chatSessionId: scheduleRules.chatSessionId })
       : userId && callerRole && !engineEnv.sharedChat
         && await isPrivateChatOf(this.env, { tenantId, spaceId, sessionId, userId }) ? userId : "";
     // Per-bot app permissions (Connected apps → Who can touch what): this bot's grants, business
@@ -13287,6 +13288,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   /** Whether other people can read this chat. Only a person's own private chat (or a session with no thread)
    *  is not shared. The spaces worker lists a private chat to its owner, so being listed says nothing: the
    *  row does. Unknown counts as shared, so personal accounts are never exposed to a chat others might read. */
+  /** Whose own accounts a scheduled run may use; nobody's when that cannot be told. */
+  private async scheduledAccountUser(input: Parameters<typeof scheduledAccountAccess>[1]): Promise<string> {
+    const access = await scheduledAccountAccess(this.env, input).catch(() => null);
+    return access && "accountUser" in access ? access.accountUser : "";
+  }
+
   private async isSharedChatSession(spaceId: string, sessionId: string, tenantId: string, userId?: string): Promise<boolean> {
     if (!this.env.SPACES_WORKER || !tenantId || !sessionId) return true;
     try {
