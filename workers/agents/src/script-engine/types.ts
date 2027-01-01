@@ -316,6 +316,8 @@ export interface TraceStep {
   ttft_ms?: number | undefined;
   /** The code a failed step carried, when it carried one. */
   error_code?: string | undefined;
+  /** What the step read: "outside" (someone else can write it), "private", or both (P30.01, 29.1). */
+  marks?: string | undefined;
   ok?: boolean | undefined;
   detail?: string | undefined;
   /** A reasoning-capable model's own chain-of-thought for this "reason" step, when the model

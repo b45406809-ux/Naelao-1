@@ -4,6 +4,7 @@
 
 import { t } from "@/lib/i18n/screens/people";
 import * as React from "react";
+import { roleAtLeast } from "@/lib/roles";
 import { withOlder } from "../../live";
 import type { SessionCredentials } from "@/lib/api";
 import { auditSentence, exportAuditLog, listAuditLog, type AuditCategory, type AuditEvent } from "@/lib/api/audit";
@@ -24,7 +25,7 @@ const ICON: Record<AuditCategory, IconName> = { membership: "people", permission
 
 type Paged = { paged?: boolean };
 export function AuditLog({ spaceId, session }: { spaceId: string; session: SessionCredentials }) {
-  const { botById } = useShell();
+  const { botById, space } = useShell();
   const { say } = useFeedback();
   const { person } = useNames({ spaceId, session });
   const tools = useSessionIfAny();
@@ -72,6 +73,7 @@ export function AuditLog({ spaceId, session }: { spaceId: string; session: Sessi
         {KINDS.map(([value, key]) => <option key={value} value={value}>{t(key)}</option>)}
       </Select>
       <div className="n-stack" style={{ gap: 8, marginTop: 8 }}>
+        {roleAtLeast(space?.role, "admin") ? null : <p className="n-grey n-small">{t("people.audit.own")}</p>}
         <SearchField value={typed} onChange={setTyped} placeholder={t("people.audit.search")} />
         <div className="n-line" style={{ flexWrap: "wrap", gap: 8 }}>
           <Field label={t("people.audit.from")}><Input type="date" value={fromDay} onChange={(event) => setFromDay(event.target.value)} /></Field>

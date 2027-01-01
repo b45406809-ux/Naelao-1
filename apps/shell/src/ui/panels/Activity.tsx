@@ -26,8 +26,8 @@ export default function Activity({ spaceId, session, bot, small, rest }: PanelPr
   const { space, botById, spaceBot, go } = useShell();
   const { say } = useFeedback();
   const one = bot && bot.role !== "space" ? bot : undefined;
-  // The Space-wide log of who changed what: owners and admins, never inside one bot.
-  const logs = !one && roleAtLeast(space?.role, "admin");
+  // The Space's log of who changed what, never inside one bot. A member is given only their own entries.
+  const logs = !one && !!space;
   const [picked, setView] = React.useState<View>(rest[0] === "alerts" ? "alerts" : rest[0] === "log" ? "log" : "all");
   const view: View = picked === "log" && !logs ? "all" : picked;
   const [query, setQuery] = React.useState("");

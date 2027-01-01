@@ -149,16 +149,18 @@ export function planChangeAuditStatement(db: D1Database, input: { tenantId: stri
     JSON.stringify({ space_id: input.spaceId, from: input.from, to: input.to }), new Date().toISOString());
 }
 
-/** True for a Space owner or admin, or the owner or admin of the tenant that holds the Space. */
-async function mayRead(db: D1Database, spaceId: string, tenantId: string, userId: string, callerRole: string): Promise<boolean> {
+/** "all" for a Space owner or admin, or the owner or admin of the tenant that holds the Space; "own" for any
+ *  other member of the Space, who reads what was done by or for them (P30.07). */
+async function mayRead(db: D1Database, spaceId: string, tenantId: string, userId: string, callerRole: string): Promise<"all" | "own" | false> {
   if (!spaceId || !tenantId) return false;
   if (callerRole === "product_end_user") {
     const role = await resolveEndUserSpaceRole(db, spaceId, userId, tenantId);
-    return role === "owner" || role === "admin";
+    if (!role) return false;
+    return role === "owner" || role === "admin" ? "all" : "own";
   }
   if (callerRole !== "owner" && callerRole !== "admin") return false;
-  return Boolean(await db.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ? AND status != 'deleted'")
-    .bind(spaceId, tenantId).first());
+  return await db.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ? AND status != 'deleted'")
+    .bind(spaceId, tenantId).first() ? "all" : false;
 }
 
 async function approvalEvents(load: (type: ApprovalEvent) => Promise<Response>): Promise<SpaceAuditEvent[]> {
@@ -198,8 +200,10 @@ export function registerSpaceAuditRoutes<T extends SpaceAuditEnv>(app: Hono<{ Bi
     const spaceId = c.req.param("spaceId") ?? "";
     const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
     const db = c.env.PLATFORM_DB;
-    if (!await mayRead(db, spaceId, tenantId, c.req.header("x-naelao-user-id") ?? "", c.req.header("x-naelao-role") ?? ""))
-      return c.json({ error_code: "forbidden", message: "Only owners and admins can see the activity log" }, 403);
+    const userId = c.req.header("x-naelao-user-id") ?? "";
+    const reads = await mayRead(db, spaceId, tenantId, userId, c.req.header("x-naelao-role") ?? "");
+    if (!reads || (reads === "own" && (!userId || c.req.query("verify"))))
+      return c.json({ error_code: "forbidden", message: "You can't see this activity log" }, 403);
 
     // P30.06: has anything recorded for this Space been changed since it was written?
     if (c.req.query("verify")) {
@@ -228,13 +232,13 @@ export function registerSpaceAuditRoutes<T extends SpaceAuditEnv>(app: Hono<{ Bi
     }
     const format = c.req.query("export");
     if (format && format !== "csv" && format !== "json") return c.json({ error_code: "invalid_export" }, 400);
-    const searching = Boolean(format) || Object.keys(filters).length > 0;
+    const searching = Boolean(format) || reads === "own" || Object.keys(filters).length > 0;
 
     try {
       // One more than a page from every source tells whether an older page exists. A search has to read
       // further, since it keeps only what matches.
       const take = searching ? SEARCH_LIMIT + 1 : limit + 1;
-      const main = buildUnifiedAuditQuery({ tenantId, spaceId, categories, limit: take, cursor, viewerId: c.req.header("x-naelao-user-id") ?? "" });
+      const main = buildUnifiedAuditQuery({ tenantId, spaceId, categories, limit: take, cursor, viewerId: userId, ...(reads === "own" ? { onlyPerson: userId } : {}) });
       const mainRows = db.prepare(main.sql).bind(...main.params)
         .all<{ id: string; actor_id: string | null; event_type: string; event_data: string; created_at: string }>()
         .then(({ results }) => (results ?? []).flatMap((row): SpaceAuditEvent[] => {
@@ -264,7 +268,7 @@ export function registerSpaceAuditRoutes<T extends SpaceAuditEnv>(app: Hono<{ Bi
         : Promise.resolve([] as SpaceAuditEvent[]);
       const lists = await Promise.all([mainRows, approvals, ...otherRows]);
       const truncated = searching && lists.some((list) => list.length > SEARCH_LIMIT);
-      const all = lists.flat().filter((event) => matches(event, filters)).sort(newestFirst);
+      const all = lists.flat().filter((event) => matches(event, filters) && (reads === "all" || event.actor_id === userId)).sort(newestFirst);
       const readable = (events: SpaceAuditEvent[]) =>
         openOnly(events, (projectId) => loadClosed(c, spaceId, tenantId, projectId, c.req.header("x-naelao-user-id") ?? ""));
       if (format) {

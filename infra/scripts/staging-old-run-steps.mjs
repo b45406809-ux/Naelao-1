@@ -1,7 +1,8 @@
 // One-off (owner, 2026-12-31): remove the saved bot steps on STAGING that may hold secrets. Staging is fixed in this
 // file and cannot be chosen. It counts by default and deletes only with --apply.
-//   node infra/scripts/staging-old-run-steps.mjs --before 2026-12-31T22:56:53Z [--name <spaceId>:naelao-agent] [--apply]
-// Needs CLOUDFLARE_API_TOKEN. With --name only those agents are touched, for a trial on a test account.
+//   node infra/scripts/staging-old-run-steps.mjs --before 2026-12-31T22:56:53Z [--id <object id>] [--apply]
+// Needs CLOUDFLARE_API_TOKEN. With --id only those objects are touched, for a trial on a test account (names are keyed hashes,
+// so read the id from the object's request log). --name takes a full object name.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -11,7 +12,7 @@ const args = process.argv.slice(2);
 const values = (flag) => args.flatMap((arg, i) => arg === flag && args[i + 1] ? [args[i + 1]] : []);
 const before = Date.parse(values("--before")[0] ?? "");
 if (!Number.isFinite(before) || before > Date.now()) throw new Error("--before <past ISO time> is required");
-const names = values("--name"), apply = args.includes("--apply");
+const names = values("--name"), only = values("--id"), apply = args.includes("--apply");
 const folder = fileURLToPath(new URL("./staging-old-run-steps/", import.meta.url));
 const api = async (path) => {
   const response = await fetch(`https://api.cloudflare.com/client/v4${path}`, { headers: { authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}` } });
@@ -22,8 +23,8 @@ const api = async (path) => {
 const wrangler = (command, input) => execFileSync("npx", ["wrangler", ...command], { cwd: folder, input, encoding: "utf8" });
 
 const account = process.env.CLOUDFLARE_ACCOUNT_ID ?? (await api("/accounts")).result[0].id;
-const ids = [];
-if (!names.length) {
+const ids = [...only];
+if (!names.length && !only.length) {
   const namespace = (await api(`/accounts/${account}/workers/durable_objects/namespaces?per_page=1000`)).result
     .find((entry) => entry.script === SCRIPT && entry.class === "NaelaoAgentDO");
   if (!namespace) throw new Error("staging agent namespace not found");
@@ -57,7 +58,7 @@ try {
       if (result.status !== 200) { total.failed += 1; console.log("failed", result.target, result.status, result.error ?? ""); continue; }
       total.run_traces += result.run_traces;
       total.run_stream += result.run_stream;
-      if (result.run_traces + result.run_stream) total.objects_with_old_steps += 1;
+      if (result.run_traces + result.run_stream) { total.objects_with_old_steps += 1; console.log("old", result.target, result.run_traces, result.run_stream); }
     }
   }
   console.log(JSON.stringify(total));

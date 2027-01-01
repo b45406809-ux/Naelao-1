@@ -1,6 +1,6 @@
 // P30.04: every operation that sends, pays, changes or deletes leaves an entry, before and after.
 import { describe, expect, it, vi } from "vitest";
-import { actionAuditWriter, auditGate, auditedRun, auditedShellEgress, isAuditedAction, type ActionAuditEntry } from "./action-audit.js";
+import { actionAuditWriter, auditGate, auditedRun, auditedShellEgress, auditedWorkflowWrite, isAuditedAction, type ActionAuditEntry } from "./action-audit.js";
 import { ScriptToolSurface } from "./tool-surface.js";
 import type { ScriptEngineEnv, ScriptRunResult } from "./types.js";
 
@@ -89,5 +89,26 @@ describe("P30.04 sends from the shell", () => {
     send.mockClear();
     await expect(auditedShellEgress(setup(true).env, send)(new Request("https://api.example.test/pay", { method: "POST" }))).rejects.toThrow("audit_log_unavailable");
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("workflow and extension writes (P30.04)", () => {
+  const from = {} as never;
+  const collect = () => {
+    const seen: string[] = [];
+    return { seen, write: async (entry: { action: string; outcome: string; target?: string }) => { seen.push(`${entry.action} ${entry.target ?? ""} ${entry.outcome}`); } };
+  };
+  it("logs a write before and after, and leaves reads and tool operations to others", async () => {
+    const { seen, write } = collect();
+    await auditedWorkflowWrite(write, from, "extension.resource.objects", { requirement_id: "files", operation: "put" }, async () => new Response("ok"));
+    await auditedWorkflowWrite(write, from, "group.post", { content: "secret words" }, async () => new Response("no", { status: 403 }));
+    await auditedWorkflowWrite(write, from, "extension.resource.objects", { requirement_id: "files", operation: "get" }, async () => new Response("ok"));
+    await auditedWorkflowWrite(write, from, "mcp.call", {}, async () => new Response("ok"));
+    expect(seen).toEqual(["extension.resource.objects files/put started", "extension.resource.objects files/put done", "group.post  started", "group.post  refused"]);
+  });
+  it("does not write anything when the first entry cannot be recorded", async () => {
+    let ran = false;
+    const response = await auditedWorkflowWrite(async () => { throw new Error("down"); }, from, "extension.gadget.delete", {}, async () => { ran = true; return new Response("ok"); });
+    expect([response.status, ran]).toEqual([503, false]);
   });
 });

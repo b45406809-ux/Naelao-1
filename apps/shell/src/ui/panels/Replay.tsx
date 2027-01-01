@@ -44,6 +44,8 @@ export default function Replay({ spaceId, session }: PanelProps) {
       </div>
       {current.helper && <span className="n-small n-grey">{t("chat.replay.helper", { task: current.helper })}</span>}
       <strong>{step.name ?? stepLabel(step, false)}</strong>
+      {step.marks?.includes("outside") && <span className="n-small n-grey">{t("chat.replay.outside")}</span>}
+      {step.marks?.includes("private") && <span className="n-small n-grey">{t("chat.replay.private")}</span>}
       {step.narration && <span className="n-grey">{step.narration}</span>}
       {step.message && <p style={{ whiteSpace: "pre-wrap" }}>{step.message}</p>}
       {step.thinking && <p className="n-grey" style={{ whiteSpace: "pre-wrap" }}>{step.thinking}</p>}

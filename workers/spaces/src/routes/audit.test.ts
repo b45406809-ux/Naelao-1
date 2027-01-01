@@ -82,9 +82,9 @@ describe("11.G12 Space activity log", () => {
     }
   });
 
-  it("gives members, viewers, suspended admins and outsiders nothing", async () => {
+  it("gives suspended admins and outsiders nothing", async () => {
     const { call } = fixture();
-    for (const user of ["member-1", "viewer-1", "admin-out", "owner-b", "owner-z", "stranger"]) {
+    for (const user of ["admin-out", "owner-b", "owner-z", "stranger"]) {
       const response = await call(user);
       expect(response.status, user).toBe(403);
       expect(await response.json()).not.toHaveProperty("events");
@@ -202,9 +202,9 @@ describe("P30.05 search and export", () => {
     expect(db.db.prepare("SELECT action FROM audit_log WHERE event_type = 'audit_log_exported'").all()).toHaveLength(2);
   });
 
-  it("refuses members and bad filters, and keeps a spreadsheet from running a cell", async () => {
+  it("refuses outsiders and bad filters, and keeps a spreadsheet from running a cell", async () => {
     const { call, db } = fixture();
-    expect((await call("member-1", "?export=csv")).status).toBe(403);
+    expect((await call("stranger", "?export=csv")).status).toBe(403);
     expect((await call("owner-1", "?from=soon")).status).toBe(400);
     expect((await call("owner-1", "?export=xml")).status).toBe(400);
     db.db.prepare(`INSERT INTO audit_log (id,tenant_id,actor_id,actor_type,event_type,resource_type,resource_id,action,event_data,created_at)
@@ -228,3 +228,23 @@ describe("closed bots in the Space log", () => {
     } finally { closedBots.delete("p1"); }
   });
 });
+
+describe("a member's own log (P30.07)", () => {
+  it("shows a member only what they did or a bot did for them, on screen and in an export", async () => {
+    const { call, db } = fixture();
+    const action = (id: string, person: string) => db.db.exec(`INSERT INTO audit_log (id,tenant_id,actor_id,actor_type,event_type,resource_type,resource_id,event_data,created_at)
+      VALUES ('${id}','tenant-a','naelao-agent','user','bot_action','bot_action','${id}','{"space_id":"space-a","action":"mail.send","outcome":"done","for_user":"${person}"}','2026-12-16T12:00:00.000Z')`);
+    action("mine", "member-1");
+    action("theirs", "owner-1");
+    for (const user of ["member-1", "viewer-1"]) {
+      const page = await (await call(user)).json() as Page;
+      expect(page.events.every((event) => event.actor_id === user), user).toBe(true);
+    }
+    const page = await (await call("member-1")).json() as Page;
+    expect(page.events.map((event) => event.id)).toContain("mine");
+    const exported = await (await call("member-1", "?export=json&person=owner-1")).json() as { content: string };
+    expect(JSON.parse(exported.content)).toEqual([]);
+    expect((await call("member-1", "?verify=1")).status).toBe(403);
+  });
+});
+

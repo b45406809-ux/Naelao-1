@@ -220,7 +220,7 @@ import { templateBotAgentConfig } from "../script-engine/profiles.js";
 import { createTracer, currentTraceId, traced, traceClass, currentTrace } from "@naelao/tracing";
 import { emitWorkflowReceiptCard, resolveOperatingMode, SystemOneDecisionClient, decisionTokenBound, verifyCapabilityGrant, validateExtensionManifest, validateWidgetHostEvent, validateExtensionWidgetView, type WidgetHostEvent, type ExtensionWidgetView } from "@naelao/agent-sdk";
 import { scrubSecrets, secretValuesOf } from "@naelao/security";
-import { actionAuditWriter } from "../script-engine/action-audit.js";
+import { actionAuditWriter, auditedWorkflowWrite } from "../script-engine/action-audit.js";
 import { RUN_RECORD_DAYS, spaceRetentionPlan } from "@naelao/billing-core";
 import { applyDurableObjectJurisdiction, issueDelegationClaim, verifyDelegationClaim, readSpaceEgressPolicy } from "@naelao/security";
 import { routeMentionsWithSentry } from "../script-engine/mention-router.js";
@@ -895,6 +895,17 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private readonly conversationCompactions = new Map<string, Promise<unknown>>();
   /** Sessions whose transcript was too long for the automatic full scan, keyed like workingContexts. */
   private readonly compactionScanIncomplete = new Set<string>();
+  /** P30.04: a workflow's or extension's own writes, logged around the effect. */
+  private async auditedWorkflowEffect(request: Request): Promise<Response> {
+    const body = await request.clone().json().catch(() => null) as { identity?: DurableWorkflowIdentity; operation?: string; params?: Record<string, unknown> } | null;
+    const identity = body?.identity;
+    if (!identity || !body.operation || !this.env.PLATFORM_DB) return this.handleWorkflowEffect(request);
+    // It acts on the Project's or the shared chat's own data, so owners and admins see it (P30.07).
+    const from = { tenantId: identity.tenantId, spaceId: identity.spaceId, projectId: identity.projectId, agentId: identity.agentId,
+      userId: identity.actorId, runId: identity.runId, sharedChat: true } as ScriptEngineEnv;
+    return auditedWorkflowWrite(actionAuditWriter(this.env.PLATFORM_DB), from, body.operation, body.params ?? {}, () => this.handleWorkflowEffect(request));
+  }
+
   private async handleWorkflowEffect(request: Request): Promise<Response> {
     const body = await request.json<{ identity: DurableWorkflowIdentity; key: string; operation: string; params: Record<string, unknown>; idempotencyKey: string; airGappedOnly?: boolean }>();
     const identity = body.identity;
@@ -1347,6 +1358,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
     // 11.G2: who asked for the run, so a shared DO can export and erase one person's finished runs. Older rows stay NULL.
     try { this.ctx.storage.sql.exec(`ALTER TABLE run_traces ADD COLUMN user_id TEXT`); } catch { /* exists */ }
+    try { this.ctx.storage.sql.exec(`ALTER TABLE run_traces ADD COLUMN marks TEXT`); } catch { /* exists */ }
 
     // The durable stream: a run's live progress and its answer AS IT IS BEING WRITTEN.
     //
@@ -2183,7 +2195,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (method === "POST" && url.pathname === "/triggers/fire") {
         return this.handleTriggerFire(request);
       }
-      if (method === "POST" && url.pathname === "/workflow/effect") return this.handleWorkflowEffect(request);
+      if (method === "POST" && url.pathname === "/workflow/effect") return this.auditedWorkflowEffect(request);
 
       // POST /approvals/create-external — §A1.17 Phase O: naelao-router's agent-key HTTP gate
       // (a Bearer nak_... agent calling the platform API directly, not through the reasoning
@@ -12738,8 +12750,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     try {
       for (const step of trace) {
         this.ctx.storage.sql.exec(
-          `INSERT OR REPLACE INTO run_traces (run_id, seq, phase, name, tier, duration_ms, tokens, ok, detail, ts, narration, thinking, params, output, message, commit_oid, input_tokens, output_tokens, usage_source, model, provider, cost_usd, ttft_ms, error_code, trace_id, user_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO run_traces (run_id, seq, phase, name, tier, duration_ms, tokens, ok, detail, ts, narration, thinking, params, output, message, commit_oid, input_tokens, output_tokens, usage_source, model, provider, cost_usd, ttft_ms, error_code, trace_id, user_id, marks)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           runId,
           step.seq,
           step.phase,
@@ -12759,7 +12771,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           step.model ?? null, step.provider ?? null, step.cost_usd ?? null, step.ttft_ms ?? null,
           step.error_code ?? (step.ok === false ? errorCodeOf(step.detail) ?? /^([a-z0-9]+(?:_[a-z0-9]+)+):/.exec(step.detail ?? "")?.[1] ?? null : null),
           currentTrace()?.traceId ?? null,
-          userId || null
+          userId || null,
+          step.marks ?? null
         );
       }
     } catch {
@@ -12858,7 +12871,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private readRunTrace(runId: string): TraceStep[] {
     const rows = this.ctx.storage.sql
       .exec(
-        `SELECT seq, phase, name, tier, duration_ms, tokens, ok, detail, ts, narration, thinking, params, output, message, commit_oid, input_tokens, output_tokens, usage_source, model, provider, cost_usd, ttft_ms, error_code FROM run_traces WHERE run_id = ? ORDER BY seq ASC`,
+        `SELECT seq, phase, name, tier, duration_ms, tokens, ok, detail, ts, narration, thinking, params, output, message, commit_oid, input_tokens, output_tokens, usage_source, model, provider, cost_usd, ttft_ms, error_code, marks FROM run_traces WHERE run_id = ? ORDER BY seq ASC`,
         runId
       )
       .toArray() as Array<{
@@ -12878,9 +12891,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       message: string | null;
       commit_oid: string | null;
       input_tokens: number | null; output_tokens: number | null; usage_source: "provider" | null;
-      model: string | null; provider: string | null; cost_usd: number | null; ttft_ms: number | null; error_code: string | null;
+      model: string | null; provider: string | null; cost_usd: number | null; ttft_ms: number | null; error_code: string | null; marks: string | null;
     }>;
     return rows.map((r) => ({
+      marks: r.marks ?? undefined,
       seq: r.seq,
       phase: r.phase,
       name: r.name ?? undefined,
