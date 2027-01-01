@@ -78,10 +78,10 @@ export const OPENROUTER_CHEAPEST_PROVIDER_ROUTING = Object.freeze({
 /** Owner decision (2027-01-01): customer content only goes to hosts that neither store nor train on prompts. */
 export const OPENROUTER_PRIVATE_HOSTS = Object.freeze({ data_collection: "deny", zdr: true });
 
-/** Picture, speech and voice models Naelao calls that had no zero-data-retention host (checked 2027-01-01). They
+/** Speech and voice models Naelao calls that had no zero-data-retention host (checked 2027-01-01). They
  * keep working as before until the owner decides; every other model, listed or not, needs such a host. */
 export const OPENROUTER_MODELS_WITHOUT_PRIVATE_HOST: ReadonlySet<string> = new Set([
-  "openai/gpt-audio", "openai/gpt-audio-mini", "black-forest-labs/flux-3-image-klein", "qwen/qwen-audio-3.1-tts-flash",
+  "openai/gpt-audio", "openai/gpt-audio-mini", "qwen/qwen-audio-3.1-tts-flash",
   "x-ai/grok-voice-tts-1.0", "x-ai/grok-stt-2.0", "openai/whisper-1", "openai/gpt-transcribe", "openai/gpt-4o-transcribe",
   "openai/gpt-4o-mini-transcribe", "google/gemini-3.5-transcribe", "meta/muse-voice-transcribe-1.0", "fish-audio/transcribe-1-pro",
 ]);
@@ -105,9 +105,9 @@ export function modelWithPrivateHost(model: string): string {
 const FREE_WORKERS = [
   "deepseek/deepseek-v4.1-flash-1214", "deepseek/deepseek-v4.1-flash-1017", GLM_5_3_FLASH_OPENROUTER_ID,
   "anthropic/claude-haiku-5.5", "openai/gpt-6-luna", "meta/muse-ember", "thinkingmachines/inkling-2-small",
-  "minimax/minimax-m3.1-flash", "xiaomi/mimo-v2.6-flash",
+  "minimax/minimax-m3.1-flash", "xiaomi/mimo-v2.6-flash", "meta/muse-ember-1.1",
 ];
-const GROWTH_WORKERS = [...FREE_WORKERS, "meta/muse-ember-1.1", "qwen/qwen4-35b-a3b", "mistralai/mistral-5-nano"];
+const GROWTH_WORKERS = [...FREE_WORKERS, "qwen/qwen4-35b-a3b", "mistralai/mistral-5-nano"];
 const BUSINESS_WORKERS = [...GROWTH_WORKERS, "moonshotai/kimi-k3.2-flash", "mistralai/mistral-5-flash"];
 const WORKER_POOL_IDS: Record<CatalogPlan, readonly string[]> = {
   free: FREE_WORKERS, growth: GROWTH_WORKERS, business: BUSINESS_WORKERS, enterprise: BUSINESS_WORKERS,

@@ -5896,6 +5896,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         try {
         assertWorkerAttemptActive();
         const modelRequirements = validateWorkerModelRequirements(savedConfiguration?.modelRequirements ?? t["model_requirements"]);
+        if (t["planner"] !== true && !runtimeEnv?.workerModelCandidates) await runtimeEnv?.loadWorkerModelCandidates?.();
         let modelResolution = t["planner"] === true
           ? resolveWorkerModel({ plannerModel, contextAffinity: "shared", effort: effortLevel, privateRoute: true })
           : await selectWorkerModel({ plannerModel, contextAffinity, effort: effortLevel, privateRoute, goal,
@@ -9594,18 +9595,24 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       hasPool: true,
       hasCredential: true,
     })) {
-      try {
-        const catalog = await fetchOpenRouterCatalog(workerOpenRouterKey);
-        const configured = new Set(engineEnv.workerModelPool.modelIds);
-        engineEnv.workerModelCandidates = catalog.filter(candidate => configured.has(candidate.model)
-          && candidate.inputModalities?.includes("text") && candidate.outputModalities?.includes("text")
-          && candidate.supportedParameters?.includes("tools") && (candidate.contextLength ?? 0) >= 16_000
-          && candidate.promptPriceUsdPerToken !== undefined && candidate.completionPriceUsdPerToken !== undefined
-          && (engineEnv.workerModelPool?.inputUsdPerMillion === undefined || candidate.promptPriceUsdPerToken * 1_000_000 <= engineEnv.workerModelPool.inputUsdPerMillion)
-          && (engineEnv.workerModelPool?.outputUsdPerMillion === undefined || candidate.completionPriceUsdPerToken * 1_000_000 <= engineEnv.workerModelPool.outputUsdPerMillion));
-      } catch {
-        engineEnv.workerModelCandidates = [];
-      }
+      const load = async () => {
+        try {
+          const catalog = await fetchOpenRouterCatalog(workerOpenRouterKey);
+          const configured = new Set(engineEnv.workerModelPool?.modelIds);
+          engineEnv.workerModelCandidates = catalog.filter(candidate => configured.has(candidate.model)
+            && candidate.inputModalities?.includes("text") && candidate.outputModalities?.includes("text")
+            && candidate.supportedParameters?.includes("tools") && (candidate.contextLength ?? 0) >= 16_000
+            && candidate.promptPriceUsdPerToken !== undefined && candidate.completionPriceUsdPerToken !== undefined
+            && (engineEnv.workerModelPool?.inputUsdPerMillion === undefined || candidate.promptPriceUsdPerToken * 1_000_000 <= engineEnv.workerModelPool.inputUsdPerMillion)
+            && (engineEnv.workerModelPool?.outputUsdPerMillion === undefined || candidate.completionPriceUsdPerToken * 1_000_000 <= engineEnv.workerModelPool.outputUsdPerMillion));
+        } catch {
+          engineEnv.workerModelCandidates = [];
+        }
+      };
+      // The plan's default pool is read only when a worker is actually started. An owner's own pool is listed to
+      // the planner, and a leaf on the Space's key is checked against it, so those read it now.
+      if (narrowed.length || (isLeaf && openRouterRoute?.payer !== "platform")) await load();
+      else engineEnv.loadWorkerModelCandidates = load;
     }
     // Context-cost routing WP11 defence in depth: re-apply the plan speed policy with the plan the edge
     // already resolved. Off, or no plan sent = today's behaviour.

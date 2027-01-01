@@ -1269,6 +1269,8 @@ export interface ScriptEngineEnv {
     inputUsdPerMillion?: number;
     outputUsdPerMillion?: number;
   };
+  /** Reads the worker pool's live cards, for a run that did not need them at the start. */
+  loadWorkerModelCandidates?: () => Promise<void>;
   /** Platform-payer admission evidence of THIS run; children inherit it (see inheritPlatformPayerEvidence). */
   openRouterPayerEvidence?: import("../shared/openrouter-model-catalog.js").OpenRouterModelCandidate;
   workerModelCandidates?: Array<{
