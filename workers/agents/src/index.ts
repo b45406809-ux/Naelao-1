@@ -131,7 +131,7 @@ import { deleteComposioConnection,
   providerTicketKey,
   ensureComposioAuthConfig,
 } from "./connectors/composio.js";
-import { accountNameFor, connectionHolder, forgetConnectionGrants, listConnectedAccounts, manageableConnection, recordConnectionOwner, setConnectionLabel, setConnectionShared } from "./connectors/connection-owner.js";
+import { accountNameFor, connectionHolder, forgetConnectionGrants, listConnectedAccounts, manageableConnection, recordConnectionOwner, setConnectionLabel, setConnectionShared, sharedAccountOwner } from "./connectors/connection-owner.js";
 import { listDirectory, resolveConnectTarget, curatedLogos, type DirectoryApp } from "./connectors/directory.js";
 import { startPipedreamConnect, pipedreamConnectionActive } from "./connectors/pipedream.js";
 import { customerChatFetch, customerShardCount } from "./communications/customer-shards.js";
@@ -6002,12 +6002,19 @@ app.get("/spaces/:spaceId/sessions/:sessionId/approvals", async (c) => {
       // Ordinary members receive only approvals assigned to their bot owner identity. Legacy
       // Space-wide approvals remain visible to Space owners/admins and authenticated builders.
       if (!isProductEndUser || canReviewSpaceApprovals || (activeMember && approval["approver_user_id"] === viewerUserId)) approvals.push(approval);
+      else if (activeMember && approval["account_owner_user_id"] === viewerUserId) approvals.push(sendOnly(approval));
       continue;
     }
     if (await approvalGroupScopeIsCurrent(c.env as AgentsEnv, tenantId, spaceId, viewerUserId, approval)) approvals.push(approval);
   }
   return c.json({ ...body, approvals });
 });
+
+/** What the sharer of an account sees of someone else's request: the send, and nothing of the chat around it. */
+function sendOnly(row: Record<string, unknown>): Record<string, unknown> {
+  const { id, status, kind, tool_name, tool_input, created_at, expires_at } = row;
+  return { id, status, kind, tool_name, tool_input, created_at, expires_at, run_id: "", session_id: "", action_description: "A send from your shared account" };
+}
 
 async function readApprovalRow(stub: ReturnType<typeof getHitlDo>, approvalId: string): Promise<Record<string, unknown> | null> {
   const response = await traced(stub).fetch(`http://do/requests/${encodeURIComponent(approvalId)}`);
@@ -6057,6 +6064,13 @@ async function requireApprovalAuthority(
     const row = await readApprovalRow(getHitlDo(c.env as AgentsEnv, spaceId), approvalId);
     const assignedOwner = typeof row?.["approver_user_id"] === "string" ? row["approver_user_id"] : null;
     const groupScoped = typeof row?.["approval_group_thread_id"] === "string" || typeof row?.["approval_guest_bot_id"] === "string";
+    if (row && !groupScoped && !assignedOwner && row["account_owner_user_id"] === userId
+      && await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId, tenantId)) {
+      let input: unknown = row["tool_input"];
+      try { if (typeof input === "string") input = JSON.parse(input); } catch { input = null; }
+      // Still theirs and still shared: a name freed and taken by someone else's account is not.
+      if (await sharedAccountOwner(c.env.PLATFORM_DB, { tenantId, spaceId }, String(row["tool_name"]), input) === userId) return tenantId;
+    }
     // D14.M2.2: a bot-owned chat action (its row records the bot owner) is decided only by that
     // owner. A Space owner/admin never decides a private chat's action, because they cannot read
     // that chat. A row with no recorded owner is a Space-level approval (external agent or legacy)
@@ -6204,6 +6218,8 @@ app.get("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId", async (c) 
   const productEndUser = c.req.header("x-naelao-role") === "product_end_user";
   const membership = productEndUser ? await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId, tenantId) : null;
   if (productEndUser && (!membership || (!assignedOwner && !groupScoped && membership !== "owner" && membership !== "admin"))) {
+    // The sharer learns how their send stands, never the run or the chat behind it.
+    if (membership && candidate["account_owner_user_id"] === userId) return c.json(sendOnly(candidate));
     return c.json({ error_code: "not_found" }, 404);
   }
   if ((assignedOwner || groupScoped) && (!assignedOwner || assignedOwner !== userId || (productEndUser && !membership) ||

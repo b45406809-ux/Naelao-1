@@ -4,6 +4,7 @@
  * `case "scheduled_job"` moved verbatim (dedented), with the index-local helpers and wakePolicy
  * passed in through `deps` and `Date.now()` for the sweep instant routed through `deps.now`.
  */
+import { hasLeftSpace } from "./connectors/private-run.js";
 import { cronDueAtInZone } from "@naelao/events";
 import { oneTimeSchedule } from "./scheduled-job-sweep.js";
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
@@ -233,6 +234,14 @@ export async function handleScheduledJobMessage(
     }
   }
   if (!row) return; // deleted or already disabled since enqueue — nothing to do.
+  // A schedule runs for its maker, with their accounts, so it stops once they leave or are suspended.
+  // A failed read throws, and the queue delivers again.
+  if (row.created_by_user_id && await hasLeftSpace(env.PLATFORM_DB, row.tenant_id, row.space_id, row.created_by_user_id)) {
+    await env.PLATFORM_DB.prepare("UPDATE scheduled_jobs SET enabled = 0 WHERE id = ? AND tenant_id = ?").bind(row.id, row.tenant_id).run();
+    await recordScheduledJobRun(env, row, { ok: false, outcomeStatus: "skipped", error: "creator_left_space", firedAt: nowFn() });
+    if (manual) await releaseScheduledJobDispatch(env.PLATFORM_DB, { jobId: row.id, sweepKey: msg.sweepKey!, claimToken: manual.claimToken, status: "skipped" });
+    return;
+  }
   void sweepUndeliveredNotifications(env, row.space_id, row.tenant_id);
 
   const now = nowFn();

@@ -57,6 +57,16 @@ export async function usesBusinessAccount(db: D1Database | undefined, scope: Sco
   }
 }
 
+/** Who shared the account a direct app call uses: they approve it along with the admins (P28.15), seeing that call
+ *  and nothing else. Only `mcp.call` names its account; a script or a helper goes to the admins alone. */
+export async function sharedAccountOwner(db: D1Database | undefined, scope: Scope, action: string, input: unknown): Promise<string | undefined> {
+  const server = action === "mcp.call" ? (input as { server?: unknown } | null)?.server : undefined;
+  if (!db || typeof server !== "string") return undefined;
+  const row = await db.prepare("SELECT connected_by FROM mcp_servers WHERE space_id = ? AND tenant_id = ? AND (name = ? OR id = ?) AND shared = 1")
+    .bind(scope.spaceId, scope.tenantId, server, server).first<{ connected_by: string | null }>().catch(() => null);
+  return row?.connected_by ?? undefined;
+}
+
 /** After a sign-in. The account is its owner's alone again unless the same person had already shared it. */
 export async function recordConnectionOwner(db: D1Database, scope: Scope, name: string, userId: string, connectionId?: string): Promise<void> {
   if (!(await members(db, scope)).has(userId)) return;

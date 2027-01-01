@@ -143,3 +143,46 @@ describe("guest bot owner approvals", () => {
     expect(bindings.hitl.fetch).not.toHaveBeenCalledWith("http://do/requests/approval-group-1/approve", expect.objectContaining({ method: "PUT" }));
   });
 });
+
+describe("the sharer of an account", () => {
+  const row = { id: "a1", account_owner_user_id: "sharer", session_id: "private-chat", run_id: "run-9", status: "pending", tool_name: "mcp.call",
+    tool_input: JSON.stringify({ server: "gmail", tool: "GMAIL_SEND_EMAIL" }), action_description: "words from the private chat" };
+  function sharedEnv(stillShared = true) {
+    const hitl = { fetch: vi.fn(async (input: string | Request, init?: RequestInit) => {
+      const request = typeof input === "string" ? new Request(input, init) : input;
+      const path = new URL(request.url).pathname;
+      if (path === "/requests" && request.method === "GET") return Response.json({ approvals: [row] });
+      if (path === "/requests/a1") return Response.json(row);
+      return Response.json({ id: "a1", status: "approved" });
+    }) };
+    const database = { prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({ run: async () => ({}), first: async () => {
+      if (sql.includes("JOIN space_members")) return values[3] === "sharer" || values[3] === "other" ? { role: "member" } : null;
+      if (sql.includes("SELECT connected_by")) return stillShared ? { connected_by: "sharer" } : null;
+      if (sql.includes("FROM spaces")) return { id: "space-a" };
+      return null;
+    } }) }) };
+    return { PLATFORM_SECRET: secret, PLATFORM_DB: database, SPACES_WORKER: { fetch: async () => new Response(null, { status: 404 }) },
+      HITL_APPROVAL_DO: { idFromName: (name: string) => name, get: () => hitl } } as never;
+  }
+  const call = async (value: never, user: string, path: string, method = "GET") => app.request(`/spaces/space-a/sessions/inbox/approvals${path}`, {
+    method, headers: { "x-naelao-tenant-id": "tenant-a", "x-naelao-user-id": user, "x-naelao-role": "product_end_user",
+      "x-naelao-internal-token": await mintInternalToken(secret, "tenant-a") },
+  }, value, { waitUntil: () => undefined, passThroughOnException: () => undefined } as never);
+
+  it("sees the send and nothing of the chat", async () => {
+    for (const path of ["", "/a1"]) {
+      const response = await call(sharedEnv(), "sharer", path);
+      expect(response.status).toBe(200);
+      const text = await response.text();
+      expect(text).toContain("GMAIL_SEND_EMAIL");
+      expect(text).not.toMatch(/private|run-9/);
+    }
+    expect((await (await call(sharedEnv(), "other", "")).json<{ approvals: unknown[] }>()).approvals).toEqual([]);
+  });
+
+  it("decides it, only while the account is still theirs and shared", async () => {
+    expect((await call(sharedEnv(), "sharer", "/a1/approve", "PUT")).status).toBe(200);
+    expect((await call(sharedEnv(false), "sharer", "/a1/approve", "PUT")).status).toBe(403);
+    expect((await call(sharedEnv(), "other", "/a1/reject", "PUT")).status).toBe(403);
+  });
+});

@@ -16,7 +16,7 @@ import { JUDGE_INSTRUCTIONS } from "../script-engine/tool-result-classifier.js";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
 import { hasLeftSpace, isPrivateChatOf, onlyTheyCanSee, scheduleCreator } from "../connectors/private-run.js";
-import { usesBusinessAccount } from "../connectors/connection-owner.js";
+import { sharedAccountOwner, usesBusinessAccount } from "../connectors/connection-owner.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
 import type { SharedRunScope } from "../communications/shared-reply.js";
@@ -3249,6 +3249,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           // A send from a business account stays with whoever shared it or an admin.
           const approverUserId = params.approverUserId ?? (owner && !await usesBusinessAccount(this.env.PLATFORM_DB,
             { tenantId, spaceId }, owner, params.actionName, params.actionInput) ? owner : undefined);
+          const accountOwner = approverUserId ? undefined
+            : await sharedAccountOwner(this.env.PLATFORM_DB, { tenantId, spaceId }, params.actionName, params.actionInput);
           const doId = hitlDO.idFromName(`hitl:${spaceId}`);
           const stub = hitlDO.get(doId);
 
@@ -3263,6 +3265,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               tool_input: params.actionInput,
               action_description: params.description,
               ...(approverUserId ? { approver_user_id: approverUserId } : {}),
+              ...(accountOwner ? { account_owner_user_id: accountOwner } : {}),
               ...(params.approvalGroupThreadId ? { approval_group_thread_id: params.approvalGroupThreadId } : {}),
               ...(params.approvalGuestBotId ? { approval_guest_bot_id: params.approvalGuestBotId } : {}),
               // The whole point of the suspend/resume path: an approval must outlive the request
@@ -3292,6 +3295,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           // concurrently with the poll below (never awaited) — a slow/failed notification must
           // never delay or fail the approval flow itself.
           this.ctx.waitUntil(this.notifyApprovalRequested(spaceId, tenantId, agentId, approval_id, params.actionName, params.description, approverUserId, projectId));
+          // Their own notice says which action, and nothing of the chat that asked for it.
+          if (accountOwner && accountOwner !== userId) this.ctx.waitUntil(this.createSpaceNotification(spaceId, tenantId, {
+            kind: "approval_requested", title: "A send from your shared account is waiting", body: "Open Approvals to see it.",
+            severity: "warning", projectId: null, sourceAgentId: agentId, relatedId: approval_id, recipientUserId: accountOwner,
+          }));
 
           // Short courtesy poll, not a deadline. Someone already looking at the approval answers
           // within seconds, and holding the request open for them keeps the common interactive

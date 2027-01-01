@@ -10909,6 +10909,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       try {
         const authority = resolveRunAuthority(sql, due.space_id, due.project_id, due.created_by, due.bot_id, due.thread_id);
         if (authority.status !== 200) { pauseSchedule(sql, due.id, String(authority.body.error_code)); continue; }
+        // It runs as its creator, and leaving or being suspended from the Space does not end their Project membership.
+        if (!queryOne(sql, "SELECT 1 FROM space_members WHERE space_id = ? AND user_id = ?", due.space_id, due.created_by)) { pauseSchedule(sql, due.id, "creator_left_space"); continue; }
         // A Project chat nobody has typed in yet has no session, so the first run opens it as its creator.
         let sessionId = authority.body.session_id as string | null;
         if (!sessionId) {

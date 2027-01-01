@@ -127,3 +127,21 @@ describe("a private chat's approval", () => {
       { ...send, actionName: "Bash.platform_commands", actionInput: { commands: "mcp.call --server gmail-2 --tool send" } })).not.toHaveProperty("approver_user_id");
   });
 });
+
+describe("a send from someone else's shared account", () => {
+  it("names its sharer on a direct app call only", async () => {
+    const filed = async (actionName: string, actionInput: Record<string, unknown>) => {
+      const record: Recorded[] = [];
+      const instance = new NaelaoAgentDO({ storage: createDOStorage(), id: { toString: () => "do" }, waitUntil: () => undefined } as never, {
+        PLATFORM_SECRET: "secret", SCRIPTS_R2: {}, HITL_APPROVAL_DO: hitlStub(201, { approval_id: "appr-1" }, record),
+        PLATFORM_DB: { prepare: (sql: string) => ({ bind: () => ({ all: async () => ({ results: [] }), run: async () => ({}),
+          first: async () => sql.includes("SELECT connected_by") ? { connected_by: "boss" } : null }) }) },
+      } as never);
+      const env = await buildGateway(instance)("space", "agent", "tenant", "member", "project", { goal: "g", taskId: "t", threadId: "parent-chat" });
+      await env!.hitlGateway!.requestApproval({ ...browserCall, actionName, actionInput });
+      return record.find((item) => item.method === "POST")!.body!;
+    };
+    expect(await filed("mcp.call", { server: "gmail", tool: "GMAIL_SEND_EMAIL" })).toMatchObject({ account_owner_user_id: "boss" });
+    expect(await filed("Bash.platform_commands", { commands: "naelao op mcp.call --server gmail" })).not.toHaveProperty("account_owner_user_id");
+  });
+});
