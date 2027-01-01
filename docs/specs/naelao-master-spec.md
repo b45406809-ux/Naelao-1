@@ -13120,6 +13120,12 @@ files on public pages, upgrading a bot-written extension, and installing an exte
 proposals (a proposal, no grant), stock actions shared across a Space, and host-written widget events (display only).
 None lets one extension read another's rows.
 
+**In progress (courses thread, branch `claude/project-thread-4aqczh`, Part 35, reported 2027-01-01 20:47 UTC, not
+checked here):** the course business is splitting into `ext_store`, `ext_courses` and `ext_members_chat`. A gadget
+lists `shared` tables, another extension's screen reads them read-only with `gadgetReads` `from`, shown to the person
+at install; who paid and orders stay host records; a store declares `site` and others add pages with `memberPages`.
+That is the first slice of A. Still to add on top: versioned record types, change events, writes by declared action.
+
 1. **One owner per record, no copies.** An extension *provides* a versioned record type (`naelao.product@1`: a table
    with fixed fields). Another *uses* it. Readers keep ids, not copies, so two versions cannot disagree. Start with
    four types: product, order, customer, booking. Anyone may define more under their publisher name.
