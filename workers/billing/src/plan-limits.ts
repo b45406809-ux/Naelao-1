@@ -2,7 +2,7 @@
  *  is ever refused: what an account already has over a limit stays, and keeps working. */
 import { PRODUCT_PEOPLE_SQL } from "./quota.js";
 
-export type PlanLimitKind = "schedules" | "people" | "phone_numbers" | "browsers" | "mail_daily" | "mail_inboxes" | "api_calls" | "runs" | "workflows" | "computers" | "calls";
+export type PlanLimitKind = "schedules" | "people" | "phone_numbers" | "browsers" | "mail_daily" | "mail_inboxes" | "api_calls" | "runs" | "workflows" | "computers" | "calls" | "sites";
 
 const LIMITS: Record<PlanLimitKind, { free: number; growth: number; business: number; one: string; many: string }> = {
   schedules: { free: 2, growth: 20, business: 100, one: "active schedule", many: "active schedules" },
@@ -12,6 +12,7 @@ const LIMITS: Record<PlanLimitKind, { free: number; growth: number; business: nu
   runs: { free: 1, growth: 3, business: 10, one: "run at once", many: "runs at once" },
   workflows: { free: 2, growth: 10, business: 50, one: "workflow running at once", many: "workflows running at once" },
   calls: { free: 0, growth: 1, business: 3, one: "voice call at a time", many: "voice calls at a time" },
+  sites: { free: 1, growth: 5, business: 20, one: "published site", many: "published sites" },
   computers: { free: 1, growth: 3, business: 10, one: "connected computer", many: "connected computers" },
   mail_daily: { free: 50, growth: 500, business: 2_000, one: "email a day", many: "emails a day" },
   api_calls: { free: 1_000, growth: 10_000, business: 100_000, one: "public API call a day", many: "public API calls a day" },
@@ -56,6 +57,11 @@ export async function planLimitUsed(db: D1Database, kind: PlanLimitKind, orgId: 
     const owner = mine("s.created_by");
     sql = `SELECT COALESCE(SUM(u.request_count),0) AS n FROM public_api_key_usage u JOIN public_api_keys k ON k.id=u.key_id
       LEFT JOIN spaces s ON s.id=k.space_id AND s.tenant_id=k.tenant_id WHERE u.tenant_id=? AND u.usage_date=date('now') AND ${owner.sql}`;
+    bindings = [orgId, ...owner.bindings];
+  } else if (kind === "sites") {
+    const owner = mine("s.created_by");
+    sql = `SELECT COUNT(*) AS n FROM published_pages p JOIN spaces s ON s.id=p.space_id AND s.tenant_id=p.tenant_id
+      WHERE p.tenant_id=? AND s.status!='deleted' AND ${owner.sql}`;
     bindings = [orgId, ...owner.bindings];
   } else if (kind === "mail_inboxes") {
     sql = `SELECT COUNT(*) AS n FROM nemail_inboxes i JOIN nemail_tenants t ON t.id=i.nemail_tenant_id WHERE t.org_id=? AND i.status!='deleted'`;
