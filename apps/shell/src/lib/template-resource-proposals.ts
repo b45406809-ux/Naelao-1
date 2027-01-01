@@ -2,6 +2,8 @@
 // (Spaces route `GET|POST /spaces/:id/template-resource-proposals`, MS-44). The server re-checks everything: this only shapes what the
 // owner chose. Nothing is provisioned, spent or granted until the owner presses approve, and a price is sent only as the amount the
 // owner saw (the server refuses with `price_changed` if it moved).
+import { t as st } from "@/lib/i18n/screens/words";
+
 export type ProposalStatus = "proposed" | "approving" | "uncertain";
 export type TemplateResourceProposal = {
   id: string;
@@ -70,15 +72,15 @@ export function parseDecisionResult(value: unknown): { status: string; grants: G
   return { status, grants };
 }
 
-const ERROR_TEXT: Record<string, string> = {
-  price_changed: "The price changed after you saw it. Review the new price and approve again.",
-  proposal_already_decided: "This was already decided.",
-  required_resource_cannot_be_skipped: "This resource is required, so it cannot be skipped.",
-  outcome_unknown: "The provider did not confirm. Nothing will be retried automatically; check the Resources list before trying again.",
-  resource_unavailable: "That resource is no longer available.",
-  plan_not_eligible: "Your plan does not include this resource.",
-  invalid_grant_role: "One of the access roles is not part of this template.",
-};
+const ERROR_TEXT = {
+  price_changed: "words.prop.priceChanged",
+  proposal_already_decided: "words.prop.decided",
+  required_resource_cannot_be_skipped: "words.prop.required",
+  outcome_unknown: "words.prop.unknown",
+  resource_unavailable: "words.prop.unavailable",
+  plan_not_eligible: "words.prop.plan",
+  invalid_grant_role: "words.prop.role",
+} as const;
 export function proposalErrorText(code: string | null | undefined): string {
-  return (code && ERROR_TEXT[code]) || "That did not work. Try again.";
+  return st((code && ERROR_TEXT[code as keyof typeof ERROR_TEXT]) || "words.prop.failed");
 }

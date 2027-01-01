@@ -19,6 +19,7 @@ const BASELINE: Record<string, number> = {
   // Screen text in every language (read 2026-12-31: each English "project" is about a shared Project).
   "lib/i18n/screens/bots.strings.ts": 13, "lib/i18n/screens/panels-a.strings.ts": 3, "lib/i18n/screens/panels-b.strings.ts": 99,
   "lib/i18n/screens/people.strings.ts": 8, "lib/i18n/screens/shell.strings.ts": 8,
+  "lib/i18n/screens/guide.strings.ts": 3, "lib/i18n/screens/words.strings.ts": 3,
 };
 
 // Part 24 (P24.13): shared Projects are a different thing from bots and are called Projects on their own page.

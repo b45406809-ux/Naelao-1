@@ -1,10 +1,12 @@
 // Reads chosen files out of a zip in the browser, with a cap on what they unpack to. No zip64: an export that large
 // is unzipped by hand and its JSON files chosen instead.
+import { t as st } from "@/lib/i18n/screens/words";
+
 
 export interface ExportFile { name: string; text: string }
 
 async function inflate(data: Blob, method: number, budget: number): Promise<{ text: string; bytes: number }> {
-  if (method !== 0 && method !== 8) throw new Error("This zip uses a compression we can't read. Unzip it and choose the JSON files.");
+  if (method !== 0 && method !== 8) throw new Error(st("words.imp.compression"));
   const stream = method === 8 ? data.stream().pipeThrough(new DecompressionStream("deflate-raw")) : data.stream();
   const reader = stream.getReader(), decoder = new TextDecoder(), parts: string[] = [];
   let bytes = 0;
@@ -12,7 +14,7 @@ async function inflate(data: Blob, method: number, budget: number): Promise<{ te
     const { done, value } = await reader.read();
     if (done) break;
     bytes += value.byteLength;
-    if (bytes > budget) { await reader.cancel(); throw new Error("This export is too large to read here."); }
+    if (bytes > budget) { await reader.cancel(); throw new Error(st("words.imp.tooLarge")); }
     parts.push(decoder.decode(value, { stream: true }));
   }
   parts.push(decoder.decode());
@@ -20,7 +22,7 @@ async function inflate(data: Blob, method: number, budget: number): Promise<{ te
 }
 
 export async function unzip(zip: Blob, wanted: (name: string) => boolean, maxBytes: number): Promise<ExportFile[]> {
-  const notZip = () => new Error("That is not a zip file we can read.");
+  const notZip = () => new Error(st("words.imp.notZip"));
   const tailStart = Math.max(0, zip.size - 65_557);
   const tail = new DataView(await zip.slice(tailStart).arrayBuffer());
   let end = tail.byteLength - 22;

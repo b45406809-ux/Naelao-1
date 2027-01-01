@@ -300,7 +300,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/model-catalog.ts:36"
+        "apps/shell/src/lib/model-catalog.ts:37"
       ],
       "shell_functions": [
         "getModelCatalog"

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { parseRoute } from "../../sessions";
 import { PANELS } from "../registry";
 import { TOPICS, findTopics, helperQuestion, relevantTopics } from "./help-topics";
@@ -50,5 +50,30 @@ describe("Naelao helper", () => {
     const sent = helperQuestion("zebra");
     expect(sent).toContain("Do not invent features");
     expect(sent).not.toMatch(/^- /m);
+  });
+});
+
+describe("help in the reader's language", () => {
+  const page = globalThis as { document?: unknown };
+  afterEach(() => { delete page.document; });
+  const topic = (id: string) => TOPICS.find((item) => item.id === id)!;
+
+  it("shows and searches the translated text and words", () => {
+    const english = { text: topic("schedules").text, words: topic("schedules").words };
+    page.document = { documentElement: { lang: "es" } };
+    expect(topic("schedules").text).not.toBe(english.text);
+    expect(topic("schedules").words).not.toBe(english.words);
+    expect(findTopics("semanal").map((item) => item.id)).toContain("schedules");
+    expect(topic("first-bot").text).toContain("Contratar un bot");
+    expect(topic("api-docs").text).toContain('{"message": "..."}');
+    expect(topic("api-docs").text).not.toContain("{url}");
+  });
+  it("sends the helper English notes whatever the page language", () => {
+    const question = "how do I schedule a daily report";
+    const english = helperQuestion(question);
+    const ids = relevantTopics(question).map((item) => item.id);
+    page.document = { documentElement: { lang: "es" } };
+    expect(relevantTopics(question).map((item) => item.id)).toEqual(ids);
+    expect(helperQuestion(question)).toBe(english);
   });
 });

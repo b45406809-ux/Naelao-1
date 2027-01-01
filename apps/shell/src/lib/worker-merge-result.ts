@@ -1,3 +1,5 @@
+import { t as st } from "@/lib/i18n/screens/words";
+
 export type WorkerMergeConflictView = {
   path: string;
   otherPath?: string;
@@ -211,6 +213,6 @@ export function formatWorkerOutput(output: unknown): string {
   try {
     return JSON.stringify(output, null, 2) ?? "";
   } catch {
-    return "Worker output could not be displayed.";
+    return st("words.merge.unshowable");
   }
 }

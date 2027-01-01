@@ -8,6 +8,7 @@ import {
 } from "@naelao/billing-core";
 import { compactSession, getContextUsage, setMediaModel, updateModelConfig } from "@/lib/api";
 import { priceLine } from "@/lib/bot-model";
+import { bestFor, effortLabel, speedLabel } from "@/lib/model-words";
 import { accessForCatalogModel, formatUsdPer1M, searchCatalogModels, type PublicCatalogModel } from "@/lib/model-catalog";
 import { Bar, Button, Empty, More, Note, PanelHead, Row, Rows, SearchField, Segment, Select, useLoad } from "../kit";
 import { Icon } from "../icons";
@@ -35,17 +36,17 @@ export default function Model({ spaceId, session, bot, small }: PanelProps) {
   const nameOf = (id: string) => choices.find((one) => one.model === id)?.label ?? model.catalog?.models.find((one) => one.model === id)?.name ?? labelForCatalogModel(id) ?? modelName(id);
   const cost = [model.recentAverageCredits ? t("panelsB.model.lately", { credits: credits(model.recentAverageCredits) }) : "", model.estimatedCredits ? t("panelsB.model.next", { credits: credits(model.estimatedCredits) }) : ""].filter(Boolean).join(" ") || (model.catalog ? t("panelsB.model.unknownCost") : undefined);
   const helpers = agents.options.map((one) => ({ ...one, name: /default\)$/i.test(one.name) ? t("panelsB.model.botItself") : one.name }));
-  if (small) return <><PanelHead title={t("panelsB.model.title")} /><Rows><Row title={nameOf(model.selected)} sub={[effort && t("panelsB.model.effortPart", { level: effort.label }), speed && t("panelsB.model.speedPart", { level: speed.label })].filter(Boolean).join(", ")} /></Rows><Full spaceId={spaceId} session={session} small /></>;
+  if (small) return <><PanelHead title={t("panelsB.model.title")} /><Rows><Row title={nameOf(model.selected)} sub={[effort && t("panelsB.model.effortPart", { level: effortLabel(effort.level) }), speed && t("panelsB.model.speedPart", { level: speedLabel(speed.level) })].filter(Boolean).join(", ")} /></Rows><Full spaceId={spaceId} session={session} small /></>;
   const spaceDefault = saved ?? manifest?.model;
   return (
     <div className="n-stack">
       <PanelHead title={t("panelsB.model.title")} lead={[bot && (fixed ? t("panelsB.model.ownerOnly", { name: bot.name }) : t("panelsB.model.everywhere", { name: bot.name })), cost].filter(Boolean).join(" ") || undefined} />
       {choices.length === 0 ? <Rows><Row title={nameOf(model.selected)}><Icon name="check" size={18} /></Row></Rows>
-        : <Rows>{[...choices].sort((a, b) => Number(b.model === model.selected) - Number(a.model === model.selected) || Number(b.isDefault) - Number(a.isDefault)).slice(0, 4).map((one) => <Row key={one.model} title={one.label} sub={`${one.bestFor} · ${priceLine(one)}`} pressed={one.model === model.selected} onOpen={fixed ? undefined : () => model.set(one.model)}>{one.model === model.selected && <Icon name="check" size={18} />}</Row>)}
+        : <Rows>{[...choices].sort((a, b) => Number(b.model === model.selected) - Number(a.model === model.selected) || Number(b.isDefault) - Number(a.isDefault)).slice(0, 4).map((one) => <Row key={one.model} title={one.label} sub={`${bestFor(one.bestFor)} · ${priceLine(one)}`} pressed={one.model === model.selected} onOpen={fixed ? undefined : () => model.set(one.model)}>{one.model === model.selected && <Icon name="check" size={18} />}</Row>)}
           {!choices.some((one) => one.model === model.selected) && <Row title={nameOf(model.selected)}><Icon name="check" size={18} /></Row>}</Rows>}
       <Rows>
-        {efforts.length > 1 && <Row title={t("panelsB.model.effortLabel")} sub={effortWords(model.effort)}><Segment label={t("panelsB.model.effortLabel")} value={model.effort} options={efforts.map((one) => ({ value: one.level, label: one.label }))} onChange={model.setEffort} /></Row>}
-        <Row title={t("panelsB.model.speed")} sub={speed?.multiplier === 1 ? t("panelsB.model.usualSpeed") : t("panelsB.model.usesTimes", { times: String(speed?.multiplier) })}><Select aria-label={t("panelsB.model.speed")} value={model.speed} style={{ width: "auto", minHeight: 38 }} onChange={(event) => model.setSpeed(event.target.value as SpeedLevel)}>{speeds.map((one) => <option key={one.level} value={one.level}>{one.multiplier === 1 ? one.label : t("panelsB.model.timesCredits", { label: one.label, times: one.multiplier })}</option>)}</Select></Row>
+        {efforts.length > 1 && <Row title={t("panelsB.model.effortLabel")} sub={effortWords(model.effort)}><Segment label={t("panelsB.model.effortLabel")} value={model.effort} options={efforts.map((one) => ({ value: one.level, label: effortLabel(one.level) }))} onChange={model.setEffort} /></Row>}
+        <Row title={t("panelsB.model.speed")} sub={speed?.multiplier === 1 ? t("panelsB.model.usualSpeed") : t("panelsB.model.usesTimes", { times: String(speed?.multiplier) })}><Select aria-label={t("panelsB.model.speed")} value={model.speed} style={{ width: "auto", minHeight: 38 }} onChange={(event) => model.setSpeed(event.target.value as SpeedLevel)}>{speeds.map((one) => <option key={one.level} value={one.level}>{one.multiplier === 1 ? speedLabel(one.level) : t("panelsB.model.timesCredits", { label: speedLabel(one.level), times: one.multiplier })}</option>)}</Select></Row>
         {helpers.length > 1 && <Row title={t("panelsB.model.who")}><Select aria-label={t("panelsB.model.who")} value={agents.selected ?? helpers[0]!.id} style={{ width: "auto", maxWidth: 190, minHeight: 38 }} onChange={(event) => agents.set(event.target.value)}>{helpers.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</Select></Row>}
       </Rows>
       <Full spaceId={spaceId} session={session} />
@@ -90,7 +91,7 @@ function Catalog({ choices, models, tier, stale, missing, selected, onPick, onPl
     <div className="n-stack">
       <SearchField value={search} onChange={setSearch} placeholder={t("panelsB.model.search", { count: models.length || choices.length })} />
       {wanted && <Note tone="warn"><strong>{wanted.name}: </strong>{wanted.message} {wanted.upgrade && <Button size="small" tone="line" onClick={onPlans}>{t("panelsB.model.seePlans")}</Button>}</Note>}
-      {mine.length > 0 && <Rows label={t("panelsB.model.inPlan")}>{mine.map((one) => <Row key={one.model} title={one.label} sub={`${one.bestFor} · ${priceLine(one)}`} pressed={one.model === selected} onOpen={() => { setWanted(null); onPick(one.model); }}>{mark(one.model)}</Row>)}</Rows>}
+      {mine.length > 0 && <Rows label={t("panelsB.model.inPlan")}>{mine.map((one) => <Row key={one.model} title={one.label} sub={`${bestFor(one.bestFor)} · ${priceLine(one)}`} pressed={one.model === selected} onOpen={() => { setWanted(null); onPick(one.model); }}>{mark(one.model)}</Row>)}</Rows>}
       {others.length > 0 && <Rows label={t("panelsB.model.more")}>{others.map((one) => { const access = accessForCatalogModel(tier, one); return <Row key={one.model} title={one.name} sub={price(one.inUsdPer1M, one.outUsdPer1M)} onOpen={() => { if (access.allowed) { setWanted(null); onPick(one.model); } else setWanted({ name: one.name, message: one.tools ? access.message : t("panelsB.model.noTools"), upgrade: Boolean(access.upgradeTo) }); }}>{access.allowed ? mark(one.model) : <span className="n-small n-grey">{t("panelsB.model.notInPlan")}</span>}</Row>; })}</Rows>}
       {needle && !mine.length && !others.length && <Empty title={t("panelsB.model.noMatch")} />}
       <span className="n-small n-grey">{t("panelsB.model.prices")}{stale ? ` ${t("panelsB.model.old")}` : ""}{missing ? ` ${t("panelsB.model.listMissing")}` : ""}</span>
