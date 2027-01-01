@@ -60,12 +60,19 @@ describe("new pricing: one pool of credits", () => {
 
   it("keeps a fifth of each window for scheduled runs while a schedule is active", async () => {
     const { db, hold, spend, call } = await setup();
-    db.db.exec("INSERT INTO scheduled_jobs(id,space_id,tenant_id,project_id,name,cron_expression,script_name) VALUES('j','space-a','org-a','p','n','* * * * *','s')");
+    db.db.exec("INSERT INTO scheduled_jobs(id,space_id,tenant_id,project_id,name,cron_expression,script_name,created_by_user_id) VALUES('j','space-a','org-a','p','n','* * * * *','s','owner')");
     expect((await hold("open", 1)).status).toBe(201);
     spend(110_000); // 11 of 15; chats may use 12
     expect((await hold("a", 1)).status).toBe(402);
     expect((await hold("scheduled-job:1", 3)).status).toBe(201);
     await expect((await call("/internal/usage/llm-tokens/check")).json()).resolves.toMatchObject({ limit: 12 });
+  });
+
+  it("charges one isolate run its price, not a whole credit", async () => {
+    const { db, call } = await setup();
+    await call("/billing/usage", { schema_version: 2, space_id: "space-a", event_type: "infra_credits", quantity: 1, unit: "credits", charge_micros: 10_000,
+      runtime_tier: 2, payer_kind: "platform", decision: "charged", idempotency_key: "r1" });
+    expect(db.db.prepare("SELECT charge_micros FROM usage_events").get()).toEqual({ charge_micros: 100 });
   });
 
   it("keeps the separate allowance while the switch is off", async () => {

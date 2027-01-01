@@ -132,7 +132,7 @@ describe("each product user has their own allowance", () => {
 describe("a clock-fired scheduled run counts against the schedule's owner", () => {
   it("names the owner only when nobody else is named", async () => {
     const storage = createDOStorage();
-    storage.sql.exec("CREATE TABLE scheduled_jobs(id TEXT,tenant_id TEXT,owner_user_id TEXT); INSERT INTO scheduled_jobs VALUES('44167c3c-7871-485a-9dea-5d8bd7909926','org-a','owner')");
+    storage.sql.exec("CREATE TABLE scheduled_jobs(id TEXT,tenant_id TEXT,owner_user_id TEXT,created_by_user_id TEXT); INSERT INTO scheduled_jobs VALUES('44167c3c-7871-485a-9dea-5d8bd7909926','org-a','owner','maker')");
     const db = { prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({ first: async () => storage.sql.exec(sql, ...values).toArray()[0] ?? null }) }) } as unknown as D1Database;
     const run_id = "scheduled-job:44167c3c-7871-485a-9dea-5d8bd7909926:499493";
     const named = async (body: { run_id: string; originator_user_id?: string }, org = "org-a") => { await attributeScheduledRun(db, org, body); return body.originator_user_id; };

@@ -208,8 +208,8 @@ export interface NewPricingUse { open: boolean; runId?: string | undefined }
 
 async function hasActiveSchedule(db: D1Database, orgId: string, scope: QuotaScope | undefined): Promise<boolean> {
   const who = !scope ? { sql: "", bindings: [] as string[] } : "person" in scope
-    ? { sql: " AND owner_user_id=?", bindings: [scope.person] }
-    : { sql: ` AND (owner_user_id IS NULL OR owner_user_id NOT IN (${PRODUCT_PEOPLE_SQL}))`, bindings: [orgId] };
+    ? { sql: " AND COALESCE(owner_user_id,created_by_user_id)=?", bindings: [scope.person] }
+    : { sql: ` AND (COALESCE(owner_user_id,created_by_user_id) IS NULL OR COALESCE(owner_user_id,created_by_user_id) NOT IN (${PRODUCT_PEOPLE_SQL}))`, bindings: [orgId] };
   const row = await db.prepare(`SELECT 1 AS found FROM scheduled_jobs WHERE tenant_id=? AND enabled=1 AND status='active'${who.sql} LIMIT 1`)
     .bind(orgId, ...who.bindings).first<{ found: number }>();
   return !!row;

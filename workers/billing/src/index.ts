@@ -16,7 +16,7 @@ import { PLAN_STORAGE_BYTES, storedBytes } from "./storage-limit.js";
 import { recordCreditTopup, TOPUP_PLAN_ENV } from "./credit-topups.js";
 import { handleLemonSqueezyWebhook, recordPlatformPlanSubscription, recordProductUserPlanSubscription, webhookReceipt } from "./lemon-squeezy.js";
 import { withReceipt } from "@naelao/idempotency";
-import { CREDIT_TOPUP_PACKS, normalizePlanTier, PLANS, BILLING_CORE_RATE_CARD_VERSION, RATE_CARD_VERSION, chargeMicrosFromProviderCost, providerCostMicrosFromUsd } from "@naelao/billing-core";
+import { CREDIT_TOPUP_PACKS, normalizePlanTier, PLANS, BILLING_CORE_RATE_CARD_VERSION, RATE_CARD_VERSION, RATE_CARD, chargeMicrosFromProviderCost, providerCostMicrosFromUsd } from "@naelao/billing-core";
 import { registerPartnerPortalRoutes } from "./partner-portal.js";
 import { reconcileDeveloperPayouts } from "./payout-reconciliation.js";
 import { runOpenRouterReconciliationSchedule } from "./openrouter-reconciliation-schedule.js";
@@ -903,6 +903,12 @@ app.post("/billing/usage", async (c) => {
       || body.service_authorization_revision.length > 128))) return c.json({ error_code: "invalid_service_attribution" }, 400);
   await attributeScheduledRun(c.env.PLATFORM_DB, orgId, body);
   if (newPricing(c.env) && (body.event_type === "infra_credits" || body.event_type === "web_search")) {
+    // One isolate run or workflow step is sent rounded up to a whole credit, 20 to 100 times its price. That did
+    // no harm to a separate allowance; out of the usage windows it would cost more than the model's answer.
+    if (body.event_type === "infra_credits" && quantity === 1 && body.provider === undefined && body.runtime_tier !== 5) {
+      body.charge_micros = body.runtime_tier ? chargeMicrosFromProviderCost(RATE_CARD.isolate_run.unitCostUsd, RATE_CARD.isolate_run.margin)
+        : chargeMicrosFromProviderCost(RATE_CARD.workflow_step.unitCostUsd, RATE_CARD.workflow_step.margin);
+    }
     await attributeSpaceOwner(c.env.PLATFORM_DB, orgId, body.space_id, body);
     // Use with no hold before it still starts the 5-hour window it is counted in.
     const scope = await quotaScope(c.env.PLATFORM_DB, orgId, body.originator_user_id ?? body.user_id);
@@ -2483,7 +2489,8 @@ export async function attributeScheduledRun(db: D1Database, orgId: string, body:
   if (body.originator_user_id || body.user_id || typeof body.run_id !== "string") return;
   const job = /^scheduled-job:([0-9a-f-]{36}):/.exec(body.run_id)?.[1];
   if (!job) return;
-  const row = await db.prepare("SELECT owner_user_id FROM scheduled_jobs WHERE id=? AND tenant_id=?").bind(job, orgId)
+  // A schedule with no named owner is its creator's: it was counted against the organisation before.
+  const row = await db.prepare("SELECT COALESCE(owner_user_id,created_by_user_id) AS owner_user_id FROM scheduled_jobs WHERE id=? AND tenant_id=?").bind(job, orgId)
     .first<{ owner_user_id: string | null }>().catch(() => null);
   if (row?.owner_user_id) body.originator_user_id = row.owner_user_id;
 }
