@@ -2676,7 +2676,7 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
     T0 a revision over a limit is refused; T0 a wider scope asks; T3 n=20 jobs with a planted surprise. *Metrics:* share of
     surprises handled without a second plan; tokens against the fixed plan (NPB-1 already uses 3.7 times CrewAI's tokens, so
     measure before making it the default).
-    *Built 2027-01-01 (owner asked), not yet run on staging:* `goal-review.ts` and `goal-dag.ts`, for goal plans on
+    *Partial. Built 2027-01-01 (owner asked), not yet run on staging:* `goal-review.ts` and `goal-dag.ts`, for goal plans on
     every plan. A failed result, or one the decision model says matters, costs one short planner turn (at most 4 a
     goal, results that arrive together share one). The planner may cancel, rewrite or add open tasks; additions copy
     an approved task's role and files and share only unused budget, so nothing widens and nothing needs a new
