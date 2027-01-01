@@ -154,6 +154,16 @@ export function holdCharge(sql: SqlLike, input: { treeId: string; nodeId: string
   return { ok: true };
 }
 
+/** The largest estimate `holdCharge` would admit for this node now. */
+export function availableMicros(sql: SqlLike, input: { treeId: string; nodeId: string; finishing?: boolean; now?: number }): number {
+  const found = open(load(sql, input.treeId), input.nodeId, input.now ?? Date.now());
+  if (!found.ok) return 0;
+  const { tree, node } = found;
+  const kept = node.node_id === ROOT && input.finishing ? 0 : reserve(tree.row.budget_micros);
+  return Math.max(0, Math.min(tree.row.budget_micros - kept - totalUsed(tree),
+    node.allot_micros - consumed(tree, node.node_id) - (node.node_id === ROOT ? kept : 0)));
+}
+
 /** Settle a hold with the real cost, once. Allowed after a stop or the time limit: the charge already happened. */
 export function settleCharge(sql: SqlLike, input: { treeId: string; holdId: string; actualMicros: number }): boolean {
   const actual = amount(input.actualMicros);
