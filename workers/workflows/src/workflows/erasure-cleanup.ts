@@ -10,6 +10,7 @@ export const SPACE_ERASURE_TABLES = [
   "bot_models",
   "space_credit_alerts",
   "space_default_languages",
+  "space_incident_subscriptions",
   "public_api_chats",
   "public_api_keys",
   "active_sessions", "run_timeline_steps", "space_ownership_transfers", "thread_sessions", "threads", "kb_document_mutation_leases",

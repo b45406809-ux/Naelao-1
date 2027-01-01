@@ -133,6 +133,7 @@ const REACHABLE = [
   "/spaces/{s}/kb/documents", "/spaces/{s}/kb/search", "/spaces/{s}/bots/*", "/spaces/{s}/scheduled-jobs/*",
   "/spaces/{s}/connectors/status", "/spaces/{s}/model-config", "/spaces/{s}/ws-ticket", "/spaces/{s}/notifications",
   "/spaces/{s}/product-users/me", "/spaces/{s}/api-keys", "/spaces/{s}/audit-log", "/spaces/{s}/default-language",
+  "/spaces/{s}/incident-alerts",
   "/spaces/{s}/assistant/files/*/*", "/spaces/{s}/projects/*/workspace/files/*",
 ];
 const UNREACHABLE = [

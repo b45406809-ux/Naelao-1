@@ -495,7 +495,7 @@ app.get("/v1/spaces/:spaceId/mcp-servers", async (c) => {
   const spaceId = c.req.param("spaceId");
 
   const { results } = await c.env.PLATFORM_DB.prepare(
-    "SELECT id, name, url, auth_type, enabled, connector_provider, provider_connection_id, connected_by, shared, created_at FROM mcp_servers WHERE space_id = ? AND tenant_id = ?"
+    "SELECT id, name, url, auth_type, enabled, connector_provider, provider_connection_id, connected_by, shared, app, label, created_at FROM mcp_servers WHERE space_id = ? AND tenant_id = ?"
   )
     .bind(spaceId, tenantId)
     .all<{ connector_provider: string; auth_type: string; connected_by: string | null; shared: number }>();
@@ -520,6 +520,7 @@ app.post("/v1/spaces/:spaceId/mcp-servers", async (c) => {
     auth_secret_name?: string;
     connector_provider?: ConnectorProvider;
     provider_connection_id?: string;
+    app?: string;
   }>(c.req.raw, 64 * 1024);
   if (!parsedBody.ok) return c.json({ error_code: parsedBody.errorCode }, parsedBody.status);
   const body = parsedBody.value;
@@ -589,10 +590,10 @@ app.post("/v1/spaces/:spaceId/mcp-servers", async (c) => {
   const providerConnectionId = body.provider_connection_id ?? null;
 
   await c.env.PLATFORM_DB.prepare(
-    `INSERT INTO mcp_servers (id, space_id, tenant_id, name, url, auth_type, auth_secret_name, enabled, connector_provider, provider_connection_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`
+    `INSERT INTO mcp_servers (id, space_id, tenant_id, name, url, auth_type, auth_secret_name, enabled, connector_provider, provider_connection_id, created_at, updated_at, app)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`
   )
-    .bind(id, spaceId, tenantId, body.name, url, authType, authSecretName, connectorProvider, providerConnectionId, now, now)
+    .bind(id, spaceId, tenantId, body.name, url, authType, authSecretName, connectorProvider, providerConnectionId, now, now, typeof body.app === "string" && body.app !== body.name ? body.app : null)
     .run();
 
   return c.json(
@@ -608,7 +609,7 @@ app.patch("/v1/spaces/:spaceId/mcp-servers/:serverId", async (c) => {
   const spaceId = c.req.param("spaceId");
   const serverId = c.req.param("serverId");
 
-  const parsedBody = await parseBoundedJson<{ enabled?: boolean }>(c.req.raw, 16 * 1024);
+  const parsedBody = await parseBoundedJson<{ enabled?: boolean; provider_connection_id?: string }>(c.req.raw, 16 * 1024);
   if (!parsedBody.ok) return c.json({ error_code: parsedBody.errorCode }, parsedBody.status);
   const body = parsedBody.value;
   if (typeof body.enabled !== "boolean") {
@@ -623,10 +624,12 @@ app.patch("/v1/spaces/:spaceId/mcp-servers/:serverId", async (c) => {
       return c.json({ error_code: cleanupPending?error.message:"agentport_connector_revocation_pending" }, cleanupPending?409:503);
     }
   }
+  // A reconnected account signs in under a new provider connection.
+  const connection = typeof body.provider_connection_id === "string" && body.provider_connection_id ? body.provider_connection_id : null;
   const result = await c.env.PLATFORM_DB.prepare(
-    "UPDATE mcp_servers SET enabled = ?, updated_at = ? WHERE id = ? AND space_id = ? AND tenant_id = ?"
+    "UPDATE mcp_servers SET enabled = ?, provider_connection_id = COALESCE(?, provider_connection_id), updated_at = ? WHERE id = ? AND space_id = ? AND tenant_id = ?"
   )
-    .bind(body.enabled ? 1 : 0, now, serverId, spaceId, tenantId)
+    .bind(body.enabled ? 1 : 0, connection, now, serverId, spaceId, tenantId)
     .run();
 
   if (result.meta.changes === 0) {

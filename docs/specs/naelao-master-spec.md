@@ -260,8 +260,9 @@ a Next.js shell app. All model calls go to OpenRouter; GLM 5.3 Flash is the defa
    tightening applies at once, loosening needs owner confirmation; only the job's owner changes it.
 7. **For everyone**: sensible defaults everywhere, changeable by Space admins and template builders.
 8. **Reliability first**: a feature that fails one time in twenty is worse than a missing feature.
-9. **Shared plans and credits** (owner, 2026-12-31): every template uses the same Free, Growth and Business
-   plans; template sales are separate purchases. See D10.M11.
+9. **Shared plans** (owner, 2026-12-31): every template uses the same Free, Growth and Business plans. Each plan
+   sets its limits and included usage; credits only buy extra usage. Template sales are separate purchases. See
+   D10.M11.
 
 ### 1.3 Who must be delighted (personas used in every E2E suite)
 
@@ -4587,26 +4588,99 @@ D10.M10 Commerce connectors (Whop, Gumroad)
 - **D10.M1.4 Margin policy** — *Contract*: margin per meter from rate card; owner decision pending (billing spec §12 Q1); default 1.15 until decided. *Tests*: T0-7 margin applied once (not on top of `usage.cost` already including OpenRouter fee — document).
 - **D10.M1.5 Unpriced meters** — *Contract*: `priced:false` meters write `charge_micros = 0`, `price_status='unpriced'`; usage page shows "recorded, not charged". *Code*: `UNPRICED_RECORDED_EVENT_TYPES` (`index.ts:527`). *Tests*: T0-8 each unpriced event type → 0 charge, visible.
 
-**D10.M11 Shared plans, credits and template sales** (owner, 2026-12-31; replaces the plan classes and builder
-markup of 2026-11-30)
+**D10.M11 Shared plans, usage, credits and template sales** (owner, 2026-12-31; replaces the plan classes and builder
+markup of 2026-11-30, and the earlier 2026-12-31 rule that monthly credits are the plan's limit). The owner agreed the
+shape; numbers marked *draft* are a first proposal and may change. **Not built.** Staging still runs the monthly credit
+limit (`CREDIT_LIMITS_ENABLED`) until this is built.
 
-| Plan | US$ a month | Credits a month | Spaces / members |
-|---|---|---|---|
-| Free | 0 | 300 | 3 / 1 |
-| Growth | 29 | 1,500 | 25 / 5 |
-| Business | 99 | 6,000 | 100 / 25 |
+| Plan | US$ a month | Usage per 5 hours (*draft*) | Usage per week (*draft*) | Runs working at once (*draft*) | Active schedules (*draft*) | People in a Space (*draft*) | Connected accounts per app (P28.11) | Run records / audit log (P30.10) |
+|---|---|---|---|---|---|---|---|---|
+| Free | 0 | 15 | 60 | 1 | 2 | 1 | 1 | 30 / 90 days |
+| Growth | 29 | 75 | 300 | 3 | 20 | 5 | 3 | 90 days / 1 year |
+| Business | 99 | 300 | 1,200 | 10 | 100 | 25 | 10 | 1 / 3 years |
+
+Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 30%).
 
 - **D10.M11.1 One set of plans** — every template uses these plans. A template never sets a subscription plan, price
   or markup. Per-template plan classes stay in code behind `TEMPLATE_PLANS_ENABLED` (off).
-- **D10.M11.2 Credits** — 1 credit = US$0.01 of AI use at provider cost plus 30%. With `CREDIT_LIMITS_ENABLED`
-  (staging; production needs the owner) a model or decision call is admitted only while this month's charged use
-  plus open holds plus the request stays within the plan's credits. It replaces the token windows. A token with no
-  price counts as US$1 per million. *Tests*: exact boundary; a large count of cheap tokens is admitted; only this
-  month's plan-paid use counts.
-- **D10.M11.3 Top-ups** — 1,000 for $12, 5,000 for $55, 20,000 for $200, valid 12 months, spent after the plan's
-  credits. Built: `POST /billing/topup`, the grant from Whop's signed payment event, and the draw
-  (`credit-topups.ts`). A pack is offered only when its one-time Whop plan id (`WHOP_TOPUP_<credits>_PLAN_ID`) is
-  set; the staging deploy finds or creates the sandbox ones (`sync-whop-staging.mjs`). A product's signed-up people do not spend them. Refunds do not yet remove credits.
+- **D10.M11.2 Plan limits and included usage** — the plan decides what an account can do; credits never raise a
+  limit in the table. Included usage refills by itself. The screen shows the share used and when it refills
+  ("60% used, refills in 2 hours"), not credits. A model or decision call is admitted only while charged use plus
+  open holds plus the request fits both windows. A 5-hour window starts with the first use after the last one ended.
+  Weeks are anchored to the billing date (for Free, the day of the month the account was made): a new week starts on
+  days 1, 8, 15, 22 and 29 of each billing period, and the last one ends with the period (*draft*). A change of plan
+  keeps the dates and what has been used. There are no visible per-minute, daily or monthly usage limits; a
+  per-minute limit stays hidden against abuse. These windows replace the token windows and the monthly credit limit.
+  *Sizing* (*draft*): a week is a fifth of the old monthly credits (300 / 1,500 / 6,000). A billing period holds at
+  most five weeks, so its included use never costs more than before. There is no hidden monthly cap. A 5-hour window
+  is a quarter of a week.
+- **D10.M11.3 Credits are extra usage only** — off until the owner turns them on, with a monthly spending limit the
+  owner chooses (no default amount). When a window is used up the person either waits for the refill or goes on with
+  credits; included usage is always spent first. Packs: 1,000 for $12, 5,000 for $55, 20,000 for $200, valid 12
+  months. Built already: `POST /billing/topup`, the grant from Whop's signed payment event, and the draw
+  (`credit-topups.ts`, which today draws after the month's credits and must change to the windows). A pack is offered
+  only when its one-time Whop plan id (`WHOP_TOPUP_<credits>_PLAN_ID`) is set; the staging deploy finds or creates the
+  sandbox ones (`sync-whop-staging.mjs`). A product's signed-up people do not spend them. Refunds do not yet remove
+  credits.
+- **D10.M11.6 Room for scheduled work** (*draft*) — while an account has an active schedule, 20% of each window is
+  kept for scheduled runs, so chats stop at 80%. Scheduled runs may use the whole window. The person is warned at 80%
+  of what is open to them, before anything stops.
+- **D10.M11.7 What the code has today** — usage: the monthly credit limit (staging) and the older token windows.
+  Knowledge documents and webhooks are limited by plan and stay as they are. Enterprise is not changed here.
+- **D10.M11.8 Build work** (gaps found in the code, 2026-12-31):
+  1. Usage windows as in M11.2, the screen showing share used and refill time, and M11.6.
+  2. Credits off by default with a monthly spending limit, drawn only after a window is used up (`credit-topups.ts`).
+  3. People in a Space: `entitlements` defines `seats` 1 / 5 / 25 and nothing was found enforcing it. Enforce the
+     table's numbers.
+  4. Spaces: `spaces` 3 / 25 / 100 is reported by billing and nothing was found enforcing it. Enforce it.
+  5. Active schedules: no plan limit, only 10 a Bot and 10 a shared Project. Add the table's limit.
+  6. Bots working at once: this really limits **runs** at once. `getExecutionLimits` allows 1 / 3 / 10 concurrent
+     execution jobs and there is a separate cap of 3 sub-agent trees per Space; nothing counts Bots or all of an
+     account's runs. Add one account-wide limit on runs at once with the table's numbers.
+  7. Accounts per app (P28.11) and run records by plan (P30.10), both only in the spec.
+- *Accept* (when built): a used-up 5-hour or weekly window stops a chat with credits off and names the refill time;
+  with credits on it continues and stops at the spending limit; buying credits changes no limit in the table; a
+  schedule still runs when chats are stopped at 80%; a 31-day billing period of included use never exceeds 300 / 1,500 /
+  6,000 credits for one account, whatever day it starts.
+- **D10.M11.9 Limits for everything that runs at once or costs money** (owner, 2026-12-31: limit these per plan.
+  Confirmed by the owner on 2027-01-01: these limits, and counting cloud computer (container) and browser time as
+  normal usage. The numbers stay a first draft until the cost check, M11.10). **Wait** = queued, starts by itself. **Upgrade** = refused with the limit and the plan that
+  lifts it. **Usage** = counted in the 5-hour and weekly windows, so it waits for the refill or uses credits.
+
+  | What | Free / Growth / Business (*draft*) | At the limit | Limited today | Our cost | Cloudflare account-wide cap |
+  |---|---|---|---|---|---|
+  | Computers in the cloud (containers) at once | 1 / 3 / 10 | Wait | 1 / 3 / 10, but **5 for all customers together** (`DYNAMIC_CONTAINER_MAX_INSTANCES`, max 100) | Size 1 / 2 / 3: about $0.085 / $0.15 / $0.25 an hour, upper bound | 15,000 vCPU, 60 TiB memory, 300 TB disk |
+  | Container and browser time | Usage | Usage | Container time: a separate infra budget of 5,000 / 100,000 / 1,000,000 credits ($50 / $1,000 / $10,000) a month. Browser time: not counted | As above; browser $0.09 an hour | none on hours |
+  | Cloud browsers at once | 1 / 2 / 5 | Wait | 5 per Space, any plan; no limit across Spaces or customers | $2 a month per browser of average daily peak above 10 | 200 browsers, 3 new a second |
+  | Runs at once (M11.8) | 1 / 3 / 10 | Wait | 3 sub-agent trees per Space | Usage | none found |
+  | Chats working at once in one Project | 1 / 3 / 10 | Wait | none found | Usage | none found |
+  | Worker bots in one run | 1 / 3 / 8 | Wait | code disagrees: 1 / 1 / 8 (`maxParallelWorkers`) and 3 trees | Usage | none found |
+  | Workflows running at once | 2 / 10 / 50 | Wait | none; steps draw on the infra budget | $0.80 per 100,000 steps | 50,000 (sleeping ones do not count) |
+  | Voice calls at once | 0 / 1 / 3 | Upgrade, then "line busy" | 5 per phone extension; a per-call cost cap | Model and speech: usage. Carrier minutes: recorded, not charged | none found |
+  | Phone numbers | 0 / 1 / 3 | Upgrade | a daily purchase guard; no plan limit found | about $1.74 a month each | none |
+  | Naelao Mail sent a day | 50 / 500 / 2,000 | Resumes next day | 100 a day for 14 days, then 1,000; AgentPort 50 per mailbox | recorded, not charged | a daily account cap Cloudflare does not publish |
+  | Mail inboxes | 1 / 3 / 10 | Upgrade | 10 | storage only | none found |
+  | Web searches | Usage | Usage | **none found** | about $0.008 each (Tavily) | none (our provider plan) |
+  | File and knowledge storage | 1 / 10 / 100 GB | Upgrade | knowledge 10 / 100 / 1,000 documents; 64 MB a workspace; `kb_storage_mb` not enforced; **no total** | R2 $0.0185 a GB a month | platform database 10 GB, shared by all customers |
+  | Published sites | 1 / 5 / 20 | Upgrade | no plan limit found | requests and storage | 100 custom domains per zone |
+  | Connected computers | 1 / 3 / 10 | Upgrade | no plan limit found | small (connection time) | none found |
+  | Public API calls a day | 1,000 / 10,000 / 100,000 | Resumes next day | per key 60 a minute and 10,000 a day, raisable to 1,000,000; keys not capped by plan | $0.30 per million requests | none found |
+  | Webhooks | 0 / 5 / 25 | Upgrade | enforced | small | none |
+
+  *Rules when built.* Container and browser time draw on included usage and credits, replacing the infra budgets
+  (confirmed).
+  Each account-wide cap gets one platform-wide queue set below it, with a fair turn per customer, and an alert at 80%:
+  raise the container setting and add the browser queue before selling plans, since 40 busy Spaces can already use all
+  200 browsers. Figures from Cloudflare's and Tavily's documentation on 2026-12-31; "none found" means not found in the
+  code or those pages, not proven absent.
+- **D10.M11.10 Final cost check before plans are sold** (owner, 2027-01-01). **Not started.** After the current work
+  and M11.8 and M11.9 are built, and before any plan is sold:
+  1. Run each feature for real on staging.
+  2. Record everything we pay for and what it actually cost: AI models, containers, browsers, web search, email,
+     storage, calls, app connections and every other service.
+  3. Compare those records with each provider's bill and explain any difference.
+  4. Set or correct each plan's limit from the real numbers.
+  The check **fails** while anything we pay for has no tracking or no plan limit.
 - **D10.M11.4 Template sales** — bought separately from the subscription: free, a one-time license ($49 to $499,
   built) or a monthly add-on (not built). Naelao keeps 10%; the seller's payment fees come out of the seller's
   share. Seller payouts are not built.
@@ -11580,7 +11654,7 @@ The product never creates an X account. A person creates it.
 X's pay-per-use prices ([X API pricing](https://docs.x.com/x-api/getting-started/pricing), read
 2026-12-31; prices can change, and the Developer Console shows the current rate):
 
-| Action | X charges | Credits (D10.M11.2: cost plus 30%) |
+| Action | X charges | Credits (D10.M11: cost plus 30%) |
 |---|---:|---:|
 | Post without a link | $0.015 | about 2 |
 | Post with a link | $0.200 | about 26 |
@@ -11845,14 +11919,22 @@ names the site. Pictures from Naelao's own storage, uploads and generated images
 Accept: showing such a reply makes no request to the outside host on any of those surfaces.
 
 **P29.02 — Addresses a Bot made up.** Once a run holds private data and has read outside text, a web address the Bot put
-together itself asks before it is opened, by browser, page fetch or shell alike. An address a person
-typed, or one that came back unchanged from a search or a page, stays free unless it carries private
-data. A site's front page with nothing else in the address stays free. With nobody watching, the
-address is refused and the Bot says so. A page number up to 999 added to an address on a site the
-person typed stays free. A web address handed to a connected app, alone or in a batch, falls under
-the same rule. Helpers inherit the rule, and a parent's own text does not
-make an address trusted. Accept: each of the three routes asks in a watched run and refuses in an
-unwatched one; 20 searches of a connected mailbox and an ordinary web research task ask nothing.
+together itself is not opened, by browser, page fetch, shell or connected app alike. Nobody is asked:
+the Bot is told to search and open a link it finds, or to ask the person to paste the address. An
+address a person typed, or one that came back unchanged from a search or a page, stays free unless it
+carries private data; one with private data added counts as made up. A site's front page with nothing
+else in the address stays free, as does a page number up to 999 added to an address on a site the
+person typed. Helpers inherit the rule, and a parent's own text does not make an address trusted.
+Accept: each route refuses a made-up address; 20 searches of a connected mailbox and an ordinary web
+research task ask nothing.
+
+**P29.02b — Words sent to an outside search.** Web search runs without asking, from a tool or a
+script. Under the same condition as P29.02, a search or scraper query (the web search, or a connected
+app of that kind) that holds an email address, a number or code, or a long phrase copied from private
+data asks first, and is refused with nobody watching or inside a script. Words the person typed do not
+count. Searches of the person's own mailbox or drive are not covered. This is not complete: reworded,
+split or encoded data still gets through. Accept: a search holding an account number from an email
+asks; a search for the person's own words asks nothing.
 
 **P29.02a — Typing into a page.** Under the same condition as P29.02, typing or choosing a value in a
 page on a site no person named, with no saved login and no Space allowance, asks, or is refused with
@@ -11882,11 +11964,11 @@ To be closed or accepted by the owner, one by one:
    network and are not covered by P29.02.
 2. Clicking on a page already open can send what that page holds. Typing is covered by P29.02a.
 3. Workflow steps, extension code and voice calls that reach out on their own.
-4. Connected-app actions that send free text to an outside service, such as a web search or scraper.
+4. Private data that is reworded, split or encoded before it goes into a search (P29.02b).
 5. Outside text saved earlier in memory, files or chat history is not remembered as outside later.
 6. Apps a Bot builds and shows in a live preview can make their own requests.
 7. A choice between ready-made links can still signal a little.
-8. Web search words go to the search provider.
+8. Web search words go to the search provider; only copied private details are stopped.
 
 ### 29.5 Tests
 

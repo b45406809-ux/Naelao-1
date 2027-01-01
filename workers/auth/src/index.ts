@@ -814,7 +814,7 @@ app.get("/audit", async (c) => {
     if (separator < 1 || separator === rawCursor.length - 1) throw badRequest("cursor is invalid");
     cursor = { createdAt: rawCursor.slice(0, separator), id: rawCursor.slice(separator + 1) };
   }
-  const query = buildUnifiedAuditQuery({ tenantId: claims.tid, ...(categories ? { categories } : {}), limit: limit + 1, cursor });
+  const query = buildUnifiedAuditQuery({ tenantId: claims.tid, ...(categories ? { categories } : {}), limit: limit + 1, cursor, viewerId: claims.sub });
   const rows = await db.prepare(query.sql).bind(...query.params).all<{ id: string; actor_id: string | null; actor_type: string; event_type: string; resource_type: string | null; resource_id: string | null; event_data: string; created_at: string }>();
   const list = rows.results ?? [];
   const page = list.slice(0, limit);

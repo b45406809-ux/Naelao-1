@@ -126,3 +126,58 @@ describe("runs that finished normally", () => {
     expect(storage.sql.exec("SELECT * FROM run_traces").toArray()).toHaveLength(1);
   });
 });
+
+describe("goal journals", () => {
+  const H = { alex: "a".repeat(64), sam: "b".repeat(64), old: "c".repeat(64) };
+  async function planned() {
+    const storage = createDOStorage();
+    const kv = new Map<string, unknown>();
+    Object.assign(storage, {
+      delete: async (key: string) => kv.delete(key),
+      list: async ({ prefix }: { prefix: string }) => new Map([...kv].filter(([key]) => key.startsWith(prefix))),
+      get: async (key: string) => kv.get(key),
+    });
+    const agent = new NaelaoAgentDO({ storage, id: { toString: () => "agent" }, waitUntil: () => undefined } as never, { PLATFORM_SECRET: SECRET } as never);
+    await agent.fetch(new Request("http://agent/initialize"));
+    const run = (query: string, ...params: unknown[]) => storage.sql.exec(query, ...params);
+    for (const [user, hash] of Object.entries(H)) {
+      const word = user.toUpperCase(), key = `goal-dag:${hash}`;
+      run("INSERT INTO goal_dag_journals (journal_key, journal_json, updated_at, user_id) VALUES (?, ?, 1, ?)", key, `{"x":"${word}-JOURNAL"}`, user === "old" ? null : user);
+      run(`INSERT INTO goal_budget_resumes (parent_run_id, journal_key, objective, tasks_json, context_json, status, created_at, updated_at)
+        VALUES (?, ?, ?, '[]', '{}', 'held', 1, 1)`, `p-${user}`, key, `${word}-OBJECTIVE`);
+      run("INSERT INTO goal_credit_reservations (reservation_id, journal_key, task_id, estimated_credits, status, created_at, updated_at) VALUES (?, ?, 't', 1, 'held', 1, 1)", `c-${word}-CREDIT`, key);
+      kv.set(`goal-activity:metadata:${hash}`, { actorId: user, tasks: [{ title: `${word}-TITLE` }] });
+      kv.set(`task-blackboard:messages:${hash}`, [{ text: `${word}-MESSAGE` }]);
+      kv.set(`task-blackboard:scope:${hash}`, { actorId: user, note: `${word}-SCOPE` });
+      kv.set(`goal-task-communication:${hash}`, [{ senderId: `${word}-EDGE` }]);
+      kv.set(`goal-activity:actor-index:s1:${user}`, [hash]);
+    }
+    const ask = async (action: "export" | "erase", whole = false) => (await agent.fetch(await signInternalRequest(new Request("http://agent-do/internal/session-memory", {
+      method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": "t1", "x-naelao-internal-token": await mintInternalToken(SECRET, "t1") },
+      body: JSON.stringify({ tenantId: "t1", userId: "alex", action, own: whole, runs: whole }),
+    }), SECRET))).text();
+    const left = () => ["goal_dag_journals", "goal_budget_resumes", "goal_credit_reservations"]
+      .flatMap((table) => run(`SELECT * FROM ${table}`).toArray()).map((row) => JSON.stringify(row)).join() + JSON.stringify([...kv]);
+    return { ask, left, kv };
+  }
+
+  it("are exported and erased for the person they name, and no one else", async () => {
+    const { ask, left, kv } = await planned();
+    const out = await ask("export");
+    for (const word of ["JOURNAL", "OBJECTIVE", "TITLE", "MESSAGE"]) expect(out).toContain(`ALEX-${word}`);
+    expect(out).not.toMatch(/SAM-|OLD-/);
+    await ask("erase");
+    expect(left()).not.toMatch(/ALEX-|:alex/);
+    expect([...kv.keys()].filter((key) => key.includes(H.alex))).toEqual([]);
+    for (const word of ["SAM", "OLD"]) for (const part of ["JOURNAL", "OBJECTIVE", "CREDIT", "TITLE", "MESSAGE", "SCOPE", "EDGE"]) expect(left()).toContain(`${word}-${part}`);
+  });
+
+  it("all go from a DO that is the person's alone, named or not", async () => {
+    const { ask, left, kv } = await planned();
+    kv.set(`goal-dag:${"d".repeat(64)}`, { x: "KV-JOURNAL" });
+    const out = await ask("export", true);
+    for (const text of ["OLD-JOURNAL", "KV-JOURNAL"]) expect(out).toContain(text);
+    await ask("erase", true);
+    expect(left()).toBe("[]");
+  });
+});

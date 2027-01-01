@@ -15,6 +15,8 @@ const MIGRATIONS = ["0335_credit_ledger.sql", "0337_credit_ledger_draw_reservati
   .map((name) => readFileSync(join(__dirname, "../../../infra/migrations", name), "utf8"));
 
 function makeDb() { return createFakeD1(MIGRATIONS); }
+/** A top-up lasts at most a year, so its expiry is counted from today. */
+const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 
 async function request(db: ReturnType<typeof makeDb>, method: "GET" | "POST", path: string, body?: unknown, token = true, tenantHeader = "org-a") {
   const env = { PLATFORM_DB: db, PLATFORM_SECRET: SECRET };
@@ -64,9 +66,9 @@ describe("credit ledger internal API", () => {
     const db = makeDb();
     const now = "2026-12-08T00:05:00.000Z";
     for (const [id, source_kind, delta_credits, expires_at] of [
-      ["plan", "plan", 2, "2027-01-01T00:00:00.000Z"],
-      ["topup-late", "topup", 2, "2027-12-01T00:00:00.000Z"],
-      ["topup-soon", "topup", 2, "2027-06-01T00:00:00.000Z"],
+      ["plan", "plan", 2, "2099-01-01T00:00:00.000Z"],
+      ["topup-late", "topup", 2, inDays(330)],
+      ["topup-soon", "topup", 2, inDays(150)],
     ] as const) await request(db, "POST", "/internal/credits/ledger/entries", { id, payer_kind: "space_wallet", payer_id: "owner-a",
       entry_type: "grant", delta_credits, idempotency_key: `grant:${id}`, source_kind, expires_at });
     for (const [id, event, chargeMicros] of [["u1", "e1", 10_001], ["u2", "e2", 10_000]] as const) {
@@ -91,20 +93,20 @@ describe("credit ledger internal API", () => {
     const now = "2026-12-08T00:05:00.000Z";
     expect(await closeCreditWalletUsageDay(db, "2026-12-07", now)).toMatchObject({ insufficient: 1 });
     await request(db, "POST", "/internal/credits/ledger/entries", { id: "plan", payer_kind: "space_wallet", payer_id: "owner-a",
-      entry_type: "grant", delta_credits: 2, idempotency_key: "grant:plan", source_kind: "plan", expires_at: "2027-01-01T00:00:00.000Z" });
+      entry_type: "grant", delta_credits: 2, idempotency_key: "grant:plan", source_kind: "plan", expires_at: "2099-01-01T00:00:00.000Z" });
     expect(await closeCreditWalletUsageDay(db, "2026-12-07", now)).toMatchObject({ settled: 1 });
     expect(db.db.prepare("SELECT status FROM credit_wallet_daily_draw_receipts").get()).toEqual({ status: "settled" });
   });
 
   it("grants one plan allowance per payer and cycle with cycle-end expiry", async () => {
     const db = makeDb();
-    const first = await grantPlanCycleAllowance(db, "owner-a", "2026-12-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z", 120, "2026-12-08T00:00:00.000Z");
-    const replay = await grantPlanCycleAllowance(db, "owner-a", "2026-12-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z", 120, "2026-12-08T00:00:00.000Z");
+    const first = await grantPlanCycleAllowance(db, "owner-a", "2026-12-01T00:00:00.000Z", "2099-01-01T00:00:00.000Z", 120, "2026-12-08T00:00:00.000Z");
+    const replay = await grantPlanCycleAllowance(db, "owner-a", "2026-12-01T00:00:00.000Z", "2099-01-01T00:00:00.000Z", 120, "2026-12-08T00:00:00.000Z");
     expect(first).toMatchObject({ inserted: true, balanceCredits: 120 });
     expect(replay).toMatchObject({ inserted: false, deduplicated: true, balanceCredits: 120 });
     expect(db.db.prepare("SELECT COUNT(*) AS n FROM credit_ledger WHERE payer_id='owner-a'").get()).toEqual({ n: 1 });
     expect(db.db.prepare("SELECT source_kind,expires_at FROM credit_ledger WHERE payer_id='owner-a'").get())
-      .toEqual({ source_kind: "plan", expires_at: "2027-01-01T00:00:00.000Z" });
+      .toEqual({ source_kind: "plan", expires_at: "2099-01-01T00:00:00.000Z" });
   });
 
   it("caps refunds at the original debit and accepts exact idempotent replay", async () => {

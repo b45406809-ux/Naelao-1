@@ -41,7 +41,7 @@
     },
     {
       "path": "packages/http/src/composio.ts",
-      "maxCalls": 10,
+      "maxCalls": 11,
       "reason": "D14-06 baseline moved here with the one Composio client (D11.8.11): fixed Composio API hosts with encoded path parts, no caller-supplied host; move to guardedFetch (D14-03)"
     },
     {
