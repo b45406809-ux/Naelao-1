@@ -60,6 +60,7 @@ import { ACCOUNTS_PER_APP, inferWorkspaceContentType, isInlineTextContentType, r
 import { encodeWorkspaceFileContent } from "./workspace/workspace-file-response.js";
 import { routeAgentRequest } from "agents";
 import { resolveEndUserSpaceRole } from "../../spaces/src/space-auth.js";
+import { sendDueApprovalEmails } from "./approval-email.js";
 import { canAssignChannelInboxTo } from "./channel-inbox-assignee.js";
 import { roleRankFor } from "./script-engine/project-memory-client.js";
 import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES } from "./voice/dictation-stt.js";
@@ -14748,6 +14749,12 @@ export default traceHandlers({
       return;
     }
     if (controller.cron === "*/5 * * * *") {
+      _ctx.waitUntil(sendDueApprovalEmails(env, async (spaceId, approvalId) => {
+        const response = await traced(getHitlDo(env, spaceId)).fetch(`http://do/requests/${encodeURIComponent(approvalId)}`);
+        if (response.status === 404) return false;
+        if (!response.ok) throw new Error("approval_unavailable");
+        return (await response.json<{ status?: string }>()).status === "pending";
+      }).catch(() => { console.warn("Approval emails postponed"); }));
       const snapshotRetention = await sweepRuntimeSnapshotRetention(env.PLATFORM_DB).catch(() => -1);
       if (snapshotRetention > 0) console.log("workspace_runtime_snapshot_ttl_elapsed_unverified", { count: snapshotRetention });
       const privateStateRetention = await sweepPrivateStateBackupRetention(env.PLATFORM_DB, privateStateBackupBindings(env))

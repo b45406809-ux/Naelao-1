@@ -3,6 +3,7 @@ import { callExtensionApp } from "../workflows/extension-apps.js";
 import { connect } from "cloudflare:sockets";
 import { vouchedAddresses } from "../script-engine/web-addresses.js";
 import { handleSessionMemory } from "../session-memory.js";
+import { queueApprovalEmail } from "../approval-email.js";
 import { pushApproval } from "../approval-push.js";
 import { projectAppRequest } from "../communications/project-app-request.js";
 import { ChannelTurns, readReplyMarks } from "../communications/channel-turns.js";
@@ -13254,6 +13255,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const question = actionName === "AskUser";
     const title = question ? "Your bot has a question" : "Your bot needs your OK";
     const note = description;
+    this.ctx.waitUntil(queueApprovalEmail(this.env, { tenantId, spaceId, approvalId, approverUserId: recipientUserId }));
     if (recipientUserId) {
       // Guest actions outside the accepted preset belong to the bot owner. Keep this strictly
       // in-app and recipient-scoped; the caller and Space executives must not see or decide it.

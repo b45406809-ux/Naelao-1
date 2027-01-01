@@ -71,6 +71,12 @@ export type ShellGate =
   | { state: "error"; detail: string; reference?: string | undefined; retry: () => void }
   | { state: "ready" };
 
+// A link from an approval email, kept through sign-in. Only that one shape of address is remembered.
+const LINK = "naelao.after-login";
+const APPROVAL_LINK = /^\/approvals\/[\w-]+$/;
+const rememberLink = (route: string) => { try { if (APPROVAL_LINK.test(route)) sessionStorage.setItem(LINK, route); } catch { /* no storage: they land on the home page */ } };
+const takeLink = () => { try { const route = sessionStorage.getItem(LINK); sessionStorage.removeItem(LINK); return route && APPROVAL_LINK.test(route) ? route : null; } catch { return null; } };
+
 export function ShellDataProvider({ children }: { children: (gate: ShellGate) => React.ReactNode }) {
   const product = useProduct();
   const router = useRouter();
@@ -90,8 +96,9 @@ export function ShellDataProvider({ children }: { children: (gate: ShellGate) =>
   const [me, setMe] = React.useState<ProductUserMe | null>(null);
 
   React.useEffect(() => {
-    if (isHydrated && !isAuthenticated) router.replace(href("login"));
-  }, [isHydrated, isAuthenticated, href, router]);
+    if (isHydrated && !isAuthenticated) { rememberLink(route); router.replace(href("login")); }
+    else if (isHydrated) { const wanted = takeLink(); if (wanted && wanted !== route) router.replace(href(wanted)); }
+  }, [isHydrated, isAuthenticated, route, href, router]);
 
   React.useEffect(() => {
     if (!session) return;
