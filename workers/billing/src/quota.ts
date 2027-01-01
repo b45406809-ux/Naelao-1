@@ -223,7 +223,7 @@ export type QuotaScope = { person: string } | { others: true };
 /** The product as a whole still stops here, so that unlimited sign-ups cannot mean unlimited spend. */
 export const PRODUCT_CEILING_FACTOR = 100;
 
-const PRODUCT_PEOPLE_SQL = "SELECT e.end_user_id FROM product_end_users e JOIN products p ON p.id=e.product_space_id WHERE p.tenant_id=?";
+export const PRODUCT_PEOPLE_SQL = "SELECT e.end_user_id FROM product_end_users e JOIN products p ON p.id=e.product_space_id WHERE p.tenant_id=?";
 
 export async function quotaScope(db: D1Database, orgId: string, originatorUserId: string | null | undefined): Promise<QuotaScope | undefined> {
   const found = await db.prepare(`SELECT 1 AS found, MAX(e.end_user_id = ?) AS mine FROM product_end_users e

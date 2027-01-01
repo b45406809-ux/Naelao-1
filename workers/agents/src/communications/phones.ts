@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest, planLimitCheck } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
 import type { AgentsEnv } from "../index.js";
 import { verifyExtensionArtifactSet } from "../workflows/workflow-host.js";
@@ -639,6 +639,12 @@ export async function handlePhoneAction(
   manager: boolean,
   agent: boolean
 ) {
+  // D10.M11.9: only a new number is limited. Bringing an older one across (legacy binding) is not new.
+  if (["phone-telnyx-stage", "phone-telnyx-managed-stage", "phone-telnyx-order", "phone-purchase"].includes(action)
+    || (action === "phone-import" && !body.legacy_binding_id)) {
+    const full = await planLimitCheck(env.BILLING_WORKER, env.PLATFORM_SECRET, scope.tenantId, scope.spaceId, "phone_numbers");
+    if (full && !full.allowed) throw Object.assign(new Error("plan_limit_reached"), { detail: full.message });
+  }
   if (action === "phone-status") {
     const preferences = await channelPreferences(env, scope);
     const currentPhone = await assistantPhone(env, identity.id);

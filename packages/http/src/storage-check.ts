@@ -18,3 +18,25 @@ export async function storageAllowsUpload(
     return true;
   }
 }
+
+export interface PlanLimitAnswer { allowed: boolean; limit: number; message: string; account: string }
+
+/** D10.M11.9: may this account add one more of `what`? Null means no plan limit applies (old pricing, an account
+ *  allowed over its limits, or billing unreachable). */
+export async function planLimitCheck(
+  billing: { fetch(request: Request): Promise<Response> } | undefined, platformSecret: string, tenantId: string, spaceId: string,
+  what: "schedules" | "people" | "phone_numbers" | "browsers",
+): Promise<PlanLimitAnswer | null> {
+  if (!billing) return null;
+  try {
+    const response = await billing.fetch(await signInternalRequest(new Request(
+      `http://billing-worker/internal/usage/plan-limit?what=${what}&space_id=${encodeURIComponent(spaceId)}`,
+      { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(platformSecret, tenantId) } }), platformSecret));
+    if (!response.ok) return null;
+    const body = await response.json() as Partial<PlanLimitAnswer> & { applies?: boolean };
+    return body.applies === true && typeof body.limit === "number"
+      ? { allowed: body.allowed !== false, limit: body.limit, message: String(body.message), account: String(body.account) } : null;
+  } catch {
+    return null;
+  }
+}

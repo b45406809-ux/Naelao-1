@@ -144,3 +144,28 @@ describe("new pricing: storage", () => {
     await expect(check("sams")).resolves.toMatchObject({ allowed: true, used_bytes: 5 });
   });
 });
+
+describe("new pricing: counts per plan", () => {
+  it("refuses one more than the plan allows, counting each account on its own, and lets exempt accounts through", async () => {
+    const { db, call } = await setup();
+    db.db.exec(`INSERT INTO spaces(id,tenant_id,spacetype_id,name,created_by) VALUES('space-a','org-a','t','A','owner');
+      INSERT INTO products(id,tenant_id,spacetype_id,name,product_slug,status,created_at,updated_at) VALUES('p','org-a','t','P','p','active','','');
+      INSERT INTO product_end_users(product_space_id,end_user_id) VALUES('p','sam');
+      INSERT INTO spaces(id,tenant_id,spacetype_id,name,created_by) VALUES('sams','org-a','t','S','sam');
+      INSERT INTO scheduled_jobs(id,space_id,tenant_id,project_id,name,cron_expression,script_name,created_by_user_id)
+        VALUES('j1','sams','org-a','p','n','* * * * *','s','sam'), ('j2','sams','org-a','p','n','* * * * *','s','sam')`);
+    const check = async (what: string, space: string) => (await call(`/internal/usage/plan-limit?what=${what}&space_id=${space}`)).json();
+    await expect(check("schedules", "sams")).resolves.toMatchObject({ applies: true, allowed: false, used: 2, limit: 2, account: "sam",
+      message: "Your plan allows 2 active schedules. Growth allows 20." });
+    await expect(check("schedules", "space-a")).resolves.toMatchObject({ applies: true, allowed: true, used: 0, account: "org" });
+    await expect(check("phone_numbers", "sams")).resolves.toMatchObject({ allowed: false, limit: 0 });
+    await expect(check("people", "space-a")).resolves.toMatchObject({ applies: true, used: 0, limit: 1 });
+    await expect(check("browsers", "sams")).resolves.toMatchObject({ allowed: true, limit: 1, account: "sam" });
+    const off = await setup(false);
+    await expect((await off.call("/internal/usage/plan-limit?what=schedules&space_id=space-a")).json()).resolves.toEqual({ applies: false });
+    const exempt = await setup(true, { QUOTA_OVERAGE_PEOPLE: "sam" });
+    exempt.db.db.exec(`UPDATE orgs SET allow_quota_overage=1`);
+    exempt.db.db.exec(`INSERT INTO products(id,tenant_id,spacetype_id,name,product_slug,status,created_at,updated_at) VALUES('p','org-a','t','P','p','active','',''); INSERT INTO product_end_users(product_space_id,end_user_id) VALUES('p','sam'); INSERT INTO spaces(id,tenant_id,spacetype_id,name,created_by) VALUES('sams','org-a','t','S','sam')`);
+    await expect((await exempt.call("/internal/usage/plan-limit?what=phone_numbers&space_id=sams")).json()).resolves.toEqual({ applies: false });
+  });
+});

@@ -15,6 +15,7 @@
 
 import { writeAudit } from "@naelao/security";
 import type { Context, Hono } from "hono";
+import { planLimitCheck } from "@naelao/http";
 import { compareRules, parseScheduledJobRulesV1, scheduledContactHash, scheduledJobGoalWarnings, type RevisionDirection, type ScheduledJobRulesV1 } from "@naelao/security";
 import { computeNextRunInZone, cronMatchesDate, parseCronExpression, validateCronExpression } from "@naelao/events";
 import { insertScheduledJobRow } from "../scheduled-job-dao.js";
@@ -141,7 +142,7 @@ function parseRules(json: string): ScheduledJobRulesV1 | null {
   } catch { return null; }
 }
 
-function errorJson(c: Context<any>, status: 400 | 403 | 404 | 409, error_code: string, message: string) {
+function errorJson(c: Context<any>, status: 400 | 402 | 403 | 404 | 409, error_code: string, message: string) {
   return c.json({ error_code, message }, status);
 }
 
@@ -360,7 +361,7 @@ export async function applyScheduledJobEdit(db: Db, input: ScheduledJobEditInput
   return { status: 200, body: { id: job.id, revision_id: revisionId, state: "active", direction, active_revision_id: revisionId } };
 }
 
-export function registerScheduledJobRevisionRoutes<T extends { PLATFORM_DB: Db }>(
+export function registerScheduledJobRevisionRoutes<T extends { PLATFORM_DB: Db; PLATFORM_SECRET: string; BILLING_WORKER?: Fetcher }>(
   app: Hono<{ Bindings: T }>,
   deps: ScheduledJobRevisionDeps,
 ): void {
@@ -440,6 +441,10 @@ export function registerScheduledJobRevisionRoutes<T extends { PLATFORM_DB: Db }
     const nowIso = new Date(now).toISOString();
     const rules = parsed.rules;
     const enabled = body.enabled !== false;
+    if (enabled) {
+      const full = await planLimitCheck(c.env.BILLING_WORKER, c.env.PLATFORM_SECRET, caller.tenantId, spaceId, "schedules");
+      if (full && !full.allowed) return errorJson(c, 402, "plan_limit_reached", full.message);
+    }
     const inserted = await insertScheduledJobRow(c.env.PLATFORM_DB, {
       id, spaceId, tenantId: caller.tenantId, projectId, name, cronExpression: cron, scriptName: "", paramsJson: "{}",
       agentId: null, goal, quietHoursStart: rules.quiet_hours?.start ?? null, quietHoursEnd: rules.quiet_hours?.end ?? null,

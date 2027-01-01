@@ -1,4 +1,4 @@
-import { errorLabel } from "@naelao/http";
+import { errorLabel, planLimitCheck } from "@naelao/http";
 import { attachBlueprintSeedFacts, blueprintSeedFacts } from "@naelao/agent-sdk";
 import { isValidRunId, STAGING_SEED_HEADER, stagingSeedAllowed } from "@naelao/auth";
 import { cleanupStagingProductPersonas, seedStagingProductPersonas, stagingTenantId } from "./staging-seed-product.js";
@@ -4664,6 +4664,9 @@ app.post("/spaces/:spaceId/member-invitations", async (c) => {
       AND recipient_email_hash=? AND status='pending' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') LIMIT 1`
   ).bind(scope.identity.tenantId, spaceId, recipientEmailHash).first();
   if (duplicate) return c.json({ error_code: "invitation_already_pending" }, 409);
+  // D10.M11.9: people in a Space are limited by the owner's plan. Members already there stay.
+  const full = await planLimitCheck(c.env.BILLING_WORKER, c.env.PLATFORM_SECRET, scope.identity.tenantId, spaceId, "people");
+  if (full && !full.allowed) return c.json({ error_code: "plan_limit_reached", message: full.message }, 402);
   const id = crypto.randomUUID();
   const token = newInviteToken();
   const tokenHash = await inviteHmac(c.env.PLATFORM_SECRET, "token", token);
@@ -4798,6 +4801,9 @@ app.post("/spaces/:spaceId/member-invitations/:invitationId/redeem", async (c) =
       return c.json({ error_code: "invitation_business_role_stale" }, 409);
     roleProposal = { artifactSha256: current.artifactSha256, roleId: invite.business_role_id };
   }
+  // The invitation stays pending, so it works once there is room.
+  const room = await planLimitCheck(c.env.BILLING_WORKER, c.env.PLATFORM_SECRET, identity.tenantId, spaceId, "people");
+  if (room && !room.allowed) return c.json({ error_code: "plan_limit_reached", message: room.message }, 402);
   const nowIso = new Date().toISOString();
   const statements = [
     c.env.PLATFORM_DB.prepare(
@@ -10454,6 +10460,9 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
     if (!checked.ok) return c.json({ error_code: "bad_request", message: checked.reason }, 400);
   }
 
+  const full = await planLimitCheck(c.env.BILLING_WORKER, c.env.PLATFORM_SECRET, owned.tenantId, spaceId, "schedules");
+  if (full && !full.allowed) return c.json({ error_code: "plan_limit_reached", message: full.message }, 402);
+
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   // created_by_user_id (migration 0319) lets the creator start their own job by hand later.
@@ -10543,6 +10552,11 @@ app.patch("/spaces/:spaceId/scheduled-jobs/:jobId", async (c) => {
     quiet_hours_timezone: string; approved_actions_json: string; max_run_credits: number; enabled: number; updated_at: string }>();
   if (!existing) return c.json({ error_code: "not_found", message: "Scheduled job not found" }, 404);
   if (!existing.project_id) return c.json({ error_code: "scheduled_job_state_invalid", message: "This schedule has no Project and cannot be edited here" }, 409);
+  // Only turning one on is limited. Schedules already on stay on.
+  if (body.enabled === true && existing.enabled !== 1) {
+    const full = await planLimitCheck(c.env.BILLING_WORKER, c.env.PLATFORM_SECRET, owned.tenantId, spaceId, "schedules");
+    if (full && !full.allowed) return c.json({ error_code: "plan_limit_reached", message: full.message }, 402);
+  }
   const currentGrantConfig = parseScheduledJobGrantConfig(existing.approved_actions_json, existing.max_run_credits);
   if (!currentGrantConfig) return c.json({ error_code: "scheduled_job_grant_state_invalid" }, 409);
   const grantConfig = validateScheduledJobGrantConfig(body.approved_actions ?? currentGrantConfig.approvedActions,

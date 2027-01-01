@@ -638,6 +638,7 @@ async function handle(c: C, agent: boolean) {
             /^[a-z][a-z0-9_]{1,100}$/.test(error.message)
               ? error.message
               : "assistant_phone_unavailable",
+          ...(error instanceof Error && "detail" in error ? { message: String(error.detail) } : {}),
         },
         409
       );

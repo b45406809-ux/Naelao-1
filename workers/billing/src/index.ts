@@ -13,6 +13,7 @@ import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN
 import { extraUsage, setExtraUsage } from "./extra-usage.js";
 import { usageWindows } from "./usage-windows.js";
 import { PLAN_STORAGE_BYTES, storedBytes } from "./storage-limit.js";
+import { isPlanLimitKind, planLimit, planLimitMessage, planLimitUsed } from "./plan-limits.js";
 import { recordCreditTopup, TOPUP_PLAN_ENV } from "./credit-topups.js";
 import { handleLemonSqueezyWebhook, recordPlatformPlanSubscription, recordProductUserPlanSubscription, webhookReceipt } from "./lemon-squeezy.js";
 import { withReceipt } from "@naelao/idempotency";
@@ -2590,6 +2591,27 @@ app.get("/internal/usage/infra-credits/check", async (c) => {
 
   const quota = await checkQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "infra_credits", planTier);
   return c.json({ ...quota, plan_tier: planTier });
+});
+
+// D10.M11.9: may this account (for people: this Space) have one more? Asked before something new is made.
+app.use("/internal/usage/plan-limit", requireInternalHmac((c) => (c as unknown as { env: BillingEnv }).env.PLATFORM_SECRET));
+app.get("/internal/usage/plan-limit", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  const spaceId = c.req.query("space_id") ?? "";
+  const what = c.req.query("what") ?? "";
+  if (!spaceId || spaceId.length > 160 || !isPlanLimitKind(what)) return c.json({ error_code: "bad_request" }, 400);
+  if (!newPricing(c.env)) return c.json({ applies: false });
+  const db = c.env.PLATFORM_DB;
+  const who: { originator_user_id?: string } = {};
+  await attributeSpaceOwner(db, orgId, spaceId, who);
+  const scope = await quotaScope(db, orgId, who.originator_user_id);
+  const person = scope && "person" in scope ? scope.person : null;
+  if (overageFor(await resolveAllowOverage(db, orgId), scope, true, c.env.QUOTA_OVERAGE_PEOPLE)) return c.json({ applies: false });
+  const tier = person ? await personPlanTier(db, orgId, person) : await resolvePlanTier(db, orgId);
+  const limit = planLimit(what, tier);
+  const used = await planLimitUsed(db, what, orgId, person, spaceId);
+  return c.json({ applies: true, allowed: used < limit, used, limit, message: planLimitMessage(what, tier), account: person ?? "org" });
 });
 
 // D10.M11.9: may this account upload more files? Asked by the upload routes with the Space being written to.

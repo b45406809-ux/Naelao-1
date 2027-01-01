@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import puppeteer from "@cloudflare/puppeteer";
 import type { Browser, Page } from "@cloudflare/puppeteer";
-import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError, signInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError, signInternalRequest, planLimitCheck } from "@naelao/http";
 import { checkSsrf } from "@naelao/security";
 import { assertBrowserAction, assertBrowserUrl, browserEngineFor, browserSubrequestAllowed, browserTextPage, isBrowserTrackerUrl, validateBrowserScope,
   type BrowserObservation, type BrowserRuntimeScope, type BrowserScopedAction } from "@naelao/agent-sdk";
@@ -206,7 +206,9 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     let record: BrowserSessionRecord = existing ?? { scope: body.scope, engine, status: "open", url: target, actions: 0, screenshots: [], lastUsedAt: Date.now() };
     // D08b.4: take (or renew) this session's slot in its Space before claiming an action or touching
     // the provider, so a queued call leaves no pending journal entry behind.
-    await this.admit(body.scope);
+    const planSlot = existing ? existing.planSlot : await this.planSlot(body.scope);
+    await this.admit(body.scope, planSlot);
+    if (planSlot) record = { ...record, planSlot };
     if (!existing?.providerSessionId && !await browserUseAllowed(this.env, body.scope)) throw new Error("browser_usage_limit_reached");
     const journal = new BrowserActionJournal(this.ctx.storage);
     let claimed = false;
@@ -554,16 +556,28 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     return this.operate(record, rest, "observe");
   }
 
-  private async admission(scope: BrowserRuntimeScope, operation: "/acquire" | "/release"): Promise<Response | undefined> {
-    if (!this.env.BROWSER_ADMISSION_DO) return undefined;
-    const stub = this.env.BROWSER_ADMISSION_DO.get(this.env.BROWSER_ADMISSION_DO.idFromName(`admission:${scope.tenantId}:${scope.spaceId}`));
-    return traced(stub).fetch(new Request(`http://browser-admission${operation}`, { method: "POST",
-      body: JSON.stringify({ holder: this.ctx.id.toString(), lease_ms: IDLE_MS + 60_000 }) }));
+  private async planSlot(scope: BrowserRuntimeScope): Promise<{ account: string; limit: number } | undefined> {
+    const answer = await planLimitCheck(this.env.BILLING_WORKER, this.env.PLATFORM_SECRET, scope.tenantId, scope.spaceId, "browsers");
+    return answer ? { account: answer.account, limit: answer.limit } : undefined;
   }
 
-  private async admit(scope: BrowserRuntimeScope): Promise<void> {
+  private async admission(scope: BrowserRuntimeScope, operation: "/acquire" | "/release", account?: { account: string; limit: number }): Promise<Response | undefined> {
+    if (!this.env.BROWSER_ADMISSION_DO) return undefined;
+    const name = account ? `admission:${scope.tenantId}:account:${account.account}` : `admission:${scope.tenantId}:${scope.spaceId}`;
+    const stub = this.env.BROWSER_ADMISSION_DO.get(this.env.BROWSER_ADMISSION_DO.idFromName(name));
+    return traced(stub).fetch(new Request(`http://browser-admission${operation}`, { method: "POST",
+      body: JSON.stringify({ holder: this.ctx.id.toString(), lease_ms: IDLE_MS + 60_000, ...(account ? { cap: account.limit } : {}) }) }));
+  }
+
+  /** The account's slot first, then the Space's: a caller waiting on its plan holds nothing in the Space. */
+  private async admit(scope: BrowserRuntimeScope, planSlot?: { account: string; limit: number }): Promise<void> {
+    if (planSlot) await this.take(scope, planSlot);
+    await this.take(scope);
+  }
+
+  private async take(scope: BrowserRuntimeScope, account?: { account: string; limit: number }): Promise<void> {
     let response: Response | undefined;
-    try { response = await this.admission(scope, "/acquire"); }
+    try { response = await this.admission(scope, "/acquire", account); }
     catch { throw new Error("browser_capacity_unavailable"); }
     if (!response || response.ok) return;
     const refusal = await response.json<{ error_code?: string; position?: number }>().catch(() => ({} as { error_code?: string; position?: number }));
@@ -593,6 +607,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     if (record.observation) await this.ctx.storage.delete(record.observation.elements.map(element => "element:" + record.observation!.revision + ":" + element.handle));
     if (record.scope.connectionId) await this.profile(record.scope, "/release").catch(() => undefined);
     await this.admission(record.scope, "/release").catch(() => undefined);
+    if (record.planSlot) await this.admission(record.scope, "/release", record.planSlot).catch(() => undefined);
     await this.liveIndex(record.scope, "/remove", { id: await browserSessionId(record.scope) }).catch(() => undefined);
     // Browser action records may contain prior page observations, and element handles are
     // provider-local state. After provider/R2 cleanup succeeds, purge every key and retain only

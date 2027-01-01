@@ -10,6 +10,8 @@ export interface BrowserSessionRecord {
   cookies?: unknown[]; actions: number; screenshots: string[]; lastUsedAt: number;
   /** When the provider session that is still running was started, for charging its time. */
   openedAt?: number;
+  /** D10.M11.9: the account whose plan cap this session counts against, fixed when the session starts. */
+  planSlot?: { account: string; limit: number };
   /** The newest screenshot's metadata. A later observation without a screenshot replaces
    *  `observation`, and browser.see path=latest then found nothing (staging, 2026-12-20). */
   lastScreenshot?: NonNullable<BrowserObservation["screenshot"]>;
