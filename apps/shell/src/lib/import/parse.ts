@@ -1,5 +1,6 @@
 // The official ChatGPT and Claude.ai exports, read in the browser. Everything in them is untrusted: only words people
 // and assistants said are kept, and every field is checked before use.
+import { t as st } from "@/lib/i18n/screens/words";
 import { unzip, type ExportFile } from "./zip";
 
 export type ImportSource = "chatgpt" | "claude";
@@ -97,7 +98,7 @@ export function parseExportFiles(files: ExportFile[]): ParsedExport {
   const conversations: ImportedChat[] = [], memoryFiles: Json[] = [], projects = new Map<string, string>();
   for (const file of files) {
     let data: unknown;
-    try { data = JSON.parse(file.text); } catch { throw new Error(`${file.name.split("/").pop()} could not be read. Is it a complete export?`); }
+    try { data = JSON.parse(file.text); } catch { throw new Error(st("words.imp.unreadable", { file: file.name.split("/").pop()! })); }
     for (const raw of Array.isArray(data) ? data : [data]) {
       const item = record(raw);
       if (item.mapping) { const chat = chatgptChat(item); if (chat) conversations.push(chat); }
@@ -117,10 +118,10 @@ export function parseExportFiles(files: ExportFile[]): ParsedExport {
 export async function readExport(file: Blob, name: string, maxBytes = MAX_EXPORT_BYTES): Promise<ParsedExport> {
   let files: ExportFile[];
   if (/\.json$/i.test(name)) {
-    if (file.size > maxBytes) throw new Error("This export is too large to read here.");
+    if (file.size > maxBytes) throw new Error(st("words.imp.tooLarge"));
     files = [{ name, text: await file.text() }];
   } else files = await unzip(file, (entry) => WANTED.test(entry), maxBytes);
   const parsed = parseExportFiles(files);
-  if (!parsed.conversations.length && !parsed.memories.length) throw new Error("There are no chats or memory in that file.");
+  if (!parsed.conversations.length && !parsed.memories.length) throw new Error(st("words.imp.empty"));
   return parsed;
 }

@@ -91,28 +91,23 @@
               "name": "Sign in"
             },
             {
-              "do": "expect_text",
-              "text": "Dashboard",
-              "exact": true,
+              "do": "expect_visible",
+              "role": "navigation",
+              "name": "Naelao",
               "timeout_ms": 60000
             },
             {
               "do": "reload"
             },
             {
-              "do": "expect_text",
-              "text": "Dashboard",
-              "exact": true,
+              "do": "expect_visible",
+              "role": "navigation",
+              "name": "Naelao",
               "timeout_ms": 60000
             },
             {
               "do": "goto",
               "path": "/settings"
-            },
-            {
-              "do": "click",
-              "text": "General",
-              "exact": true
             },
             {
               "do": "click",
@@ -153,7 +148,7 @@
             }
           ],
           "adapter": "staging-browser",
-          "coverage_note": "Token expiry/refresh and lockout are W2 D01; login, reload, sign-out and wrong-password run now."
+          "coverage_note": "Token expiry and refresh are not covered. Lockout is not run: it would lock the seeded account, and the app words a locked sign-in the same as a wrong password. Login, reload, sign-out and wrong-password run now."
         },
         {
           "id": "J1.4",
@@ -190,12 +185,18 @@
               "do": "wait_hydrated"
             },
             {
+              "do": "expect_visible",
+              "role": "button",
+              "name": "Sign in"
+            },
+            {
               "do": "expect_hidden",
               "role": "button",
-              "name": "WhatsApp"
+              "name": "Get a code on WhatsApp"
             }
           ],
-          "adapter": "staging-browser"
+          "adapter": "staging-browser",
+          "coverage_note": "Covers the not-configured side only: staging must have WhatsApp sign-in off. The end-to-end WhatsApp sign-in is not covered."
         }
       ],
       "probes": [
@@ -267,7 +268,7 @@
           "assertions": [],
           "requires": {
             "wave": "W2",
-            "reason": "In-flight Space switch and cross-device persistence, D02."
+            "reason": "In-flight Space switch and cross-device persistence, D02. Switching needs a second Space, and the seeded account has one (docs/quality/BUG_TRACKER.md D-045)."
           }
         },
         {
@@ -357,24 +358,15 @@
               "path": "/"
             },
             {
-              "do": "expect_text",
-              "text": "Dashboard",
-              "exact": true,
+              "do": "expect_visible",
+              "role": "navigation",
+              "name": "Naelao",
               "timeout_ms": 60000
             },
             {
               "do": "click",
-              "role": "button",
-              "name": "Bots"
-            },
-            {
-              "do": "click",
-              "selector": "button[aria-label=\"w0-j01 bot\"]"
-            },
-            {
-              "do": "click",
-              "role": "button",
-              "name": "Open chat with w0-j01 bot",
+              "role": "link",
+              "name": "w0-j01 bot",
               "exact": false
             },
             {
@@ -391,7 +383,7 @@
             }
           ],
           "adapter": "staging-browser",
-          "coverage_note": "Executable part: send and settled reply. Stream/stop/regenerate/edit-and-resend actions are added with W1 D06."
+          "coverage_note": "Executable part: send and settled reply in the latest session of w0-j01 bot. Token streaming, stop, regenerate and edit-and-resend have no actions yet."
         },
         {
           "id": "J3.2",
@@ -424,10 +416,54 @@
           "id": "J3.5",
           "steps": "Attachments: image, PDF (scanned → OCR via Project runtime), audio, oversized, wrong type.",
           "assertions": [],
-          "requires": {
-            "wave": "W1",
-            "reason": "Attachments and OCR, D08."
-          }
+          "actions": [
+            {
+              "do": "persona",
+              "name": "owner_a"
+            },
+            {
+              "do": "goto",
+              "path": "/tickets/new"
+            },
+            {
+              "do": "expect_visible",
+              "selector": ".n-compose textarea",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "upload",
+              "selector": ".n-compose input[type=file]",
+              "name": "qa.exe",
+              "size": 16,
+              "mime": "application/octet-stream"
+            },
+            {
+              "do": "expect_text",
+              "text": "\"qa.exe\" is a program, so it can't be attached."
+            },
+            {
+              "do": "upload",
+              "selector": ".n-compose input[type=file]",
+              "name": "qa-big.pdf",
+              "size": 31457280,
+              "mime": "application/pdf"
+            },
+            {
+              "do": "expect_text",
+              "text": "\"qa-big.pdf\" is over the 20 MB limit."
+            },
+            {
+              "do": "expect_no_request",
+              "method": "POST",
+              "pattern": "/uploads"
+            },
+            {
+              "do": "screenshot",
+              "name": "refused"
+            }
+          ],
+          "adapter": "staging-browser",
+          "coverage_note": "Covers only the refusal before upload of a program (.exe) and of an oversized file. Attaching and reading images, PDFs (OCR) and audio, other wrong types and the server's own refusal are not covered."
         },
         {
           "id": "J3.6",
@@ -435,7 +471,7 @@
           "assertions": [],
           "requires": {
             "wave": "W1",
-            "reason": "Context meter and Compact, D06."
+            "reason": "Context meter and Compact, D06. The meter shows only once a chat is 40% full, and no seeded chat is; filling one costs live model calls."
           }
         }
       ],

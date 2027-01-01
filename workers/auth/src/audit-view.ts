@@ -1,9 +1,9 @@
 // 11.G12 unified audit view for owners and admins. One tenant-scoped, newest-first timeline over the
-// audit_log table, filtered to the owner-facing categories: membership, permissions, approvals, jobs and
-// billing. Category membership is defined once as substrings of event_type, and the SQL filter uses the
+// audit_log table, filtered to the owner-facing categories: membership, permissions, approvals, jobs,
+// billing and what bots did (P30.04). Category membership is defined once as substrings of event_type, and the SQL filter uses the
 // same substrings, so the JavaScript classifier and the query cannot disagree.
 
-export const AUDIT_VIEW_CATEGORIES = ["membership", "permissions", "approvals", "jobs", "billing"] as const;
+export const AUDIT_VIEW_CATEGORIES = ["membership", "permissions", "approvals", "jobs", "billing", "actions"] as const;
 export type AuditViewCategory = (typeof AUDIT_VIEW_CATEGORIES)[number];
 
 const CATEGORY_TERMS: Record<AuditViewCategory, readonly string[]> = {
@@ -12,10 +12,11 @@ const CATEGORY_TERMS: Record<AuditViewCategory, readonly string[]> = {
   approvals: ["approval", "approve"],
   jobs: ["job", "schedul"],
   billing: ["billing", "invoice", "subscription", "payment", "credit", "charge", "refund"],
+  actions: ["bot_action", "audit_log_exported"],
 };
 
 // Checked in this order, so an event that names two categories lands in the first one.
-const CLASSIFICATION_ORDER: readonly AuditViewCategory[] = ["membership", "permissions", "approvals", "jobs", "billing"];
+const CLASSIFICATION_ORDER: readonly AuditViewCategory[] = ["membership", "permissions", "approvals", "jobs", "billing", "actions"];
 
 /** The owner-facing category of an event type, or null when the event is not shown in the unified view. */
 export function auditCategoryFor(eventType: string): AuditViewCategory | null {
@@ -38,6 +39,8 @@ export interface UnifiedAuditQueryInput {
   cursor?: { createdAt: string; id: string } | null;
   /** Narrows to one Space, and returns `created_at` as ISO 8601 UTC (writers store two formats). */
   spaceId?: string;
+  /** Who is reading. A bot action marked as one person's own is returned to that person only. */
+  viewerId?: string;
 }
 
 export interface UnifiedAuditQuery {
@@ -45,7 +48,8 @@ export interface UnifiedAuditQuery {
   params: unknown[];
 }
 
-const MAX_PAGE = 500;
+// An export reads up to this many; the routes bound what a screen may ask for.
+const MAX_PAGE = 5001;
 
 export function buildUnifiedAuditQuery(input: UnifiedAuditQueryInput): UnifiedAuditQuery {
   if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > MAX_PAGE) {
@@ -69,6 +73,12 @@ export function buildUnifiedAuditQuery(input: UnifiedAuditQueryInput): UnifiedAu
     spaceClause = "AND ((resource_type = 'space' AND resource_id = ?) OR CASE WHEN json_valid(event_data) THEN json_extract(event_data, '$.space_id') END = ?)";
     params.push(input.spaceId, input.spaceId);
   }
+  // A bot action has an entry before it is tried and one after; only the later one is listed. An entry
+  // from a private chat is its person's alone (P30.07).
+  const botClause = `AND (event_type != 'bot_action' OR ((json_extract(event_data, '$.private_to') IS NULL OR json_extract(event_data, '$.private_to') = ?)
+    AND NOT (json_extract(event_data, '$.outcome') = 'started' AND EXISTS (SELECT 1 FROM audit_log AS later
+      WHERE later.resource_type = 'bot_action' AND later.resource_id = audit_log.resource_id AND later.id != audit_log.id))))`;
+  params.push(input.viewerId ?? "");
   let cursorClause = "";
   if (input.cursor) {
     cursorClause = "(created_at < ? OR (created_at = ? AND id < ?))";
@@ -79,7 +89,7 @@ export function buildUnifiedAuditQuery(input: UnifiedAuditQueryInput): UnifiedAu
   if (input.spaceId === undefined) {
     const sql = `SELECT ${columns}, created_at
     FROM audit_log
-    WHERE tenant_id = ? AND (${typeFilter}) ${cursorClause ? `AND ${cursorClause}` : ""}
+    WHERE tenant_id = ? AND (${typeFilter}) ${botClause} ${cursorClause ? `AND ${cursorClause}` : ""}
     ORDER BY created_at DESC, id DESC
     LIMIT ?`;
     return { sql, params };
@@ -87,7 +97,7 @@ export function buildUnifiedAuditQuery(input: UnifiedAuditQueryInput): UnifiedAu
   const sql = `SELECT * FROM (
       SELECT ${columns}, strftime('%Y-%m-%dT%H:%M:%fZ', created_at) AS created_at
       FROM audit_log
-      WHERE tenant_id = ? AND (${typeFilter}) ${spaceClause}
+      WHERE tenant_id = ? AND (${typeFilter}) ${spaceClause} ${botClause}
     )
     ${cursorClause ? `WHERE ${cursorClause}` : ""}
     ORDER BY created_at DESC, id DESC

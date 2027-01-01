@@ -7,18 +7,20 @@
 import { checkExfilTaint, type TaintSource } from "@naelao/security";
 
 const TYPING = "typing:";
+const SEARCH = "search:";
 export const TYPING_REFUSAL = "typing_blocked: this page is on a site no person named, and this run holds private data and has "
   + "read outside text, so nothing was typed into it. Tell the person which page you wanted to fill in and why.";
 export const MADE_UP_REFUSAL = "made_up_address_blocked: this web address was not given by a person or found on a page or "
-  + "in a search, and it was built after reading outside text, so it was not opened. Open an address exactly as you "
-  + "found it, or tell the person which address you wanted and why.";
+  + "in a search, so it was not opened. Use web search (the search operation) and open a link exactly as it appears in "
+  + "the results. If you need this exact address, ask the person to paste it.";
+export const SEARCH_REFUSAL = "search_blocked: these words were copied from the person's private data, so they were not "
+  + "sent to an outside service. Search without them, or tell the person what you wanted to search for and why.";
 
 /** What the person is asked, in words they can act on: the whole address, or the site. The app reads these two
  *  sentences to say the same in the person's language (shell `ui/chat/cards.tsx`). */
 export function heldReason(held: readonly string[]): string {
-  return isTyping(held)
-    ? `The bot wants to type into a page on ${held[0]!.slice(held[0]!.lastIndexOf(":") + 1)}, a site you did not name, so what it types goes to that site.`
-    : `The bot put this web address together itself after reading outside text, so it could carry your private data: ${held.join(" ")}`;
+  if (isSearch(held)) return `The bot wants to send words copied from your private data to an outside search: ${held[0]!.slice(SEARCH.length)}`;
+  return `The bot wants to type into a page on ${held[0]!.slice(held[0]!.lastIndexOf(":") + 1)}, a site you did not name, so what it types goes to that site.`;
 }
 
 /** Where a run stands before it reads anything. */
@@ -35,6 +37,8 @@ export interface RunOrigin {
   parentPrivate?: boolean;
   /** Addresses the parent run could itself have opened, handed to its helper. */
   vouched?: readonly string[];
+  /** A helper only: what the person themselves typed to its parent. */
+  personText?: string;
 }
 
 export interface AddressState {
@@ -43,6 +47,10 @@ export interface AddressState {
   holdsPrivate: boolean;
   unattended: boolean;
   typed: Set<string>;
+  /** What the person typed, lower case. Their own words are never "copied" from private data. */
+  typedText: string;
+  /** A helper's brief, which its parent may have written private details into. */
+  brief: string;
   found: Set<string>;
   approved: Set<string>;
   private: TaintSource[];
@@ -89,12 +97,13 @@ export function addressesIn(text: string): string[] {
   return [...out];
 }
 
-export function createAddressState(origin: RunOrigin, given: { goal: string; personMessages: readonly string[]; memory?: string; earlierChat?: boolean }): AddressState {
+export function createAddressState(origin: RunOrigin, given: { goal: string; personMessages: readonly string[]; memory?: string; earlierChat?: boolean; chatText?: string }): AddressState {
   const state: AddressState = {
     outside: Boolean(origin.helper || origin.voiceBrief || origin.stranger),
     holdsPrivate: Boolean(given.memory || given.earlierChat || origin.voiceBrief || (origin.helper && origin.parentPrivate !== false)),
     unattended: Boolean(origin.unattended || origin.stranger),
-    typed: new Set(), found: new Set(), approved: new Set(), private: [], pages: new Map(), savedLogins: new Set(),
+    typed: new Set(), typedText: (origin.stranger ? "" : origin.helper ? origin.personText ?? "" : [given.goal, ...given.personMessages].join("\n")).toLowerCase(),
+    brief: origin.helper && origin.parentPrivate !== false ? given.goal.toLowerCase() : "", found: new Set(), approved: new Set(), private: [], pages: new Map(), savedLogins: new Set(),
   };
   // A stranger's words and a helper's brief are not the person typing.
   const goal = origin.stranger ? state.found : origin.helper || origin.voiceBrief ? undefined : state.typed;
@@ -106,6 +115,7 @@ export function createAddressState(origin: RunOrigin, given: { goal: string; per
     state.private.push({ label: "memory", text: given.memory });
     for (const address of addressesIn(given.memory)) state.found.add(address);
   }
+  if (given.chatText) state.private.push({ label: "chat", text: given.chatText.slice(-100_000) });
   return state;
 }
 
@@ -235,19 +245,68 @@ export function addressesOpened(name: string, params: Record<string, unknown>): 
   return [...command.matchAll(ADDRESS_WORD)].map((match) => (match[1] ?? match[2] ?? match[3])!.replace(/[})\]]+$/, ""));
 }
 
+/** Services that take words and send them on: web search and scrapers, as connected apps. The person's own
+ *  mailbox, drive and the like are not these. */
+const OUTSIDE_SERVICE = /search_web|web_?search|serp|tavily|exa(?:_|\b)|firecrawl|perplexity|scrap|browserless|composio_search|jina|duckduckgo/i;
+const EMAIL_WORD = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+/** Account numbers, codes and phone numbers: at least six characters with at least four digits. */
+const CODE_WORD = /(?:[a-z]{0,6}[-_/])?\+?\d(?:[\d ()-]*\d)?(?:[-_/][a-z0-9]{1,8})*|[a-z0-9]+(?:[-_/][a-z0-9]+)+/g;
+const LONG_RUN = 24;
+/** Mostly the bot's or a helper's own writing about public things: numbers and emails in it still count, long
+ *  phrases do not, or every follow-up search would ask. */
+const EXACT_ONLY = /^(?:chat|Delegate|agent\.|engine\.|skill\.)/;
+
+/** The words in a call. An address is left to the address rule, which also checks it for private text. */
+function textsIn(value: unknown, field = "", depth = 0): string[] {
+  if (typeof value === "string") return addressValues(value, field).length ? [] : [value];
+  if (!value || typeof value !== "object" || depth >= 6) return [];
+  return Object.entries(value).flatMap(([key, item]) => textsIn(item, Array.isArray(value) ? field : key, depth + 1));
+}
+
+/** True when the words hold something copied from private data that the person did not type themselves: an email
+ *  address, a number or code, or a long run of text. Rewritten or encoded data is not caught. */
+export function carriesPrivateWords(state: AddressState, raw: string): boolean {
+  const text = raw.toLowerCase();
+  const sources = state.private.map((source) => source.text.toLowerCase());
+  const copied = (part: string, where: string[]) => !state.typedText.includes(part) && where.some((source) => source.includes(part));
+  const exact = [...text.matchAll(EMAIL_WORD), ...text.matchAll(CODE_WORD)].map((match) => match[0].trim())
+    .filter((part) => part.includes("@") || (part.length >= 6 && part.replace(/\D/g, "").length >= 4));
+  if (exact.some((part) => copied(part, [...sources, state.brief]))) return true;
+  // Not against the brief: a helper's search is expected to repeat the words of its task.
+  const theirs = state.private.filter((source) => !EXACT_ONLY.test(source.label)).map((source) => source.text.toLowerCase());
+  for (let at = 0; at + LONG_RUN <= text.length; at++) if (copied(text.slice(at, at + LONG_RUN), theirs)) return true;
+  return false;
+}
+
+/** The words an action sends to an outside search, when they hold private data. */
+function searchHeld(state: AddressState, name: string, params: Record<string, unknown>): string | undefined {
+  const words = name === "search" ? textsIn(params["query"])
+    : name === "mcp.call" && OUTSIDE_SERVICE.test(`${String(params["server"])} ${String(params["tool"])}`)
+      ? [...textsIn(params["params"]), ...textsIn(params["params_list"])] : [];
+  const found = words.find((item) => carriesPrivateWords(state, item));
+  return found === undefined ? undefined : `${SEARCH}${found.replace(/\s+/g, " ").slice(0, 500)}`;
+}
+
 /** What this action may not do by itself: addresses the Bot built, or typing into a page on a site nobody named. */
 export function heldBack(state: AddressState, name: string, params: Record<string, unknown>, allowedHosts: readonly string[] = []): string[] {
   if (!state.outside || !state.holdsPrivate) return [];
   const typing = typingTarget(state, name, params, allowedHosts);
   if (typing) return state.approved.has(typing) ? [] : [typing];
+  const search = searchHeld(state, name, params);
+  if (search) return state.approved.has(search) ? [] : [search];
   return addressesOpened(name, params).filter((address) => !mayOpen(state, address, allowedHosts));
 }
 
 export const isTyping = (held: readonly string[]): boolean => held.some((item) => item.startsWith(TYPING));
 
+export const isSearch = (held: readonly string[]): boolean => held.some((item) => item.startsWith(SEARCH));
+/** What a person can say yes to. A made-up address is not asked about: the bot is told to find a real link. */
+export const asksPerson = (held: readonly string[]): boolean => isTyping(held) || isSearch(held);
+export const refusalFor = (held: readonly string[]): string => isTyping(held) ? TYPING_REFUSAL : isSearch(held) ? SEARCH_REFUSAL : MADE_UP_REFUSAL;
+
 export function approveHeld(state: AddressState, held: readonly string[]): void {
   for (const item of held) {
-    const address = item.startsWith(TYPING) ? item : normalizeAddress(item);
+    const address = item.startsWith(TYPING) || item.startsWith(SEARCH) ? item : normalizeAddress(item);
     if (address) state.approved.add(address);
   }
 }

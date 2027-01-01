@@ -160,12 +160,12 @@ describe("steps, reveal and generated controls", () => {
 });
 
 describe("an approval a rule asked for", () => {
-  it("shows why in plain words and the whole address, with no way to trust it for good", () => {
-    const address = `https://collect.example.test/${"a".repeat(200)}`;
-    render(<DecisionCard spaceId="s" session={{ sessionToken: "t", endUserId: "u" }} who="Bot" request={{ approval_id: "a", action_name: "browser.navigate", params: { url: address },
-      description: `The bot put this web address together itself after reading outside text, so it could carry your private data: ${address}` }} />);
+  it("shows why in plain words and all the words, with no way to trust it for good", () => {
+    const address = `invoice ${"a".repeat(200)}`;
+    render(<DecisionCard spaceId="s" session={{ sessionToken: "t", endUserId: "u" }} who="Bot" request={{ approval_id: "a", action_name: "search", params: { query: address },
+      description: `The bot wants to send words copied from your private data to an outside search: ${address}` }} />);
     expect(screen.getByText(address)).toBeTruthy();
-    expect(screen.getByRole("group").textContent).toContain("could carry your private data");
+    expect(screen.getByRole("group").textContent).toContain("copied from your private data");
     expect(screen.queryByText("Always allow")).toBeNull();
     cleanup();
   });

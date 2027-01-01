@@ -1,7 +1,7 @@
 // 11.G12: the Space activity log, for owners and admins.
 import { apiFetch, type SessionCredentials } from "./core";
 
-export type AuditCategory = "membership" | "permissions" | "approvals" | "jobs" | "billing";
+export type AuditCategory = "membership" | "permissions" | "approvals" | "jobs" | "billing" | "actions";
 export interface AuditEvent {
   id: string;
   category: AuditCategory;
@@ -10,13 +10,34 @@ export interface AuditEvent {
   at: string;
   detail: Record<string, string | number>;
 }
-export interface AuditPage { events: AuditEvent[]; next_cursor: string | null; unavailable: AuditCategory[] }
+export interface AuditPage { events: AuditEvent[]; next_cursor: string | null; unavailable: AuditCategory[]; truncated?: boolean }
+export interface AuditFilter { category?: AuditCategory | undefined; q?: string | undefined; from?: string | undefined; to?: string | undefined }
 
-export function listAuditLog(spaceId: string, session: SessionCredentials, options: { category?: AuditCategory | undefined; cursor?: string | undefined } = {}): Promise<AuditPage> {
-  const query = new URLSearchParams({ limit: "50" });
-  if (options.category) query.set("category", options.category);
-  if (options.cursor) query.set("cursor", options.cursor);
-  return apiFetch<AuditPage>(`/v1/spaces/${encodeURIComponent(spaceId)}/audit-log?${query}`, { session, cache: "no-store" });
+function auditPath(spaceId: string, filter: AuditFilter, extra: Record<string, string | undefined>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries({ limit: "50", ...filter, ...extra })) if (value) query.set(key, value);
+  return `/v1/spaces/${encodeURIComponent(spaceId)}/audit-log?${query}`;
+}
+
+export function listAuditLog(spaceId: string, session: SessionCredentials, options: AuditFilter & { cursor?: string | undefined } = {}): Promise<AuditPage> {
+  return apiFetch<AuditPage>(auditPath(spaceId, {}, options as Record<string, string | undefined>), { session, cache: "no-store" });
+}
+
+export function exportAuditLog(spaceId: string, session: SessionCredentials, format: "csv" | "json", filter: AuditFilter): Promise<{ content: string; count: number; truncated: boolean }> {
+  return apiFetch(auditPath(spaceId, filter, { export: format }), { session, cache: "no-store" });
+}
+
+function botActionSentence(d: AuditEvent["detail"]): string {
+  const what = [String(d.action ?? "an action").replace(/[._]/g, " "), d.target].filter(Boolean).join(" ");
+  const outcome: Record<string, string> = {
+    done: `A bot did: ${what}`,
+    failed: `A bot tried and failed: ${what}`,
+    refused: `A bot was refused: ${what}`,
+    waiting: `A bot asked before: ${what}`,
+    started: `A bot started, no result recorded: ${what}`,
+    used: `A bot read from ${d.target ?? "a connected app"}`,
+  };
+  return outcome[String(d.outcome)] ?? `Bot action: ${what}`;
 }
 
 /** One plain sentence per event. `person` turns a member id into a name. */
@@ -26,6 +47,7 @@ export function auditSentence(event: AuditEvent, person: (id: string) => string)
   const job = d.job ? `: ${d.job}` : "";
   const app = d.app ?? "an app";
   const plan = d.plan ?? "paid";
+  if (event.event_type === "bot_action") return botActionSentence(d);
   const words: Record<string, string> = {
     member_invited: `Invite sent${d.role ? ` (${d.role})` : ""}`,
     member_invitation_accepted: "Invite accepted",

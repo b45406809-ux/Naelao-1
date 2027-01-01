@@ -30,10 +30,10 @@ export function requestOf(item: PendingApproval): RunPendingApproval {
   return { approval_id: item.id, action_name: item.tool_name, ...(params ? { params } : {}), ...(item.action_description ? { description: item.action_description } : {}), expires_at: item.expires_at };
 }
 
-/** The two reasons the made-up-address rule gives (spec P29.02), said in the person's language with the address whole. */
+/** The two reasons the leak rules give (spec P29.02), said in the person's language with the words or site whole. */
 function ruleReason(description: string | undefined): { text: string; address?: string } | undefined {
-  const address = /^The bot put this web address together itself[^:]*: ([\s\S]+)$/.exec(description ?? "")?.[1];
-  if (address) return { text: st("chat.ui.askAddress"), address };
+  const address = /^The bot wants to send words copied from your private data[^:]*: ([\s\S]+)$/.exec(description ?? "")?.[1];
+  if (address) return { text: st("chat.ui.askSearch"), address };
   const site = /^The bot wants to type into a page on (\S+), /.exec(description ?? "")?.[1];
   return site ? { text: st("chat.ui.askTyping", { site }) } : undefined;
 }

@@ -7,3 +7,5 @@ import "./machines";
 import "./people";
 import "./panels-a";
 import "./panels-b";
+import "./guide";
+import "./words";

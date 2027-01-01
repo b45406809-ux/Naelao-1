@@ -1,3 +1,4 @@
+import { t as st } from "@/lib/i18n/screens/words";
 import { DEFAULT_MARGIN } from "@naelao/billing-core";
 
 // Pure helpers for the Usage page (B3). 1 credit = $0.01.
@@ -61,7 +62,8 @@ function normalizeWindowUsage(raw: unknown): UsageWindowSummary {
 }
 
 export const CATEGORY_LABELS: Record<string, string> = {
-  models: "Models", compute: "Compute", workflows: "Workflows", phone: "Phone", transcription: "Transcription", storage: "Storage", other: "Other",
+  get models() { return st("words.use.models"); }, get compute() { return st("words.use.compute"); }, get workflows() { return st("words.use.workflows"); }, get phone() { return st("words.use.phone"); },
+  get transcription() { return st("words.use.transcription"); }, get storage() { return st("words.use.storage"); }, get other() { return st("words.use.other"); },
 };
 
 export function formatCredits(credits: number, locale = "en-US"): string {
@@ -165,9 +167,10 @@ export function periodRange(period: UsagePeriod, now = new Date()): { from: stri
 
 
 /** A name for a usage row. Ids the viewer has no name for are shortened, never shown whole. */
-export function usageRowName(kind: "Bot" | "Chat" | "Account", id: string, names: ReadonlyMap<string, string>): string {
+export function usageRowName(kind: "Bot" | "Chat" | "Session" | "Account", id: string, names: ReadonlyMap<string, string>): string {
   const name = names.get(id)?.trim();
   if (name) return name;
-  if (kind === "Chat" && id.startsWith("subagent-")) return "Helper task";
-  return `${kind} ${id.slice(0, 8)}`;
+  if ((kind === "Chat" || kind === "Session") && id.startsWith("subagent-")) return st("words.use.helperTask");
+  const key = ({ Bot: "words.use.botId", Chat: "words.use.chatId", Session: "words.use.sessionId", Account: "words.use.accountId" } as const)[kind];
+  return st(key, { id: id.slice(0, 8) });
 }

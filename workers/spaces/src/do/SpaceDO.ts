@@ -16,7 +16,7 @@ import { parseScratchpadCiphertext } from "@naelao/agent-sdk";
 import { parseArtifactLinters, lintArtifact } from "@naelao/agent-sdk";
 import { normalizeWorkspacePath } from "../../../agents/src/script-engine/workspace-paths.js";
 import { writeAgentConfig } from "../../../agents/src/script-engine/agent-config.js";
-import { DEFAULT_NAELAO_AGENT } from "../../../agents/src/script-engine/profiles.js";
+import { templateBotAgentConfig } from "../../../agents/src/script-engine/profiles.js";
 import { DurableObject } from "cloudflare:workers";
 import { SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQL, SESSION_ENDED_STATUSES, boardRoleRank, clearSessionActivityBoard, deleteSessionActivity, deleteSessionActivityEverywhere, deleteSessionActivityForOwner, listVisibleSessionActivity, parseSessionActivity, upsertSessionActivity } from "./session-activity.js";
 import { applyMigrations, execute, queryAll, queryOne, validateMigrationSequence } from "@naelao/db";
@@ -9248,7 +9248,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         agentIds.set(ids.get(project.id ?? project.name)!, agentId);
         if (!this.env.SCRIPTS_R2) continue;
         stagedKeys.push(...["agents.md", "system-prompt.md", "scripts.json", "skills.json"].map((name) => `spaces/${targetSpaceId}/agents/${agentId}/${name}`));
-        await writeAgentConfig(this.env.SCRIPTS_R2, targetSpaceId, agentId, { ...DEFAULT_NAELAO_AGENT.config, systemPrompt: project.systemPrompt });
+        await writeAgentConfig(this.env.SCRIPTS_R2, targetSpaceId, agentId, templateBotAgentConfig(project.name, project.systemPrompt));
       }
       let taskCount = 0;
       this.ctx.storage.transactionSync(() => {
@@ -14688,11 +14688,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { status: 400 }
       );
     }
-    const id = crypto.randomUUID();
+    // D21.7: one notice per incident update, however often it is sent.
+    const id = body.kind === "status_incident" && body.related_id ? body.related_id : crypto.randomUUID();
     execute(
       this.ctx.storage.sql as never,
       `INSERT INTO notifications (id, space_id, project_id, kind, title, body, severity, source_agent_id, related_id, recipient_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
       id,
       body.space_id,
       body.project_id ?? null,
@@ -14727,6 +14728,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         this.ctx.storage.sql as never,
         `SELECT * FROM notifications
          WHERE status = 'unread' AND delivered_at IS NULL AND recipient_user_id IS NULL
+           AND kind != 'status_incident' /* in-app only: this list is emailed on */
            AND created_at <= datetime('now', ?)
          ORDER BY created_at ASC LIMIT ?`,
         `-${staleMinutes} minutes`,

@@ -1,6 +1,7 @@
 // Naelao's help pages. The Help panel, the public /docs page and the Naelao helper all read this one list,
 // so every claim here must match what the app does today.
 
+import { t as guide } from "@/lib/i18n/screens/guide";
 import { t } from "@/lib/i18n/screens/people";
 import { API_URL } from "@/lib/api/core";
 import { normalizeSearchText } from "@/lib/help-index";
@@ -30,7 +31,7 @@ const ENGLISH: readonly Topic[] = [
   { id: "channels", title: "Let clients reach a bot", text: "Channels is where people reach your bots: email, phone, WhatsApp, Telegram, Slack, Discord or a chat button on your website. You choose which bot answers. For phone you use your own Twilio or Telnyx account or a number Naelao offers, and you see the price before buying.", words: "channel connect email phone sms text call voice number website widget slack discord client customer", panels: ["channels"], to: "channels", open: "Open channels" },
   { id: "messaging", title: "WhatsApp and Telegram", text: "Connect Telegram or WhatsApp to talk to your bots from your phone, or to let clients write to them. Open Channels and pick one; it gives you a code or a link to follow. Meta may charge for messages from your own WhatsApp Business number.", words: "whatsapp telegram messaging phone chat link qr botfather meta", panels: ["whatsapp", "telegram"], to: "channels", open: "Open channels" },
   { id: "inbox", title: "Messages from clients", text: "The Inbox holds email and messages from clients and shows what still needs you. You can answer a client yourself, add a note for your team, or write a new email.", words: "inbox email client customer reply mail conversation draft", panels: ["inbox"], to: "inbox", open: "Open the inbox" },
-  { id: "activity", title: "Activity and alerts", text: "Activity lists what happened, newest first. In Settings, under Alerts, you choose browser and email alerts, quiet hours and a daily summary.", words: "activity notification alert bell history summary email quiet", panels: ["activity"], to: "notifications", open: "See activity" },
+  { id: "activity", title: "Activity and alerts", text: "Activity lists what happened, newest first. In Settings, under Alerts, you choose browser and email alerts, quiet hours and a daily summary.", words: "activity notification alert bell history summary email quiet", panels: ["activity", "replay"], to: "notifications", open: "See activity" },
   { id: "schedules", title: "Run work on a schedule", text: "Tell a bot what to do and when, for example every day or every week. Schedules shows what is planned and what bots started by themselves. Scheduled work uses credits.", words: "schedule daily weekly hourly recurring repeat timer reminder automate later", panels: ["sched"], to: "schedules", open: "Open schedules" },
   { id: "workflows", title: "Work that runs in steps", text: "Describe a workflow in one sentence, or build it from exact steps. A new one only reads and asks you before it acts, until you allow more.", words: "workflow automation steps runs pipeline", panels: ["workflows"], to: "workflows", open: "Open workflows" },
   { id: "helpers", title: "Helpers for big jobs", text: "When a job is big, a bot can split it between helpers. Open a bot and add the Helpers tab to see what each one does and to tell them something.", words: "helper sub agent split delegate team parallel", panels: ["helpers"] },
@@ -50,7 +51,7 @@ const ENGLISH: readonly Topic[] = [
   { id: "help", title: "Get help", text: "Search these help pages, or ask the Naelao helper: your Space bot answers using them. If something is wrong, write to support where a link is shown.", words: "help support contact person problem docs guide", panels: ["help"], to: "help", open: "Open Help" },
 ];
 
-// Titles and buttons are worded for the reader. The article bodies and search words stay English.
+// The page shows and searches the reader's language. The notes sent to a model stay the English ones above.
 const TITLES = {
   "first-bot": "people.help.t.first-bot",
   "layout": "people.help.t.layout",
@@ -122,12 +123,96 @@ const OPENS = {
   "See your bots": "people.help.o.bots",
   "See your plan": "people.help.o.plan",
 } as const;
+const TEXTS = {
+  "first-bot": "guide.text.first-bot",
+  "layout": "guide.text.layout",
+  "team": "guide.text.team",
+  "dashboard": "guide.text.dashboard",
+  "analytics": "guide.text.analytics",
+  "tickets": "guide.text.tickets",
+  "approvals": "guide.text.approvals",
+  "rules": "guide.text.rules",
+  "projects": "guide.text.projects",
+  "project-people": "guide.text.project-people",
+  "members": "guide.text.members",
+  "spaces": "guide.text.spaces",
+  "discover": "guide.text.discover",
+  "files": "guide.text.files",
+  "knowledge": "guide.text.knowledge",
+  "memory": "guide.text.memory",
+  "tasks": "guide.text.tasks",
+  "apps": "guide.text.apps",
+  "channels": "guide.text.channels",
+  "messaging": "guide.text.messaging",
+  "inbox": "guide.text.inbox",
+  "activity": "guide.text.activity",
+  "schedules": "guide.text.schedules",
+  "workflows": "guide.text.workflows",
+  "helpers": "guide.text.helpers",
+  "skills": "guide.text.skills",
+  "computers": "guide.text.computers",
+  "computer-view": "guide.text.computer-view",
+  "code": "guide.text.code",
+  "web": "guide.text.web",
+  "model": "guide.text.model",
+  "usage": "guide.text.usage",
+  "plans": "guide.text.plans",
+  "settings": "guide.text.settings",
+  "data": "guide.text.data",
+  "keyboard": "guide.text.keyboard",
+  "api-keys": "guide.text.api-keys",
+  "api-docs": "guide.text.api-docs",
+  "help": "guide.text.help",
+} as const;
+const WORDS = {
+  "first-bot": "guide.words.first-bot",
+  "layout": "guide.words.layout",
+  "team": "guide.words.team",
+  "dashboard": "guide.words.dashboard",
+  "analytics": "guide.words.analytics",
+  "tickets": "guide.words.tickets",
+  "approvals": "guide.words.approvals",
+  "rules": "guide.words.rules",
+  "projects": "guide.words.projects",
+  "project-people": "guide.words.project-people",
+  "members": "guide.words.members",
+  "spaces": "guide.words.spaces",
+  "discover": "guide.words.discover",
+  "files": "guide.words.files",
+  "knowledge": "guide.words.knowledge",
+  "memory": "guide.words.memory",
+  "tasks": "guide.words.tasks",
+  "apps": "guide.words.apps",
+  "channels": "guide.words.channels",
+  "messaging": "guide.words.messaging",
+  "inbox": "guide.words.inbox",
+  "activity": "guide.words.activity",
+  "schedules": "guide.words.schedules",
+  "workflows": "guide.words.workflows",
+  "helpers": "guide.words.helpers",
+  "skills": "guide.words.skills",
+  "computers": "guide.words.computers",
+  "computer-view": "guide.words.computer-view",
+  "code": "guide.words.code",
+  "web": "guide.words.web",
+  "model": "guide.words.model",
+  "usage": "guide.words.usage",
+  "plans": "guide.words.plans",
+  "settings": "guide.words.settings",
+  "data": "guide.words.data",
+  "keyboard": "guide.words.keyboard",
+  "api-keys": "guide.words.api-keys",
+  "api-docs": "guide.words.api-docs",
+  "help": "guide.words.help",
+} as const;
 export const TOPICS: readonly Topic[] = ENGLISH.map((topic) => ({
   ...topic,
   get title() { return t(TITLES[topic.id as keyof typeof TITLES]); },
+  get text() { return guide(TEXTS[topic.id as keyof typeof TEXTS], { url: API_URL }); },
+  get words() { return guide(WORDS[topic.id as keyof typeof WORDS]); },
   ...(topic.open ? { get open() { return t(OPENS[topic.open as keyof typeof OPENS]); } } : {}),
 }));
-const englishTitle = (id: string) => ENGLISH.find((topic) => topic.id === id)!.title;
+const english = (id: string) => ENGLISH.find((topic) => topic.id === id)!;
 
 const FILLER = new Set("a an and are at be can could do does for from get how i in is it me my of on or please should the this to use want what when where which who why will with would you your naelao".split(" "));
 const termsOf = (query: string) => normalizeSearchText(query).split(/[^\p{L}\p{N}]+/u).filter((term) => term && !FILLER.has(term));
@@ -147,13 +232,13 @@ export function relevantTopics(question: string, limit = 3): Topic[] {
   // A plural matches its singular.
   const terms = [...new Set(termsOf(question).map((term) => term.length > 3 ? term.replace(/s$/, "") : term))];
   const has = (text: string, term: string) => termsOf(text).some((word) => word === term || word === `${term}s` || (term.length > 4 && word.startsWith(term)));
-  return TOPICS.map((topic) => ({ topic, score: terms.reduce((sum, term) => sum + (has(englishTitle(topic.id), term) ? 4 : 0) + (has(topic.words, term) ? 3 : 0) + (has(topic.text, term) ? 1 : 0), 0) }))
+  return TOPICS.map((topic) => ({ topic, score: terms.reduce((sum, term) => sum + (has(english(topic.id).title, term) ? 4 : 0) + (has(english(topic.id).words, term) ? 3 : 0) + (has(english(topic.id).text, term) ? 1 : 0), 0) }))
     .filter((item) => item.score > 1).sort((a, b) => b.score - a.score).slice(0, limit).map((item) => item.topic);
 }
 
 /** What "Ask the Naelao helper" sends: the question and only the notes about it, so it costs few tokens. */
 export function helperQuestion(question: string): string {
-  const notes = relevantTopics(question).map((topic) => `- ${englishTitle(topic.id)}: ${topic.text}`);
+  const notes = relevantTopics(question).map((topic) => `- ${english(topic.id).title}: ${english(topic.id).text}`);
   return [
     question.trim().slice(0, 300),
     "",

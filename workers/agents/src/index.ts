@@ -2884,9 +2884,12 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // handleScriptRun/loadAgentConfig expects. A caller that passes something else entirely
   // (not one of this space's registered ids) simply hits handleScriptRun's own
   // "agent not provisioned" 404, same as today.
-  const agentId = body.agent_definition_id?.startsWith(`${spaceId}:`)
-    ? body.agent_definition_id.slice(spaceId.length + 1)
-    : (body.agent_definition_id ?? "naelao-agent");
+  // A run that names no agent is answered by the bot's own (public API, direct app calls), not the Space Assistant.
+  const requestedAgentId = body.agent_definition_id
+    ?? (await resolveMentionRoster(c.env, tenantId, spaceId, verifiedProjectId)).defaultAgentId;
+  const agentId = requestedAgentId?.startsWith(`${spaceId}:`)
+    ? requestedAgentId.slice(spaceId.length + 1)
+    : (requestedAgentId || "naelao-agent");
 
   // §A1 Harness Excellence Phase HX2: implicit signals — cheap, regex-based frustration/
   // agent-forgot detection on the incoming goal text, alongside the existing moderation checks
@@ -4888,7 +4891,8 @@ app.get(
         // Observability must never turn a readable-but-empty trace into an error.
       }
     }
-    return c.json(doBody, doResponse.status as 200 | 404 | 500);
+    const approvals = doResponse.ok && !empty ? await runApprovals(c.env, tenantId, spaceId, runId, getCallerIdentity(c).userId) : [];
+    return c.json(approvals.length ? { ...(doBody as object), approvals } : doBody, doResponse.status as 200 | 404 | 500);
   }
 );
 
@@ -6103,6 +6107,27 @@ async function requireApprovalAuthority(
 }
 
 registerSessionMemoryRoutes(app);
+
+/** P30.01: what a run asked approval for, what was decided, when and by whom. No content of the request. */
+async function runApprovals(env: AgentsEnv, tenantId: string, spaceId: string, runId: string, viewer: string | undefined):
+  Promise<Array<{ action: string; status: string; at: string | null; by: string | null }>> {
+  try {
+    const response = await traced(env.HITL_APPROVAL_DO.get(env.HITL_APPROVAL_DO.idFromName(`hitl:${spaceId}`)))
+      .fetch(new Request(`http://do/requests?run_id=${encodeURIComponent(runId)}&viewer_user_id=${encodeURIComponent(viewer ?? "")}`));
+    if (!response.ok) return [];
+    const body = await response.json<{ approvals?: Array<{ id: string; tool_name: string; status: string; resolved_at: string | null }> }>();
+    const rows = (body.approvals ?? []).slice(0, 50);
+    if (!rows.length) return [];
+    const { results } = await env.PLATFORM_DB.prepare(
+      `SELECT resource_id, actor_id FROM audit_log WHERE tenant_id = ? AND resource_type = 'approval' AND action IN ('approve','reject','answer')
+        AND resource_id IN (SELECT value FROM json_each(?))`,
+    ).bind(tenantId, JSON.stringify(rows.map((row) => row.id))).all<{ resource_id: string; actor_id: string }>();
+    const who = new Map((results ?? []).map((row) => [row.resource_id, row.actor_id]));
+    return rows.reverse().map((row) => ({ action: row.tool_name, status: row.status, at: row.resolved_at, by: who.get(row.id) ?? null }));
+  } catch {
+    return [];
+  }
+}
 
 /** D19.8.8: who decided an approval. The HITL row keeps the outcome but not the person; no reason or answer text here. */
 async function recordApprovalAuditEvent(db: D1Database, input: { tenantId: string; spaceId: string; approvalId: string; actorId: string; action: string; actorRole?: string | undefined }): Promise<void> {
