@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0381_connection_owner",
+  "requiredSchemaVersion": "0382_connection_app",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1527,6 +1527,10 @@
     {
       "filename": "0381_connection_owner.sql",
       "sha256": "33f7de51147b608eb5eb6ee729ac1c29d5be4d508d80ac20412396e031d03213"
+    },
+    {
+      "filename": "0382_connection_app.sql",
+      "sha256": "edc543aa7a90626438700486c52e2aa2eb93f378a50e4e9adcb11b631bf0f604"
     }
   ]
 }

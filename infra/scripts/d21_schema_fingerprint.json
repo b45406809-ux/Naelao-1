@@ -1,4 +1,4 @@
 {
-  "lastMigration": "0381_connection_owner.sql",
-  "schemaFingerprint": "36436bccd466f2c58aa2a677e25cbe30169f0d5bebf4dd4929ae26d81b2a1fcd"
+  "lastMigration": "0382_connection_app.sql",
+  "schemaFingerprint": "83b60105c22503ad84a38df8950ed9cea45f52a166016d51fa89b63b5a3fa206"
 }

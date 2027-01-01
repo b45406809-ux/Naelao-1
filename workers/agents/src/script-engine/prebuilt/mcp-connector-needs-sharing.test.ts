@@ -16,4 +16,8 @@ describe("an app that is private to another person", () => {
   it("adds nothing when every app can be used", async () => {
     expect(await list([{ id: "2", name: "notion" }])).toEqual({ servers: [{ id: "2", name: "notion" }] });
   });
+  it("tells the bot to ask which account when an app has several", async () => {
+    const answer = await list([{ id: "1", name: "gmail" }, { id: "2", name: "gmail-2", app: "gmail" }, { id: "3", name: "notion" }]);
+    expect(answer.note).toBe("Several gmail accounts are connected: gmail, gmail-2. Ask the person which one to use unless they have already said; never pick for them.");
+  });
 });

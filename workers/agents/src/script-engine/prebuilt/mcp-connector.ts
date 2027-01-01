@@ -39,6 +39,10 @@ interface HubServer {
   enabled?: boolean | number;
   /** False when it is another person's account, or this run is not in private. */
   usable?: boolean;
+  /** The app, when this is a further account of it under another name. */
+  app?: string | null;
+  /** What its owner calls the account. */
+  label?: string | null;
 }
 interface HubAlias { alias: string; server_id: string }
 
@@ -167,14 +171,14 @@ export async function resolveServerId(ctx: PrebuiltOpContext, ref: string): Prom
 
 /** Resolve a server reference (alias, id or name) to its registry id and connection name. The
  *  name is the key per-bot app permissions are stored under. */
-export async function resolveServer(ctx: PrebuiltOpContext, ref: string): Promise<{ id: string; name: string }> {
+export async function resolveServer(ctx: PrebuiltOpContext, ref: string): Promise<{ id: string; name: string; app?: string }> {
   const aliasList = (await hubList(ctx, "/connector-aliases")) as { data?: HubAlias[] };
   const alias = aliasList.data?.find((entry) => entry.alias === ref);
   const listed = (await hubList(ctx, "/mcp-servers")) as { data?: HubServer[] };
   const servers = listed.data ?? [];
   if (alias) return { id: alias.server_id, name: servers.find((s) => s.id === alias.server_id)?.name ?? alias.server_id };
   const match = servers.find((s) => s.id === ref) ?? servers.find((s) => s.name === ref);
-  if (match) return { id: match.id, name: match.name };
+  if (match) return { id: match.id, name: match.name, ...(match.app ? { app: match.app } : {}) };
 
   const catalogued = getConnector(ref);
   if (catalogued) {
@@ -192,6 +196,16 @@ export async function resolveServer(ctx: PrebuiltOpContext, ref: string): Promis
     throw err;
   }
   throw new Error(`mcp-connector: no registered server named '${ref}'`);
+}
+
+/** Says which apps have more than one account here, so the bot asks instead of picking. */
+function accountChoices(servers: ReadonlyArray<{ name: string; app?: string | null; label?: string | null }>): string {
+  const byApp = new Map<string, string[]>();
+  for (const server of servers) byApp.set(server.app ?? server.name, [...byApp.get(server.app ?? server.name) ?? [],
+    server.label ? `${server.name} ("${server.label}")` : server.name]);
+  return [...byApp].filter(([, names]) => names.length > 1)
+    .map(([app, names]) => `Several ${app} accounts are connected: ${names.join(", ")}. Ask the person which one to use unless they have already said; never pick for them.`)
+    .join(" ");
 }
 
 async function resolveConnectorAlias(ctx: PrebuiltOpContext, ref: string): Promise<HubAlias | null> {
@@ -295,8 +309,10 @@ Verify the result after an external write. If a request times out or returns an 
       const offered = (listed.data ?? []).filter((server) => isAppOfferedToBot(ctx.env, server.name));
       // Named, so the bot can say why it is not using a connected app instead of "not connected".
       const needsShare = offered.filter((server) => server.usable === false).map((server) => server.name);
-      return { servers: offered.filter((server) => server.usable !== false),
-        ...(needsShare.length ? { needs_sharing: needsShare, note: NEEDS_SHARING_NOTE } : {}) };
+      const servers = offered.filter((server) => server.usable !== false);
+      const several = accountChoices(servers);
+      const note = [needsShare.length ? NEEDS_SHARING_NOTE : "", several].filter(Boolean).join(" ");
+      return { servers, ...(needsShare.length ? { needs_sharing: needsShare } : {}), ...(note ? { note } : {}) };
     },
 
     async list_tools(args, ctx) {
@@ -332,7 +348,7 @@ Verify the result after an external write. If a request times out or returns an 
       // refusing here gives the model the reason without a provider round trip.
       const visible = isAppOfferedToBot(ctx.env, server.name);
       // Catalogue apps state each tool's kind. A Composio tool is a read only by the app's own marking.
-      let kind = connectorActionKind(server.name, tool);
+      let kind = connectorActionKind(server.app ?? server.name, tool);
       if (kind === "write" && botAppDecision(ctx.env, server.name, tool) !== "allow" && await isReadOnlyAppCall(ctx.env, args)) kind = "read";
       const decision = botAppDecision(ctx.env, server.name, tool, kind);
       if (!visible || decision === "deny") throw await reportBlockedAction(ctx, botAppRefusal(server.name, decision, tool, visible), server.name, tool);

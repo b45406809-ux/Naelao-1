@@ -5941,7 +5941,7 @@ async function visibleAutomationProjectIds(c: any, spaceId: string): Promise<str
   const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
   if (!tenantId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
   const params = new URLSearchParams({ space_id: spaceId });
-  if (identity.userId) params.set("viewer_id", identity.userId);
+  if (identity.userId) { params.set("viewer_id", identity.userId); params.set("openable", "1"); }
   else params.set("space_manager", "1");
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const response = await forwardToSpaceDO(stub, `/projects?${params.toString()}`, "GET");
@@ -7878,6 +7878,14 @@ app.on(["GET", "POST"], "/spaces/:spaceId/space-bot", async (c) => {
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
+// The router asks this before passing on a request that names a bot: is it closed to this person?
+app.get("/internal/spaces/:spaceId/projects/:projectId/closed", async (c) => {
+  if (c.req.header("x-naelao-platform-secret") !== c.env.PLATFORM_SECRET) return c.json({ error_code: "forbidden" }, 403);
+  const stub = await spaceDoStub(c.env, c.req.param("spaceId"), c.req.header("x-naelao-tenant-id") ?? "");
+  const res = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(c.req.param("projectId"))}/closed?user_id=${encodeURIComponent(c.req.query("user_id") ?? "")}`, "GET");
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
 // D21-06: provisioning rollback only. Never a user, never an active Space.
 app.delete("/spaces/:spaceId/space-bot", async (c) => {
   const spaceId = c.req.param("spaceId");
@@ -9273,6 +9281,13 @@ app.post("/spaces/:spaceId/connectors/share", async (c) => {
   return proxyToAgentsWorker(c, "/connectors/share", "POST", { space_id: c.req.param("spaceId"), connector: body.connector, shared: body.shared });
 });
 
+// Naming or disconnecting an account: any member may ask; the agents worker lets only its owner.
+app.use("/spaces/:spaceId/connectors/accounts/:action", requireSpaceMembership({ POST: "member" }));
+app.post("/spaces/:spaceId/connectors/accounts/:action{rename|disconnect}", async (c) => {
+  const body = await c.req.json<{ connector?: unknown; label?: unknown }>().catch(() => ({} as { connector?: unknown; label?: unknown }));
+  return proxyToAgentsWorker(c, `/connectors/accounts/${c.req.param("action")}`, "POST", { space_id: c.req.param("spaceId"), connector: body.connector, label: body.label });
+});
+
 // Everything the platform can reach, not just the curated dozen (connectors/directory.ts).
 // Read-only and identical for every tenant, so "member" is the right floor — connecting one is
 // still gated by /connectors/provider-connect-start's own admin check. Registered as a static
@@ -9815,9 +9830,9 @@ app.post("/spaces/:spaceId/connectors/custom-oauth-start", async (c) => {
 // platform-in-body shape as oauth-start above (same router-corruption reasoning: never a dynamic
 // :platform URL segment on a spaces-worker route). Returns {connect_url}; the frontend does a real
 // browser navigation to it (see composio.ts's header).
-app.use("/spaces/:spaceId/connectors/provider-connect-start", requireSpaceMembership({ POST: "admin" }));
+app.use("/spaces/:spaceId/connectors/provider-connect-start", requireSpaceMembership({ POST: "member" }));
 app.post("/spaces/:spaceId/connectors/provider-connect-start", async (c) => {
-  const body = await c.req.json<{ platform?: string; return_url?: string; preferred_provider?: "composio" | "pipedream" }>().catch(() => ({}) as Record<string, never>);
+  const body = await c.req.json<{ platform?: string; return_url?: string; preferred_provider?: "composio" | "pipedream"; add_account?: boolean }>().catch(() => ({}) as Record<string, never>);
   const platform = body.platform ?? "";
   if (!platform) return c.json({ error_code: "bad_request", message: "platform is required" }, 400);
   if (!body.return_url) return c.json({ error_code: "bad_request", message: "return_url is required" }, 400);
@@ -9825,6 +9840,7 @@ app.post("/spaces/:spaceId/connectors/provider-connect-start", async (c) => {
     space_id: c.req.param("spaceId"),
     return_url: body.return_url,
     ...(body.preferred_provider ? { preferred_provider: body.preferred_provider } : {}),
+    ...(body.add_account === true ? { add_account: true } : {}),
   });
 });
 
@@ -12121,6 +12137,8 @@ app.get("/spaces/:spaceId/tasks", async (c) => {
   if (threadId) qs.set("thread_id", threadId);
   const status = c.req.query("status");
   if (status) qs.set("status", status);
+  const viewerId = c.req.header("x-naelao-user-id");
+  if (viewerId) qs.set("viewer_id", viewerId);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const res = await forwardToSpaceDO(stub, `/tasks?${qs.toString()}`, "GET");
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
