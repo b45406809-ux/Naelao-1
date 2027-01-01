@@ -79,7 +79,7 @@ export function SavedSteps({ steps, spaceId, sessionId, runId, session }: { step
       getAgentRunTrace(spaceId, sessionId, runId, session).then((next) => { setSaved(next); setState("idle"); }).catch(() => setState("failed"));
     }}>
       <summary style={{ minHeight: 26, fontWeight: 400, color: "var(--grey)" }}>{t("chat.steps.how")}</summary>
-      {tools && runId && sessionId && <button type="button" className="n-link" onClick={() => { setReplayTarget({ spaceId, chatId: sessionId, runId }); tools.openPanel("replay"); }}>{t("chat.replay.open")}</button>}
+      {tools && runId && sessionId && <button type="button" className="n-link" style={{ display: "block" }} onClick={() => { setReplayTarget({ spaceId, chatId: sessionId, runId }); tools.openPanel("replay"); }}>{t("chat.replay.open")}</button>}
       {shown ? (shown.length ? <Steps steps={shown} /> : <span className="n-grey">{t("chat.steps.none")}</span>) : state === "failed" ? <span className="n-grey">{t("chat.steps.loadFailed")}</span> : <span className="n-grey">{t("chat.loading")}</span>}
     </details>
   );
