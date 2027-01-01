@@ -1265,7 +1265,10 @@ export class ScriptToolSurface {
     if (this.plannerScope && !invocation.delegatedByCabinet && !plannerInternalRead && !approvedGroupConnector && !this.plannerAllows(name)) {
       return {
         ok: false,
-        error: `planner_capability_boundary: delegate '${name}' to a worker instead of running it from the ${this.plannerScope} planner`,
+        // A Project bot has no space workers: "delegate it" sent it looking for one until its allowance ran out.
+        error: `planner_capability_boundary: delegate '${name}' to a worker instead of running it from the ${this.plannerScope} planner`
+          + (name === "delegate_to_space_worker" && this.plannerScope === "project"
+            ? ". A Project bot has no space workers: if the operation was named to you, run it yourself with `naelao op <operation> --params '<JSON object>'`" : ""),
         tier: 1,
         duration_ms: Date.now() - started,
         tokens_used: 0,
