@@ -5,7 +5,7 @@ import { creditLimitsFor, getPlanCreditUse, llmReservationAdmission, overageFor,
 function setup() {
   const storage = createDOStorage();
   storage.sql.exec(`CREATE TABLE usage_events(org_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,schema_version INTEGER DEFAULT 2,payer_kind TEXT,charge_micros INTEGER,originator_user_id TEXT);
-    CREATE TABLE llm_token_reservations(org_id TEXT,run_id TEXT,status TEXT,expires_at TEXT,estimated_tokens INTEGER,max_charge_micros INTEGER,originator_user_id TEXT,created_at TEXT DEFAULT(datetime('now')));
+    CREATE TABLE llm_token_reservations(hold_micros INTEGER,org_id TEXT,run_id TEXT,status TEXT,expires_at TEXT,estimated_tokens INTEGER,max_charge_micros INTEGER,originator_user_id TEXT,created_at TEXT DEFAULT(datetime('now')));
     CREATE TABLE decision_call_reservations(org_id TEXT,status TEXT,created_at TEXT DEFAULT(datetime('now')),max_tokens INTEGER,max_credits INTEGER,originator_user_id TEXT);`);
   const used = (micros: number | null, when = "now", quantity = 10, payer = "plan_quota") =>
     storage.sql.exec("INSERT INTO usage_events(org_id,event_type,quantity,recorded_at,payer_kind,charge_micros) VALUES('org-a','llm_tokens',?,datetime(?),?,?)", quantity, when, payer, micros);
