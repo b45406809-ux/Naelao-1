@@ -16,7 +16,7 @@ import { clipChannelText, handoffFollowUp, runChannelHandoff } from "../communic
 import { JUDGE_INSTRUCTIONS } from "../script-engine/tool-result-classifier.js";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
-import { hasLeftSpace, isPrivateChatOf, onlyTheyCanSee, scheduleCreator } from "../connectors/private-run.js";
+import { canOpenChat, hasLeftSpace, isPrivateChatOf, onlyTheyCanSee, scheduleCreator } from "../connectors/private-run.js";
 import { sharedAccountOwner, usesBusinessAccount } from "../connectors/connection-owner.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
@@ -182,6 +182,7 @@ import { createMediaClient, type MediaClient } from "../shared/openrouter-media.
 import { DEFAULT_KNOWLEDGE_EMBEDDING_MODEL } from "@naelao/billing-core";
 import type { MemoryStore } from "../script-engine/types.js";
 import { extractAndRemember } from "../script-engine/memory/extract.js";
+import { recordRun, runNight, tipsForContext } from "../script-engine/night-learning/run.js";
 import { backgroundGoalPrompt } from "../script-engine/background-goal.js";
 import { microsPerToken, openDeepSolve, outcomeMessage, runDeepSolve, stopDeepSolve } from "../deep-solve/run.js";
 import { ensureDeepSolveSchema, readTree } from "../deep-solve/ledger.js";
@@ -223,7 +224,7 @@ import {
 import { templateBotAgentConfig } from "../script-engine/profiles.js";
 import { createTracer, currentTraceId, traced, traceClass, currentTrace } from "@naelao/tracing";
 import { emitWorkflowReceiptCard, resolveOperatingMode, SystemOneDecisionClient, decisionTokenBound, verifyCapabilityGrant, validateExtensionManifest, validateWidgetHostEvent, validateExtensionWidgetView, type WidgetHostEvent, type ExtensionWidgetView } from "@naelao/agent-sdk";
-import { scrubSecrets, secretValuesOf } from "@naelao/security";
+import { scrubSecrets, secretValuesOf, isSpaceNetworkEgressDenied } from "@naelao/security";
 import { actionAuditWriter, auditedWorkflowWrite } from "../script-engine/action-audit.js";
 import { RUN_RECORD_DAYS, spaceRetentionPlan } from "@naelao/billing-core";
 import { applyDurableObjectJurisdiction, issueDelegationClaim, verifyDelegationClaim, readSpaceEgressPolicy } from "@naelao/security";
@@ -801,6 +802,8 @@ export interface AgentDOEnv {
   TOOL_RESULT_CLASSIFIER_ENABLED?: string;
   /** D05.M1.4.c: "true" saves facts a person states in their own chat. Staging only. */
   MEMORY_EXTRACTION_ENABLED?: string;
+  /** D05.M8.10: "true" lets a person switch nightly learning on for their bot. */
+  NIGHT_LEARNING_ENABLED?: string;
   /** Legacy selector accepted during rollout; provider aliases map to Clef Flash. */
   SYSTEM_ONE_PROVIDER?: "jev" | "laya" | "clef" | "openrouter";
   PLATFORM_SECRET: string;
@@ -1886,6 +1889,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
     if (url.pathname === "/keep-awake") return new Response(null, { status: 204 });
     if (method === "POST" && url.pathname === "/internal/staging/old-run-steps") return this.handleOldRunSteps(request);
+    if (method === "POST" && url.pathname === "/internal/night-learning/run") return this.handleNightLearning(request);
 
     // WebSocket upgrade
     if (request.headers.get("Upgrade") === "websocket") {
@@ -10077,6 +10081,16 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         } catch { boardNotice = undefined; }
       }
       if (boardNotice) memoryContext = memoryContext ? `${memoryContext}\n\n${boardNotice}` : boardNotice;
+      // D05.M8.10: tips learned overnight, for this person's own requests only. A read that fails adds nothing.
+      const learner = this.env.NIGHT_LEARNING_ENABLED === "true" && this.env.PLATFORM_DB && tenantId && userId && callerRole && sessionId
+        && !isSubAgent && !sharedRun && !verifiedGroupExecution && !verifiedGroupMemberInvocation && !body.context?.["trigger"]
+        ? { tenantId, spaceId, botId: projectId ?? "", userId } : undefined;
+      let privateChat: Promise<boolean> | undefined;
+      const learnerPrivate = () => privateChat ??= isPrivateChatOf(this.env, { tenantId: tenantId!, spaceId, sessionId: sessionId!, userId: userId! });
+      if (learner) {
+        const tips = await tipsForContext(this.env.PLATFORM_DB!, learner, learnerPrivate).catch(() => "");
+        if (tips) memoryContext = memoryContext ? `${memoryContext}\n\n${tips}` : tips;
+      }
       const goalResume = rehearsalRecorder ? undefined : continuation?.goalResume;
       // Spec P32.01: only a person's own request starts a tree; it then runs as its own turn of this chat.
       const deepBudget = this.env.DEEP_SOLVE_ENABLED === "true" && userId && callerRole && sessionId && !isSubAgent && !sharedRun
@@ -10530,6 +10544,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }
 
       boardTrace = result.trace ?? [];
+      if (learner && result.result && !deepStarted) {
+        this.ctx.waitUntil(recordRun(this.env.PLATFORM_DB!, learner, {
+          chatId: sessionId!, privateChat: learnerPrivate, now: Date.now(), clean: (value) => forRecord(this.env, value),
+          run: { request: userGoal, previousRequest: conversation?.recent.filter((message) => message.role === "user" && message.content !== userGoal).at(-1)?.content,
+            ok: result.result.ok, trace: result.trace ?? [] },
+        }).catch(() => { console.warn(JSON.stringify({ event: "night_learning_record_failed", runId })); }));
+      }
       // Layer 4 (Fabric) auto-consolidation (spec: "runs LLM-driven session extraction
       // post-run"). Reuses the trace this run already produced instead of a second LLM call —
       // an honest, cost-conscious approximation of the spec's Icarus-framework extraction.
@@ -14661,10 +14682,37 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     return true;
   }
 
+  /** D05.M8.10: one person's night. No tool is bound to the model or the judge, so nothing can act. */
+  private async handleNightLearning(request: Request): Promise<Response> {
+    const body = await request.json().catch(() => null) as { tenantId?: string; spaceId?: string; botId?: string; userId?: string; callerRole?: string; date?: string } | null;
+    const { tenantId, spaceId, botId, userId, callerRole, date } = body ?? {};
+    const db = this.env.PLATFORM_DB;
+    if (this.env.NIGHT_LEARNING_ENABLED !== "true" || !db || !tenantId || !spaceId || botId === undefined || !userId || !callerRole || !date) {
+      return Response.json({ error_code: "night_learning_unavailable" }, { status: 400 });
+    }
+    if (await isSpaceNetworkEgressDenied(db, spaceId)) return Response.json({ skipped: "air_gapped" });
+    const projectId = botId || undefined;
+    const runId = `night:${date}:${crypto.randomUUID()}`;
+    const engineEnv = await this.buildScriptEngineEnv(spaceId, "naelao-agent", tenantId, userId, projectId, undefined, false, undefined, undefined, callerRole);
+    const decisions = engineEnv?.fastDecision;
+    if (!decisions) return Response.json({ skipped: "no_decision_model" });
+    engineEnv.runId = runId;
+    const byokOverride = await this.resolveBusinessLlmOverride(spaceId, tenantId, UTILITY_MODEL);
+    const result = await runNight(db, { tenantId, spaceId, botId, userId }, {
+      now: Date.now(),
+      // A chat this person can no longer open teaches nothing.
+      canOpen: (chatId) => canOpenChat(this.env, { tenantId, spaceId, sessionId: chatId, userId }),
+      complete: (prompt, sequence) => this.completeFactExtraction(prompt, { spaceId, tenantId, projectId, userId, callerRole, hasSpendCap: Boolean(projectId),
+        chatId: runId, runId: `${runId}:${sequence}`, byokOverride, byok: Boolean(byokOverride.openRouterApiKey), stopWhenRefused: true }),
+      judge: { yes: async (question, state) => (await decisions.noul({ state, instructions: question, policyCode: "night_learning" })).value },
+    });
+    return Response.json({ note: result.note, kept: result.tip?.kept ?? false });
+  }
+
   /** D05.M1.4.c: the small model call that reads facts from a message, reserved before and settled after. */
   private async completeFactExtraction(prompt: string, run: {
     spaceId: string; tenantId: string; projectId: string | undefined; userId: string; callerRole: string | undefined; hasSpendCap: boolean;
-    chatId: string; runId: string; byok: boolean; byokOverride: Awaited<ReturnType<NaelaoAgentDO["resolveBusinessLlmOverride"]>>;
+    chatId: string; runId: string; byok: boolean; stopWhenRefused?: boolean; byokOverride: Awaited<ReturnType<NaelaoAgentDO["resolveBusinessLlmOverride"]>>;
   }): Promise<string> {
     const maxOutputTokens = 1_500;
     let planReserved = false, projectReserved = false;
@@ -14683,6 +14731,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       serializedRequestBytes: new TextEncoder().encode(prompt).byteLength, maxOutputTokens, modelPricing: undefined, payerUserId: run.userId,
       onReserved: (kind) => { if (kind === "plan") planReserved = true; else projectReserved = true; } })) {
       await release();
+      if (run.stopWhenRefused) throw new Error("night_budget_refused");
       return "[]";
     }
     let out: Awaited<ReturnType<typeof openRouterComplete>>;

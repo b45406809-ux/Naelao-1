@@ -14,20 +14,30 @@ export function onlyTheyCanSee(rows: ReadonlyArray<Record<string, unknown>>, use
     && row["chat_kind"] !== "customer" && !row["group_host_bot_id"] && !row["group_project_ids"]);
 }
 
-export async function isPrivateChatOf(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; sessionId: string; userId: string; needsThread?: boolean }): Promise<boolean> {
-  if (!env.SPACES_WORKER || !input.tenantId || !input.sessionId || !input.userId) return false;
+async function threadRows(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; sessionId: string; userId: string }): Promise<Array<Record<string, unknown>> | null> {
+  if (!env.SPACES_WORKER || !input.tenantId || !input.sessionId || !input.userId) return null;
   try {
     const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
       `http://spaces-worker/spaces/${encodeURIComponent(input.spaceId)}/threads?session_id=${encodeURIComponent(input.sessionId)}`,
       { headers: { "x-naelao-tenant-id": input.tenantId, "x-naelao-user-id": input.userId, "x-naelao-role": "product_end_user",
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId) } },
     ), env.PLATFORM_SECRET));
-    if (!response.ok) return false;
+    if (!response.ok) return null;
     const body = await readBoundedResponseJson<{ data?: Array<Record<string, unknown>> }>(response, 2 * 1024 * 1024);
-    return Array.isArray(body.data) && (!input.needsThread || body.data.length > 0) && onlyTheyCanSee(body.data, input.userId);
+    return Array.isArray(body.data) ? body.data : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export async function isPrivateChatOf(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; sessionId: string; userId: string; needsThread?: boolean }): Promise<boolean> {
+  const rows = await threadRows(env, input);
+  return rows !== null && (!input.needsThread || rows.length > 0) && onlyTheyCanSee(rows, input.userId);
+}
+
+/** Whether this person can open this chat now. False on any failure. */
+export async function canOpenChat(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; sessionId: string; userId: string }): Promise<boolean> {
+  return (await threadRows(env, input))?.length ? true : false;
 }
 
 /** The person a schedule runs for: whoever made it, while its current instruction is still theirs (written or

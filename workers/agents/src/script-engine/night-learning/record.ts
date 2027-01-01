@@ -14,7 +14,7 @@ export const typedMessage = (text: string): string | null => {
   return trimmed && trimmed.length <= MAX_MESSAGE && !PASTED.test(trimmed) ? trimmed : null;
 };
 
-export function failedSteps(trace: ReadonlyArray<{ name?: string; ok?: boolean; detail?: string; error_code?: string }>): string {
+export function failedSteps(trace: ReadonlyArray<{ name?: string | undefined; ok?: boolean | undefined; detail?: string | undefined; error_code?: string | undefined }>): string {
   const found = new Set<string>();
   for (const step of trace) {
     if (step.ok !== false || !step.name || !OPERATION.test(step.name)) continue;
@@ -27,7 +27,7 @@ export function failedSteps(trace: ReadonlyArray<{ name?: string; ok?: boolean; 
 
 export function casesFromRun(run: {
   request: string;
-  previousRequest?: string;
+  previousRequest?: string | undefined;
   ok: boolean;
   trace: Parameters<typeof failedSteps>[0];
 }): Array<Pick<NightCase, "kind" | "request" | "detail">> {

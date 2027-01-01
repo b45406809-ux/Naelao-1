@@ -159,6 +159,7 @@ import {
   extractPairingToken, PAIRING_TTL_SECONDS, type PairableChannel,
 } from "./launchpad/channel-pairing.js";
 import { disconnectChannelStatements } from "./launchpad/channel-disconnect.js";
+import { registerNightLearningRoutes, sweepNightLearning } from "./night-learning-routes.js";
 import { PREBUILT_SCRIPTS } from "./script-engine/prebuilt/index.js";
 import { projectJournal } from "./script-engine/prebuilt/project-journal.js";
 import type { PrebuiltOpContext } from "./script-engine/prebuilt/index.js";
@@ -13494,6 +13495,13 @@ async function requireSkillManager(c: Context<{ Bindings: AgentsEnv }>, spaceId:
   return new SkillLibrary(c.env.SCRIPTS_R2, spaceId);
 }
 
+registerNightLearningRoutes(app, async (c, spaceId) => {
+  const tenantId = await requireVerifiedTenant(c);
+  const { userId, role } = getCallerIdentity(c);
+  if (!userId || !await requireEndUserSpaceMembership(c, spaceId)) throw forbidden("Not a member of this Space");
+  return { tenantId, userId, role };
+});
+
 app.post("/spaces/:spaceId/assistant/skills/import", async (c) => {
   const library = await requireSkillManager(c, c.req.param("spaceId"));
   const body = await c.req.json<{ markdown?: unknown }>().catch(() => ({} as { markdown?: unknown }));
@@ -14809,6 +14817,7 @@ export default traceHandlers({
     _ctx.waitUntil((await import("./communications/managed-carrier-billing.js")).sweepManagedTelnyxCallReservations(env).catch(()=>{console.warn("Managed Telnyx call reservation release postponed");}));
     _ctx.waitUntil((await import("./communications/managed-carrier-billing.js")).sweepManagedTelnyxCallCharges(env).catch(()=>{console.warn("Managed Telnyx call usage settlement postponed");}));
     _ctx.waitUntil((await import("./communications/managed-carrier-billing.js")).sweepManagedTelnyxInboundSmsCosts(env).catch(()=>{console.warn("Managed Telnyx inbound usage collection postponed");}));
+    _ctx.waitUntil(sweepNightLearning(env, Date.now()).catch(()=>{console.warn("Nightly learning sweep postponed");}));
     await enqueueAgentTicks(env);
   },
   queue: handleWorkerQueue as unknown as ExportedHandlerQueueHandler<AgentsEnv>,
