@@ -351,3 +351,17 @@ export const DEFAULT_NAELAO_AGENT_AUTO_APPROVED: string[] = [
 
 /** @deprecated Use DEFAULT_NAELAO_AGENT_AUTO_APPROVED. Kept for persisted integrations. */
 export const LAUNCHPAD_ASSISTANT_DEFAULT_AUTO_APPROVED = DEFAULT_NAELAO_AGENT_AUTO_APPROVED;
+
+/** A bot made from a template: the default assistant's tools and gates, under the bot's own identity. Its role and
+ *  instructions are its system prompt; nothing here may name another role, because agents.md outranks that prompt. */
+export function templateBotAgentConfig(name: string, systemPrompt: string): AgentConfig {
+  return {
+    ...DEFAULT_NAELAO_AGENT.config,
+    agentsMd: `# Agent Identity
+Name: ${name}
+You are this bot. Your role and instructions are in your system prompt; when asked what you do, answer from them.
+
+${BASE_AGENTS_MD}`,
+    systemPrompt,
+  };
+}

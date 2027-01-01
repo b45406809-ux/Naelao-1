@@ -214,6 +214,7 @@ import {
   stableStringify,
   approvalPolicyFingerprint,
 } from "../script-engine/index.js";
+import { templateBotAgentConfig } from "../script-engine/profiles.js";
 import { createTracer, currentTraceId, traced, traceClass, currentTrace } from "@naelao/tracing";
 import { emitWorkflowReceiptCard, resolveOperatingMode, SystemOneDecisionClient, decisionTokenBound, verifyCapabilityGrant, validateExtensionManifest, validateWidgetHostEvent, validateExtensionWidgetView, type WidgetHostEvent, type ExtensionWidgetView } from "@naelao/agent-sdk";
 import { scrubSecrets, secretValuesOf } from "@naelao/security";
@@ -8042,8 +8043,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * per agent, not every run; a write failure never blocks the run itself — the union still
    * applies in memory.
    */
-  private async loadAgentConfigHealed(bucket: R2Bucket, spaceId: string, agentId: string, lock?: { gateway: NonNullable<ScriptEngineEnv["lockGateway"]>; holderId: string }): Promise<AgentConfig | null> {
-    const config = await loadAgentConfig(bucket, spaceId, agentId);
+  private async loadAgentConfigHealed(bucket: R2Bucket, spaceId: string, agentId: string, lock?: { gateway: NonNullable<ScriptEngineEnv["lockGateway"]>; holderId: string }, tenantId = ""): Promise<AgentConfig | null> {
+    let config = await loadAgentConfig(bucket, spaceId, agentId);
+    const repaired = agentId === "naelao-agent" ? null : await this.repairTemplateBotConfig(config, spaceId, agentId, tenantId);
+    if (repaired) {
+      await writeAgentConfig(bucket, spaceId, agentId, repaired, lock ? { lockGateway: lock.gateway, holderId: lock.holderId } : {}).catch(() => undefined);
+      config = repaired;
+    }
     // Every active space has a Space Assistant. Older local spaces can predate the
     // provisioner queue (or have been left in a partially-provisioned state), so the
     // four R2 files may be absent even though the space itself is usable. Recreate the
@@ -8072,6 +8078,31 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     return healed;
   }
 
+  /** Template bots made earlier have either no configuration or the Space Assistant's identity over their own
+   *  instructions. Returns the corrected configuration, or null when there is nothing to repair. */
+  private async repairTemplateBotConfig(config: AgentConfig | null, spaceId: string, agentId: string, tenantId: string): Promise<AgentConfig | null> {
+    // Only the untouched default rules are replaced; anything an owner edited stays.
+    if (config && (config.agentsMd !== DEFAULT_NAELAO_AGENT.config.agentsMd || config.systemPrompt === DEFAULT_NAELAO_AGENT.config.systemPrompt)) return null;
+    if (!this.env.SPACES_WORKER || !tenantId) return null;
+    try {
+      const response = await traced(this.env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
+        `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/agent-definitions?space_id=${encodeURIComponent(spaceId)}`,
+        { headers: await this.internalHeaders(tenantId) },
+      ), this.env.PLATFORM_SECRET));
+      if (!response.ok) return null;
+      const { data } = await readBoundedResponseJson<{ data?: Array<{ id: string; name: string; config?: Record<string, unknown> }> }>(response, 2 * 1024 * 1024);
+      const definition = data?.find((candidate) => candidate.id === agentId);
+      const name = definition?.name.replace(/ Agent$/, "");
+      if (config) return templateBotAgentConfig(name ?? "This bot", config.systemPrompt);
+      // The template installer stores exactly the instructions. Any other shape is not a template bot.
+      const prompt = definition?.config?.["system_prompt"];
+      if (!definition || typeof prompt !== "string" || !prompt || Object.keys(definition.config!).length !== 1) return null;
+      return templateBotAgentConfig(name!, prompt);
+    } catch {
+      return null;
+    }
+  }
+
   private async handlePrepareAgentConfig(request: Request): Promise<Response> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
     if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) {
@@ -8081,7 +8112,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (!body || body.tenantId !== tenantId || !body.spaceId || !body.agentId) return Response.json({ error_code: "bad_request" }, { status: 400 });
     const engineEnv = await this.buildScriptEngineEnv(body.spaceId, body.agentId, tenantId, undefined, body.projectId, undefined, body.airGappedOnly === true, undefined, undefined, body.callerRole);
     if (!engineEnv) return Response.json({ error_code: "script_engine_unavailable" }, { status: 503 });
-    const config = await this.loadAgentConfigHealed(engineEnv.scriptsBucket, body.spaceId, body.agentId);
+    const config = await this.loadAgentConfigHealed(engineEnv.scriptsBucket, body.spaceId, body.agentId, undefined, tenantId);
     if (!config) return Response.json({ error_code: "agent_not_provisioned" }, { status: 404 });
     return Response.json({ prepared: true });
   }
@@ -8143,7 +8174,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (!engineEnv) {
       return Response.json({ error: "script engine unavailable: SCRIPTS_R2 not bound" }, { status: 503 });
     }
-    const config = await this.loadAgentConfigHealed(engineEnv.scriptsBucket, body.spaceId, body.agentId);
+    const config = await this.loadAgentConfigHealed(engineEnv.scriptsBucket, body.spaceId, body.agentId, undefined, body.tenantId);
     if (!config) {
       return Response.json({ error: `agent '${body.agentId}' is not provisioned in space '${body.spaceId}'` }, { status: 404 });
     }
@@ -9156,6 +9187,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       spaceId,
       agentId,
       engineEnv.lockGateway ? { gateway: engineEnv.lockGateway, holderId: runId } : undefined,
+      tenantId,
     );
     if (!config) {
       return this.finishScriptFailure(runId, `agent '${agentId}' is not provisioned in space '${spaceId}'`, 404, "agent_not_provisioned");
@@ -15308,7 +15340,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       releasePendingClaims();
       return Response.json({ error: "script engine unavailable: SCRIPTS_R2 not bound" }, { status: 503 });
     }
-    const config = await this.loadAgentConfigHealed(engineEnv.scriptsBucket, spaceId, agentId);
+    const config = await this.loadAgentConfigHealed(engineEnv.scriptsBucket, spaceId, agentId, undefined, tenantId);
     if (!config) {
       releasePendingClaims();
       return Response.json({ error: `agent '${agentId}' is not provisioned in space '${spaceId}'` }, { status: 404 });

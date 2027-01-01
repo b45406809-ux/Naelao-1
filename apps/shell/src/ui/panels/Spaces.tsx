@@ -13,6 +13,7 @@ import { Notes } from "./people/Notes";
 import { Part } from "./people/Part";
 import { Problem, SpaceFace, useAct } from "./people/parts";
 import { TemplateSetup } from "./people/TemplateSetup";
+import { isStarter } from "./work/starter-install";
 import { TemplateStatus } from "./people/TemplateStatus";
 import type { PanelProps } from "./registry";
 import { names } from "./work/format";
@@ -72,7 +73,8 @@ function NewSpace({ session, first, onMade }: Pick<PanelProps, "session"> & { fi
     event.preventDefault();
     void act("create", async () => {
       // A template that ships with Naelao needs no licence of its own.
-      const blueprint = !chosen ? null : chosen.builtin ? chosen.id : (await forkSpaceTemplate(rootId, chosen.id, session)).space_type_id;
+      // A starter picked above still counts when this list of templates did not load.
+      const blueprint = !chosen ? (isStarter(pick) ? pick : null) : chosen.builtin ? chosen.id : (await forkSpaceTemplate(rootId, chosen.id, session)).space_type_id;
       const made = await createSpace(rootId, session, { name: name.trim(), ...(chosen && !chosen.builtin ? { template_listing_id: chosen.id } : {}), ...(blueprint ? { blueprint_id: blueprint } : {}) });
       setName(""); setPick("");
       onMade({ id: made.id, name: made.name, active: made.status === "active" }, blueprint);
@@ -127,7 +129,8 @@ export default function Spaces({ spaceId, session, small, rest }: PanelProps) {
   if (target && section === "departments" && partId) return target.id === spaceId ? <Part key={partId} spaceId={spaceId} session={session} partId={partId} /> : <Loading />;
 
   const made = (next: { id: string; name: string; active: boolean }, blueprint: string | null) => {
-    if (next.active && blueprint) { reloadSpaces(); setSetup({ space: next, blueprint }); }
+    // A starter has nothing to ask, so it installs by itself once the Space is open.
+    if (next.active && blueprint && !isStarter(blueprint)) { reloadSpaces(); setSetup({ space: next, blueprint }); }
     // A full load, so that every part of the app starts in the new Space.
     else if (next.active) window.location.assign(href(`spaces/${next.id}`));
     else { reloadSpaces(); say(t("t.settingUp", { name: next.name })); }

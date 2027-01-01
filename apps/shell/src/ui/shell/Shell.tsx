@@ -18,6 +18,7 @@ import { NoSpace } from "./NoSpace";
 import { SessionSkeleton, Shut, threadPath } from "./session-common";
 import { ShellDataProvider, useShell } from "./ShellData";
 import { Sidebar } from "./Sidebar";
+import { useStarterInstall } from "../panels/work/starter-install";
 
 // The chat and its pages are the bulk of the code, so they load beside the sidebar instead of before it. They are asked
 // for as soon as this file runs, so they are normally here by the time the Spaces have loaded.
@@ -67,6 +68,7 @@ function useVisibleHeight() {
 
 function App() {
   const { slug, route, space } = useShell();
+  useStarterInstall();
   const [collapsed, setCollapsed] = React.useState(false);
   const [searching, setSearching] = React.useState(false);
   const foldKey = `naelao-sidebar-collapsed:${slug}`;
