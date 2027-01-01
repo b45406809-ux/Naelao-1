@@ -9,7 +9,7 @@ import { Markdown } from "../chat/Markdown";
 import { Button, Dialog, Empty, Failed, Input, Loading, More, Note, PanelHead, Ring, Row, Rows, Segment, useLoad } from "../kit";
 import { useEngine } from "../shell/SessionContext";
 import { HelperTeam } from "./bots/HelperTeam";
-import { canStop, resultText, shortTime, workState, workTrees, type WorkNode } from "./bots/logic";
+import { canStop, resultText, shortTime, workState, workTrees, type WorkNode, type WorkTree } from "./bots/logic";
 import { useAct, type Scope } from "./bots/parts";
 import type { PanelProps } from "./registry";
 import { t } from "@/lib/i18n/screens/panels-a";
@@ -50,12 +50,7 @@ function AtWork({ spaceId, session, projectId, thread, small, onTeam }: Scope & 
   const picked = data.helpers.find((one) => one.id === open);
   return (
     <div>
-      {workTrees(data.helpers, data.goals).slice(0, small ? 1 : 5).map((tree) => { const state = workState(tree.status); return (
-        <div key={tree.runId} role="group" aria-label={t("panelsA.helpers.planner")}>
-          <Rows><Row lead={<Ring state={state.ring} />} title={t("panelsA.helpers.planner")} sub={state.label} /></Rows>
-          <Branch nodes={tree.nodes} onOpen={setOpen} />
-        </div>
-      ); })}
+      {workTrees(data.helpers, data.goals).slice(0, small ? 1 : 5).map((tree) => <Tree key={tree.runId} tree={tree} onOpen={setOpen} />)}
       {!small && data.talks.length > 0 && <Rows label={t("panelsA.helpers.advice")}>{data.talks.map((one) => <Row key={one.id} title={one.title ?? t("panelsA.helpers.question")} sub={shortTime(one.updated_at)} onOpen={() => setTalk(one)} />)}</Rows>}
       {!small && data.goals.map((goal) => <More key={goal.id} title={t("panelsA.helpers.split", { count: goal.tasks.length })}><Goal goal={goal} /></More>)}
       {picked && <HelperDialog spaceId={spaceId} session={session} helper={picked} scope={{ sessionId, ...(agentId ? { agentId } : {}) }} used={data.usage.find((one) => one.worker_id === picked.id)?.cost_credits} onClose={() => setOpen(null)} reload={reload} />}
@@ -64,14 +59,33 @@ function AtWork({ spaceId, session, projectId, thread, small, onTeam }: Scope & 
   );
 }
 
-/** The workers under one box, drawn one step in, with a line back to it. */
+/** One request drawn as a tree: the planner on top, its workers under it, theirs under them. */
+export function Tree({ tree, onOpen }: { tree: WorkTree; onOpen: (id: string) => void }) {
+  const state = workState(tree.status), name = t("panelsA.helpers.planner");
+  const box = React.useRef<HTMLDivElement>(null);
+  // A wide tree starts with the planner in view.
+  React.useEffect(() => { const el = box.current; if (el) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2 * (getComputedStyle(el).direction === "rtl" ? -1 : 1); }, []);
+  return (
+    <div ref={box} className="n-tree" role="group" aria-label={name}>
+      <ul>
+        <li>
+          <div className={`n-node ${state.ring}`}><span className="n-node-top"><Ring state={state.ring} /><strong>{name}</strong></span><small>{state.label}</small></div>
+          {tree.nodes.length > 0 && <Branch nodes={tree.nodes} onOpen={onOpen} />}
+        </li>
+      </ul>
+    </div>
+  );
+}
+
 function Branch({ nodes, onOpen }: { nodes: WorkNode[]; onOpen: (id: string) => void }) {
   return (
-    <ul className="n-branch">
-      {nodes.map((node) => { const state = workState(node.status), helper = node.helper; return (
+    <ul>
+      {nodes.map((node) => { const state = workState(node.status), helper = node.helper; const inside = <>
+        <span className="n-node-top"><Ring state={state.ring} /><strong>{node.title}</strong></span>
+        <small>{[node.note || state.label, node.after.length ? t("panelsA.helpers.after", { list: node.after.join(", ") }) : ""].filter(Boolean).join(" · ")}</small>
+      </>; return (
         <li key={node.id}>
-          <div className="n-rows"><Row lead={<Ring state={state.ring} />} title={node.title} onOpen={helper ? () => onOpen(helper.id) : undefined}
-            sub={[node.note || state.label, node.after.length ? t("panelsA.helpers.after", { list: node.after.join(", ") }) : ""].filter(Boolean).join(" · ")}>{node.note ? <span className="n-small n-grey">{state.label}</span> : null}</Row></div>
+          {helper ? <button type="button" className={`n-node ${state.ring}`} title={node.title} onClick={() => onOpen(helper.id)}>{inside}</button> : <div className={`n-node ${state.ring}`} title={node.title}>{inside}</div>}
           {node.children.length > 0 && <Branch nodes={node.children} onOpen={onOpen} />}
         </li>
       ); })}
