@@ -25,7 +25,12 @@ export const testCheckout = (env: SitePaymentsEnv) => env.SITE_CHECKOUT === "tes
 
 // ---- Whop: one subaccount per Space under Naelao's platform account, so a seller never signs up to Whop themselves.
 
-const base = (env: SitePaymentsEnv) => (env.WHOP_API_BASE || "https://sandbox-api.whop.com/api/v1").replace(/\/+$/, "");
+/** Only Whop's own two API hosts: the key goes nowhere else. */
+function base(env: SitePaymentsEnv): string {
+  const url = (env.WHOP_API_BASE || "https://sandbox-api.whop.com/api/v1").replace(/\/+$/, "");
+  if (!/^https:\/\/(sandbox-)?api\.whop\.com\//.test(`${url}/`)) throw new Error("whop_api_base_invalid");
+  return url;
+}
 const web = (env: SitePaymentsEnv) => new URL(base(env)).hostname === "sandbox-api.whop.com" ? "https://sandbox.whop.com" : "https://whop.com";
 
 async function call(env: SitePaymentsEnv, path: string, body: unknown): Promise<Record<string, unknown>> {

@@ -4,6 +4,7 @@
     "note": "Ratchet baseline. A file listed here may keep up to maxCalls dynamic fetch calls. Lower maxCalls or remove entries as callers migrate to guardedFetch; never raise maxCalls for new code."
   },
   "entries": [
+    {"path": "workers/spaces/src/routes/site-payments.ts", "maxCalls": 1, "reason": "D14-06: the host is checked to be api.whop.com or sandbox-api.whop.com before the call"},
     {
       "path": "packages/agent-sdk/src/avos-features.ts",
       "maxCalls": 1,

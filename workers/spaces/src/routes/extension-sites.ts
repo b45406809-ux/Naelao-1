@@ -16,6 +16,8 @@ import type { Context, Hono } from "hono";
 import { extensionSiteProblem, extensionSiteProducts, type ExtensionSite, type ExtensionSiteProduct } from "@naelao/agent-sdk";
 import { getDOName, signHmac, verifyHmac } from "@naelao/crypto";
 import { deriveSubkey, readBoundedRequestBytes, requireInternalHmac, upgradeInternalRequest } from "@naelao/http";
+import { errorLabel } from "@naelao/http";
+import { writeAudit } from "@naelao/security";
 import { traced } from "@naelao/tracing";
 import type { Env } from "../index.js";
 import { gadgetActorId } from "../do/MicroAppDO.js";
@@ -153,7 +155,7 @@ async function mirror(env: Env, site: Published, hash: string, productId: string
       return new Response(null, { status: 204 });
     });
     await response.arrayBuffer();
-  } catch (error) { console.error("[sites] member copy failed", error instanceof Error ? error.message : "unknown"); }
+  } catch (error) { console.error("[sites] member copy failed", errorLabel(error)); }
 }
 
 /** Applies one payment fact. An event older than what is known, or anything after a refund, changes nothing. */
@@ -252,6 +254,11 @@ function checkoutPage(site: Published, product: ExtensionSiteProduct, spaceName:
 
 // ---- owner side
 
+/** Who published, took down or ended what. No buyer's address is written. */
+const writeSiteAuditEvent = (c: Ctx, tenantId: string, installationId: string, action: string, detail: Record<string, unknown> = {}) =>
+  writeAudit(c.env.PLATFORM_DB, { tenantId, eventType: "member_site_changed", actorId: c.req.header("x-naelao-user-id") || "unknown",
+    resourceType: "extension_site", resourceId: installationId, action, metadata: detail });
+
 const notHere = (c: Ctx) => c.json({ error_code: "extension_member_sites_unavailable" }, 404);
 
 /** The product rows as the owner would publish them now. */
@@ -336,6 +343,7 @@ function registerOwnerRoutes(app: Hono<{ Bindings: Env }>, manageable: ProjectGa
     await writeJson(c.env, recordPath(key), { key, ...at, site, products: now.products,
       publishedBy: c.req.header("x-naelao-user-id") ?? "", publishedAt: new Date().toISOString() } satisfies Published);
     await c.env.SCRIPTS_R2!.put(`${dataPath(tenantId, spaceId, installationId)}site`, key);
+    await writeSiteAuditEvent(c, tenantId, installationId, "published", { products: now.products.map(item => ({ id: item.id, priceCents: item.priceCents, billing: item.billing })) });
     return c.json({ url: siteUrl(c.env, key) }, 201);
   });
 
@@ -343,7 +351,10 @@ function registerOwnerRoutes(app: Hono<{ Bindings: Env }>, manageable: ProjectGa
   app.delete(base, async c => {
     const here = await open(c);
     if (here instanceof Response) return here;
-    if (here.live) await writeJson(c.env, recordPath(here.live.key), { ...here.live, down: true });
+    if (here.live) {
+      await writeJson(c.env, recordPath(here.live.key), { ...here.live, down: true });
+      await writeSiteAuditEvent(c, here.tenantId, here.installationId, "taken_down");
+    }
     return c.json({ removed: Boolean(here.live) });
   });
 
@@ -368,6 +379,7 @@ function registerOwnerRoutes(app: Hono<{ Bindings: Env }>, manageable: ProjectGa
     const grant = await readJson<Grant>(c.env, `${memberPath(here.live, hash)}${productId}`);
     if (!grant) return c.json({ error_code: "extension_site_member_not_found" }, 404);
     await setGrant(c.env, here.live, hash, productId, { ref: grant.ref, status: "ended", at: Date.now() });
+    await writeSiteAuditEvent(c, here.tenantId, here.installationId, "member_access_removed", { member: memberId(hash), product: productId });
     return c.json({ removed: true });
   });
 
@@ -383,9 +395,10 @@ function registerOwnerRoutes(app: Hono<{ Bindings: Env }>, manageable: ProjectGa
         seller = await payments.createSeller({ title: space.name, spaceId });
         await writeJson(c.env, `${dataPath(tenantId, spaceId)}account`, seller);
       }
+      await writeSiteAuditEvent(c, tenantId, here.installationId, "seller_checks_opened");
       return c.json({ url: await payments.sellerChecksUrl(seller.accountId, c.env.PRODUCT_SHELL_URL) });
     } catch (error) {
-      console.error("[sites] seller checks failed", error instanceof Error ? error.message : "unknown");
+      console.error("[sites] seller checks failed", errorLabel(error));
       return c.json({ error_code: "site_payments_unavailable" }, 502);
     }
   });
@@ -464,7 +477,7 @@ function registerVisitorRoutes(app: Hono<{ Bindings: Env }>): void {
       return to(await payments.checkoutUrl({ accountId: seller.accountId, product, returnUrl: `${siteUrl(c.env, site.key)}/thanks`,
         metadata: { naelao_site: site.key, naelao_product: product.id, naelao_buyer: buyer } }));
     } catch (error) {
-      console.error("[sites] checkout failed", error instanceof Error ? error.message : "unknown");
+      console.error("[sites] checkout failed", errorLabel(error));
       return note("Not available", "Payment could not start. Try again later.", 502);
     }
   });
