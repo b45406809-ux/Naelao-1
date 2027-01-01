@@ -2376,7 +2376,7 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
 });
 
 async function installFirstPartySpaceExtension(env: Env, tenantId: string, spaceId: string, installedBy: string, extensionId: string,
-  approvedSharedFilesystem: Array<{ path: string; access: "READ" | "READ_WRITE" }> = []): Promise<{ ok: true; installationId: string } | { ok: false; error: string }> {
+  approvedSharedFilesystem: Array<{ path: string; access: "READ" | "READ_WRITE" }> = []): Promise<{ ok: true; installationId: string } | { ok: false; error: string; reason?: string }> {
   const source = DOGFOOD_EXTENSION_BY_ID[extensionId];
   if (!source) return { ok: false, error: "first_party_extension_not_found" };
   let manifest: ReturnType<typeof validateExtensionManifest>;
@@ -2399,8 +2399,10 @@ async function installFirstPartySpaceExtension(env: Env, tenantId: string, space
   const installed = await traced(spaceStub).fetch(new Request("http://space-do/extensions", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ manifest, installedBy, tenantId, spaceId, scope: "SPACE_SHARED", approvedSharedFilesystem, gatekeeperCapabilities: manifest.capabilityRequirements }) }));
   if (!installed.ok) {
-    console.error("first_party_extension_install_rejected", extensionId, installed.status, (await installed.text().catch(() => "")).slice(0, 300));
-    return { ok: false, error: "extension_installation_rejected" };
+    // Only the refusal's code: server logs keep no content.
+    const code = /"error(?:_code)?":"([\w.-]{1,60})/.exec(await installed.text().catch(() => ""))?.[1] ?? "unreadable";
+    console.error("first_party_extension_install_rejected", extensionId, installed.status, code);
+    return { ok: false, error: "extension_installation_rejected", reason: `${installed.status} ${code}` };
   }
   const result = await installed.json<{ installationId?: string }>().catch(() => ({} as { installationId?: string }));
   if (!result.installationId) return { ok: false, error: "extension_installation_id_missing" };
@@ -3152,7 +3154,8 @@ app.post("/spaces/:spaceId/shared-extensions/:extensionId/install", async c => {
       || result.error.includes("dependency") || result.error.includes("requires_review") ? 409
     : result.error.includes("unsupported") ? 422
     : result.error.includes("invalid") ? 400 : 503;
-  return c.json({ error_code: result.error, dependency_installations: "dependencyInstallations" in result ? result.dependencyInstallations : [] }, status);
+  return c.json({ error_code: result.error, ...("reason" in result && result.reason ? { reason: result.reason } : {}),
+    dependency_installations: "dependencyInstallations" in result ? result.dependencyInstallations : [] }, status);
 });
 
 /** Load a Space owned by the caller's tenant (ownership gate only). */
