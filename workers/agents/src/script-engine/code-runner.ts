@@ -386,14 +386,17 @@ async function runContainerRequest(
     : sandboxInstanceName(scope.spaceId, scope.projectId, scope.workspaceBranch);
   const headers = { "content-type": "application/json", "x-naelao-container-scope": JSON.stringify(scope),
     ...(scope.projectId && !localTunnel ? { "x-naelao-runtime-object-name": runtimeObjectName } : {}),
-    ...(token ? { "x-naelao-internal-token": token } : {}) };
+    // D14-07: the tenant header is what lets each call below be signed v2; without it a v1 token is sent and refused.
+    ...(token ? { "x-naelao-tenant-id": params.tenantId, "x-naelao-internal-token": token } : {}) };
   let cancellationSent = false;
+  let cancellation: Promise<void> | undefined;
   const cancel = () => {
     if (!controller.signal.aborted) controller.abort();
     if (cancellationSent) return;
     cancellationSent = true;
     const cancelledScope = { ...scope, timeoutMs: 5000, deadline: Date.now() + 5000 };
-    void traced(stub).fetch(new Request("http://sandbox/cancel", { method: "POST", headers: { ...headers, "x-naelao-container-scope": JSON.stringify(cancelledScope) }, body: "{}" })).catch(() => undefined);
+    cancellation = upgradeInternalRequest(new Request("http://sandbox/cancel", { method: "POST", headers: { ...headers, "x-naelao-container-scope": JSON.stringify(cancelledScope) }, body: "{}" }), opts.platformSecret)
+      .then((request) => { void traced(stub).fetch(request).catch(() => undefined); }, () => undefined);
   };
   params.signal?.addEventListener("abort", cancel, { once: true });
   const timer = setTimeout(cancel, timeoutMs);
@@ -402,7 +405,7 @@ async function runContainerRequest(
     if (!params.onOutput || polling || completed || controller.signal.aborted) return;
     polling = true;
     try {
-      const response = await traced(stub).fetch(new Request("http://sandbox/output", { headers, signal: controller.signal }));
+      const response = await traced(stub).fetch(await upgradeInternalRequest(new Request("http://sandbox/output", { headers, signal: controller.signal }), opts.platformSecret));
       if (!response.ok) return;
       const output = await response.json<{ stdout?: unknown; stderr?: unknown }>();
       if (typeof output.stdout !== "string" || typeof output.stderr !== "string" || output.stdout.length + output.stderr.length > 2 * 1024 * 1024) return;
@@ -510,6 +513,7 @@ async function runContainerRequest(
     clearTimeout(timer);
     params.signal?.removeEventListener("abort", cancel);
     if (controller.signal.aborted) cancel();
+    await cancellation; // signing only: the cancel is on its way before this call returns
   }
 }
 

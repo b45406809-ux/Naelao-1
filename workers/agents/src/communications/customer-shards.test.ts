@@ -1,6 +1,7 @@
 // D12.M3.3: a bot's customer chats are spread over several objects without anything getting lost between them.
 import { describe, expect, it } from "vitest";
 import { customerChatFetch, customerShard, customerShardCount } from "./customer-shards.js";
+import { mintInternalToken, signInternalRequest, verifyInternalRequest } from "@naelao/http";
 
 type Answer = (path: string, method: string) => Response | undefined;
 const part = (name: string, seen: string[], answer: Answer = () => undefined) => ({
@@ -67,5 +68,22 @@ describe("customer chat shards", () => {
     const list = (at: number, held: boolean): Answer => () => Response.json({ held, messages: [{ id: `m${at}`, created_at: at }] });
     const shown = await (await customerChatFetch(ask("/channels/website/messages?visitor=v1&after=0"), part("bot", [], list(1, false)), [part("s0", [], list(2, true))])).json();
     expect(shown).toEqual({ held: true, messages: [{ id: "m1", created_at: 1 }, { id: "m2", created_at: 2 }] });
+  });
+
+  it("signs the request afresh for each part, so a single-use token is never sent twice", async () => {
+    const secret = "shard-test-secret", tokens: string[] = [], checks: boolean[] = [];
+    const signed = (name: string, status = 200) => ({
+      async fetch(request: Request) {
+        tokens.push(request.headers.get("x-naelao-internal-token")!);
+        checks.push(await verifyInternalRequest(request, "t1", secret));
+        return Response.json({ from: name }, { status });
+      },
+    });
+    const replay = await signInternalRequest(new Request("http://agent-do/channel-extension-replay", { method: "POST",
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": "t1", "x-naelao-internal-token": await mintInternalToken(secret, "t1") },
+      body: JSON.stringify({ eventId: "e" }) }), secret);
+    await customerChatFetch(replay, signed("bot"), [signed("s0", 404), signed("s1", 404)], secret);
+    expect(checks).toEqual([true, true, true]);
+    expect(new Set(tokens).size).toBe(3);
   });
 });

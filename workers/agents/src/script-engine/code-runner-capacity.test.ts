@@ -1,7 +1,24 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildCodeRunner } from "./code-runner.js";
+import { verifyInternalRequest } from "@naelao/http";
 
 describe("durable container capacity retry", () => {
+  // D14-07: the container checks the token against the tenant in its scope; staging refuses the old v1 form.
+  it("sends every container request with a v2 token", async () => {
+    const seen: Array<{ path: string; v2: boolean; valid: boolean }> = [];
+    const fetch = vi.fn(async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      seen.push({ path, v2: /(^|,)v2=/.test(request.headers.get("x-naelao-internal-token") ?? ""),
+        valid: await verifyInternalRequest(request, "tenant-a", "capacity-test-secret") });
+      return Response.json(path === "/prewarm" ? { ok: true, result: { status: "warm" } } : { ok: true, result: { exit_code: 0 } });
+    });
+    const runner = buildCodeRunner({ platformSecret: "capacity-test-secret",
+      toolSandbox: { idFromName: (name: string) => name, get: () => ({ fetch }) } as never, authorizeContainer: async () => true });
+    await runner.run({ name: "code-exec.execute_bash", code: "echo", args: { commands: "echo" }, tier: 6, maxTier: 6,
+      tenantId: "tenant-a", spaceId: "space-a", projectId: "project-a", userId: "owner-a", agentId: "agent-a", runId: "run-a" } as never);
+    expect(seen).toEqual([{ path: "/prewarm", v2: true, valid: true }, { path: "/exec", v2: true, valid: true }]);
+  });
+
   it("prewarms the project container before the first Bash escalation", async () => {
     const paths: string[] = [], names: string[] = [];
     const fetch = vi.fn(async (request: Request) => {

@@ -2360,7 +2360,7 @@ async function getAgentDOForSpace(
   return new Proxy(bot, {
     get(target, key) {
       if (key === "fetch") {
-        return (input: RequestInfo | URL, init?: RequestInit) => customerChatFetch(new Request(input as RequestInfo, init), target as never, shards as never);
+        return (input: RequestInfo | URL, init?: RequestInit) => customerChatFetch(new Request(input as RequestInfo, init), target as never, shards as never, env.PLATFORM_SECRET);
       }
       return Reflect.get(target, key, target) as unknown;
     },
