@@ -1,5 +1,6 @@
 import { errorLabel, planLimitCheck } from "@naelao/http";
 import { checkExtensionAppChoices, saveExtensionAppBindings } from "./extension-apps.js";
+import { registerExtensionFormRoutes, removePublicForms } from "./routes/extension-forms.js";
 import { attachBlueprintSeedFacts, blueprintSeedFacts } from "@naelao/agent-sdk";
 import { isValidRunId, STAGING_SEED_HEADER, stagingSeedAllowed } from "@naelao/auth";
 import { cleanupStagingProductPersonas, seedStagingProductPersonas, stagingTenantId } from "./staging-seed-product.js";
@@ -174,6 +175,11 @@ export interface Env {
   EXTENSION_SCREEN_WRITES_ENABLED?: string;
   EXTENSION_CHANNEL_SAVES_ENABLED?: string;
   EXTENSION_APPS_ENABLED?: string;
+  /** Public forms: the flag, the address of the forms Pages project, and that address's Turnstile keys. */
+  EXTENSION_PUBLIC_FORMS_ENABLED?: string;
+  PUBLIC_FORMS_URL?: string;
+  PUBLIC_FORMS_TURNSTILE_SITE_KEY?: string;
+  PUBLIC_FORMS_TURNSTILE_SECRET_KEY?: string;
   /** "true" lets an extension's workflow run on a timer. Off in production. */
   EXTENSION_TIMERS_ENABLED?: string;
   /** "true" lets a bot draft an extension for a person to review and add. Off in production. */
@@ -560,6 +566,7 @@ app.delete("/internal/tenant/:tenantId/spaces/:spaceId/data-erasure", async (c) 
 registerGadgetMcpRoutes(app);
 registerExtensionDraftRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
 registerExtensionGadgetRoutes(app);
+registerExtensionFormRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
 registerExtensionObjectResourceRoutes(app);
 registerProductUserMicroAppRoutes(app);
 registerDynamicPageRoutes(app);
@@ -6665,6 +6672,8 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
   try {
     manifest = validateProjectInstallManifest(body.manifest);
     checkProjectInstallRules(manifest);
+    if (c.env.EXTENSION_PUBLIC_FORMS_ENABLED !== "true" && manifest.capabilityRequirements.includes("extension.public.form"))
+      return c.json({ error_code: "extension_public_forms_unavailable" }, 404);
     if (c.env.EXTENSION_CHANNEL_SAVES_ENABLED !== "true" && manifest.capabilityRequirements.includes("extension.channel.save"))
       throw new Error("extension_channel_saves_unavailable");
     if (manifest.bundle!.primitives.some(item => item.kind === "channel" && item.attachmentAccess !== undefined) && body.attachmentAccessApproved !== true) {
@@ -7258,6 +7267,9 @@ app.delete("/spaces/:spaceId/projects/:projectId/channel-extensions/:instanceId"
     await c.env.PLATFORM_DB.prepare(`DELETE FROM scheduled_jobs WHERE tenant_id=? AND space_id=? AND script_name='extension.workflow'
       AND json_extract(params,'$.installation_id')=?`).bind(tenantId, spaceId, instanceId).run();
   } catch (error) { console.error("[extensions] timer cleanup failed", error instanceof Error ? error.message : "unknown"); }
+  // Its public forms close at once (they would refuse anyway, and this frees the plan's form count).
+  if (removed.ok) try { await removePublicForms(c.env, tenantId, spaceId, instanceId); }
+  catch (error) { console.error("[extensions] form cleanup failed", error instanceof Error ? error.message : "unknown"); }
   return new Response(removed.body, { status: removed.status, headers: { "content-type": "application/json" } });
 });
 

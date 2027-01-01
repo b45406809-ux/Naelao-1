@@ -32,7 +32,7 @@ function beyondDraft(manifest: ReturnType<typeof validateProjectInstallManifest>
   const parts = manifest.bundle?.primitives ?? [];
   if (parts.some(part => part.kind === "workflow" && part.toolNames.some(name => !TIMED_WORKFLOW_TOOLS.includes(name)))) return "extension_draft_tool_not_allowed";
   if (parts.some(part => part.kind !== "canvas" && part.kind !== "gadget" && part.kind !== "workflow") || manifest.resourceRequirements?.length
-    || manifest.dependencies?.length || manifest.shared_filesystem || manifest.settingsSchema || manifest.channels?.length) return "extension_draft_part_not_allowed";
+    || parts.some(part => part.kind === "gadget" && part.forms) || manifest.dependencies?.length || manifest.shared_filesystem || manifest.settingsSchema || manifest.channels?.length) return "extension_draft_part_not_allowed";
   return null;
 }
 
