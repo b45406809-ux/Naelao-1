@@ -768,6 +768,9 @@ export interface RunLoopOptions {
    * budget; the interactive path leaves it at the default and is bounded by tokens and time.
    */
   maxSteps?: number;
+  /** A delegated worker stops at the gate instead of working on around it: its planner only keeps the request
+   *  open, and only resumes it, for a worker that is waiting. */
+  suspendOnApproval?: boolean;
   /**
    * Real per-token budget ceiling for this pass (spec: sub-agent budgets must be enforced
    * against actual reasoner token spend, not a coarse step-count proxy). Checked before each
@@ -2114,6 +2117,7 @@ export async function runScriptLoop(
           // HITL gate before execution
           const subject = await subjectFor(decision.name, decision.params, priorSteps);
           const gate = await gateCurrentPolicy(subject.name, subject.params);
+          if (gate.verdict === "pending" && opts.suspendOnApproval) return suspend(level, gate, subject.name, subject.params, priorSteps);
           if (gate.verdict === "pending") {
             // Park it and CARRY ON. Blocking the whole run here is what made an agent useless the
             // moment it needed permission for one thing: an assistant with five jobs to do would

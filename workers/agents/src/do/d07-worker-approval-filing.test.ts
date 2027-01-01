@@ -67,3 +67,27 @@ describe("D07 worker approval filing", () => {
     expect(String(outcome.reason ?? "")).toMatch(/approval/i);
   });
 });
+
+describe("a bot made for one member", () => {
+  const filed = async (closed: Response) => {
+    const record: Recorded[] = [];
+    const instance = new NaelaoAgentDO({ storage: createDOStorage(), id: { toString: () => "do" }, waitUntil: () => undefined } as never, {
+      PLATFORM_SECRET: "secret", SCRIPTS_R2: {}, HITL_APPROVAL_DO: hitlStub(201, { approval_id: "appr-1" }, record),
+      SPACES_WORKER: { fetch: async (request: Request) => new URL(request.url).pathname.endsWith("/closed") ? closed.clone() : new Response(null, { status: 404 }) },
+    } as never);
+    const env = await buildGateway(instance)("space", "agent", "tenant", "member", "project", { goal: "g", taskId: "t", threadId: "parent-chat" });
+    const outcome = await env!.hitlGateway!.requestApproval(browserCall);
+    return { outcome, post: record.find((item) => item.method === "POST") };
+  };
+
+  it("records its owner on a request, so no admin sees it", async () => {
+    expect((await filed(Response.json({ closed: true }))).post!.body).toMatchObject({ approver_user_id: "member" });
+    expect((await filed(Response.json({ closed: false }))).post!.body).not.toHaveProperty("approver_user_id");
+  });
+
+  it("files nothing when it cannot be checked", async () => {
+    const { outcome, post } = await filed(new Response(null, { status: 503 }));
+    expect(post).toBeUndefined();
+    expect(outcome).toMatchObject({ approved: false });
+  });
+});
