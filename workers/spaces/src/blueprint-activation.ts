@@ -2,7 +2,7 @@ import { parseScheduledJobRulesV1 } from "@naelao/security";
 import { validateCronExpression } from "@naelao/events";
 import { insertScheduledJobRow } from "./scheduled-job-dao.js";
 import { isIanaTimeZone, recordInitialScheduledJobRevision } from "./routes/scheduled-job-revisions.js";
-import { blueprintScheduledJobs, STARTER_TEMPLATE_IDS, validateBlueprintBusinessRoles, validateBlueprintSubspaceRoles, type BlueprintSubspaceRolesV1, validateBlueprintSetupSchema, type AssistantChannelTemplateDefaults, type BlueprintBusinessRoleResourceRefV1, type SpaceBlueprint } from "@naelao/agent-sdk";
+import { blueprintScheduledJobs, STARTER_TEMPLATE_IDS, validateBlueprintBusinessRoles, validateBlueprintSubspaceRoles, type BlueprintSubspaceRolesV1, validateBlueprintSetupSchema, validateBlueprintRequiredApps, type BlueprintRequiredApp, type AssistantChannelTemplateDefaults, type BlueprintBusinessRoleResourceRefV1, type SpaceBlueprint } from "@naelao/agent-sdk";
 
 export interface BlueprintActivationDependency {
   extension_id: string;
@@ -48,6 +48,8 @@ export interface BlueprintActivationPreview {
     actions: Array<{ extension_id: string; primitive_id: string; scope: string; resource: string; action: string; purpose: string; required: boolean; status: "available" | "unavailable" }>;
   };
   runtime_requirements: Array<{ project_id: string; runtime_id: string; required: boolean; status: "installable" | "unavailable" | "deferred"; reason: "runtime_provisioning_unavailable" | "owner_approval_required" | "runtime_not_deployed" | "project_runtime_profile_required" | "runtime_capability_mismatch" | "subscription_plan_required" | "subscription_resource_limit" | "subscription_slot_limit" | "project_execution_ceiling_required" | "optional_runtime_omitted"; project_slots_required?: number; project_slots_limit?: number; resources?: { cpu_cores: number; memory_mb: number } }>;
+  /** Apps to connect after installing, with the customer's own account (Part 33). */
+  required_apps: BlueprintRequiredApp[];
   setup_credentials: Array<{
     name: string;
     description: string;
@@ -254,6 +256,7 @@ export function previewBlueprintActivation(
     extension_connections,
     extension_requirements: { knowledge: knowledgeRequirements, actions: actionRequirements },
     runtime_requirements,
+    required_apps: validateBlueprintRequiredApps(blueprint.requiredApps ?? []),
     setup_credentials: (blueprint.requiredCredentials ?? []).map(
       ({ name, description, required }) => ({ name, description, required })
     ),

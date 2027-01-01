@@ -58,6 +58,7 @@ test.describe("dashboard", () => {
     ["/dashboard/api-keys", "API Keys"],
     ["/dashboard/incidents", "Incidents"],
     ["/dashboard/notifications", "Notifications"],
+    ["/dashboard/partners", "Partners"],
     ["/dashboard/plan-classes", "Plan classes"],
     ["/dashboard/settings", "Settings"],
     ["/dashboard/templates", "Private Space Templates"],

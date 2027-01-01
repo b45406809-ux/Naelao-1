@@ -2,7 +2,7 @@
 
 import { t } from "@/lib/i18n/screens/bots";
 import { dateLocale } from "@/lib/i18n/translator";
-import type { AgentPolicy, BotGroupAccessPreset, DurableAgentTask, MemoryFact, Message, ProjectStewardReview, RunPendingApproval, ThreadSummary, WorkspaceFile } from "@/lib/api";
+import type { AgentPolicy, BotGroupAccessPreset, DurableAgentTask, MemoryFact, Message, GoalActivity, ProjectStewardReview, RunPendingApproval, SubAgentSummary, ThreadSummary, WorkspaceFile } from "@/lib/api";
 
 // Bots
 export type Autonomy = "always" | "listed" | "granted";
@@ -221,3 +221,39 @@ export function teamwork(task: Pick<DurableAgentTask, "coordination_summary">): 
 export const modelName = (id: string) => (id.split("/").pop() ?? id).replaceAll("-", " ").replace(/^./, (first) => first.toUpperCase());
 /** The first plain words of a document, for a small panel. */
 export const glimpse = (text: string) => text.split("\n").filter((line) => !/^\s*([#|]|---)/.test(line)).join(" ").replace(/(^|\s)[->]\s/g, " ").replace(/[*_`]/g, "").replace(/\s+/g, " ").trim().slice(0, 220);
+
+/** One box in the tree of who is working: a worker, or a planned step no worker has started yet. */
+export interface WorkNode { id: string; title: string; status: string; note: string; after: string[]; helper: SubAgentSummary | null; children: WorkNode[] }
+/** One planner turn and everything under it. */
+export interface WorkTree { runId: string; status: string; nodes: WorkNode[] }
+
+/** A worker's own helpers name it as their parent run; everyone else hangs under the planner of that turn. */
+export function workTrees(helpers: readonly SubAgentSummary[], goals: readonly GoalActivity[]): WorkTree[] {
+  const ordered = [...helpers].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const nodes = new Map<string, WorkNode>(ordered.map((one) => [one.id, { id: one.id, title: one.goal, status: one.status, note: one.error || one.progress_note || "", after: [], helper: one, children: [] }]));
+  const trees = new Map<string, WorkTree>();
+  const treeOf = (runId: string) => { let tree = trees.get(runId); if (!tree) { tree = { runId, status: "", nodes: [] }; trees.set(runId, tree); } return tree; };
+  for (const one of ordered) {
+    const node = nodes.get(one.id)!, parent = one.parent_run_id === one.id ? undefined : nodes.get(one.parent_run_id ?? "");
+    if (parent) parent.children.push(node); else treeOf(one.parent_run_id ?? "").nodes.push(node);
+  }
+  for (const goal of goals) {
+    const workerOf = (task: GoalActivity["tasks"][number]) => nodes.get(task.workerId ?? "") ?? nodes.get(`${goal.id}:${task.id}`);
+    const started = goal.tasks.map((task) => workerOf(task)).find(Boolean);
+    const tree = started ? trees.get(started.helper?.parent_run_id ?? "") : undefined;
+    for (const task of goal.tasks) {
+      const after = task.dependencies.map((id) => goal.tasks.find((other) => other.id === id)?.title ?? "").filter(Boolean);
+      const worker = workerOf(task);
+      if (worker) { worker.title = task.title; worker.after = after; }
+      // Steps still waiting for their turn are part of the picture; without a started sibling there is no turn to put them under.
+      else if (tree && ["pending", "queued", "blocked"].includes(task.status)) tree.nodes.push({ id: `${goal.id}:${task.id}`, title: task.title, status: task.status, note: "", after, helper: null, children: [] });
+    }
+  }
+  const all = (list: WorkNode[]): WorkNode[] => list.flatMap((node) => [node, ...all(node.children)]);
+  for (const tree of trees.values()) {
+    const statuses = all(tree.nodes).map((node) => node.status);
+    tree.status = statuses.some((status) => canStop(status) || ["queued", "pending"].includes(status)) ? "running"
+      : statuses.some((status) => status === "failed") ? "failed" : "completed";
+  }
+  return [...trees.values()].reverse();
+}
