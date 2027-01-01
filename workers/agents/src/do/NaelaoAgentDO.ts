@@ -3403,6 +3403,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         requestQuestion: async (params) => {
           const owner = await askerOnly(params.sessionId);
           if (owner === "unknown") return { questionId: "", answer: "Nobody can be asked right now. Put your question in your reply." };
+          // A question carries chat text, so only the person it was asked of sees it: never every admin.
+          const answerer = owner || userId || await scheduleCreator(this.env, { tenantId, spaceId, serviceIdentityId: scheduledServiceIdentity?.id });
           const doId = hitlDO.idFromName(`hitl:${spaceId}`);
           const stub = hitlDO.get(doId);
           const createResp = await traced(stub).fetch(new Request("http://hitl/requests", {
@@ -3415,7 +3417,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               tool_input: { question: params.question, options: params.options ?? [], questions: params.questions ?? [] },
               action_description: params.question,
               kind: "question",
-              ...(owner ? { approver_user_id: owner } : {}),
+              ...(answerer ? { approver_user_id: answerer } : {}),
               question: params.question,
               options: params.options ?? [],
               questions: params.questions ?? [],
