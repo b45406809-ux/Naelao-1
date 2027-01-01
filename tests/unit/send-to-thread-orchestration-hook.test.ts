@@ -18,6 +18,7 @@ function makeSpacesWorker(
   let sessionCounter = 0;
   return {
     async fetch(input: Request) {
+      if (new URL(input.url).pathname.endsWith("/agent-use")) return Response.json({ allowed: !input.url.includes("agent_id=someone-elses") });
       const body = await input.clone().json().catch(() => null);
       calls.push({ method: input.method, url: input.url, body });
       const url = new URL(input.url);

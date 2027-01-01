@@ -22,7 +22,7 @@ describe("Deep Solve host", () => {
     const host = createDeepSolveHost({ sql, treeId: T, now: () => 1, async runWorker({ prompt, maxCostMicros }: WorkerRequest) {
       limits.push(maxCostMicros);
       const text = prompt.includes("last turn") || prompt.includes("cannot ask") ? "done"
-        : JSON.stringify({ action: "ask", workers: [{ task: `t${n++}`, credits: 5 }, { task: `t${n++}`, credits: 5 }] });
+        : JSON.stringify({ deep_solve: "split", workers: [{ task: `t${n++}`, credits: 5 }, { task: `t${n++}`, credits: 5 }] });
       return { status: "ok", text, costMicros: maxCostMicros };
     } });
     const outcome = await runTree(sql, T, host);

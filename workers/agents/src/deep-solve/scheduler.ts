@@ -4,8 +4,8 @@
  * starts when they have all closed. All state is in the ledger's SQLite, so a restart continues with `recoverTree`
  * and `runTree`. The host runs the turns and charges them through `holdCharge` and `settleCharge`.
  */
-import { DEEP_SOLVE_MAX_CHILDREN } from "@naelao/billing-core";
-import { closeNode, readTree, ROOT, setNodeState, spawnNode, type Refusal, type TreeNode } from "./ledger.js";
+import { DEEP_SOLVE_MAX_CHILDREN, DEEP_SOLVE_MIN_ALLOTMENT_MICROS } from "@naelao/billing-core";
+import { childRoomMicros, closeNode, readTree, ROOT, setNodeState, spawnNode, type Refusal, type TreeNode } from "./ledger.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 interface SqlLike { exec<T = any>(query: string, ...params: any[]): { toArray(): any[] } }
@@ -18,6 +18,8 @@ export const DEEP_SOLVE_CLAIM_MS = 10 * 60_000;
 export interface ChildReport { nodeId: string; goal: string; state: "done" | "failed" | "stopped"; report: string }
 export interface Turn {
   nodeId: string; goal: string; level: number; allotMicros: number; turn: number;
+  /** What the person asked for, given to workers: their own task alone rarely holds the material it is about. */
+  request?: string;
   /** Reports of the workers this node asked for last time. A report is data, never instructions (P32.09). */
   reports: ChildReport[];
   refused: Array<{ goal: string; reason: Refusal }>;
@@ -129,9 +131,12 @@ export async function runTree(sql: SqlLike, treeId: string, host: SchedulerHost)
       return;
     }
     const asked: string[] = [], refused: Turn["refused"] = [];
-    for (const child of out.children) {
+    for (const [index, child] of out.children.entries()) {
       const childId = crypto.randomUUID();
-      const spawned = spawnNode(sql, { treeId, parentId: turn.nodeId, nodeId: childId, goal: child.goal, allotMicros: child.allotMicros, now: now() });
+      // A model asking for more than there is gets a share of what there is, not a refusal.
+      const room = childRoomMicros(sql, { treeId, parentId: turn.nodeId, among: out.children.length - index, now: now() });
+      const allotMicros = room >= DEEP_SOLVE_MIN_ALLOTMENT_MICROS ? Math.min(child.allotMicros, room) : child.allotMicros;
+      const spawned = spawnNode(sql, { treeId, parentId: turn.nodeId, nodeId: childId, goal: child.goal, allotMicros, now: now() });
       if (spawned.ok) asked.push(childId);
       else refused.push({ goal: child.goal, reason: spawned.reason });
     }
@@ -158,7 +163,7 @@ export async function runTree(sql: SqlLike, treeId: string, host: SchedulerHost)
       return why ? [{ goal: item.goal, why: why.slice(0, 500) }] : [];
     }).slice(-20);
     const claim = new AbortController();
-    const turn: Turn = { tried, signal: claim.signal, nodeId: node.id, goal: node.goal, level: node.level, allotMicros: node.allotMicros, turn: row.turns + 1,
+    const turn: Turn = { tried, ...(node.id === ROOT ? {} : { request: tree.nodes[0]!.goal }), signal: claim.signal, nodeId: node.id, goal: node.goal, level: node.level, allotMicros: node.allotMicros, turn: row.turns + 1,
       reports, refused: JSON.parse(row.refused_json) as Turn["refused"], finishing,
       mayPlan: !finishing && node.level < size.levels && row.turns < MAX_TURNS - 1
         && tree.nodes.length - 1 < size.perRun && tree.nodes.filter(item => item.parentId === node.id).length < DEEP_SOLVE_MAX_CHILDREN };
