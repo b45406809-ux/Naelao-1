@@ -4809,7 +4809,7 @@ Ruling: product personas are written directly to D1, including one `staging-pers
 
 - Ruling (2027-01-01): with account-wide Cloudflare usage in the report, `infra_credits` rows are left out — they are what Naelao charged for that compute, not money paid — any non-Cloudflare compute billed only that way would be missed.
 - Ruling (2027-01-01): an event with no price takes the month's average rate for the same type and model — the rows have only a total quantity — the estimate is off by the input/output mix.
-- For D10.M11.10: reuse `infra/scripts/cloudflare_usage_collect.py`, `cloudflare_cost_receipts.py` and `infra/release/cloudflare-prices.json`. Still untracked: web search, direct OpenRouter test calls, Email Sending, Images, Calls, Workflows steps, Workers Logs, and matching against provider bills.
+- For D10.M11.10: reuse `infra/scripts/cloudflare_usage_collect.py`, `cloudflare_cost_receipts.py` and `infra/release/cloudflare-prices.json`. Product web searches record `web_search` usage rows (Tavily list price, free credits not subtracted, from 2027-01-01). Still untracked: direct OpenRouter test calls, Email Sending, Images, Calls, Workflows steps, Workers Logs, and matching against provider bills.
 
 - Ruling: `naelao-admin` stays undeployed and its HTTP API unrouted until R-D21-2 (staff auth, MFA, audit tests) is met — an unreviewed admin surface is one route away.
 - Ruling: do not add `naelao-sweeper` to the deploy yet; keep its staging cron off until someone has looked at what it would delete — it deletes user data — nothing is swept until then.
