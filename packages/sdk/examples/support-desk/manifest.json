@@ -5,7 +5,8 @@
   "capabilityRequirements": [
     "extension.project_canvas",
     "extension.gadget.read",
-    "extension.workflow"
+    "extension.workflow",
+    "extension.gadget.write"
   ],
   "gadgets": [],
   "daemons": [],
@@ -32,7 +33,8 @@
         "version": "1.0.0",
         "permissions": [],
         "capabilityRequirements": [
-          "extension.gadget.read"
+          "extension.gadget.read",
+          "extension.gadget.write"
         ],
         "lifecycle": {},
         "kind": "canvas",
@@ -45,6 +47,17 @@
             "gadgetId": "desk",
             "tables": [
               "tickets"
+            ]
+          }
+        ],
+        "gadgetWrites": [
+          {
+            "gadgetId": "desk",
+            "tables": [
+              "tickets"
+            ],
+            "operations": [
+              "insert"
             ]
           }
         ]

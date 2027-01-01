@@ -167,6 +167,8 @@ export interface Env {
   TEMPLATE_RUNTIME_PROFILE_ENABLED?: string;
   /** Offers the templates that ship with Naelao. Staging only until the owner turns it on. */
   REFERENCE_TEMPLATES_ENABLED?: string;
+  /** "true" lets an extension screen save rows in its own tables. Off in production. */
+  EXTENSION_SCREEN_WRITES_ENABLED?: string;
   /** Plan classes: refuse settings above the Space's plan (402). Off = shadow: save, log `plan_gating_shadow`, return `plan_warnings`. */
   PLAN_GATING_ENFORCED?: string;
   /** Off: every template uses the shared account plans (owner, 2026-12-31). "true" restores per-template plan classes. */

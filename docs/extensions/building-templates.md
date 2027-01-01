@@ -12,6 +12,7 @@ A folder with `manifest.json` and the files it names.
 | `gadget` | SQL tables kept for the Project (`schemaSql`) | `extension.project_canvas` |
 | `canvas` | One HTML screen | `extension.project_canvas` |
 | `canvas` with `gadgetReads` | A screen that reads tables | also `extension.gadget.read`, on the screen and the manifest |
+| `canvas` with `gadgetWrites` | A screen that saves rows | also `extension.gadget.write`, on the screen and the manifest |
 | `gadget` with `businessActions` | Approved stock actions | `extension.gadget.business_action` |
 | `workflow` | A script with `export async function execute(step, ctx)` | `extension.workflow` |
 | `channel` | Replies on a chat provider | `channel.invoke` |
@@ -67,7 +68,12 @@ A screen is sandboxed and asks the app by `postMessage`. To read a declared tabl
 `{ type: "naelao.extension.gadget.read", id, gadgetId, table, operation: "list" }` and wait for
 `naelao.extension.rpc.result` with the same `id`. Rows are in `result.result.structuredContent`.
 
+To save, send `{ type: "naelao.extension.gadget.write", id, gadgetId, table, operation, recordId?, record? }`, where
+`operation` is `insert`, `update` or `delete` and is listed in the screen's `gadgetWrites`. Only the extension's own
+tables can be reached, viewers cannot save, and each plan caps how much one extension may store (free 10 MB, growth
+50 MB, business 100 MB; draft numbers). The host switches saving on with `EXTENSION_SCREEN_WRITES_ENABLED`.
+
 ## Not possible yet
 
-Screens saving their own data (only stock actions), running a workflow on a timer, connecting Gmail, calendar or
+Running a workflow on a timer, connecting Gmail, calendar or
 accounting apps at install, saving records from a customer chat, public forms, and installing from the phone.

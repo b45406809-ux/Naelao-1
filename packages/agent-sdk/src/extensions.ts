@@ -1031,6 +1031,8 @@ export interface CanvasContract extends ExtensionContractBase {
   dynamicPage: boolean;
   /** Read-only Gadget tables this canvas may render. Mutations still go through worker/tool grants. */
   gadgetReads?: readonly { gadgetId: string; tables: readonly string[] }[];
+  /** Rows a person using this screen may save in the extension's own tables. Needs `extension.gadget.write`. */
+  gadgetWrites?: readonly { gadgetId: string; tables: readonly string[]; operations: readonly ("insert" | "update" | "delete")[] }[];
 }
 /**
  * A channel primitive is invoked for untrusted external events. Its host context is deliberately
@@ -1163,7 +1165,7 @@ const CONTRACT_BASE_KEYS = new Set(["schemaVersion", "kind", "id", "version", "p
 function contractAssert(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(`invalid_extension_contract:${message}`); }
 function rejectUnknownContractKeys(raw: Record<string, unknown>, allowed: Set<string>): void { for (const key of Object.keys(raw)) contractAssert(allowed.has(key), `unknown_field:${key}`); }
 function validateContractBase(raw: Record<string, unknown>, kind: ExtensionPrimitiveKind): void {
-  const specific = kind === "gadget" ? ["scope", "schemaSql", "migrations", "businessActions"] : kind === "canvas" ? ["layout", "component", "dynamicPage", "gadgetReads"] : kind === "channel" ? ["provider", "connectionId", "handlerScript", "context", "inboundEvents", "outboundEvents", "knowledgeCollections", "attachmentAccess", "session"] : kind === "container" ? ["image", "resources", "exportedBinaries", "parallelExecution", "mounts", "networkPolicy", "webContainerCompatible"] : kind === "linter" ? ["mode", "entry", "failureMode"] : ["executionMode", "entry", "steps", "toolNames"];
+  const specific = kind === "gadget" ? ["scope", "schemaSql", "migrations", "businessActions"] : kind === "canvas" ? ["layout", "component", "dynamicPage", "gadgetReads", "gadgetWrites"] : kind === "channel" ? ["provider", "connectionId", "handlerScript", "context", "inboundEvents", "outboundEvents", "knowledgeCollections", "attachmentAccess", "session"] : kind === "container" ? ["image", "resources", "exportedBinaries", "parallelExecution", "mounts", "networkPolicy", "webContainerCompatible"] : kind === "linter" ? ["mode", "entry", "failureMode"] : ["executionMode", "entry", "steps", "toolNames"];
   rejectUnknownContractKeys(raw, new Set([...CONTRACT_BASE_KEYS, ...specific]));
   contractAssert(raw.schemaVersion === "1.0", `unsupported_schema_version:${String(raw.schemaVersion)}`);
   contractAssert(raw.kind === kind, `kind_mismatch:${kind}`);
@@ -1242,6 +1244,23 @@ export function parseExtensionPrimitive(value: unknown): ExtensionPrimitiveManif
         seenGadgets.add(grant.gadgetId);
       }
       contractAssert((raw.gadgetReads as unknown[]).length === 0 || (raw.capabilityRequirements as unknown[]).includes("extension.gadget.read"), "canvas_gadget_read_capability_required");
+    }
+    if (raw.gadgetWrites !== undefined) {
+      contractAssert(Array.isArray(raw.gadgetWrites) && raw.gadgetWrites.length <= 32, "invalid_canvas_gadget_writes");
+      const seenGadgets = new Set<string>();
+      for (const item of raw.gadgetWrites as unknown[]) {
+        contractAssert(item !== null && typeof item === "object" && !Array.isArray(item), "invalid_canvas_gadget_write");
+        const grant = item as Record<string, unknown>;
+        rejectUnknownContractKeys(grant, new Set(["gadgetId", "tables", "operations"]));
+        contractAssert(typeof grant.gadgetId === "string" && CONTRACT_ID.test(grant.gadgetId) && !seenGadgets.has(grant.gadgetId), "invalid_canvas_gadget_id");
+        contractAssert(Array.isArray(grant.tables) && grant.tables.length > 0 && grant.tables.length <= 64
+          && new Set(grant.tables).size === grant.tables.length
+          && (grant.tables as unknown[]).every(table => typeof table === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(table)), "invalid_canvas_gadget_tables");
+        contractAssert(Array.isArray(grant.operations) && grant.operations.length > 0 && new Set(grant.operations).size === grant.operations.length
+          && (grant.operations as unknown[]).every(operation => operation === "insert" || operation === "update" || operation === "delete"), "invalid_canvas_gadget_operations");
+        seenGadgets.add(grant.gadgetId);
+      }
+      contractAssert((raw.gadgetWrites as unknown[]).length === 0 || (raw.capabilityRequirements as unknown[]).includes("extension.gadget.write"), "canvas_gadget_write_capability_required");
     }
   }
   if (kind === "channel") {
@@ -1351,6 +1370,7 @@ export function parseExtensionBundle(value: unknown): ExtensionBundleManifest {
   const gadgetPrimitives = new Map(primitives.filter((item): item is GadgetContract => item.kind === "gadget").map(item => [item.id, item]));
   for (const canvas of primitives.filter((item): item is CanvasContract => item.kind === "canvas")) {
     for (const grant of canvas.gadgetReads ?? []) contractAssert(gadgetPrimitives.get(grant.gadgetId)?.scope === "PROJECT_BOUND", "canvas_read_gadget_not_project_bound");
+    for (const grant of canvas.gadgetWrites ?? []) contractAssert(gadgetPrimitives.get(grant.gadgetId)?.scope === "PROJECT_BOUND", "canvas_write_gadget_not_project_bound");
   }
   const workerRoles = raw.workerRoles;
   if (workerRoles !== undefined) {

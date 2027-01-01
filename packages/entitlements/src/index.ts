@@ -7,6 +7,8 @@ export interface PlanLimits {
   readonly seats: number;
   readonly kb_documents_per_space: number;
   readonly kb_storage_mb: number;
+  /** The most one extension's own tables may hold before its screens can save no more. A draft number. */
+  readonly extension_storage_mb: number;
   readonly monthly_sessions: number;
   readonly monthly_tokens: number;
   /** Maximum token allowance for one delegated worker session. Set to 10% of this plan's daily
@@ -56,6 +58,7 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     seats: 1,
     kb_documents_per_space: 10,
     kb_storage_mb: 100,
+    extension_storage_mb: 10,
     monthly_sessions: 500,
     monthly_tokens: 12_500_000,
     // owner 2026-12-01: one worker call is ~10k tokens; 2,000 blocked every free-plan worker. 20,000 still
@@ -84,6 +87,7 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     seats: 5,
     kb_documents_per_space: 100,
     kb_storage_mb: 1_000,
+    extension_storage_mb: 50,
     monthly_sessions: 10_000,
     monthly_tokens: 250_000_000,
     max_worker_tokens: 500_000,
@@ -106,6 +110,7 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     seats: 25,
     kb_documents_per_space: 1_000,
     kb_storage_mb: 10_000,
+    extension_storage_mb: 100,
     monthly_sessions: 100_000,
     monthly_tokens: 2_500_000_000,
     max_worker_tokens: 500_000,
@@ -128,6 +133,7 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     seats: 9_999,
     kb_documents_per_space: 10_000,
     kb_storage_mb: 100_000,
+    extension_storage_mb: 100,
     monthly_sessions: 1_000_000,
     monthly_tokens: 25_000_000_000,
     max_worker_tokens: 5_000_000,

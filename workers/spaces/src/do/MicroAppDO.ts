@@ -363,7 +363,9 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
   private storageLimitExceeded(incomingBytes: number): { tier: GadgetTier; limitBytes: number } | null {
     const tier = this.gadgetTier();
     if (tier === undefined) return null;
-    const limitBytes = GADGET_STORAGE_LIMIT_BYTES[tier];
+    // An extension's store also has its owner's plan limit, recorded when a screen last saved.
+    const planBytes = Number(this.metadata("plan_storage_limit_bytes") ?? "");
+    const limitBytes = planBytes > 0 ? Math.min(GADGET_STORAGE_LIMIT_BYTES[tier], planBytes) : GADGET_STORAGE_LIMIT_BYTES[tier];
     if (this.allocationBytes() + incomingBytes > limitBytes) {
       return { tier, limitBytes };
     }
@@ -377,6 +379,8 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
     const result = (value: unknown) => Response.json({ jsonrpc: "2.0", id, result: value }, { headers: { "mcp-session-id": crypto.randomUUID() } });
     if (rpc.jsonrpc !== "2.0") return Response.json({ jsonrpc: "2.0", id, error: { code: -32600, message: "Invalid Request" } }, { status: 400 });
     if (rpc.method === "initialize") return result({ protocolVersion: "2025-03-26", serverInfo: { name: `naelao-app-${appId}`, version: "2.0" }, capabilities: { tools: { listChanged: false } } });
+    const planLimit = Number(request.headers.get("x-naelao-storage-limit-bytes") ?? "");
+    if (Number.isSafeInteger(planLimit) && planLimit > 0) this.ctx.storage.sql.exec("INSERT OR REPLACE INTO gadget_metadata(key,value) VALUES ('plan_storage_limit_bytes',?)", String(planLimit));
     const tables = this.userTables();
     const schemas = tables.map(table => ({ table, columns: this.columns(table) }));
     const role = request.headers.get("x-naelao-role") ?? "";

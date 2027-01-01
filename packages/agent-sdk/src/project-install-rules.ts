@@ -4,7 +4,7 @@ import { validateExtensionManifest } from "./extensions.js";
 /** The rules a Naelao host applies when it installs an extension into one Project. The host and the SDK both call
  * these, so a package that passes on your machine is not refused for its shape when you install it. */
 const PROJECT_WORKFLOW_CAPABILITIES = ["group.read", "group.post", "group.members", "group.write_file"];
-export const PROJECT_INSTALL_CAPABILITIES = Object.freeze(["extension.project_canvas", "extension.gadget.read",
+export const PROJECT_INSTALL_CAPABILITIES = Object.freeze(["extension.project_canvas", "extension.gadget.read", "extension.gadget.write",
   "extension.gadget.business_action", "extension.workflow", "channel.invoke", "events.subscribe", ...PROJECT_WORKFLOW_CAPABILITIES]);
 
 /** Throws `Error(code)` for the first rule the manifest breaks. */
@@ -18,6 +18,7 @@ export function checkProjectInstallRules(manifest: ExtensionManifest): void {
     throw new Error("project_bundle_primitive_not_supported");
   if (bundle.primitives.some(item => item.kind === "canvas" || item.kind === "gadget")) requiredCapabilities.add("extension.project_canvas");
   if (bundle.primitives.some(item => item.kind === "canvas" && (item.gadgetReads?.length ?? 0) > 0)) requiredCapabilities.add("extension.gadget.read");
+  if (bundle.primitives.some(item => item.kind === "canvas" && (item.gadgetWrites?.length ?? 0) > 0)) requiredCapabilities.add("extension.gadget.write");
   if (bundle.primitives.some(item => item.kind === "gadget" && (item.businessActions?.length ?? 0) > 0)) requiredCapabilities.add("extension.gadget.business_action");
   if (bundle.primitives.some(item => item.kind === "workflow")) requiredCapabilities.add("extension.workflow");
   // What a workflow may do in a shared Project is declared by name, so the installer approves each one.
@@ -40,8 +41,9 @@ export function checkProjectInstallRules(manifest: ExtensionManifest): void {
     throw new Error("channel_connections_must_be_declared_host_managed_and_used");
   for (const primitive of primitives) {
     if (primitive.kind === "canvas" && (primitive.layout !== "CanvasMount" || primitive.dynamicPage || primitive.permissions.length
-        // A screen that declares table reads must also name that capability, and no other.
-        || primitive.capabilityRequirements.some(item => item !== "extension.gadget.read" || !primitive.gadgetReads?.length)))
+        // A screen that declares table reads or writes names those capabilities, and no other.
+        || primitive.capabilityRequirements.some(item => !(item === "extension.gadget.read" && primitive.gadgetReads?.length)
+          && !(item === "extension.gadget.write" && primitive.gadgetWrites?.length))))
       throw new Error("canvas_requires_project_mount_and_no_unreviewed_capabilities");
     if (primitive.kind === "gadget") {
       const hasBusinessActions = (primitive.businessActions?.length ?? 0) > 0;
@@ -97,7 +99,7 @@ export function checkProjectInstallArtifacts(manifest: ExtensionManifest, value:
 /** Plain explanations for the codes above and the commonest manifest refusals. */
 const HINTS: Readonly<Record<string, string>> = {
   project_bundle_primitive_not_supported: "A Project install takes canvas, gadget, channel and workflow parts only. Remove containers, daemons, commands and any declaredPermissions other than events.subscribe.",
-  project_bundle_capability_declaration_mismatch: "capabilityRequirements must list exactly what the parts need: extension.project_canvas (canvas or gadget), extension.gadget.read (canvas gadgetReads), extension.gadget.business_action, extension.workflow, channel.invoke, events.subscribe, and each group.* tool a workflow names.",
+  project_bundle_capability_declaration_mismatch: "capabilityRequirements must list exactly what the parts need: extension.project_canvas (canvas or gadget), extension.gadget.read (canvas gadgetReads), extension.gadget.write (canvas gadgetWrites), extension.gadget.business_action, extension.workflow, channel.invoke, events.subscribe, and each group.* tool a workflow names.",
   widget_event_permission_declaration_mismatch: "declaredPermissions is [\"events.subscribe\"] when you subscribe to widget events, and empty otherwise.",
   extension_worker_role_runtime_not_supported: "Every worker role must be principal project_member, execution worker, invocation workflow_step or tool, and point only at workflow parts.",
   channel_connections_must_be_declared_host_managed_and_used: "A connection can only be a chat provider (whatsapp, telegram, slack, discord, email, phone) and must be used by a channel part. Workflows cannot declare other apps yet: name the tool in toolNames instead, and the person connects the app in Naelao.",

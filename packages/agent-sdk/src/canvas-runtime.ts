@@ -108,7 +108,17 @@ export interface CanvasGadgetReadRequest {
   limit?: number;
 }
 
+export interface CanvasGadgetWriteRequest {
+  gadgetId: string;
+  table: string;
+  operation: "insert" | "update" | "delete";
+  /** The row to change or remove. */
+  id?: string | number;
+  record?: Record<string, unknown>;
+}
+
 export interface ExtensionCanvasClient {
+  writeGadget(request: CanvasGadgetWriteRequest): Promise<unknown>;
   /** Read only the rows granted to this canvas in its installed manifest. */
   readGadget(request: CanvasGadgetReadRequest): Promise<unknown>;
   /** Send a data-only request to the project assistant and await its queued/completed/failed result. */
@@ -200,6 +210,16 @@ export function createExtensionCanvasClient(projectId: string, options: {
       }
       return sendRequest({ type: "naelao.extension.gadget.read", gadgetId: request.gadgetId, operation: request.operation,
         table: request.table, ...(request.id !== undefined ? { recordId: request.id } : {}), ...(request.limit !== undefined ? { limit: request.limit } : {}) });
+    },
+    writeGadget(request) {
+      const needsId = request.operation !== "insert", needsRecord = request.operation !== "delete";
+      if (!/^[a-z][a-z0-9._-]{1,63}$/.test(request.gadgetId) || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(request.table)
+        || !["insert", "update", "delete"].includes(request.operation)
+        || needsId !== (request.id !== undefined) || needsRecord !== (request.record !== undefined)) {
+        return Promise.reject(new Error("invalid canvas Gadget write"));
+      }
+      return sendRequest({ type: "naelao.extension.gadget.write", gadgetId: request.gadgetId, operation: request.operation,
+        table: request.table, ...(needsId ? { recordId: request.id } : {}), ...(needsRecord ? { record: request.record } : {}) });
     },
     emitAction(action, payload) {
       if (disposed) throw new Error("canvas host client disposed");

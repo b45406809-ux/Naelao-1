@@ -3,22 +3,44 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Support desk</title>
 <h1>Open tickets</h1>
+<form id="add"><input name="title" placeholder="New ticket" aria-label="New ticket" required><button>Add</button></form>
+<p id="note"></p>
 <ul id="tickets"><li>Loading…</li></ul>
 <script>
-  // The app runs walled off from Naelao and asks for its declared table by message.
-  const id = crypto.randomUUID();
+  // The app runs walled off from Naelao and asks for its declared tables by message.
+  const waiting = new Map();
   addEventListener("message", (event) => {
     const data = event.data;
-    if (event.source !== parent || data?.type !== "naelao.extension.rpc.result" || data.id !== id) return;
+    if (event.source !== parent || data?.type !== "naelao.extension.rpc.result" || !waiting.has(data.id)) return;
+    waiting.get(data.id)(data);
+    waiting.delete(data.id);
+  });
+  const ask = (message) => new Promise((done) => {
+    const id = crypto.randomUUID();
+    waiting.set(id, done);
+    parent.postMessage({ ...message, id, gadgetId: "desk", table: "tickets" }, "*");
+  });
+
+  async function show() {
+    const answer = await ask({ type: "naelao.extension.gadget.read", operation: "list" });
     const list = document.getElementById("tickets");
     list.textContent = "";
-    // Naelao answers table reads with a JSON-RPC envelope; the rows are in structuredContent.
-    for (const ticket of data.ok ? data.result?.result?.structuredContent ?? [] : []) {
+    // Naelao answers table calls with a JSON-RPC envelope; the rows are in structuredContent.
+    for (const ticket of answer.ok ? answer.result?.result?.structuredContent ?? [] : []) {
       const item = document.createElement("li");
       item.textContent = ticket.title + " (" + ticket.status + ")";
       list.append(item);
     }
-    if (!list.children.length) list.textContent = data.ok ? "Nothing open." : data.error;
+    if (!list.children.length) list.textContent = answer.ok ? "Nothing open." : answer.error;
+  }
+
+  document.getElementById("add").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const answer = await ask({ type: "naelao.extension.gadget.write", operation: "insert",
+      record: { title: form.title.value, status: "open", hours_open: 0 } });
+    document.getElementById("note").textContent = answer.ok ? "" : answer.error;
+    if (answer.ok) { form.reset(); show(); }
   });
-  parent.postMessage({ type: "naelao.extension.gadget.read", id, gadgetId: "desk", table: "tickets", operation: "list" }, "*");
+  show();
 </script>
