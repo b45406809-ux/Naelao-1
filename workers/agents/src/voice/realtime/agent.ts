@@ -2,17 +2,20 @@ import { DurableObject } from "cloudflare:workers";
 import { holdPlanSlot } from "../../plan-run-slot.js";
 import { errorLabel, mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
-import type { AssistantVoiceSettings } from "@naelao/agent-sdk";
+import { approvedAssistantVoice, type AssistantVoiceSettings } from "@naelao/agent-sdk";
 import { currentTraceId, generateSpanId, traced, traceClass } from "@naelao/tracing";
 import type { AgentsEnv } from "../../index.js";
-import { credentialToken } from "../../script-engine/vault-proxy.js";
+import { createVaultProxy, credentialToken } from "../../script-engine/vault-proxy.js";
 import { auditModeEnabled } from "../../shared/audit-gate.js";
 import { createVoiceAudioAdmission } from "../audio-usage-admission.js";
+import { createOpenRouterAudio } from "../openrouter-audio.js";
+import { withPlatformAudioKey } from "../platform-audio-key.js";
 import { verifyVoiceSession } from "../session-scope.js";
 import { verifyOwnerVoiceTicket, type OwnerVoiceTicket } from "../voice-ticket.js";
 import { REALTIME_MODEL, RealtimeCall, type CallSetup, type Job } from "./call.js";
 import { chatJobs } from "./jobs.js";
 import { whyRefused } from "./refusal.js";
+import { wavPieces } from "./transcribe.js";
 
 /** Money held ahead of spending; settled and renewed once most of it is used. */
 const SEGMENT_USD = 0.1;
@@ -108,6 +111,16 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
       spent = 0; tokens = 0;
     };
 
+    const profile = approvedAssistantVoice(null, preferences.modelClass)!;
+    const runId = `voice-${callId}`;
+    const audio = createOpenRouterAudio({
+      vault: withPlatformAudioKey(createVaultProxy({
+        credentialsWorker: this.env.CREDENTIALS_WORKER!, platformSecret: this.env.PLATFORM_SECRET, tenantId: ticket.tenantId, spaceId: ticket.spaceId,
+        agentId: ticket.agentName, userId: ticket.userId, ...(ticket.projectId ? { projectId: ticket.projectId } : {}), runId, purpose: "assistant-audio",
+      }), this.env, { spaceId: ticket.spaceId, runId }),
+      credentialName: "llm_byok_active::openrouter", authorize: admission.authorize,
+    });
+
     const storage = this.ctx.storage;
     const headers = await this.headers(ticket);
     const session = `http://spaces/spaces/${encodeURIComponent(ticket.spaceId)}/sessions/${encodeURIComponent(ticket.sessionId)}/messages`;
@@ -137,6 +150,15 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
         if (spent < SEGMENT_SPEND_USD) return true;
         await settle();
         try { reservation = await hold(); return true; } catch { return false; }
+      },
+      // The owner's words, by the same speech to text as the basic call, on the same key and cost limit.
+      transcribe: async (chunks) => {
+        let text = "";
+        for (const data of wavPieces(chunks)) text += ` ${await audio.transcribe({
+          model: profile.transcriptionModel, requestId: crypto.randomUUID(), data, format: "wav", priceUsdPerSecond: profile.transcriptionUsdPerSecond,
+          ...(preferences.language !== "auto" ? { language: preferences.language } : {}),
+        })}`;
+        return text.trim();
       },
       now: Date.now,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

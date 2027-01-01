@@ -56,6 +56,7 @@ test.describe("dashboard", () => {
   for (const [path, title] of [
     ["/dashboard", "Launchpad overview"],
     ["/dashboard/api-keys", "API Keys"],
+    ["/dashboard/incidents", "Incidents"],
     ["/dashboard/notifications", "Notifications"],
     ["/dashboard/plan-classes", "Plan classes"],
     ["/dashboard/settings", "Settings"],

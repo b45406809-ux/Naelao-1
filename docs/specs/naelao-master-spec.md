@@ -12464,3 +12464,27 @@ Scripted voices do not prove real speech, especially Shona or a phone line; say 
 2. Approve by tapping only, never by saying "yes".
 3. Calls inside the app first, then phone numbers.
 4. Charge calls at cost plus the usual 30%, not the flat 4 credits a minute.
+
+### 31.10 Measured on staging, 2027-01-01
+
+**Owner choice (confirmed 2027-01-01):** live voice (speech to speech, GPT Realtime 2.1 Mini) stays the
+default; speech to text, planner, text to speech stays the backup.
+
+The same scripted calls through both, with a computer voice as the caller
+(`scripts/staging-voice-compare.mjs`; cost from the usage ledger). Three short calls and one or two long
+calls per design, so treat the figures as a small sample. The longest call was under 6 minutes.
+
+| | Live voice | Speech to text, planner, voice |
+|---|---|---|
+| First sound after the caller stops | 1 to 2 s | 4 to 7 s (a "still working" line) |
+| Real answer | 1 to 2 s | mostly 12 to 19 s |
+| Call with one task (4 lines) | $0.015 to $0.018 | $0.014 to $0.026 |
+| 12 quick questions | $0.032 | $0.023 |
+| Per minute of call | $0.015 to $0.017 | $0.004 to $0.008 |
+
+- Live cost per reply stayed about level over 12 turns ($0.001 to $0.005, by reply length).
+- Live handed the task to a worker each time, and its write waited for a tap. The backup wrote the file
+  without asking, as a typed request would.
+- Only the Azure endpoint is usable: OpenAI's needs account moderation. Azure refuses the transcription
+  setting, so the owner's words are written down by a separate speech-to-text request per turn. Its cost
+  is not in the table.
