@@ -125,3 +125,35 @@ export async function auditGate(env: ScriptEngineEnv, name: string, params: Reco
   await env.auditAction({ attempt: crypto.randomUUID(), action: name, ...(target ? { target } : {}), outcome: verdict === "denied" ? "refused" : "waiting" }, env)
     .catch(() => { console.error(JSON.stringify({ event: "audit_gate_not_written", action: name })); });
 }
+
+/**
+ * Workflow and extension writes that are carried out directly, not through a Bot's tool list (which logs its own).
+ * Undefined: this one only reads, or is logged by the tool surface.
+ */
+export function workflowWriteTarget(operation: string, params: Record<string, unknown>): { target?: string } | undefined {
+  if (["group.post", "group.write_file"].includes(operation) || /^extension\.gadget\.(?:insert|update|delete)$/.test(operation)) {
+    const target = plain(params.gadget_id);
+    return target ? { target } : {};
+  }
+  const resource = /^extension\.resource\.(structured_data|objects|jobs)$/.exec(operation)?.[1];
+  // A structured-data operation is named by the extension, so its name can't say whether it writes: log it.
+  if (!resource || (resource === "objects" && params.operation === "get") || (resource === "jobs" && params.operation === "status")) return undefined;
+  const target = [plain(params.requirement_id), plain(params.operation)].filter(Boolean).join("/");
+  return target ? { target } : {};
+}
+
+/** As `auditedRun`, for such a write: no first entry, no write. */
+export async function auditedWorkflowWrite(write: ScriptEngineEnv["auditAction"], from: ScriptEngineEnv, operation: string,
+  params: Record<string, unknown>, run: () => Promise<Response>): Promise<Response> {
+  const found = workflowWriteTarget(operation, params);
+  if (!write || !found) return run();
+  const entry = { attempt: crypto.randomUUID(), action: operation, ...found };
+  try { await write({ ...entry, outcome: "started" }, from); }
+  catch { return Response.json({ error_code: "audit_log_unavailable" }, { status: 503 }); }
+  const finish = (outcome: ActionOutcome) => write({ ...entry, outcome }, from).catch(() => { console.error(JSON.stringify({ event: "audit_outcome_not_written", action: operation })); });
+  let response: Response;
+  try { response = await run(); }
+  catch (error) { await finish("failed"); throw error; }
+  await finish(response.ok ? "done" : response.status === 403 || response.status === 409 ? "refused" : "failed");
+  return response;
+}
