@@ -42,8 +42,11 @@ function baseUserFacingErrorMessage(raw: unknown, errorCode?: string, fallback =
   if (value.includes("rate limit") || value.includes("rate_limit") || value.includes("429")) {
     return t("err.busy");
   }
-  if (value.includes("gateway network error") || value.includes("network error") || value.includes("timed out") || value.includes("503") || value.includes("502") || value.includes("500")) {
-    return t("err.unavailable");
+  // A server or network failure is blamed only on what the error itself names.
+  if (value.includes("network error") || value.includes("timed out") || /\b50[0234]\b/.test(value)) {
+    if (/composio|pipedream|mcp[- ]hub|mcp server|connector|connected app/.test(value)) return t("err.app");
+    if (/reasoner|\bllm\b|\bmodel\b|openrouter|inference|gateway network error/.test(value)) return t("err.unavailable");
+    return t("err.server");
   }
   if (value.includes("approval_expired")) {
     return t("err.approvalExpired");

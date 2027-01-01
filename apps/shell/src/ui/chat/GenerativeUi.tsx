@@ -203,7 +203,7 @@ export function UiMetrics({ props }: { props: MetricsProps }) {
       {props.items.map((item, i) => <div key={i}>
         <dt style={{ fontSize: 12, opacity: 0.75 }}>{item.label}</dt>
         <dd style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{cellText(item.value)}
-          {item.delta && <span style={{ fontSize: 12, marginInlineStart: 6, color: item.delta.startsWith("-") ? "var(--ring-fail)" : "var(--t-green)" }}>{item.delta}</span>}
+          {item.delta && <span style={{ fontSize: 12, marginInlineStart: 6, color: item.delta.startsWith("-") ? "var(--ring-fail)" : item.delta.startsWith("+") ? "var(--t-green)" : "var(--t-grey)" }}>{item.delta}</span>}
         </dd>
       </div>)}
     </dl>

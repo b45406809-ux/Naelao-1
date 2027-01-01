@@ -18,6 +18,8 @@ export interface BillingPlan {
 export interface BillingPlansResponse {
   /** False until a payment provider is set up; no checkout can open before that. */
   payments_enabled?: boolean;
+  /** Credit packs on sale here (one-time). */
+  topups?: Array<{ credits: number; usd: number }>;
   plans: BillingPlan[];
 }
 
@@ -54,6 +56,9 @@ export function usageAlertThresholdQuery(thresholds: readonly number[]): string 
   if (valid.length === 0) throw new Error("usage alert thresholds must be a non-empty subset of 50, 80, 100");
   return valid.join(",");
 }
+
+/** The team account's plan. */
+export const getBillingSubscription = (session: SessionCredentials) => apiFetch<{ plan_tier: string }>("/v1/billing/subscription", { session, cache: "no-store" });
 
 export function getBillingPlans(session?: SessionCredentials): Promise<BillingPlansResponse> {
   return apiFetch<BillingPlansResponse>("/v1/billing/plans", session ? { session, cache: "no-store" } : { cache: "no-store" });
@@ -93,6 +98,7 @@ async function paymentPage(request: Promise<{ checkout_url?: string; portal_url?
 const post = (session: SessionCredentials, body?: unknown) => ({ method: "POST" as const, session, ...(body ? { body: JSON.stringify(body) } : {}) });
 
 export const startPlanCheckout = (session: SessionCredentials, plan: PaidTier, returnTo: string) => paymentPage(apiFetch("/v1/billing/checkout", post(session, { plan, success_url: returnTo })));
+export const startTopupCheckout = (session: SessionCredentials, credits: number, returnTo: string) => paymentPage(apiFetch("/v1/billing/topup", post(session, { credits, success_url: returnTo })));
 export const openBillingPortal = (session: SessionCredentials) => paymentPage(apiFetch("/v1/billing/portal", post(session)));
 export const startCustomerCheckout = (spaceId: string, session: SessionCredentials, plan: PaidTier, returnTo: string) => paymentPage(apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/customer-checkout`, post(session, { plan, success_url: returnTo })));
 export const openCustomerPortal = (spaceId: string, session: SessionCredentials) => paymentPage(apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/customer-portal`, post(session)));

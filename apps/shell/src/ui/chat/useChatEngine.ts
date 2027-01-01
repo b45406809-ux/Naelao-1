@@ -320,6 +320,8 @@ export function useChatEngine({
   // exactly the double/triple-reply bug. This ref is the single gate: whichever call site reaches
   // a given runId first wins, and every other attempt for that same runId is a no-op.
   const attachedRunIdRef = React.useRef<string | null>(null);
+  // Bumped when the current stream or poll is replaced, so an answer it was still waiting for is ignored.
+  const followRef = React.useRef(0);
   // The standing "this didn't finish — continue?" offer for this thread. Server-backed, so it is
   // still here after a refresh: the offer is the only way to pick the work back up without
   // redoing side effects that already happened. Only shown for a failure kind that genuinely
@@ -599,6 +601,13 @@ export function useChatEngine({
     sseRef.current = null;
   }, []);
 
+  const dropFollower = React.useCallback(() => {
+    followRef.current += 1;
+    attachedRunIdRef.current = null;
+    closeSSE();
+    stopPolling();
+  }, [closeSSE, stopPolling]);
+
   // Shared by pollUntilDone and streamRun's "done" handling: when this runId is a resume
   // continuation (resumeOriginRef has an entry for it), fold the answer into the ORIGINAL
   // message's bubble instead of pushing a new row — one long message across an approval, the way
@@ -681,6 +690,7 @@ export function useChatEngine({
       // approval card too). `settled` is the single gate: only the FIRST tick to observe a
       // terminal status is allowed to finalize; every later overlapping tick is a no-op.
       let settled = false;
+      const following = followRef.current;
       // A retry sequence inside one tick's pollRun call can genuinely outlast POLL_INTERVAL_MS
       // (see apiFetch's own backoff) — without this, a struggling backend would get a NEW,
       // independently-retrying poll call layered on every 1.5s on top of the ones still winding
@@ -710,7 +720,7 @@ export function useChatEngine({
         inFlight = true;
         try {
           const run = await pollRun(spaceId, sid, runId, session, (attempt, max) => setRetryStatus({ attempt, max }));
-          if (settled) return;
+          if (settled || following !== followRef.current) return;
           setRetryStatus(null);
           setLastRun(run);
           if (run.live_steps) {
@@ -774,7 +784,7 @@ export function useChatEngine({
             }
           }
         } catch (err) {
-          if (!settled) {
+          if (!settled && following === followRef.current) {
             settled = true;
             stopPolling();
             setIsLoading(false);
@@ -809,7 +819,9 @@ export function useChatEngine({
         pollUntilDone(sid, runId);
         return;
       }
+      const following = followRef.current;
       const url = await getRunStreamUrlOrNull(() => getStreamUrl(spaceId, sid, runId, session));
+      if (following !== followRef.current) return;
       if (!url) {
         // A failed ticket has no EventSource error callback. Use the same authorized
         // polling endpoint as a dropped stream, preserving this session and run.
@@ -1133,6 +1145,7 @@ export function useChatEngine({
   // the first attempt it's either already promoted (no-op) or genuinely not a heartbeat session.
   const heartbeatPromoteAttemptedRef = React.useRef(false);
 
+  const sendingRef = React.useRef(false);
   const send = React.useCallback(async (text: string, resent?: OutboxEntry) => {
     const trimmed = text.trim();
     // A resent message carries its own files and element; the composer's belong to the next one.
@@ -1148,6 +1161,7 @@ export function useChatEngine({
     // Null: another tab is sending it. Gone: another tab has sent it.
     if (!release || !outbox.get(entry.id)) { release?.(); setIsLoading(false); return; }
     outbox.patch(entry.id, { error: undefined, refused: false });
+    sendingRef.current = true;
     // After a refusal, a retry takes the model and effort chosen by then.
     const failed = (cause: unknown, message: string) => { const after = afterFailure(cause); outbox.patch(entry.id, { error: message, ...after, ...(after.refused ? { options: undefined } : {}) }); };
     try {
@@ -1294,6 +1308,7 @@ export function useChatEngine({
       failed(err, userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, t("send.failed")));
     }
     } finally {
+      sendingRef.current = false;
       release();
       outbox.refresh();
     }
@@ -1514,6 +1529,84 @@ export function useChatEngine({
     void send(pending);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fires once when the surface is ready.
   }, [initialMessage, initializing]);
+
+  // Coming back to a page that stayed open (another app, a locked phone, a lost network). The browser may have frozen or
+  // dropped the live stream meanwhile and the mount-time reattach does not run again, so ask the server and catch up.
+  const catchUpRef = React.useRef<() => Promise<void>>(async () => {});
+  const catchingUpRef = React.useRef(false);
+  catchUpRef.current = async () => {
+    const sid = chatSessionId;
+    // A group chat re-reads by itself, below. A message still on its way out starts its own run.
+    if (!sid || initializing || group || sharedProject || sendingRef.current || catchingUpRef.current) return;
+    catchingUpRef.current = true;
+    const followed = getActiveRunId(spaceId, sessionKey);
+    const before = followRef.current;
+    const overtaken = () => sendingRef.current || before !== followRef.current;
+    const reread = async () => {
+      if (temporary) return [];
+      const newest = await getMessages(spaceId, sid, session);
+      if (overtaken()) return newest;
+      // Keep what is shown when nothing is new: it may carry a card the saved copy does not.
+      setMessages((current) => {
+        const shown = current[current.length - 1], saved = newest[newest.length - 1];
+        return shown?.role === saved?.role && shown?.content === saved?.content ? current : mergeNewest(current, newest);
+      });
+      return newest;
+    };
+    try {
+      await reread();
+      const active = await getActiveRun(spaceId, sid, session);
+      if (overtaken()) return;
+      let runId = active.active ? active.run_id : undefined;
+      const ended = !runId && followed ? await pollRun(spaceId, sid, followed, session) : null;
+      if (overtaken()) return;
+      if (ended?.status === "running") runId = followed!;
+      if (runId) {
+        dropFollower();
+        setBackgroundNotice(null);
+        setIsLoading(true);
+        if (active.live_steps?.length) setLiveActivity(active.live_steps);
+        if (active.partial_answer) setStreamingContent(active.partial_answer);
+        storeActiveRunId(spaceId, runId, sessionKey);
+        attachToRun(sid, runId);
+        return;
+      }
+      if (!followed || !ended) return;
+      // It finished while we were away.
+      const newest = await reread();
+      if (overtaken()) return;
+      dropFollower();
+      clearActiveRunId(spaceId, sessionKey);
+      setIsLoading(false);
+      setStopping(false);
+      setStreamingContent("");
+      setLiveActivity([]);
+      setRetryStatus(null);
+      setBackgroundNotice(null);
+      setLastRun(ended);
+      if (ended.status === "failed" || ended.status === "cancelled") {
+        if (!isUserStoppedError(ended.error)) setError(userFacingErrorMessage(ended.error, ended.error_code, t("run.failed")));
+        void checkInterruptedRun(sid);
+      } else if (ended.final_answer && !newest.some((message) => message.role === "assistant" && message.content.includes(ended.final_answer!))) {
+        finalizeAnswer(followed, ended.final_answer, ended.live_steps ?? [], ended.pending_approval, ended.pending_question, ended.deferred_approvals);
+      }
+    } catch {
+      // Still offline: the next return or reconnect asks again.
+    } finally {
+      catchingUpRef.current = false;
+    }
+  };
+  React.useEffect(() => {
+    const back = () => { if (document.visibilityState === "visible") void catchUpRef.current(); };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("pageshow", back);
+    window.addEventListener("online", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("pageshow", back);
+      window.removeEventListener("online", back);
+    };
+  }, []);
 
   // D04.W10: a group or shared Project chat re-reads when told there is something new, and now and then in case it was not.
   React.useEffect(() => {

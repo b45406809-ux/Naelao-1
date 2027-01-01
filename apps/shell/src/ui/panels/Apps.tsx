@@ -8,6 +8,7 @@ import { useShell } from "../shell/ShellData";
 import type { PanelProps } from "./registry";
 import { words } from "./reach/common";
 import { BotAccess, useAccess } from "./reach/apps/Access";
+import { Accounts } from "./reach/apps/Accounts";
 import { whoUses } from "./reach/apps/apps";
 import { Catalogue, useConnect } from "./reach/apps/Catalogue";
 import { OwnApps } from "./reach/apps/OwnApps";
@@ -56,6 +57,7 @@ function SpaceApps(props: PanelProps) {
         : list.error && !list.data ? <Failed onRetry={() => void list.reload()}>{list.error}</Failed> : !list.data ? <Loading rows={5} />
           : tab === "apps" ? <Catalogue spaceId={spaceId} session={session} connectors={list.data} access={access} bots={bots} connect={connect} />
             : <OwnApps spaceId={spaceId} session={session} connectors={list.data} bots={bots} again={again} onChange={async () => { await Promise.all([list.reload(), access.reload()]); }} />}
+      {tab === "apps" && <Accounts spaceId={spaceId} session={session} />}
       {connect.dialog}
     </div>
   );

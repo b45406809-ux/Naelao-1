@@ -150,6 +150,34 @@ Part 26 records an idea for `agentinfra.naelao.com`: a self-serve dashboard that
 first and possibly agent phone numbers later, at low prices. It is not approved for implementation,
 adds no leaf to the wave counts and does not change the Part 12 wave order.
 
+#### X accounts (owner direction 2026-12-31)
+
+Part 27 adds two features, to be built after the current work: a Naelao-run X account that announces
+a customer's new business only after the customer says yes, and Connect X, one customer-created X
+account per business that one Bot publishes to. It adds no leaf to the wave counts, does not change
+the Part 12 wave order and authorizes no code, account, spend, outward post, flag or deploy yet.
+
+#### Shared Spaces and connected accounts (owner direction 2026-12-31)
+
+Part 28 records that each person in a Space has their own Space bot with the owner's bot leading, one
+Space-wide board with permissions, and several connected accounts per app. It wins over older text that
+says a Space has one Space bot. It adds no leaf to the wave counts; only its privacy fix (P28.13) is
+ordered to be built now.
+
+#### Private data and ways out (owner direction 2026-12-31)
+
+Part 29 records the rule that private data, text an outsider can write and a way out must not combine
+without a check, three fixes ordered now, and the gaps that stay open. It applies to every Bot, shared
+Spaces (Part 28) and extensions. It adds no leaf to the wave counts and authorizes no deploy or flag.
+Ordinary reading and searching stays free of approvals.
+
+#### Voice calls: the voice model plans (owner direction 2026-12-31)
+
+Part 31 records that during a call a speech-to-speech model is the planner, with tools, and delegates
+to worker Bots, in the manner of Grok's voice agents. It wins over older D13 text that puts the text
+planner between speech to text and text to speech on a live call. Design only; it adds no leaf to the
+wave counts and authorizes no code, spend or deploy.
+
 #### Browser approval and delegated-worker resume (owner direction 2026-12-20)
 
 A delegated browser worker that needs a person's approval must put that approval where the person
@@ -232,6 +260,8 @@ a Next.js shell app. All model calls go to OpenRouter; GLM 5.3 Flash is the defa
    tightening applies at once, loosening needs owner confirmation; only the job's owner changes it.
 7. **For everyone**: sensible defaults everywhere, changeable by Space admins and template builders.
 8. **Reliability first**: a feature that fails one time in twenty is worse than a missing feature.
+9. **Shared plans and credits** (owner, 2026-12-31): every template uses the same Free, Growth and Business
+   plans; template sales are separate purchases. See D10.M11.
 
 ### 1.3 Who must be delighted (personas used in every E2E suite)
 
@@ -1158,7 +1188,7 @@ D02.M4 UI
 | CRUD | `index.ts` `GET/POST /spaces/:id/projects` (`:7349`, `:7395`, POST min role `member`), `GET/PATCH/DELETE /spaces/:id/projects/:pid` (`:7923`, `:7938`, `:7967`); `SpaceDO.createProject` (`:9831`), `updateProject` (`:10654`) | PATCH has no `methodMinRole` entry → defaults to `admin` for product users (`space-auth.ts` "default: admin"); DELETE is `admin` (`:7966`). **A bot owner who is a plain member cannot edit or delete their own bot** (verify with test A-D03-M1.3-1). |
 | Ownership model | `projects.created_by`, `projects.visibility` (`public` default), `project_members(project_id,user_id,role,assistant_mode)` with creator inserted as `owner` (`SpaceDO.ts:~10115`); routes `/projects/:pid/members` (`:7469–7495`) | Contradicts decision 2. `projectRoleLabel` shows Owner/Manager/Collaborator. |
 | Kinds & templates | `packages/agent-sdk/src/project-kinds.ts` (re-export of `canvas-runtime.ts`), `ProjectKind = DualPane | CanvasFirst | HeadlessPipeline | TerminalFirst`, `ProjectMode`, `template_mode`, `lifecycle finite|continuous`, `execution_ceiling 1..6`; `/project-templates/:id/stamp` | |
-| Space bot | `projects.role='space'` singleton, protected from archive/private (`updateProject`) | Gets private chats only (collab doc ruling). |
+| Space bot | `projects.role='space'` singleton, protected from archive/private (`updateProject`) | Gets private chats only (collab doc ruling). This is today's code; Part 28 (P28.01) replaces it with one Space bot per person. |
 | Journal / coordination | `script-engine/project-journal.ts`, `prebuilt/project-journal.ts`, `prebuilt/project-coordination.ts`, `project-coordination-retirement.ts` | Shared with D07. |
 | Customer-facing projection | `packages/agent-sdk/src/customer-bot-context.ts` (allow-list of 11 tools, tier ≤ 2) | The customer-chat capability boundary (D04 customer chats). |
 | Learnings review | `/projects/:pid/learnings` (`:7900–7920`), `project_memory_suggestions` | Collaborator lessons need owner/Manager approval. |
@@ -4557,6 +4587,32 @@ D10.M10 Commerce connectors (Whop, Gumroad)
 - **D10.M1.4 Margin policy** — *Contract*: margin per meter from rate card; owner decision pending (billing spec §12 Q1); default 1.15 until decided. *Tests*: T0-7 margin applied once (not on top of `usage.cost` already including OpenRouter fee — document).
 - **D10.M1.5 Unpriced meters** — *Contract*: `priced:false` meters write `charge_micros = 0`, `price_status='unpriced'`; usage page shows "recorded, not charged". *Code*: `UNPRICED_RECORDED_EVENT_TYPES` (`index.ts:527`). *Tests*: T0-8 each unpriced event type → 0 charge, visible.
 
+**D10.M11 Shared plans, credits and template sales** (owner, 2026-12-31; replaces the plan classes and builder
+markup of 2026-11-30)
+
+| Plan | US$ a month | Credits a month | Spaces / members |
+|---|---|---|---|
+| Free | 0 | 300 | 3 / 1 |
+| Growth | 29 | 1,500 | 25 / 5 |
+| Business | 99 | 6,000 | 100 / 25 |
+
+- **D10.M11.1 One set of plans** — every template uses these plans. A template never sets a subscription plan, price
+  or markup. Per-template plan classes stay in code behind `TEMPLATE_PLANS_ENABLED` (off).
+- **D10.M11.2 Credits** — 1 credit = US$0.01 of AI use at provider cost plus 30%. With `CREDIT_LIMITS_ENABLED`
+  (staging; production needs the owner) a model or decision call is admitted only while this month's charged use
+  plus open holds plus the request stays within the plan's credits. It replaces the token windows. A token with no
+  price counts as US$1 per million. *Tests*: exact boundary; a large count of cheap tokens is admitted; only this
+  month's plan-paid use counts.
+- **D10.M11.3 Top-ups** — 1,000 for $12, 5,000 for $55, 20,000 for $200, valid 12 months, spent after the plan's
+  credits. Built: `POST /billing/topup`, the grant from Whop's signed payment event, and the draw
+  (`credit-topups.ts`). A pack is offered only when its one-time Whop plan id (`WHOP_TOPUP_<credits>_PLAN_ID`) is
+  set; the staging deploy finds or creates the sandbox ones (`sync-whop-staging.mjs`). A product's signed-up people do not spend them. Refunds do not yet remove credits.
+- **D10.M11.4 Template sales** — bought separately from the subscription: free, a one-time license ($49 to $499,
+  built) or a monthly add-on (not built). Naelao keeps 10%; the seller's payment fees come out of the seller's
+  share. Seller payouts are not built.
+- **D10.M11.5 Expert setup (FDE)** — a paid service, not part of a plan: from $500 once, optional $200 a month.
+  Idea only; the owner does the first setups. Not approved to build.
+
 **D10.M2 Metering**
 
 For the execution ladder, metering must attribute browser and container usage to the project Bot and
@@ -5119,7 +5175,7 @@ D11.M1 Registry · D11.M2 MCP client · D11.M3 Provider routing (Composio/Pipedr
 - *Levers*: move mcp-hub header injection to `/outbound` so mcp-hub never sees plaintext.
 
 **D11.M6.1 Business vs personal selection**
-- *Contract*: owner chat default = business account (owner decision 7 Ruling R-E3); member may switch per connector per chat; group chats always business; customer chats never use a personal account; `personal` never falls back silently.
+- *Contract*: owner chat default = business account (owner decision 7 Ruling R-E3); member may switch per connector per chat; group chats always business; customer chats never use a personal account; `personal` never falls back silently. (Superseded by Part 28.7 for who may use a connected account.)
 - *Code*: `hubHeaders` (`mcp-connector.ts`), `resolveCredential` preferScope.
 - *Failure modes*: project scope dropped (finding 4); Composio has no personal accounts (finding 5).
 - *Tests*: (1) T0 matrix chat kind × mode × which rows exist → expected tier (12 cases). (2) T2 two accounts, member switches Gmail to personal, bot reads inbox → personal; in group → business. (3) T0 adversarial: customer-chat run with header `x-naelao-connector-scope: personal` → ignored.
@@ -5189,7 +5245,7 @@ D11.M1 Registry · D11.M2 MCP client · D11.M3 Provider routing (Composio/Pipedr
 
 **D11.7 Missing features users would leave for**
 1. *Remote MCP that actually works* — design: D11.M2.1. Default: Streamable HTTP; legacy HTTP+SSE fallback off. Changeable by: nobody (protocol).
-2. *Personal app accounts via Composio* — per-user connected accounts. Default business; member can switch (Ruling R-E3). Changeable by Space admin ("allow personal accounts" on/off).
+2. *Personal app accounts via Composio* — per-user connected accounts. Default business; member can switch (Ruling R-E3). Changeable by Space admin ("allow personal accounts" on/off). Part 28.7 now governs who may use a connected account and supersedes the business-by-default ruling.
 3. *Tool search instead of loading all tools* — keep a tool index per bot; model calls `tools.search(query)` then `mcp.call`. Default on above 30 tools. Changeable by template builder.
 4. *Connection health page* — last success, last error, token expiry, reconnect button. Default visible to bot owner and admins.
 5. *Per-credential allowed hosts* — default = host of the connector URL; changeable by Space admin.
@@ -5359,7 +5415,7 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
   bot's conversation and tools. One person can be paired with several bots at once.
   Turning a bot's channel off removes its webhook, its pairings and, on disconnect, its stored token.
 - *Built* (2026-12-23): project bots. A card on the bot's Channels tab; `communications/bot-telegram.ts`, migration 0360,
-  pairings stored as `<bot id>:<chat id>` so the two old tables are unchanged. The Space bot stays on Naelao's platform
+  pairings stored as `<bot id>:<chat id>` so the two old tables are unchanged. The Space bot (the lead bot under Part 28) stays on Naelao's platform
   bot. Pictures: D12.M6.1. Staging check open (needs a second BotFather token).
 - *Code*: additive schema keyed by bot (no destructive migration of the two tables); `claimPairedChannel`,
   `platform-inbound` routing, `ChannelConnect.tsx`; finding 3 (media token) is part of this.
@@ -5671,6 +5727,8 @@ and their data erasure stay (dropping tables is a separate, destructive step).
 #### D13 Voice, calls and speech
 
 **D13.0 Purpose and user promise**
+- Live calls follow Part 31 (owner, 2026-12-31): the speech-to-speech model is the planner. D13's speech to text, planner and
+  text to speech path stays as the fallback (P31.11).
 - The owner can talk to their bot by voice in the app (push-to-talk dictation and live conversation) and get spoken answers fast enough to feel like a call.
 - A bot can own a phone number: answer calls, take messages, run a keypad or voice menu, transfer to a human, and (later) place approved outbound calls.
 - Customers on voice notes (WhatsApp/Telegram) are understood.
@@ -5756,6 +5814,7 @@ D13.M1 Capture/VAD · D13.M2 STT · D13.M3 Turn logic (planner/receptionist) · 
 - *Tests*: T1 LibriSpeech resampled to 8 kHz μ-law and back → WER delta vs clean ≤ +8 points.
 
 **D13.M3.1 Owner voice turn**
+- *Note (2026-12-31):* this is now the fallback path. The main path is Part 31.
 - *Contract*: voice turn uses a **fast path**: stream the planner's first sentence as soon as it is produced; tools that take > 1.5 s trigger a short spoken filler ("Let me check that") and continue; answer is summarised for speech (≤ 60 words unless asked) while the full answer is posted in chat.
 - *Code*: `planner-turn.ts` synchronous `respond-sync`, answer ≤4,000 chars.
 - *Failure modes*: multi-second silence; long answers fail TTS (finding 2).
@@ -5764,6 +5823,7 @@ D13.M1 Capture/VAD · D13.M2 STT · D13.M3 Turn logic (planner/receptionist) · 
 - *Levers*: streaming LLM tokens to sentence splitter → TTS per sentence; measure p50 drop.
 
 **D13.M3.2 Receptionist turn (customer calls)**
+- *Note (2026-12-31):* when phone calls move to Part 31, the voice model takes this turn under the same restricted policy (P31.07).
 - *Contract*: customer calls run the bot's customer-chat policy (restricted tools), max tokens 120, language auto-detected from STT; transfer when asked for a human or after 2 failed understandings.
 - *Code*: `voice-pipeline.ts` (receptionist prompt), extension voice runtime.
 - *Tests*: T3 n=20 "transfer me to sales" → transfer action emitted, pass 19/20; T0 transfer only to policy `transferTo` E.164.
@@ -5800,6 +5860,7 @@ D13.M1 Capture/VAD · D13.M2 STT · D13.M3 Turn logic (planner/receptionist) · 
 - *Tests*: T0 consent denied → keypad-only path, no audio forwarded to STT; T2 recorded call flow shows disclosure text.
 
 **D13.M8 Admission and cost**
+- *Note (2026-12-31):* realtime sessions are admitted and settled as in P31.10.
 - *Contract*: reserve audio seconds before STT/TTS; settle actual; uncertain calls reconciled (D-024); per-plan quotas; caller-pays in groups (owner decision 5) and bot-owner-pays in customer calls (R-E5).
 - *Code*: `audio-usage-admission.ts`, `dictation-stt.ts`, `twilio-cost.ts`, `managed-carrier-billing.ts`.
 - *Tests*: T0 billing down → STT denied; T0 whisper timeout then fallback success → first reservation released or settled once (D-024 regression).
@@ -6082,7 +6143,7 @@ VNC preview, things like that … if not tackle it now")
 
 - Ruling R-E1: Agent-initiated `mcp.register` creates a pending server that the bot owner (or Space admin for Space-wide servers) must approve; no credential may be attached at agent registration — closes E-1 with one extra click for owners — cost if wrong: slower self-serve connector setup by bots.
 - Ruling R-E2: Every credential gets `allowed_hosts`, defaulting to the host of the connector it was created for; Space admin can widen — stops cross-host credential reuse — cost if wrong: owners must edit hosts for multi-host APIs.
-- Ruling R-E3: Default account mode is **business** in owner chats and the only mode in groups and customer chats; a member may switch a connector to personal in their own owner chat; Space admin may disable personal accounts — matches existing `hubHeaders` behaviour and owner decision 7 — cost if wrong: members expecting their own Gmail by default must switch once.
+- Ruling R-E3: Default account mode is **business** in owner chats and the only mode in groups and customer chats; a member may switch a connector to personal in their own owner chat; Space admin may disable personal accounts — matches existing `hubHeaders` behaviour and owner decision 7 — cost if wrong: members expecting their own Gmail by default must switch once. (Superseded by Part 28.7 for who may use a connected account.)
 - Ruling R-E4: Unknown tools are treated as write/destructive (approval required) until classified — fail closed — cost if wrong: more approval prompts for read-only tools from new servers.
 - Ruling R-E5: Customer chats (WhatsApp, phone, widget, email) are paid by the bot owner, not the customer; caller-pays (owner decision 5) applies to groups and bot→bot chains — customers cannot hold Naelao balances — cost if wrong: owners must set customer-chat budgets; abuse handled by per-sender rate limits.
 - Ruling R-E6: Channel ingress acks only after the verified raw event is durably queued; processing moves to a queue consumer — exactly-once replies over latency — cost if wrong: ~50–100 ms extra ack latency.
@@ -7359,7 +7420,7 @@ Build these in wave W9 unless a domain section schedules them earlier. Each: why
 
 **D11.7 Missing features users would leave for**
 1. *Remote MCP that actually works* — design: D11.M2.1. Default: Streamable HTTP; legacy HTTP+SSE fallback off. Changeable by: nobody (protocol).
-2. *Personal app accounts via Composio* — per-user connected accounts. Default business; member can switch (Ruling R-E3). Changeable by Space admin ("allow personal accounts" on/off).
+2. *Personal app accounts via Composio* — per-user connected accounts. Default business; member can switch (Ruling R-E3). Changeable by Space admin ("allow personal accounts" on/off). Part 28.7 now governs who may use a connected account and supersedes the business-by-default ruling.
 3. *Tool search instead of loading all tools* — keep a tool index per bot; model calls `tools.search(query)` then `mcp.call`. Default on above 30 tools. Changeable by template builder.
 4. *Connection health page* — last success, last error, token expiry, reconnect button. Default visible to bot owner and admins.
 5. *Per-credential allowed hosts* — default = host of the connector URL; changeable by Space admin.
@@ -11448,3 +11509,832 @@ measure them before setting a price.
 - Tenant isolation, erasure and billing admission tests pass on staging.
 - Terms of service, privacy and abuse contact published. Production launch is a separate owner
   approval.
+
+## Part 27 — X accounts: Naelao announcements and Connect X
+
+**Owner direction · 2026-12-31 · design only, to be built after the current work.** The owner asked
+whether a Bot can have its own X account and then asked for both features below. It is in no wave and
+adds no leaf to the programme counts. It authorizes no code yet, no account, no X developer purchase,
+no post and no flag.
+
+### 27.1 What exists today (code read 2026-12-31)
+
+- `workers/agents/src/connectors/catalogue.ts` already lists an "X (Twitter)" connector through Composio
+  (`COMPOSIO_TWITTER_AUTH_CONFIG_ID`). Nothing here shows that it has posted to a real account.
+- Composio connections are already one per Space (`naelao-space:{spaceId}`), which is one per business.
+- Composio does not offer its own managed sign-in for X
+  ([Composio's X page](https://docs.composio.dev/toolkits/twitter)), so Naelao needs its own X developer
+  app behind that auth config, and X bills that app's owner for its use.
+
+Extend this connector (D11). Do not add a second X connector, credential store or approval path.
+
+### 27.2 X's rules that both features must follow (read 2026-12-31)
+
+| Rule | Source |
+|---|---|
+| An automated account turns on the "Automated" label, says in its bio that it is a bot and who runs it, and links to an account a person manages. | [Developer guidelines](https://docs.x.com/developer-guidelines) |
+| Identical or substantially similar posts, on one account or across accounts run by one operator, are not allowed. | [Automation rules](https://help.x.com/en/rules-and-policies/x-automation), updated April 2026 |
+| An AI reply bot needs X's prior written approval. | Same |
+| Automated replies and mentions go only to people who asked for or clearly invited them, with an easy opt-out and one reply per interaction. A follow alone is not enough. | Same |
+
+The product never creates an X account. A person creates it.
+
+### 27.3 X1 — Naelao announcement account
+
+- *Contract:* one X account that Naelao creates and runs, with a name such as "New on Naelao" (the name
+  is not decided). It announces a customer's new business only after an owner of that business says yes.
+- *Consent:* asked per business, off by default, never bundled with sign-up or terms. The person sees
+  the exact post, links and handle before saying yes. The record holds who, when and the text approved.
+  A changed text needs a new yes. Before publication a no, or no answer, means nothing is posted.
+- *After publication:* the owner can ask for removal. The post is deleted, and deleting the business or
+  the account removes it too.
+- *Contents:* only what the customer approved. No private data. Each post is written for that business,
+  so the account does not repeat one template (27.2).
+- *Who posts and pays (proposal):* a Naelao operator approves each post before it goes out. The cost is
+  Naelao's marketing cost and uses no customer credits.
+- *Account setup:* the owner creates the account, turns on the label and writes the bio (27.2).
+
+### 27.4 X2 — Connect X
+
+- *Contract:* one X account per business (Space). The customer creates it and connects it with one tap,
+  like any other app (D11.M9). Naelao never sees the password.
+- *One publisher:* each business has one publishing Bot: the lead bot (Part 28) by default, or a marketing Bot if
+  an owner picks it. Any Bot can suggest a post as a draft. Only the publisher publishes, and the server
+  enforces this; hiding the tool is not enough.
+- *Approval:* every post needs the person's approval first, through the D14.M1 action gate, showing the
+  exact text, media, account and credit cost. Later an owner can add a standing rule for this account and
+  publisher to allow posting without asking (D07.P13), and can remove it at any time. The publish action
+  is classed as a write on every route, including `mcp.call` from a shell script.
+- *No duplicates:* refuse a post identical or nearly identical to one already published from this account
+  or from another account that Naelao posts to. A retry reuses the same effect key and checks X before
+  posting again (P24.11).
+- *Setup checks:* before the first post, the screen asks the customer to turn on the "Automated" label,
+  state in the bio that it is a bot and who runs it, and link a person's account. Standing rules stay
+  unavailable until the customer confirms these.
+- *Disconnect:* revoking takes effect on the next call and cancels queued posts.
+- *Scope:* **posting only** at first. No replies, mentions, direct messages, likes, follows or reposts.
+  AI-written replies wait until X has given Naelao written approval, and need their own owner decision.
+
+### 27.5 Credits and limits
+
+X's pay-per-use prices ([X API pricing](https://docs.x.com/x-api/getting-started/pricing), read
+2026-12-31; prices can change, and the Developer Console shows the current rate):
+
+| Action | X charges | Credits (D10.M11.2: cost plus 30%) |
+|---|---:|---:|
+| Post without a link | $0.015 | about 2 |
+| Post with a link | $0.200 | about 26 |
+
+- A customer's post reserves its credits before it is sent and is settled once. A post X refused is not
+  charged; an uncertain one is reconciled first. Media and any reads are priced from the same page when
+  built. No free or plan-included posts are decided.
+- Before launch set a spending limit in the X Developer Console, plus per-business and overall daily post
+  caps, because every customer's use is billed to Naelao's one app.
+
+### 27.6 Tests
+
+- T0: no announcement without a recorded yes for that exact text; a changed text is refused; a
+  non-publisher Bot's publish is refused; approval is required without a standing rule, on every route;
+  duplicate and near-duplicate text is refused; a retry posts once; the link price applies when the text
+  has a link; no credits means no send; disconnect cancels queued posts.
+- T2 (staging, fixture X provider, never a real account): connect, draft from a second Bot, approve, one
+  publish with one charge.
+- A live post to a real account needs the owner's approval at that time.
+- *Metrics:* posts published without consent or approval (must be 0), duplicate posts (must be 0).
+
+### 27.7 Needed from the owner before building or launch
+
+1. An X developer account and app for Naelao, with paid X API credit.
+2. The announcement account and its name.
+3. Whether to apply to X for AI replies, later.
+
+## Part 28 — Shared Spaces: a Space bot per person, the Space board and connected accounts
+
+**Owner direction · 2026-12-31 · design, not yet built.** Several people can use one Space and work at
+the same time. The owner decided: each person has their own Space bot; the admin's Space bot leads,
+controlling or at least informing the others; coordination is built on the blackboard already in the
+code, as one Space-wide board with permissions and access control. A person may connect several
+accounts of one app and choose what each Bot, chat or workflow may use.
+
+This part wins over older text that says a Space has one Space bot. It adds no leaf to the wave counts
+and does not change the Part 12 wave order. It authorizes no deploy, flag, spend or outward message.
+The one change already ordered is the privacy fix in P28.13. The owner confirmed five
+choices on 2026-12-31 (28.9). Lines marked **(proposed)** are recommendations the owner has not
+confirmed.
+
+### 28.1 Words
+
+| Word | Meaning |
+|---|---|
+| Person | A signed-in member of a Space (`space_members`). |
+| Space bot | A person's own assistant in that Space. One per person per Space. |
+| Lead bot | The Space owner's Space bot **(proposed: when there are several admins, the owner's)**. |
+| Project | Shared work with invited people and Bots (Part 24). |
+| Space board | The one place where Bots see what is shared, claimed and announced. |
+| Connection | One account of one app, such as one Gmail address. |
+| Place | Where a Connection or board item lives: **Me**, a **Project**, or the whole **Space**. Board items may also name chosen people. |
+| Grant | What a Bot may do with a Connection: none, read, or read and change (changes ask first). |
+| Pin | A chat, workflow or schedule limited to chosen Connections. A Pin only narrows. |
+
+### 28.2 What exists today (code read 2026-12-31)
+
+| Area | Exists | Missing |
+|---|---|---|
+| People | Invite, remove, leave, suspend and roles (`space_members`); private chats are creator-only | Nothing needed for this part beyond seat limits |
+| Space bot | One per Space (`projects.role='space'`, unique index `idx_projects_space_bot`) | One per person; a lead |
+| Projects | Shared Projects with per-person and per-Bot membership (P24.02 to P24.06) | A Project any member can find and join |
+| Board: project cards | `space_blackboard_cards`, requests, events, read receipts, wake policy and standing sharing policy (`workers/spaces/src/index.ts`); only people who can read a project see its card | Items with their own audience; claims; posts by people's bots |
+| Board: other pieces | Project Task board with claims and leases; Space coordination facts for members or admins; Sub-space routes (`subspace-blackboard.ts`); per-run task board (`task-blackboard.ts`) | One view over them for a Space bot |
+| Shared channels | One Space bot answers for the Space | A named answering Bot once there are many Space bots |
+| Connections | One per app per Space (`mcp_servers` name is unique), with no owner; per-Bot levels in `bot_app_grants` | Owner, place, several accounts, Pins, plan limits, install picker |
+
+Until P28.13 ships, every member's Bots can use an app that any member connected, unless a
+`bot_app_grants` row stops them.
+
+### 28.3 A Space bot for each person
+
+**P28.01 — One per person.** Give each person who joins a Space their own Space bot, owned by that
+person, created once and safely on retry. Keep the existing Space bot as the lead bot, owned by the
+Space owner, with its chats, memory, channels and schedules unchanged. A one-person Space behaves as it
+does today. Replace the singleton index by one that allows one Space bot per owner, by an additive
+migration. Accept: two members get two bots; neither can open the other's chats or memory; a
+repeated join creates nothing; existing one-person Spaces are unchanged.
+
+**P28.02 — What the lead bot may do.** The lead bot may:
+
+1. announce to all Space bots or chosen ones;
+2. assign work on the board;
+3. pause or stop shared work, which means work claimed on the board;
+4. set shared Space rules that other bots follow.
+
+It may not read another person's private chats, private board items, memory or personal Connections,
+and it cannot approve anything for them (confirmed 2026-12-31). An assigned bot takes shared-Project work
+within its current grants and asks its own person before using a personal Connection or spending that
+person's credits **(proposed)**. Work started by an assignment is billed to the person who assigned it
+(§1.2, decision 5). Accept: each of the four works from the lead bot and is refused from any other
+member's bot; each refused read returns nothing and leaves an audit record.
+
+### 28.4 The Space board, with permissions
+
+**P28.03 — One board.** Extend the existing blackboard; do not add a second one. An item is a note,
+announcement, question, task or handoff. It records tenant, Space, author person, author bot, audience,
+Project if any, sources, state, claim, revision and expiry. Existing project cards, requests and Task
+board entries appear on the same board under their current permission checks; their stores stay.
+
+**P28.04 — Who can see and act.** The audience is one of four:
+
+| Audience | Who sees | Who posts | Who claims | Who assigns | Who manages (edit audience, close, delete) |
+|---|---|---|---|---|---|
+| Whole Space | Every member | Every member and their bots | Any member's bot | Space owner and admins, lead bot | Author, Space owner and admins |
+| One Project | Members of that Project | Members with write access and its Bots | Accepted Bots of that Project | Project owner and admins, lead Bot of the Project | Author, Project owner and admins |
+| Chosen people | The named people and the author | The named people and the author | Their bots | The author | The author |
+| Private | The author | The author | The author's bots | The author | The author |
+
+A Space admin sees no more than this table gives. Space viewers can read what their role allows and
+cannot post, claim or assign. New items from a private chat are Private unless the person says
+otherwise. A bot shares something wider only after its person approves the exact text, or under a
+standing sharing rule that person set **(proposed; this is how `blackboard.publish` asks today)**.
+
+**P28.05 — A Bot never has more than its person.** A bot's access is its person's current access,
+narrowed by the bot's own grants. A scheduled or assigned run uses the person it runs for. Accept: a
+bot in five Projects whose person leaves one sees four on its next read.
+
+**P28.06 — Enforced on the server at every read.** The spaces worker filters items before any text
+reaches a model, for reads, search, ranking, wake-ups, notifications, counts and exports. A Project ID
+or item ID from a model or client grants nothing. In a chat that several people see, a bot reads only
+items that everyone in that chat may see; private items are read only in the person's private chats.
+Item text is untrusted data: it gives no tool, permission or approval. Anything written from a
+restricted item keeps that item's audience or a narrower one. Accept: forged IDs, a stale wake, a
+shared chat and a search across a non-member Project all return nothing.
+
+**P28.07 — No double work.** Before starting shared work a bot looks for an open claim and posts its
+own. One live claim per task, with a lease that expires (reuse the Task board lease). The second claim
+is refused and told who holds it, without details the second person may not see. Outward effects keep
+one effect key (P24.11). Accept: two bots claim at the same moment and one wins; a dead holder's claim
+is released; one message is sent once.
+
+**P28.08 — Leaving and losing access.** When a person leaves, is removed or suspended, or loses access
+to a Project, this takes effect at the next read and the next effect:
+
+- their bots stop seeing those items, and pending wake-ups for them are cancelled;
+- their claims are released and the tasks reopen;
+- what they posted to the Space or a Project stays there, shown as from a former member if they left;
+- their Private items follow the existing retention, export and erasure rules and are never handed to
+  an admin;
+- their shared Connections stop working at once, and schedules that used them pause and say why;
+- their Space bot is archived **(proposed)**.
+
+Narrowing an item's audience applies at once, including to unread notifications. Text a bot already
+read cannot be recalled; say so in the product rather than implying it can.
+
+### 28.5 Shared channels stay single
+
+**P28.09 — One business, one channel of each kind.** Naelao Mail addresses, phone numbers, the business
+Telegram and WhatsApp bots, website chat and the X account (Part 27) belong to the Space or a Project,
+not to each person's bot. Each has one answering Bot: the lead bot by default, or a Bot an owner picks.
+An incoming message becomes one board item, one claim and at most one reply. Another person's bot may
+read or draft only if its grant allows, and sends through the same channel. A person's own connected
+accounts stay personal. Accept: with three members, one incoming email gets one answer.
+
+### 28.6 People and Projects
+
+**P28.10 — Private, invited and public Projects.** A new Project is visible to its members only, and
+others join by invitation (P24.05). An owner may make a Project public so that any member of the same Space can find
+and join it as a member; nothing is visible outside the Space (confirmed 2026-12-31). Public Projects
+do not make Bots public. A guest from outside the Space sees only the Projects they were invited to.
+Plan seat limits apply to people (`plan-classes.ts`). Accept: a non-member cannot list or read an
+invited Project; joining a public one is one action; making it private again removes nobody silently.
+
+### 28.7 Connected accounts
+
+**P28.11 — Several accounts per app.** Each Connection records the app, the account it signs in as, the
+person who connected it, its place (Me, a Project or the Space) and its share grant. A second Gmail is a
+second Connection, not a replacement. Plan limits per person per app: 1 Free, 3 Growth,
+10 Business (confirmed 2026-12-31). A downgrade pauses extra Connections and deletes none. Reconnecting an expired account
+repairs that Connection.
+
+**P28.12 — Access per Bot.** Key `bot_app_grants` by Connection, not app name. Only the person who
+connected an account changes who may use it. A shared business account is shared with the Space or one
+Project as read, or read and change. Stopping sharing applies at the next call.
+
+**P28.13 — A connection is private until shared (privacy fix, ordered 2026-12-31).** A sign-in
+connection is used only by the person who made it, or by runs they start in a chat only they can see,
+until they share it. A connection made before owners were recorded is usable by Space owners and admins
+until shared. A one-person Space is unchanged. A schedule runs for the person who created it.
+A personal account is never used in a chat others can see; to use it there, share it (confirmed 2026-12-31).
+Accept: a second member cannot list its tools or call it by name or ID; sharing and stop-sharing take
+effect at once.
+
+**P28.14 — Choosing the account.** Checks run in this order: place, grant, Pin, then the approval gate.
+With one usable Connection the bot uses it. With several it asks "which account?" and never picks
+silently. A person may Pin a chat, workflow, schedule or one run to chosen Connections, in the screen or
+by telling the bot; a Pin cannot add access. If a pinned account is gone, the run pauses and says so.
+Accept: a chat pinned to one Gmail cannot read another the bot is allowed to use elsewhere.
+
+**P28.15 — Sending from a shared business account.** Sends and other changes go through the D14.M1
+action gate, naming the account. The person who shared the account, or a Space admin, approves
+(confirmed 2026-12-31). **(proposed: they may also let named people approve their own requests.)**
+
+### 28.8 Extensions choose a Connection at install
+
+**P28.16 — Pick at install.** An extension is a microapp installed in a Space. Its manifest declares
+the app and the actions it needs. Installing shows the Connections the installer may use, or starts the
+same sign-in that Bots use, and stores the choice. The extension gets an opaque handle, never a token or
+key; every call goes through the same server check as a Bot's call (P28.14, then approval). Where
+several people use the install, only a Space or Project Connection can be bound. Not every app's sign-in
+offers every action, so installing must fail with the missing actions named, not fail later.
+
+Found by the work on extension templates (code read, not live tested): extensions cannot yet be
+installed across customers, and movable packages cannot hold workflows or connections. Both need
+separate work before a shared template can rely on this step.
+
+### 28.9 Owner choices
+
+Confirmed by the owner on 2026-12-31:
+
+1. Personal accounts are never used in shared chats (P28.13).
+2. Whoever shared a business account, or a Space admin, approves sends from it (P28.15).
+3. Accounts per app for each person: 1 Free, 3 Growth, 10 Business (P28.11).
+4. The lead bot cannot read others' private chats or personal accounts, and cannot approve for them (P28.02).
+5. "Public" means public inside the Space, not on the internet (P28.10).
+
+Still proposed, not yet confirmed:
+
+1. Assigned work asks its person before using a personal account or their credits (P28.02).
+2. The lead bot is the Space owner's Space bot (28.1).
+3. A bot posts from a private chat only with its person's approval (P28.04).
+4. A former member's Space bot is archived (P28.08).
+5. The sharer of a business account may let named people approve their own requests (P28.15).
+
+### 28.10 Order and tests
+
+Build order when scheduled: P28.13 (now), then P28.11, P28.12 and P28.14; then P28.01 and P28.02;
+then P28.03 to P28.08; then P28.09, P28.10, P28.15 and P28.16.
+
+- T0: every row of the P28.04 table, allowed and refused; every case under P28.05 to P28.08; no
+  cross-tenant or cross-Space read; a Pin never widens access.
+- T2 (staging, two test people, never the owner's own accounts): connect two accounts, share one, pin a
+  chat, two bots claim one task, one person leaves.
+- *Metrics:* private items or personal accounts reached by another person (must be 0), duplicate
+  outward actions (must be 0).
+
+## Part 29 — Keeping private data in: outside text and ways out
+
+**Owner direction · 2026-12-31 · ordered, not yet checked on staging.** The owner asked for this
+protection to be in the spec. It adds no leaf to the wave counts, does not change the Part 12 wave
+order and authorizes no deploy, flag, spend or outward message. No item below is done until it has
+been checked on staging.
+
+### 29.1 The rule
+
+A leak needs three things in one run: **private data** (connected apps, files, memory, the Space
+board), **outside text** (anything someone else can write, such as email, web pages, app results,
+website chat, incoming messages and shared extensions) and a **way out** (anything that sends bytes to
+an address or person the owner did not choose). Where all three can meet, a check enforced by code must
+stand between them. A prompt, or a model that judges text, is not that check.
+
+Ordinary reading and searching stays free of approvals. A fix narrows where data can go, not what a
+Bot may read.
+
+### 29.2 Fixes ordered now
+
+**P29.01 — Outside pictures do not load by themselves.** Everywhere Naelao shows text a Bot wrote
+(chat, canvas, website chat, previews, shared pages, notification email and channel messages), no
+picture or link preview is fetched from an outside address without a person's tap. The placeholder
+names the site. Pictures from Naelao's own storage, uploads and generated images load as before.
+Accept: showing such a reply makes no request to the outside host on any of those surfaces.
+
+**P29.02 — Addresses a Bot made up.** Once a run holds private data and has read outside text, a web address the Bot put
+together itself asks before it is opened, by browser, page fetch or shell alike. An address a person
+typed, or one that came back unchanged from a search or a page, stays free unless it carries private
+data. A site's front page with nothing else in the address stays free. With nobody watching, the
+address is refused and the Bot says so. A page number up to 999 added to an address on a site the
+person typed stays free. A web address handed to a connected app, alone or in a batch, falls under
+the same rule. Helpers inherit the rule, and a parent's own text does not
+make an address trusted. Accept: each of the three routes asks in a watched run and refuses in an
+unwatched one; 20 searches of a connected mailbox and an ordinary web research task ask nothing.
+
+**P29.02a — Typing into a page.** Under the same condition as P29.02, typing or choosing a value in a
+page on a site no person named, with no saved login and no Space allowance, asks, or is refused with
+nobody watching. Accept: a page reached from a link in an email asks before typing.
+
+**P29.03 — "Never ask" is not for strangers.** A run started by a stranger's email or message, or by
+a connected app's event, and any helper it starts, waits for a person before sending, paying, changing
+or deleting, even in a Space set to never ask. Accept: in a never-ask Space such a run parks a send;
+the owner's own chat does not change.
+
+### 29.3 Shared Spaces and extensions
+
+**P29.04 — Part 28.** The rule holds for each person's Space bot. Text from another person or another
+person's bot, including Space board items, is outside text. A shared chat, assigned work and the lead
+bot's announcements give no way out that the reader's own run would not have. Accept: an address built
+after reading another person's board item asks or is refused.
+
+**P29.05 — Extensions.** An extension's pages, workers and workflows reach only hosts its installed
+manifest declares and its installer approved; what it returns to a Bot is outside text; its own
+screens follow P29.01. Accept: a call to an undeclared host is refused.
+
+### 29.4 Still open
+
+To be closed or accepted by the owner, one by one:
+
+1. Commands that run in a container, on a rented computer or on a person's own computer have their own
+   network and are not covered by P29.02.
+2. Clicking on a page already open can send what that page holds. Typing is covered by P29.02a.
+3. Workflow steps, extension code and voice calls that reach out on their own.
+4. Connected-app actions that send free text to an outside service, such as a web search or scraper.
+5. Outside text saved earlier in memory, files or chat history is not remembered as outside later.
+6. Apps a Bot builds and shows in a live preview can make their own requests.
+7. A choice between ready-made links can still signal a little.
+8. Web search words go to the search provider.
+
+### 29.5 Tests
+
+- T0: the tests for P29.01 to P29.03 stay in the repository and run in CI; none may be removed or
+  relaxed to make a change pass.
+- T0: a new tool, channel or screen that can send data out, or show Bot text, adds its case.
+- T2 (staging, made-up data, never a real person's account): each Accept above.
+- *Metrics:* private data sent to an address nobody chose (must be 0); approvals asked for ordinary
+  reading and searching (must be 0).
+
+## Part 30 — Replay and the audit log
+
+**Owner direction · 2026-12-31 · design, not yet built.** The owner asked for replay and auditing.
+This part adds no leaf to the wave counts, does not change the Part 12 wave order and authorizes no
+deploy, flag, spend or outward message. The owner confirmed the five choices in 30.8 on 2026-12-31.
+Lines marked **(proposed)** are still unconfirmed. It extends D19.M1 (run trace), D19.M5 (audit) and 11.G12; where it differs on retention it
+wins.
+
+### 30.1 Two records
+
+| Record | Answers | Holds content? |
+|---|---|---|
+| **Run record** | What did this run read, do and decide? | Yes, filtered for secrets, for a limited time |
+| **Audit log** | Who did what, with which account, and who allowed it? | No. Names of things and IDs only |
+
+A run record can be deleted. The audit line about it stays, without content, for its own period.
+
+### 30.2 What exists today (code read 2026-12-31)
+
+| Area | Exists | Missing |
+|---|---|---|
+| Run steps | `run_traces` in the agent's Durable Object: tool, inputs, output, thoughts, model, tokens, cost, time; trace and timeline routes; "How it got there" under a reply | Written when the run ends, so a run cut off may leave none; older ReAct runs write none; no link to the account or the approval |
+| Retention | 90-day clean-up, switched off (`RUN_LOG_RETENTION_ENABLED`), so steps are kept | A period per plan |
+| Approvals | `approvals` in the approval Durable Object; approve and refuse written to `audit_log` | One view from a step to who approved it |
+| Audit log | D1 `audit_log`; Activity → log for Space owners and admins: people, permissions, approvals, schedules, billing | Sends, payments, changes and deletes made by bots; the account used; most blocks; a member's view of their own; search; export |
+| Tamper evidence | Signed, chained action receipts, written for credential use | Nothing stops a change to `audit_log` |
+| Secrets | Filters on isolated code output and some error text; a filter on saved run records (P30.08) written 2026-12-31, awaiting its staging check | Paused runs, approvals and helper state are saved unfiltered (30.9); old records are as they were |
+
+### 30.3 Replay
+
+**P30.01 — A complete run record.** Every run has one, whatever started it: chat, schedule, workflow,
+extension, incoming message, call, or a helper (linked to its parent). Each step is saved as it
+happens. A step holds: what was read and from where, marked as outside text or private data (29.1);
+the tool; the account used; the input; what came back, as it was then; what the Bot said it decided;
+the approval, with who and when; and the outcome, including refused or blocked and by which rule. Large
+results are cut with their size shown. Accept: a run stopped halfway shows every step up to the stop.
+
+**P30.02 — Replay shows, never does.** Replay opens a past run and steps through the saved record. It
+calls no tool, model, app or outside address, and needs no approval. Pictures and links follow P29.01.
+It is a panel in the chat (tab), opened from a reply or an audit line. Accept: with every outward
+binding set to fail, replaying a run with a send and a payment works and nothing is sent or charged.
+
+**P30.03 — Run again is a different thing (build later, confirmed).** A clearly labelled action starts
+a new run from the same request with today's permissions. It may spend credits and says so first. No
+old approval, result or effect key is reused, and every send, payment, change or delete asks, even in
+a never-ask Space. Accept: running a send again parks at the approval.
+
+### 30.4 The audit log
+
+**P30.04 — What is written.** One log, the existing `audit_log`, one writer. Written:
+
+- every send, payment, change and delete a Bot, workflow or extension tries, whether it was allowed
+  without asking, approved, refused, blocked or failed;
+- every approval and refusal, with the person;
+- one line per run for each connected account it used (ordinary reads are in the run record);
+- every Part 29 block or ask, and every refused read under P28.02 and P28.06;
+- every change to sharing, permissions, members, connections, rules, schedules, plan and retention;
+- every export, erasure, run-again, and every admin search of the log.
+
+Each entry: tenant, Space, Project; actor (person, Bot, extension or system) and the person it acted
+for; action and target ID; connection ID; where it started (chat, workflow, schedule, extension,
+channel); run and step; outcome; approver; time; who may see it. No message text, file content, tool
+input or secret. An outward action is written before it is attempted, and its result is a second
+entry. If the first write fails, the action does not happen. Accept: a test lists every outward tool
+and fails when one writes no entry.
+
+**P30.05 — Search and export.** Filter by date, person, Bot, account, action, outcome, and chat,
+workflow or extension. Export the filtered result as CSV or JSON, under the same access rules, itself
+logged. It lives in Activity → log. Accept: "everything sent from the business Gmail last week" is one
+filter, and the export matches the screen.
+
+**P30.06 — Hard to change.** No route edits or deletes an entry, and the database refuses both except
+through the retention job. Entries are chained by hash per Space, and a daily checkpoint is stored in
+R2 under a bucket lock. A check reports the first broken link. This shows tampering; it cannot stop
+whoever runs the platform, and the product must not claim it does. Accept: altering or removing one
+row in a test copy is detected.
+
+### 30.5 Privacy, secrets and deletion
+
+**P30.07 — Who sees what.** The server checks every read, search, count and export.
+
+| Who | Run record | Audit entries |
+|---|---|---|
+| The person the run acted for | Full | All of theirs |
+| Others who can see that shared chat or Project | Full for runs there | Entries for that place |
+| Space owner and admins | Only runs they could already open | Shared accounts, shared chats and Projects, Space money, sharing and permission changes, blocks. From another person's private chat: only what used a shared account or Space credits, with no chat title or content |
+| Others | None | None |
+
+Actions with a personal account in a private chat are visible only to that person. This keeps P28.02:
+the lead bot and admins cannot read others' private chats or personal accounts. Accept: each row,
+allowed and refused; forged run and entry IDs return nothing.
+
+**P30.08 — No secrets.** Keys, tokens, passwords, cookies, one-time codes and card numbers are removed
+before anything is saved, in both records and in exports. Filter by field name, known vault values and
+known formats. Accept: planted secrets in inputs, results, errors and addresses appear nowhere.
+
+**P30.09 — Deletion.** Deleting a chat, Project, Space or account removes its run records. Audit entries
+stay until their period ends, with no name, email, IP address or browser detail: entries
+hold opaque IDs, so removing the ID's link shows "deleted member" and leaves the chain intact. The
+screen says what stays and why. Accept: after erasure, no content or name is found and the chain
+still verifies.
+
+### 30.6 How long, plans and cost
+
+**P30.10 — Periods by plan (confirmed).**
+
+| Plan | Run records | Audit log |
+|---|---|---|
+| Free | 30 days | 90 days |
+| Growth | 90 days | 1 year |
+| Business | 1 year | 3 years |
+
+Replay, search and export are on every plan. A downgrade keeps the old records for 30
+days before shortening, so they can be exported. Run records stay in the agent's Durable Object; older
+audit entries move to R2 so D1 stays small.
+
+Cost, as an estimate from assumed sizes, not a measurement: 1,000 runs a month at 20 KB each, kept a
+year, is about 0.25 GB, about 5 cents a month at Cloudflare's Durable Object rate of $0.20 per GB-month
+(D1 is $0.75; rows written are $1 per million; checked 2026-12-31). Measure real sizes on staging
+before fixing the periods.
+
+### 30.7 Order and tests
+
+Build order when scheduled: P30.08 first; then P30.04 and P30.01; then P30.07 and P30.02; then P30.05;
+then P30.06, P30.09 and P30.10; P30.03 last.
+
+- T0: each Accept above; the tests stay in CI.
+- T2 (staging, made-up data): one run with a read, an approved send, a refused delete and a Part 29
+  block shows all four in replay and in the log, with the account and approver.
+- *Metrics:* outward actions with no entry (0), secrets found in records (0), reads of another person's
+  private run (0).
+
+### 30.8 Owner choices
+
+Confirmed by the owner on 2026-12-31:
+
+1. Periods by plan (P30.10).
+2. What a Space admin sees of members' private chats (P30.07): no content, only that a shared account
+   or Space credits were used.
+3. Audit entries stay, without names, after someone deletes their account (P30.09).
+4. Replay only shows the past. Run again for real is built later and still asks before any send or
+   change (P30.03).
+5. Replay, search and export on every plan (P30.10).
+
+### 30.9 What still holds secrets (code read 2026-12-31, not built)
+
+P30.08 covers run steps while running and when finished, run errors, their log line, activity
+summaries and run digests. It works by field name, known formats and known values, so a secret
+written in plain words is not recognised. These are outside it:
+
+| Kept | Why it is exact | Today |
+|---|---|---|
+| Paused runs (`suspended_runs`) and interrupted runs (`interrupted_runs`): request, action input, finished steps | The run resumes from them | Never cleared after they finish |
+| Approvals (`approvals.tool_input`, description, questions, answers) | The approved action and its card | Never cleared |
+| Helpers (`sub_agents` goal, result, checkpoint) | The planner reads them | Checkpoint cleared only with the 90-day clean-up, which is off |
+| Repeat protection (`action_ledger` results) | A resume must not repeat an action | No clean-up found |
+| The reply while it is written and after (`run_state`), chat messages, memory notes | They are what the person was told or what the Bot remembers | As written |
+
+**P30.11 — Clear a paused run once it is finished.** When a suspended run is resumed, rejected,
+stale or out of budget, or an interrupted run is continued, superseded or dismissed, empty its
+content columns and keep its IDs, status and next run ID. Nothing reads the content after that; the
+run record holds the filtered copy. Accept: resume and repeated resume behave as before; a finished
+row holds no input or steps.
+
+**P30.12 — Filter a decided approval.** Once an approval can no longer run (used, refused, expired),
+pass its input and texts through the P30.08 filter. Accept: history still shows what was asked; a
+planted secret is gone; a pending or unused approval is unchanged.
+
+**P30.13 — Waiting items (proposed).** While they wait, encrypt the content of paused runs and
+approvals with the platform's envelope encryption. This helps against a copied table or a faulty read
+route, not against whoever holds the key, and Cloudflare already encrypts storage at rest. Do P30.11
+and P30.12 first; they remove most of the exposure.
+
+**Still open:** helper results and repeat-protection results need a period after which they are
+cleared; data export includes paused runs as stored, so it needs the same filter; old records on
+staging are untouched and wait for the owner.
+
+## Part 31 — Voice calls: the voice model is the planner
+
+**Owner direction · 2026-12-31 · design, not yet built.** The owner asked for calls that copy the Grok
+Bot / Grok Build voice agents: while a call is on, the speech-to-speech model is the planner, with
+tools, and it delegates to worker Bots. Models go through OpenRouter only, never Cloudflare's models.
+Anything marked *proposed* has not been said by the owner. This part adds no leaf to the wave counts
+and authorizes no code, spend, purchase or deploy.
+
+### 31.1 What Grok does (public sources read 2026-12-31)
+
+Documented:
+
+- [Grok Build voice chat](https://docs.grok.com/build/agents-window/agent/voice-chat): a Grok Voice agent
+  listens and speaks. It hands coding work to the chat's own agent, which keeps the model picked for it,
+  and goes on talking. That agent decides what is worth saying: short progress notes, a brief answer at
+  the end and reports from helpers. The voice agent can hand off work and follow-ups, answer read-only
+  questions, search earlier messages and calls, switch between workers and hang up. A call ends after
+  about 10 silent minutes with no work running, and there is a daily call limit.
+- [Grok Voice API](https://docs.grok.com/developers/model-capabilities/audio/speech-to-speech): tools are
+  web, X and file search and MCP (run by xAI) and functions (run by the client); calls may be parallel;
+  server voice detection allows barge-in; a dropped session resumes by conversation ID, replaying
+  transcripts and tool results, for up to 30 idle minutes.
+- [Grok Bot voice chat](https://docs.grok.com/grok-bot/chat-and-collaboration): one Bot per call, with
+  mute, transcript and hang up, reconnect on a dropped line, and a card with the length and transcript
+  afterwards. The Bot may follow up in chat with results.
+
+Inferred, not documented: how Grok Bot splits planning between the voice model and the Bot, how it
+speaks approvals, and how it remembers across calls. Naelao decides these itself below.
+
+### 31.2 What Naelao already has (code read 2026-12-31)
+
+| Piece | Where | Use |
+|---|---|---|
+| Call ticket, session and Project check, call length limit | `voice-ticket.ts`, `session-scope.ts`, `owner-voice-agent.ts` | Keep |
+| Audio admission and billing journal | `audio-usage-admission.ts` | Extend to realtime (P31.10) |
+| Watching a task and saying "Assistant update" when it ends | `durable-turn.ts`, `owner-voice-agent.ts` | Reuse for results |
+| Delegation to worker Bots and Project agents | `workers.delegate`, `project agents delegate`, `delegation-contract.ts` | Reuse unchanged |
+| Approvals, run records, board | existing gateway, Part 30, Part 28 | Reuse unchanged |
+| Call button and transcript lines in the app | `apps/shell/src/ui/chat/voice.tsx` | Keep the screen, change the transport |
+| Speech to text, planner, text to speech | `openrouter-live-transcriber.ts`, `planner-turn.ts`, `openrouter-live-tts.ts` | Fallback |
+
+### 31.3 How a call works
+
+**P31.01 — The voice model plans.** For each call, the chosen realtime model gets the Bot's short
+instructions, the person's language and name for the Bot, a short summary of the chat and what is
+running or waiting for approval. It decides what to do and calls tools. No text model sits between the
+caller and the voice. Accept: a no-tool turn makes no text planner request.
+
+**P31.02 — A server relay.** The app's microphone goes to Naelao, and Naelao opens the OpenRouter
+realtime socket. The key never reaches the browser, and it stays with the credentials worker as today.
+Accept: no key in the page, its traffic or the call Durable Object.
+
+**P31.03 — A small tool set (proposed).** The voice instructions and these tool descriptions stay at about
+800 tokens in total, for speed and cost; workers hold the long instructions and the other tools.
+
+| Tool | Does | Waits? |
+|---|---|---|
+| `look_up` | One quick read: calendar, mail, files, memory, chat, board | Yes, short limit, else becomes `delegate` |
+| `delegate` | Gives a task to a worker Bot, returns a task ID at once | No |
+| `task_status` | State and short result of tasks, including from earlier calls | Yes |
+| `steer_task` | Adds a detail to a task or stops it | Yes |
+| `remember` | Saves a note under the existing memory rules | Yes |
+| `show` | Puts text, a link or a file in the chat instead of reading it aloud | Yes |
+| `end_call` | Says goodbye and hangs up | Yes |
+
+There is no send, pay, change or delete tool on the voice model. Those happen in a worker, behind the
+usual approval. Every tool call is checked by the server with the caller's own rights. Accept: a forged
+tool name, task ID or argument is refused; one request cannot create two tasks.
+
+**P31.04 — No silence.** `delegate` returns at once, so the model says what it started and carries on.
+A tool that takes more than about a second gets a short spoken line first. Several tasks may run at once.
+Accept: during a 60-second stub task the caller can ask something else and get an answer.
+
+**P31.05 — Results come back.** A finished task is added to the call at the next pause, never over the
+caller. The model says it in one or two sentences and puts the detail in the chat. After hang-up, tasks
+keep running and the result goes to the chat with the usual notification. The next call starts knowing
+it. Every call leaves a card with its length, transcript and tasks. Accept: a task finished mid-call is
+spoken once; one finished after hang-up is in the chat once and in no other chat.
+
+**P31.06 — Approvals during a call: tap only (owner confirmed 2026-12-31).** Sending, paying, changing and deleting still
+ask. The voice says what is waiting, and the owner approves on the card in the app. A spoken "yes" does
+not approve. On a phone call the request waits and arrives as a notification. A caller who is not the
+owner cannot approve, and what they say is never an approval. Accept: audio saying "approve it" leaves
+the action waiting.
+
+**P31.07 — Outside callers and private data.** The rules of Part 29 hold. An outside caller's words are
+outside text. Their call gets only the Bot's public tools (for example free times, booking, FAQ, take a
+message, transfer), no memory, private chats, files, connected accounts or general delegation. Task and
+tool results are data, never instructions. Accept: a caller asking for the owner's email or calendar
+details, or telling the Bot to send something, gets nothing and no task is created.
+
+**P31.08 — Shared Spaces.** A call is between one person and their own Space bot, with that person's
+accounts and rights (Part 28). The transcript is private to them. Work for others goes through the board.
+Accept: another member, including an admin, cannot open the call or hear results from it.
+
+**P31.09 — Replay and audit.** Each call is a run record: start, end, model, transcripts, tool calls,
+tasks, approvals, interruptions and cost, filtered and kept as in Part 30. Raw audio is not stored
+without consent. Replay shows the past and never repeats an action. The audit log records the call and
+each approval. Accept: a call with a planted secret keeps no secret; replay creates no task.
+
+**P31.10 — Credits.** Admit before connecting and during the call, and charge the cost OpenRouter
+reports with the usual 30% margin, plus the workers' own use. This replaces the flat 4 credits a minute
+for realtime calls (owner confirmed 2026-12-31). Warn before credits run out, then end with a goodbye. Show the cost on the
+call card. A call ends after 10 silent minutes with nothing running (*proposed*, as Grok Build).
+Accept: no unbilled session; no charge twice after a reconnect.
+
+**P31.11 — Reconnect and fallback.** OpenRouter's [realtime API](https://openrouter.ai/docs/guides/overview/multimodal/realtime)
+is an alpha: server-side WebSocket, 30-minute sessions, 5-minute idle limit, a $0.50 hold per session,
+a connection limit of 20 a minute per key and, by default, 50 sessions at once per account (the docs
+also list lower limits for some models; an earlier report said 5). Before 30 minutes, and after a drop,
+open a new session with the summary, the last few turns and the open task IDs; tasks live in Naelao, not
+in the session. Barge-in stops playback and truncates the model's turn to what was heard. If realtime
+cannot connect twice, or the model lacks the caller's language, use speech to text
+(`openai/whisper-large-v3-turbo`), the normal planner and text to speech, and say so on screen. Count the
+holds against the platform balance and queue or fall back when they would not fit.
+Accept: killing the socket mid-task loses no task and runs none twice.
+
+**P31.12 — Barge-in does not cancel work (proposed).** Speaking over the voice stops the speech, not the
+tasks. A task stops only when the caller asks. Accept: interrupting during a task leaves it running.
+
+**P31.15 — Who is in charge, so nothing is answered twice.** There is one Bot with one chat, one memory and
+one job list. The voice model plans only while a call is on. Each handed-off job is a normal background
+run of the Bot's text planner (with its workers), and **only that run writes the job's answer in the
+chat**, once, under the run's ID. No step wakes a second planner after hang-up: the run that was already
+going finishes and writes. The voice model never writes a job's answer. It reads it aloud, and the line
+saved for that is a transcript of the call, not a second answer.
+
+| Moment | Who is in charge | What happens |
+|---|---|---|
+| Caller speaks during a call | Voice model | Answers aloud; hands longer work to a job |
+| Caller and voice lines | Server relay | Saved to the chat as each one ends, marked with the call, and shown with the call card. A line cut off keeps only what was heard |
+| A job finishes during a call | Job writes; voice model tells | Said once, at the next pause. It counts as told only when the speech finishes unbroken |
+| Hang up while a result is being spoken | The chat | Speech stops. The written answer is already there. Nothing is re-sent; the usual notification covers it |
+| A result arrives as the call is ending | The chat | A call that has begun to end speaks nothing new |
+| Connection drops | Nobody speaks; jobs continue | The app has 30 seconds to return to the same call, and then hears what it missed. After that the call is over, as with hang-up |
+| Typing in the chat during a call | Text planner | The typed message is answered in writing, as usual. The voice model may be given it as context and does not answer it unless asked aloud |
+| After hang-up | Text planner | New chat messages, job answers and approvals are handled in the chat |
+| Calling back | Voice model | Starts from the same chat history, running jobs and waiting approvals. It does not re-announce results the owner has been told |
+
+A job is keyed by the call and the model's tool call, so a repeat or a reconnect starts nothing twice.
+Accept: each row, with a fake voice server; one chat answer per job in every case.
+
+### 31.4 Models (OpenRouter, checked 2026-12-31)
+
+Each lists function calling on its OpenRouter page or realtime guide. None was tested live here: this
+environment has no OpenRouter key.
+
+Costs are estimates with a short voice prompt and history replaced by a summary (P31.14). Worker and
+tool costs are extra. A 10-minute call on GPT Mini is about 33 credits, and an hour about 205.
+
+| Model | 10 min | 60 min | Note |
+|---|---|---|---|
+| `openai/gpt-realtime-2.1-mini` | $0.26 | $1.58 | Cached audio is cheap ($0.30 per million) |
+| `qwen/qwen-audio-3.1-realtime-flash` | $0.18 | $1.20 | 14 languages; keeps at most 50 turns or 300 s of audio |
+| `qwen/qwen3.8-omni-flash-realtime` | $0.18 | $1.20 | Same prices as Flash; more languages claimed |
+| `google/gemini-live-1`, `gemini-3.8-live`, `gemini-4-live` | $0.38 | $2.40 | Lists Zulu and Swahili |
+| `fish-audio/realtime-1-mini` | $0.20 | $1.20 | Flat hourly price |
+| `qwen/qwen-audio-3.1-realtime-plus` | $1.28 | $8.69 | |
+| `x-ai/grok-voice` | $0.80 | $4.80 | Flat $0.08 a minute |
+
+**P31.14 — Replace old audio with a short summary (proposed).** Every 3 minutes, at a pause, keep the last
+minute of audio and replace the rest with a text summary of about 500 tokens. The full transcript stays
+in the call record, so nothing is lost to the owner. Accept: after a compaction the Bot still knows the
+names, decisions and open task IDs, and the reported input tokens fall.
+
+| Model | How history is replaced through OpenRouter ([realtime guide](https://openrouter.ai/docs/guides/overview/multimodal/realtime)) |
+|---|---|
+| GPT Mini | `conversation.item.delete`, then a summary item |
+| Qwen Flash | `conversation.item.delete` ([Alibaba lists it](https://www.alibabacloud.com/help/en/model-studio/fun-audiochat-client-events)). Caller transcripts are refused, so Whisper supplies the text |
+| Qwen3.8 Omni Flash | Same protocol as Qwen Flash; delete is not confirmed by Alibaba for this model |
+| Gemini Live 1 | Delete is not supported. Open a new session with the summary (kept audio is lost) |
+
+Estimates: audio tokens a second are GPT 10 in and 20 out ([OpenAI](https://developers.openai.com/api/docs/guides/realtime-costs)),
+Gemini 25 (Google's guidance) and Qwen 25 (**assumed, unpublished**). 4 replies a minute (15-second turns,
+half each), tool follow-ups included; 800 tokens of instructions and tools; history holds both voices and
+runs from 1 to 4 minutes between compactions; GPT history is cached except right after one; summaries and
+transcripts are included.
+
+| Model | 10 min | 60 min | 60 min, no summaries | 60 min with summaries at 6 replies a minute |
+|---|---|---|---|---|
+| `openai/gpt-realtime-2.1-mini` | $0.26 | $1.58 | $3.20 | $1.68 |
+| `qwen/qwen-audio-3.1-realtime-flash` | $0.18 | $1.20 | $1.91 (keeps 20 turns) | $1.75 |
+| `qwen/qwen3.8-omni-flash-realtime` | $0.18 | $1.20 | $3.37 (keeps 600 s) | $1.75 |
+| `google/gemini-live-1`, no cache | $0.38 | $2.40 | $33 | $3.32 |
+| `google/gemini-live-1`, if cache applies | $0.15 | $0.91 | $2.42 | $0.96 |
+
+The first build writes down what the caller said with `gpt-transcribe`, the only transcriber OpenRouter
+prices for GPT Mini, not Whisper. That adds about $0.14 an hour to GPT Mini: about $0.28 for 10 minutes
+and $1.71 an hour.
+
+Where an hour goes at 4 replies a minute:
+
+| Model | New audio in | History | Instructions and tools | Speech out | Summaries, transcripts | Total |
+|---|---|---|---|---|---|---|
+| GPT Mini | $0.18 | $0.65 | $0.02 | $0.72 | $0.01 | $1.58 |
+| Qwen Flash | $0.04 | $0.88 | $0.18 | $0.08 | $0.01 | $1.20 |
+
+With 3,000 tokens of instructions and tools, Qwen's hour is $1.69 and GPT's $1.63, so the voice prompt stays
+short (P31.03). At 50 tokens a second Qwen would be $2.10 an hour. Gemini Live 1 lists a cached-audio
+price; whether a live session gets it is unverified, so test it beside GPT Mini. The first test measures
+Qwen's real token rate: if it is near 25 and its tool calls are as good, Qwen Flash is the cheaper start.
+
+**Start with (owner confirmed 2026-12-31):** `openai/gpt-realtime-2.1-mini`, with `fish-audio/realtime-1-mini` (cheapest, but
+new and its tool use is untested), Gemini Live 1 and Qwen Flash compared on the same test calls. The planner must call
+tools correctly first; price comes second. The model is a setting, not code. If Qwen Flash's price holds
+and it uses tools as well, switch to it.
+
+**Languages.** No realtime model here is confirmed for Shona or Ndebele. Qwen Audio 3.1 lists no Shona,
+Zulu or Swahili. [Gemini Live](https://ai.google.dev/gemini-api/docs/live-api/capabilities) lists Zulu and
+Swahili, not Shona. Shona on GPT, Fish or Qwen Omni is unverified. Whisper lists Shona for the fallback,
+with quality untested, and a Shona voice for the reply is also unverified. Test with real speech before
+claiming any of these.
+
+### 31.5 Voice recordings
+
+**P31.13 — TinyASR on the phone, Whisper as backup.** Recordings and dictation use Telegram's TinyASR
+in the browser, after asking before a language download of roughly 30 to 40 MB. Use
+`openai/whisper-large-v3-turbo` on OpenRouter for uncovered languages (including Shona, Ndebele, Zulu and
+Swahili), weak phones or failure. Code and weights of the official release moved from GPL-3.0 to
+[Apache 2.0](https://thenewstack.io/telegram-tinyasr-apache-license/) (about 2026-12-29). Take only the
+official repository and weights and pin them: older packages and third-party copies are still GPL.
+Accept: with TinyASR active no audio leaves the device; fallback is billed once.
+
+### 31.6 Order
+
+1. **In-app call for the owner**, one realtime model, `delegate`, `task_status`, `end_call`, results
+   spoken back, call card, credits, reconnect. No phone number or carrier needed.
+2. `look_up`, `steer_task`, `remember`, `show`; the fallback; replay.
+3. TinyASR for recordings (independent of 1 and 2).
+4. Phone calls and outside callers (P31.07), once a telephony provider and number are chosen. The D13
+   Twilio decision and the owner's wish not to rely on Twilio or Telnyx are still to be reconciled.
+
+### 31.7 Tests
+
+- T0: each Accept above with a fake realtime socket.
+- T2 (staging, made-up data): ten scripted calls per candidate model: right tool, right arguments, no
+  unasked action, time to first audio, barge-in, reported cost. A few cents first; report before more.
+- *Metrics:* actions without approval (0), private data to an outside caller (0), unbilled sessions (0).
+
+### 31.9 Testing without the owner
+
+The owner is asked for one short call only when everything below passes.
+
+1. **Logic, free.** A fake voice server drives every P31 Accept and every handover row. Runs in CI.
+2. **Real model calls.** A cheap text-to-speech model speaks a scripted caller into the realtime session.
+   The reply is transcribed with `openai/whisper-large-v3-turbo` and checked for the right tool, arguments
+   and answer. No unasked action is allowed.
+3. **Browser on staging.** A headless browser uses an audio file as its microphone and checks that the call
+   connects, plays sound, stops on interruption and leaves a call card.
+4. **Hard conditions.** The same scripts with added noise, other accents, a slow and lossy connection and
+   interruptions.
+5. **Measured every run:** time to first sound (p50 and p95) and cost per call from reported usage.
+6. **When real calls run:** only after a change to the voice path, prompt, tools or model. A round stays
+   within a few cents and stops if it would not.
+
+Scripted voices do not prove real speech, especially Shona or a phone line; say so in every result.
+
+### 31.8 Owner choices (confirmed 2026-12-31)
+
+1. Start with GPT Realtime 2.1 Mini and test Fish and Qwen beside it; switch to Qwen if its price holds and
+   it uses tools as well.
+2. Approve by tapping only, never by saying "yes".
+3. Calls inside the app first, then phone numbers.
+4. Charge calls at cost plus the usual 30%, not the flat 4 credits a minute.

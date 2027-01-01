@@ -4,6 +4,7 @@ const INACTIVE_BILLING_ROUTES = new Set([
   "GET /billing/notification-deliveries",
   "GET /billing/invoices",
   "POST /billing/checkout",
+  "POST /billing/topup",
   "POST /billing/portal",
 ]);
 

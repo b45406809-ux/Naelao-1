@@ -25,7 +25,10 @@ import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { getConnector } from "../../connectors/catalogue.js";
 import { botAppDecision, botAppRefusal, connectorActionKind, isAppOfferedToBot } from "../../connectors/bot-app-grants.js";
 import { mintInternalToken, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
-import { rankToolsByMeaning, type ListedTool } from "../tool-ranking.js";
+import { rankToolsByMeaning } from "../tool-ranking.js";
+import { shortAnswers } from "./mcp-short-answer.js";
+import { isReadOnlyAppCall } from "../app-reads.js";
+import { appTool, showListing, SHOW_ALL_UP_TO, type AppTool } from "./mcp-tool-listing.js";
 import { traced } from "@naelao/tracing";
 
 interface HubServer {
@@ -34,6 +37,8 @@ interface HubServer {
   url: string;
   auth_type?: string;
   enabled?: boolean | number;
+  /** False when it is another person's account, or this run is not in private. */
+  usable?: boolean;
 }
 interface HubAlias { alias: string; server_id: string }
 
@@ -77,6 +82,7 @@ export async function hubHeaders(ctx: PrebuiltOpContext, connectorRef?: string):
     ...(ctx.env.projectId ? { "x-naelao-project-id": ctx.env.projectId } : {}),
     ...(ctx.env.runId ? { "x-naelao-run-id": ctx.env.runId } : {}),
     ...(mode ? { "x-naelao-connector-scope": mode } : {}),
+    ...(ctx.env.privateConnectionUser ? { "x-naelao-private-user": ctx.env.privateConnectionUser } : {}),
     "x-naelao-internal-token": await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId),
   };
 }
@@ -128,6 +134,22 @@ export async function hubFetch(
   return json;
 }
 
+/** A shell loop resolves the same app before every call, three lists each time. They are kept for a few seconds
+ *  of one run; the hub still checks every call itself. */
+const LIST_KEPT_MS = 15_000;
+const kept = new WeakMap<object, Map<string, { at: number; answer: Promise<unknown> }>>();
+
+export function hubList(ctx: PrebuiltOpContext, path: "/connector-aliases" | "/mcp-servers"): Promise<unknown> {
+  const lists = kept.get(ctx.env) ?? new Map<string, { at: number; answer: Promise<unknown> }>();
+  kept.set(ctx.env, lists);
+  const found = lists.get(path);
+  if (found && Date.now() - found.at < LIST_KEPT_MS) return found.answer;
+  const answer = hubFetch(ctx, path, { method: "GET" });
+  lists.set(path, { at: Date.now(), answer });
+  answer.catch(() => lists.delete(path));
+  return answer;
+}
+
 /**
  * Resolve a server reference (name OR id) to its registry id.
  *
@@ -146,9 +168,9 @@ export async function resolveServerId(ctx: PrebuiltOpContext, ref: string): Prom
 /** Resolve a server reference (alias, id or name) to its registry id and connection name. The
  *  name is the key per-bot app permissions are stored under. */
 export async function resolveServer(ctx: PrebuiltOpContext, ref: string): Promise<{ id: string; name: string }> {
-  const aliasList = (await hubFetch(ctx, "/connector-aliases", { method: "GET" })) as { data?: HubAlias[] };
+  const aliasList = (await hubList(ctx, "/connector-aliases")) as { data?: HubAlias[] };
   const alias = aliasList.data?.find((entry) => entry.alias === ref);
-  const listed = (await hubFetch(ctx, "/mcp-servers", { method: "GET" })) as { data?: HubServer[] };
+  const listed = (await hubList(ctx, "/mcp-servers")) as { data?: HubServer[] };
   const servers = listed.data ?? [];
   if (alias) return { id: alias.server_id, name: servers.find((s) => s.id === alias.server_id)?.name ?? alias.server_id };
   const match = servers.find((s) => s.id === ref) ?? servers.find((s) => s.name === ref);
@@ -172,13 +194,53 @@ export async function resolveServer(ctx: PrebuiltOpContext, ref: string): Promis
   throw new Error(`mcp-connector: no registered server named '${ref}'`);
 }
 
-/** The hub's progressive-disclosure threshold (workers/mcp-hub/src/tool-search.ts). */
-const SHOW_ALL_UP_TO = 30;
-
 async function resolveConnectorAlias(ctx: PrebuiltOpContext, ref: string): Promise<HubAlias | null> {
-  const listed = (await hubFetch(ctx, "/connector-aliases", { method: "GET" })) as { data?: HubAlias[] };
+  const listed = (await hubList(ctx, "/connector-aliases")) as { data?: HubAlias[] };
   return listed.data?.find((entry) => entry.alias === ref) ?? null;
 }
+
+/** One `mcp.call` may repeat a lookup this often. A shell loop over 100 searches ran past the command's time,
+ *  so the bot split it into chunks and paid for a model call and an approval on each. */
+const MANY_LOOKUPS = 100;
+/** Few enough at once to stay inside an app's rate limit (Gmail allows one person about 50 searches a second). */
+const AT_ONCE = 4;
+const RETRY_AFTER_MS = 2_000;
+const RATE_LIMITED = /\b429\b|rate.?limit|too many requests|quota/i;
+
+async function lookUpEach(list: Record<string, unknown>[], send: (params: Record<string, unknown>) => Promise<unknown>, full: boolean) {
+  // A lookup is safe to send again, so one turned away for going too fast waits and tries once more.
+  const one = async (params: Record<string, unknown>) => {
+    try {
+      return await send(params);
+    } catch (error) {
+      if (!RATE_LIMITED.test(String((error as Error).message))) throw error;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS));
+      return await send(params);
+    }
+  };
+  const results: Array<{ ok: true; result: unknown } | { ok: false; error: string }> = new Array(list.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, list.length) }, async () => {
+    while (next < list.length) {
+      const index = next++;
+      try {
+        const answer = await one(list[index]!) as { result?: unknown };
+        results[index] = { ok: true, result: answer?.result ?? answer };
+      } catch (error) {
+        results[index] = { ok: false, error: String((error as Error).message).slice(0, 200) };
+      }
+    }
+  }));
+  const failures = results.flatMap((entry, index) => entry.ok ? [] : [{ index, error: entry.error }]);
+  // The counts come first, so they are still there when a long answer is cut.
+  const cut = full ? undefined : shortAnswers(results.map((entry) => entry.ok ? entry.result : undefined));
+  return { total: list.length, succeeded: list.length - failures.length, failed: failures.length, failures: failures.slice(0, 5),
+    ...(cut?.shortened ? { shortened: cut.shortened } : {}),
+    results: cut?.shortened ? results.map((entry, index) => entry.ok ? { ok: true as const, result: cut.answers[index] } : entry) : results };
+}
+
+const NEEDS_SHARING_NOTE = "These apps are connected but private to a person, so they cannot be used in this chat or run. " +
+  "Tell the person the app needs to be shared: whoever connected it opens Apps and chooses Share.";
 
 export const mcpConnector: PrebuiltScript = {
   name: "mcp-connector",
@@ -200,6 +262,8 @@ Verify the result after an external write. If a request times out or returns an 
     "mcp.list_tools": { type: "object", required: ["server"], additionalProperties: false, properties: { server: { type: "string" }, search: { type: "string", description: "Keywords for what you want to do: the action and the thing, each with a few synonyms (for example \"add create new lead contact prospect\"), because apps name things differently. An app with more than 30 tools then returns the best 10 matches in full and only the names of the rest; search an exact name to see that tool." } } },
     "mcp.call": { type: "object", required: ["server", "tool"], additionalProperties: false, properties: {
       server: { type: "string" }, tool: { type: "string" }, params: { type: "object", additionalProperties: true },
+      params_list: { type: "array", maxItems: MANY_LOOKUPS, items: { type: "object", additionalProperties: true }, description: "Lookups only: run the tool once for each entry, instead of params." },
+      full: { type: "boolean", description: "A repeated lookup answers short; true gives the whole answer." },
     } },
   },
   operations: {
@@ -221,13 +285,18 @@ Verify the result after an external write. If a request times out or returns an 
           ...(credentialName ? { auth_secret_name: credentialName } : {}),
         },
       })) as HubServer;
+      kept.delete(ctx.env);
       return { id: result.id, name: result.name, url: result.url, auth_type: result.auth_type };
     },
 
     async list_servers(_args, ctx) {
       const listed = (await hubFetch(ctx, "/mcp-servers", { method: "GET" })) as { data?: HubServer[] };
       // Per-bot app permissions: an app this bot has no access to is not offered at all.
-      return { servers: (listed.data ?? []).filter((server) => isAppOfferedToBot(ctx.env, server.name)) };
+      const offered = (listed.data ?? []).filter((server) => isAppOfferedToBot(ctx.env, server.name));
+      // Named, so the bot can say why it is not using a connected app instead of "not connected".
+      const needsShare = offered.filter((server) => server.usable === false).map((server) => server.name);
+      return { servers: offered.filter((server) => server.usable !== false),
+        ...(needsShare.length ? { needs_sharing: needsShare, note: NEEDS_SHARING_NOTE } : {}) };
     },
 
     async list_tools(args, ctx) {
@@ -240,14 +309,16 @@ Verify the result after an external write. If a request times out or returns an 
       const path = `/mcp-servers/${server.id}/tools`;
       const embed = ctx.env.embedTexts;
       if (search && embed) {
-        const full = (await hubFetch(ctx, path, { method: "GET" })) as { tools?: ListedTool[] };
-        // Small catalogues are shown whole, as the hub does.
-        if (!full.tools || full.tools.length <= SHOW_ALL_UP_TO) return full;
+        const full = (await hubFetch(ctx, path, { method: "GET" })) as { tools?: unknown[] };
+        const tools = (full.tools ?? []).map(appTool).filter((tool): tool is AppTool => !!tool);
+        // A server's small list is shown whole, as the hub does; a provider's is too long to, however few its actions.
+        if (tools.length <= SHOW_ALL_UP_TO && !tools.some((tool) => tool.source["slug"] !== undefined)) return full;
         try {
-          return await rankToolsByMeaning(full.tools, search, embed);
-        } catch { /* word matching in the hub still answers */ }
+          const best = await rankToolsByMeaning<AppTool>(tools, search, embed);
+          return showListing(full, search, [...best.tools, ...best.other_names.map((name) => tools.find((tool) => tool.name === name)!)]);
+        } catch { /* word matching still answers */ }
       }
-      return await hubFetch(ctx, `${path}${search ? `?q=${encodeURIComponent(search)}` : ""}`, { method: "GET" });
+      return showListing(await hubFetch(ctx, `${path}${search ? `?q=${encodeURIComponent(search)}` : ""}`, { method: "GET" }), search);
     },
 
     async call(args, ctx) {
@@ -260,23 +331,32 @@ Verify the result after an external write. If a request times out or returns an 
       // Per-bot app permissions (Connected apps → Who can touch what). The hub re-checks live;
       // refusing here gives the model the reason without a provider round trip.
       const visible = isAppOfferedToBot(ctx.env, server.name);
-      const decision = botAppDecision(ctx.env, server.name, tool);
+      // Catalogue apps state each tool's kind. A Composio tool is a read only by the app's own marking.
+      let kind = connectorActionKind(server.name, tool);
+      if (kind === "write" && botAppDecision(ctx.env, server.name, tool) !== "allow" && await isReadOnlyAppCall(ctx.env, args)) kind = "read";
+      const decision = botAppDecision(ctx.env, server.name, tool, kind);
       if (!visible || decision === "deny") throw await reportBlockedAction(ctx, botAppRefusal(server.name, decision, tool, visible), server.name, tool);
       // asks_first: only a call the loop's approval flow approved (exact input, one use) may say so.
       const approved = decision === "approval"
         ? ctx.env.consumeAppGrantApproval?.("mcp.call", args) === true
         : false;
       if (decision === "approval" && !approved) throw await reportBlockedAction(ctx, botAppRefusal(server.name, decision, tool, true), server.name, tool);
-      const params = (args["params"] as Record<string, unknown>) ?? {};
-      return await hubFetch(ctx, alias
+      const path = alias
         ? `/connector-aliases/${encodeURIComponent(alias.alias)}/tools/call`
-        : `/mcp-servers/${server.id}/tools/call`, {
+        : `/mcp-servers/${server.id}/tools/call`;
+      const send = (input: Record<string, unknown>) => hubFetch(ctx, path, {
         method: "POST",
-        body: { tool_name: tool, input: params },
+        body: { tool_name: tool, input },
       }, ref, {
-        "x-naelao-connector-action-kind": connectorActionKind(server.name, tool),
+        "x-naelao-connector-action-kind": kind,
         ...(approved ? { "x-naelao-app-grant-approved": "1" } : {}),
       });
+      const many = args["params_list"];
+      if (many === undefined) return await send((args["params"] as Record<string, unknown>) ?? {});
+      if (!Array.isArray(many) || !many.length || many.length > MANY_LOOKUPS) throw new Error(`params_list takes 1 to ${MANY_LOOKUPS} entries`);
+      // One approval must never cover many changes.
+      if (decision === "approval" || (kind !== "read" && !await isReadOnlyAppCall(ctx.env, { server: ref, tool }))) throw new Error(`params_list is for lookups only; call '${tool}' once with params`);
+      return await lookUpEach(many as Record<string, unknown>[], send, args["full"] === true);
     },
   },
 };

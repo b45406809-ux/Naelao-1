@@ -1,4 +1,5 @@
 import { commandCarriesPrivateText, literalHosts } from "./egress-gate.js";
+import { approveHeld, createAddressState, heldBack, heldReason, isTyping, noteResult, MADE_UP_REFUSAL, TYPING_REFUSAL } from "./web-addresses.js";
 import { classifyToolResult, withoutFlaggedPassages, QUARANTINED_RESULT } from "./tool-result-classifier.js";
 import { astCommandWords } from "./shell-ast-words.js";
 import {isReadSafeOperation} from "./assistant-access.js";
@@ -51,11 +52,12 @@ import { directGoalPlanCommand, interceptPlatformCli } from "./virtual-cli.js";
 import { asCommandOperation, buildRunState, SAVE_STATE_PERCENT, saveRunState, type ContextUsage } from "./run-state.js";
 import { SEE } from "./perception.js";
 import { newPrivateOutputPath } from "./tool-output.js";
-import { PLATFORM_COMMAND_NAMES } from "./just-bash-shell.js";
+import { PLATFORM_COMMAND_NAMES, justBashEnabled } from "./just-bash-shell.js";
 import { announcesUndoneWork, evaluateLoopAfterTool } from "./loop-evaluator.js";
 import { beginConsultation, restoreDeliberationState } from "./deliberation-state.js";
 import { botAppDecision, hasAsksFirstGrant } from "../connectors/bot-app-grants.js";
 import { resolveServer } from "./prebuilt/mcp-connector.js";
+import { APP_LISTINGS, APP_READ_ACTION, isReadOnlyAppCall, namesAnEffect } from "./app-reads.js";
 import { traced } from "@naelao/tracing";
 
 /** Approval subject for a shell script that reaches Naelao platform or registered commands other
@@ -165,6 +167,22 @@ export function approvalSubjectForAction(
     return { name: BASH_PLATFORM_COMMANDS_SUBJECT, params };
   }
   return { name, params };
+}
+
+/**
+ * Whether a shell script's only way out of the sandbox is `naelao op` with `mcp.call` or an app listing. This only picks what may be
+ * tried unasked. The reading is enforced where each call is made (code-exec), so a tool name built at run time
+ * that turns out to change something is refused there, not run.
+ */
+export function shellOnlyCallsApps(command: string, shellOperationNames?: ReadonlySet<string>): boolean {
+  const appCall = /\bnaelao\s+op\s+mcp\.(?:call|list_tools|list_servers)(?=\s|$)/g;
+  const calls = command.match(appCall)?.length ?? 0;
+  if (!calls || (command.match(/\b(?:naelao|avos)\b/g)?.length ?? 0) !== calls) return false;
+  // The shell that holds a script to reading has no network or interpreters, so a script that wants one asks.
+  if (/(?:^|[\s;&|(`])(?:curl|fetch-md|python3?|node|sqlite3|git|npm|pnpm|pip)(?=[\s;&|)]|$)/.test(command)) return false;
+  // A tool written out as a send or a change asks, as before.
+  if ([...command.matchAll(/["']tool["']\s*:\s*\\?["']([A-Za-z0-9_.-]+)/g)].some((match) => namesAnEffect(match[1]!))) return false;
+  return approvalSubjectForAction("Bash", { commands: command.replace(appCall, "true") }, shellOperationNames).name === "Bash";
 }
 
 const SHELL_COMMAND_WRAPPERS = new Set(["xargs", "env", "timeout", "nohup", "nice", "time", "command", "exec", "sudo", "stdbuf", "watch", "coproc", "doas"]);
@@ -362,7 +380,8 @@ export function isGated(actionName: string, gatedActions: Set<string>, mode: App
 type GateOutcome =
   | { verdict: "proceed" }
   | { verdict: "denied"; reason?: string }
-  | { verdict: "pending"; approvalId: string; expiresAt?: number };
+  /** `why` is what the person is told when a rule, not their settings, is the reason for asking. */
+  | { verdict: "pending"; approvalId: string; expiresAt?: number; why?: string };
 
 export interface ApprovedActionEvidence {
   actionName: string;
@@ -443,7 +462,7 @@ export async function hitlGate(
   }
   if (pending) {
     notes.push(`HITL ${approvalId}: awaiting a human → suspending the run (nothing was executed)`);
-    return { verdict: "pending", approvalId, ...(expiresAt ? { expiresAt } : {}) };
+    return { verdict: "pending", approvalId, ...(expiresAt ? { expiresAt } : {}), ...(forcedReason ? { why: forcedReason } : {}) };
   }
   notes.push(`HITL ${approvalId}: rejected (${reason ?? "no reason"}) → aborting action`);
   return { verdict: "denied", ...(reason ? { reason } : {}) };
@@ -1004,6 +1023,19 @@ export async function runScriptLoop(
   let approvalMode: ApprovalMode = opts.approvalMode ?? "gate_listed";
   let alwaysGatedActions = new Set(opts.alwaysGatedActions ?? []);
   const runId = opts.runId ?? crypto.randomUUID();
+  if (!env.webAddresses) {
+    env.webAddresses = createAddressState(env.runOrigin ?? {}, { goal: opts.goal,
+      personMessages: (opts.conversation?.recent ?? []).filter((message) => message.role === "user").map((message) => message.content),
+      ...(opts.memoryContext ? { memory: opts.memoryContext } : {}),
+      earlierChat: Boolean(opts.conversation?.summary) || (opts.conversation?.recent ?? []).some((message) => message.content !== opts.goal) });
+    for (const step of opts.resumeSteps ?? []) if (step.ok) noteResult(env.webAddresses, step.name, step.params, step.output);
+  }
+  /** What the rule (spec P29.02) does not let this action do by itself. */
+  const heldByRule = async (name: string, params: Record<string, unknown>): Promise<string[]> => {
+    const state = env.webAddresses;
+    if (!state?.outside || !state.holdsPrivate) return [];
+    return heldBack(state, name, params, (await env.loadEgressPolicy?.())?.allowedHosts ?? []);
+  };
   const sessionId = opts.sessionId ?? "unknown";
   const preApproved = buildPreApprovedMap(opts.preApprovedActions ?? []);
   const shellOperationNames: ReadonlySet<string> = new Set(tools.shellOperationNames?.() ?? []);
@@ -1121,7 +1153,26 @@ export async function runScriptLoop(
     const overreach = groupGuestOverreach(env, name, params);
     delete env.groupGuestApprovedPath;
     const standingAllowed = appGrantApproval || overreach ? false : await checkStanding();
-    const outcome: GateOutcome = standingAllowed ? { verdict:"proceed" } : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason);
+    // A signed-in person's own lookup in a connected app. Unattended, shared and guest runs still ask.
+    const mayReadUnasked = approvalMode === "gate_unless_listed" && gatedActions.has(APP_READ_ACTION)
+      && !appGrantApproval && !overreach && !alwaysGatedActions.has(name) && Boolean(env.callerRole) && !env.sharedChat
+      && env.groupGuestOwnerApprovalRequired !== true;
+    const appRead = mayReadUnasked && name === "mcp.call" && await isReadOnlyAppCall(env, params);
+    // The same for a script that loops over lookups, when the person has not asked to approve shell commands.
+    const script = String(params.commands ?? params.command ?? params.cmd ?? "").trim();
+    const shellRead = mayReadUnasked && name === BASH_PLATFORM_COMMANDS_SUBJECT && justBashEnabled(env.justBashEnabled)
+      && !alwaysGatedActions.has("Bash") && !isGated("Bash", gatedActions, approvalMode) && shellOnlyCallsApps(script, shellOperationNames)
+      // A person who asked to approve a listing still is, piped or not.
+      && !APP_LISTINGS.some((op) => script.includes(op) && (alwaysGatedActions.has(op) || isGated(op, gatedActions, approvalMode)));
+    if (shellRead) (env.readsOnlyShellCommands ??= new Set()).add(script);
+    else env.readsOnlyShellCommands?.delete(script);
+    // With nobody to ask, the action is refused where it runs (runOnce) instead.
+    const held = await heldByRule(name, params);
+    const askAddress = held.length > 0 && !env.webAddresses!.unattended;
+    const outcome: GateOutcome = held.length && !askAddress ? { verdict:"proceed" }
+      : !askAddress && (standingAllowed || appRead || shellRead) ? { verdict:"proceed" }
+      : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason ?? (askAddress ? heldReason(held) : undefined));
+    if (askAddress && outcome.verdict === "proceed") approveHeld(env.webAddresses!, held);
     if (overreach && outcome.verdict === "proceed") env.groupGuestApprovedPath = overreach.path;
     // D14-04: the answer to a `Bash.network` request covers the hosts written in that command, this once.
     if (name === BASH_NETWORK_SUBJECT && outcome.verdict === "proceed") {
@@ -1171,7 +1222,13 @@ export async function runScriptLoop(
     return outcome;
   };
   const runOnce = async (name: string, params: Record<string, unknown>): Promise<ScriptRunResult> => {
+    const refused = env.webAddresses?.unattended ? await heldByRule(name, params) : [];
+    if (refused.length) {
+      notes.push(`Action ${name} was not run: it needs a person after reading outside text, and nobody is here to ask`);
+      return { ok: false, error: isTyping(refused) ? TYPING_REFUSAL : MADE_UP_REFUSAL, tier: 1, duration_ms: 0, tokens_used: 0 };
+    }
     const result = await runLedgered(name, params);
+    if (result.ok && env.webAddresses && !rehearsal) noteResult(env.webAddresses, name, params, result.output);
     const judge = env.toolResultJudge;
     if (rehearsal || !judge || !result.ok || result.output === undefined) return result;
     // A picture reaches the model as a picture (perception.ts), never as text: its base64 is not words to judge.
@@ -1305,7 +1362,7 @@ export async function runScriptLoop(
    *  and resumes rather than reporting a failure the user has to redo. */
   const suspend = (
     level: EscalationLevel,
-    gate: { verdict: "pending"; approvalId: string; expiresAt?: number },
+    gate: { verdict: "pending"; approvalId: string; expiresAt?: number; why?: string },
     actionName: string,
     params: Record<string, unknown>,
     stepsCompleted: Array<{ name: string; params: Record<string, unknown>; ok: boolean; output?: unknown; error?: string }>
@@ -1319,6 +1376,7 @@ export async function runScriptLoop(
         approval_id: gate.approvalId,
         action_name: actionName,
         params,
+        ...(gate.why ? { description: gate.why } : {}),
         ...(gate.expiresAt ? { expires_at: gate.expiresAt } : {}),
         steps_completed: stepsCompleted,
       },

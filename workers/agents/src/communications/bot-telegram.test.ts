@@ -58,7 +58,7 @@ describe("one Telegram bot per Naelao bot", () => {
 
     await f.update("hello");
     expect(f.ports.forward).not.toHaveBeenCalled();
-    expect(f.sent.at(-1)!.body).toEqual({ chat_id: "42", text: "This bot is private." });
+    expect(f.sent.at(-1)!.body).toEqual({ chat_id: "42", text: "This bot is private.", link_preview_options: { is_disabled: true } });
 
     expect(await f.update(`/start ${code(connected)}`)).toMatchObject({ body: { linked: true } });
     expect(await f.update(`/start ${code(connected)}`, 99)).not.toMatchObject({ body: { linked: true } });

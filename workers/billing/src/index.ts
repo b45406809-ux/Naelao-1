@@ -8,10 +8,11 @@ import { buildModelCatalogPreview } from "./model-cost-preview.js";
 // checkout/portal (previously the last Stripe-backed path) now runs through the same LS store as
 // every other money path. stripe.ts is deleted; /webhooks/stripe removed.
 import { Hono } from "hono";
-import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, llmReservationAdmission, sttReservationAdmission, quotaScope, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE } from "./quota.js";
-import { handleLemonSqueezyWebhook, recordPlatformPlanSubscription, recordProductUserPlanSubscription, sha256Hex, webhookReceipt } from "./lemon-squeezy.js";
+import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, creditLimitsFor, getPlanCreditUse, llmReservationAdmission, sttReservationAdmission, quotaScope, overageFor, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE } from "./quota.js";
+import { recordCreditTopup, TOPUP_PLAN_ENV } from "./credit-topups.js";
+import { handleLemonSqueezyWebhook, recordPlatformPlanSubscription, recordProductUserPlanSubscription, webhookReceipt } from "./lemon-squeezy.js";
 import { withReceipt } from "@naelao/idempotency";
-import { normalizePlanTier, PLANS, BILLING_CORE_RATE_CARD_VERSION, RATE_CARD_VERSION, chargeMicrosFromProviderCost, providerCostMicrosFromUsd } from "@naelao/billing-core";
+import { CREDIT_TOPUP_PACKS, normalizePlanTier, PLANS, BILLING_CORE_RATE_CARD_VERSION, RATE_CARD_VERSION, chargeMicrosFromProviderCost, providerCostMicrosFromUsd } from "@naelao/billing-core";
 import { registerPartnerPortalRoutes } from "./partner-portal.js";
 import { reconcileDeveloperPayouts } from "./payout-reconciliation.js";
 import { runOpenRouterReconciliationSchedule } from "./openrouter-reconciliation-schedule.js";
@@ -46,6 +47,14 @@ export interface BillingEnv {
   MANAGED_LIMITS_COMPOSED_ENABLED?: string;
   /** B8 wallet settlement gate. Keep false through B7 shadow measurement. */
   CREDIT_WALLET_ENABLED?: string;
+  /** "true": AI use is limited by the plan's monthly credits (money) instead of token windows. */
+  CREDIT_LIMITS_ENABLED?: string;
+  /** Signed-up people (end user ids, comma-separated) who may go past their credits, for testing. */
+  QUOTA_OVERAGE_PEOPLE?: string;
+  /** Naelao's one-time Whop plans for the credit top-up packs; a pack without one is not offered. */
+  WHOP_TOPUP_1000_PLAN_ID?: string;
+  WHOP_TOPUP_5000_PLAN_ID?: string;
+  WHOP_TOPUP_20000_PLAN_ID?: string;
   /** Shared inter-worker HMAC secret (mintInternalToken/requireInternalHmac, @naelao/http) —
    *  needed to call spaces worker's internal routes directly (bypassing naelao-router). */
   PLATFORM_SECRET: string;
@@ -76,6 +85,8 @@ export interface BillingEnv {
    *  invite needed). Optional — /billing/checkout falls through to Lemon Squeezy, then the dev
    *  placeholder, when unset. */
   WHOP_API_KEY?: string;
+  /** Whop API base URL; unset means production. Staging points it at Whop's sandbox. */
+  WHOP_API_BASE?: string;
   /** Plan ids for Naelao's own Growth/Business platform plans, created once in Naelao's Whop
    *  company dashboard (like LEMON_SQUEEZY_*_VARIANT_ID). */
   WHOP_GROWTH_PLAN_ID?: string;
@@ -251,6 +262,11 @@ function paymentsEnabled(env: BillingEnv): boolean {
     || (env.LEMON_SQUEEZY_API_KEY && env.LEMON_SQUEEZY_STORE_ID && (env.LEMON_SQUEEZY_GROWTH_VARIANT_ID || env.LEMON_SQUEEZY_BUSINESS_VARIANT_ID)));
 }
 
+/** The credit packs that can really be bought here. */
+function availableTopups(env: BillingEnv): Array<{ credits: number; usd: number }> {
+  return env.WHOP_API_KEY ? CREDIT_TOPUP_PACKS.filter((pack) => env[TOPUP_PLAN_ENV[pack.credits]!]).map(({ credits, usd }) => ({ credits, usd })) : [];
+}
+
 /** Lemon Squeezy exposes a signed customer-portal URL on the customer object itself. */
 async function lemonSqueezyPortalUrl(apiKey: string, customerId: string): Promise<string> {
   const resp = await fetch(`https://api.lemonsqueezy.com/v1/customers/${encodeURIComponent(customerId)}`, {
@@ -300,7 +316,7 @@ app.post("/internal/product-user-portal", async (c) => {
 // ── GET /billing/plans (P11 G1) ───────────────────────────────────────────────
 // Display-only plan catalogue for the plans page. Prices and credits are not enforced here.
 app.get("/billing/plans", (c) =>
-  c.json({ payments_enabled: paymentsEnabled(c.env), plans: Object.values(PLANS).map(p => ({ tier: p.tier, monthly_price_usd: p.monthlyPriceUsd,
+  c.json({ payments_enabled: paymentsEnabled(c.env), topups: availableTopups(c.env), plans: Object.values(PLANS).map(p => ({ tier: p.tier, monthly_price_usd: p.monthlyPriceUsd,
     monthly_credits: p.monthlyCredits, max_parallel_workers: p.maxParallelWorkers, byok_only: p.byokOnly })) }));
 
 // ── GET /billing/model-catalog (P11 G9) ───────────────────────────────────────
@@ -388,6 +404,27 @@ app.get("/billing/notification-deliveries", async (c) => {
   return c.json({ data: result.results ?? [] }, 200, { "cache-control": "private, no-store" });
 });
 
+// ── POST /billing/topup ───────────────────────────────────────────────────────
+// Buy a pack of extra credits (one-time). The credits arrive with Whop's signed payment event.
+app.post("/billing/topup", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  if (!isOrgBillingAdmin(c.req.header("x-naelao-role"))) {
+    return c.json({ error_code: "forbidden", message: "Only organization owners and admins can buy credits" }, 403);
+  }
+  const body = await c.req.json<{ credits?: number; success_url?: string }>().catch(() => null);
+  if (!body?.success_url || typeof body.credits !== "number") throw badRequest("credits and success_url are required");
+  const pack = availableTopups(c.env).find((item) => item.credits === body.credits);
+  if (!pack) return c.json({ error_code: "topup_unavailable", message: "That credit pack is not for sale" }, 404);
+  const { createWhopPlatformPlanCheckout } = await import("@naelao/billing-core");
+  const { checkout_url } = await createWhopPlatformPlanCheckout(c.env.WHOP_API_KEY!, {
+    planId: c.env[TOPUP_PLAN_ENV[pack.credits]!]!,
+    redirectUrl: body.success_url,
+    metadata: { kind: "credit_topup", org_id: orgId, credits: String(pack.credits) },
+  }, c.env.WHOP_API_BASE);
+  return c.json({ checkout_url, credits: pack.credits });
+});
+
 // ── POST /billing/checkout ────────────────────────────────────────────────────
 app.post("/billing/checkout", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
@@ -437,12 +474,11 @@ app.post("/billing/checkout", async (c) => {
     try {
       const { checkout_url } = await createWhopPlatformPlanCheckout(c.env.WHOP_API_KEY, {
         planId: whopPlanId,
-        ...(owner?.email ? { customerEmail: owner.email } : {}),
         redirectUrl: body.success_url,
         // metadata.kind="platform_plan" is what routes the resulting webhook to
         // recordPlatformPlanSubscription — same contract the LS path below uses.
         metadata: { kind: "platform_plan", org_id: orgId, plan: body.plan },
-      });
+      }, c.env.WHOP_API_BASE);
       await recordCheckoutStarted(c.env.PLATFORM_DB, { tenantId: orgId, actorId: userId || null, resourceType: "org", resourceId: orgId, plan: body.plan });
       return c.json({ checkout_url, plan: body.plan, provider: "whop" });
     } catch (err) {
@@ -506,7 +542,7 @@ app.post("/internal/product-user-checkout", async (c) => {
   if (c.env.WHOP_API_KEY && whopPlanId) {
     const { createWhopPlatformPlanCheckout } = await import("@naelao/billing-core");
     const result = await createWhopPlatformPlanCheckout(c.env.WHOP_API_KEY, { planId: whopPlanId,
-      ...(account.email ? { customerEmail: account.email } : {}), redirectUrl: body.success_url, metadata: custom });
+      redirectUrl: body.success_url, metadata: custom }, c.env.WHOP_API_BASE);
     await started();
     return c.json({ checkout_url: result.checkout_url, plan, provider: "whop" });
   }
@@ -1070,9 +1106,11 @@ app.post("/internal/decisions/reservations/reserve", async (c) => {
     return same && prior.status === "held" ? c.json({ reserved: true, reservation_id: body.reservation_id, status: prior.status, deduplicated: true }) : c.json({ error_code: prior.status === "uncertain" ? "reservation_outcome_uncertain" : "reservation_identity_conflict" }, 409);
   }
   const tier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
-  const limits = PLAN_LIMITS[tier] ?? PLAN_LIMITS.free!;
-  const admission = llmReservationAdmission(orgId, body.max_tokens!, limits, await resolveAllowOverage(c.env.PLATFORM_DB, orgId), true,
-    await quotaScope(c.env.PLATFORM_DB, orgId, body.originator_user_id));
+  const decisionScope = await quotaScope(c.env.PLATFORM_DB, orgId, body.originator_user_id);
+  const limits = await creditLimitsFor(c.env.PLATFORM_DB, orgId, tier, c.env.CREDIT_LIMITS_ENABLED === "true", decisionScope);
+  const decisionOverage = overageFor(await resolveAllowOverage(c.env.PLATFORM_DB, orgId), decisionScope, c.env.CREDIT_LIMITS_ENABLED === "true", c.env.QUOTA_OVERAGE_PEOPLE);
+  const admission = llmReservationAdmission(orgId, body.max_tokens!, limits, decisionOverage, true,
+    decisionScope, body.max_credits! * 100);
   const inserted = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO decision_call_reservations
     (id,org_id,space_id,project_id,run_id,model_id,price_snapshot,input_usd_per_token,output_usd_per_token,max_tokens,max_credits,status,payer_id,originator_user_id)
     SELECT ?,?,?,?,?,?,?,?,?,?,?,'held',?,? WHERE ${admission.predicate}`)
@@ -1233,8 +1271,9 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   }
   const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const allowOverage = await resolveAllowOverage(c.env.PLATFORM_DB, orgId);
-  const limits = PLAN_LIMITS[planTier] ?? PLAN_LIMITS.free!;
-  const admission = llmReservationAdmission(orgId, tokens, limits, allowOverage, true, await quotaScope(c.env.PLATFORM_DB, orgId, body?.originator_user_id));
+  const scope = await quotaScope(c.env.PLATFORM_DB, orgId, body?.originator_user_id);
+  const limits = await creditLimitsFor(c.env.PLATFORM_DB, orgId, planTier, c.env.CREDIT_LIMITS_ENABLED === "true", scope);
+  const admission = llmReservationAdmission(orgId, tokens, limits, overageFor(allowOverage, scope, c.env.CREDIT_LIMITS_ENABLED === "true", c.env.QUOTA_OVERAGE_PEOPLE), true, scope, body?.max_charge_micros);
   const binds: unknown[] = [id, orgId, spaceId, runId, tokens, body?.max_charge_micros ?? null, body?.project_id ?? null, body?.chat_id ?? null, new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
     body?.service_identity_id ?? null, body?.service_authorization_revision ?? null,
     body?.payer_user_id ?? null, body?.bot_owner_id ?? null, body?.group_id ?? null, body?.payer_id ?? orgId, body?.originator_user_id ?? null, body?.chain_id ?? null];
@@ -1256,6 +1295,12 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
         && raced.payer_id === (body?.payer_id ?? orgId) && raced.originator_user_id === (body?.originator_user_id ?? null)
         && raced.chain_id === (body?.chain_id ?? null);
       return same ? c.json({ reserved: true, deduplicated: true, reservation_id: id }) : c.json({ error_code: "reservation_id_conflict" }, 409);
+    }
+    if (limits.monthlyCreditMicros !== undefined) {
+      const use = await getPlanCreditUse(c.env.PLATFORM_DB, orgId, scope);
+      return c.json({ error_code: "quota_exceeded", message: "This month's plan credits are used up",
+        window: "month", unit: "credits", used: Math.ceil((use.usedMicros + use.heldMicros) / 10_000), limit: limits.monthlyCreditMicros / 10_000,
+        resets_at: nextUtcMonthReset(), price_estimate: body?.max_charge_micros ?? null }, 402);
     }
     const windows = [
       { name: "day", start: "datetime('now','start of day')", limit: limits.maxDailyTokens ?? limits.maxMonthlyTokens, reset: nextUtcDayReset() },
@@ -2403,7 +2448,7 @@ app.get("/internal/usage/llm-tokens/check", async (c) => {
     resolveAllowOverage(c.env.PLATFORM_DB, orgId),
   ]);
 
-  const quota = await checkWindowedQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "llm_tokens", planTier, allowOverage);
+  const quota = await checkWindowedQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "llm_tokens", planTier, allowOverage, c.env.CREDIT_LIMITS_ENABLED === "true");
   return c.json({ ...quota, plan_tier: planTier });
 });
 
@@ -2544,7 +2589,7 @@ app.post("/webhooks/lemon-squeezy", async (c) => {
 
 // ── POST /webhooks/whop-platform-plan ──────────────────────────────────────────
 // Naelao's Whop company webhook (organization and Product-user subscriptions). Unauthenticated
-// route; the Whop-Signature HMAC (verified against
+// route; the Standard Webhooks signature (verified against
 // WHOP_PLATFORM_PLAN_WEBHOOK_SECRET) is the auth, same posture as every other webhook here.
 app.post("/webhooks/whop-platform-plan", async (c) => {
   let rawBody: string;
@@ -2552,7 +2597,7 @@ app.post("/webhooks/whop-platform-plan", async (c) => {
   catch { return c.json({ error_code: "payload_too_large" }, 413); }
   const { verifyWhopPlatformPlanWebhook, parseWhopPlatformPlanEvent } = await import("@naelao/billing-core");
   if (!c.env.WHOP_PLATFORM_PLAN_WEBHOOK_SECRET || !(await verifyWhopPlatformPlanWebhook(rawBody, c.req.raw.headers, c.env.WHOP_PLATFORM_PLAN_WEBHOOK_SECRET))) {
-    return c.json({ error_code: "invalid_signature", message: "Whop-Signature verification failed" }, 401);
+    return c.json({ error_code: "invalid_signature", message: "Whop webhook signature verification failed" }, 401);
   }
   let event;
   try {
@@ -2566,11 +2611,15 @@ app.post("/webhooks/whop-platform-plan", async (c) => {
     PLATFORM_SECRET: c.env.PLATFORM_SECRET,
     QUOTA_CACHE: c.env.QUOTA_CACHE,
   };
-  const eventKey = `body:${await sha256Hex(rawBody)}`;
+  // Signed, and the same on every redelivery.
+  const eventKey = c.req.header("webhook-id")!;
   const run = await withReceipt(webhookReceipt("whop", eventKey, event.type, env.PLATFORM_DB), async () => {
-    const value = event.metadata.kind === "product_user_plan"
-      ? await recordProductUserPlanSubscription(event, env)
-      : await recordPlatformPlanSubscription(event, env);
+    // A top-up is not a plan payment: it adds credits and must not touch the subscription.
+    const value = event.metadata.kind === "credit_topup"
+      ? await recordCreditTopup(event, env.PLATFORM_DB, c.env)
+      : event.metadata.kind === "product_user_plan"
+        ? await recordProductUserPlanSubscription(event, env)
+        : await recordPlatformPlanSubscription(event, env);
     await recordBillingEvent(env.PLATFORM_DB, event);
     return { value };
   });

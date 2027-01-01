@@ -1,4 +1,4 @@
 {
-  "lastMigration": "0379_space_default_languages.sql",
-  "schemaFingerprint": "5242a188ed1268667adb1c4df2e9b0c371e862023dba58f712e17172447da864"
+  "lastMigration": "0381_connection_owner.sql",
+  "schemaFingerprint": "36436bccd466f2c58aa2a677e25cbe30169f0d5bebf4dd4929ae26d81b2a1fcd"
 }

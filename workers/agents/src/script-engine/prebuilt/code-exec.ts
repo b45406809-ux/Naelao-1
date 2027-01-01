@@ -27,9 +27,12 @@
  * failure's stderr trimmed to its last 15 lines (Node's raw exec error can otherwise be enormous).
  */
 
+import { mayOpen, noteResult, MADE_UP_REFUSAL } from "../web-addresses.js";
+import { APP_LISTINGS, isReadOnlyAppCall } from "../app-reads.js";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { machinePrefix, workspacePrefix, type ExecutionTier } from "../types.js";
 import { canRunVirtually, executeVirtualPosix } from "../virtual-posix.js";
+import { shortCall } from "./mcp-short-answer.js";
 import { executeJustBash, justBashEnabled, type JustBashExtensionCommands } from "../just-bash-shell.js";
 import { createSqlite3Command, type Sqlite3Backend } from "../shell-extras/sqlite3.js";
 import { buildJsShellHarness, buildPythonShellHarness, createRuntimeCommands, type RuntimeRunResult } from "../shell-extras/runtime-commands.js";
@@ -318,6 +321,24 @@ async function runTier(
     : { result: result.output, actual_tier: result.actual_tier, engine: result.engine, runtime_receipt: result.runtime_receipt };
 }
 
+/** Spec P29.02 where a shell address is finally sent, so one built at run time is judged too. */
+async function assertMayOpen(ctx: PrebuiltOpContext, url: string): Promise<void> {
+  const state = ctx.env.webAddresses;
+  if (!state?.outside || !state.holdsPrivate) return;
+  if (!mayOpen(state, url, (await ctx.env.loadEgressPolicy?.())?.allowedHosts ?? [])) throw new Error(MADE_UP_REFUSAL);
+}
+
+/** Addresses a server itself wrote (a page's links, a redirect) count as found. */
+async function noteShellResponse(ctx: PrebuiltOpContext, url: string, response: Response): Promise<void> {
+  const state = ctx.env.webAddresses;
+  if (!state) return;
+  const moved = response.headers.get("location");
+  if (moved) noteResult(state, "fetch_page", { url }, new URL(moved, url).href);
+  if (/^(?:text\/|application\/(?:json|xml|[\w.]+\+(?:json|xml)))/i.test(response.headers.get("content-type") ?? "")) {
+    noteResult(state, "fetch_page", { url }, (await response.clone().text()).slice(0, 200_000));
+  }
+}
+
 /** `curl` egress for the just-bash shell: public http(s) only, DNS-verified per hop (redirects come back here). */
 export async function shellEgress(request: Request): Promise<Response> {
   const verdict = await checkSsrf(request.url);
@@ -403,6 +424,10 @@ function shellExtensions(ctx: PrebuiltOpContext, writeFile: (path: string, conte
   };
 }
 
+const APP_LOOP_SECONDS = 300;
+const ADVISE_AFTER = 8;
+const LOOPS = /(^|[;&|\n]|\bdo\b)\s*(for|while|until)\s|\bxargs\b/;
+
 async function runBash(
   args: Record<string, unknown>,
   ctx: PrebuiltOpContext
@@ -411,9 +436,13 @@ async function runBash(
     args["commands"] ?? args["command"] ?? args["cmd"] ?? ""
   ).trim();
   if (!command) throw new Error("commands is required");
+  // Let run without asking because it only reads connected apps: held to that here, whatever it computes.
+  const readsOnly = ctx.env.readsOnlyShellCommands?.has(command) === true;
+  const refused = () => new Error("This command ran without approval, so it may only read connected apps. Do anything else as its own mcp.call or command, which asks the person.");
   // just-bash parses heredocs and command substitution itself, so with the flag on the legacy admission
   // parse (which rejects both) only runs if the script has to leave Tier 1.
   const useJustBash = justBashEnabled(ctx.env.justBashEnabled);
+  if (readsOnly && !useJustBash) throw refused();
   const shellRunState = ctx.env.runId && ctx.env.tierOneShellState?.runId === ctx.env.runId
     ? ctx.env.tierOneShellState
     : undefined;
@@ -433,6 +462,7 @@ async function runBash(
   const prefix = workspacePrefix(ctx.env);
   const observed = new Map<string, string | null>();
   let actualTier: ExecutionTier = 1;
+  let singleAppCalls = 0;
   if (useJustBash || canRunVirtually(command, (name) => ctx.commands?.has(name) ?? false)) {
     const cli =(ctx.env.credentialsWorker || ctx.env.knowledgeWorker) && ctx.env.platformSecret
       ? new VirtualCliDispatcher({
@@ -442,6 +472,7 @@ async function runBash(
           ...(ctx.env.projectId ? { projectId: ctx.env.projectId } : {}),
           fetchMarkdown: async (url) => {
             if (!ctx.env.knowledgeWorker) throw new Error("fetch-md unavailable: knowledge worker is not configured");
+            await assertMayOpen(ctx, url);
             const token = await mintInternalToken(ctx.env.platformSecret!, ctx.env.tenantId);
             const response = await traced(ctx.env.knowledgeWorker).fetch(await signInternalRequest(new Request("http://knowledge-worker/internal/web-search/fetch", {
               method: "POST",
@@ -461,12 +492,15 @@ async function runBash(
       read: async (path: string) => {
         const scopedPath = assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path);
         const value = await readBytesWithHash(bucket, `${prefix}${scopedPath}`);
+        // A script that reads a file holds private data from this moment, for what it sends next.
+        if (value && ctx.env.webAddresses) ctx.env.webAddresses.holdsPrivate = true;
         observed.set(scopedPath, value?.hash ?? null);
         return value ? new TextDecoder().decode(value.bytes) : undefined;
       },
       readBytes: async (path: string) => {
         const scopedPath = assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path);
         const value = await readBytesWithHash(bucket, `${prefix}${scopedPath}`);
+        if (value && ctx.env.webAddresses) ctx.env.webAddresses.holdsPrivate = true;
         observed.set(scopedPath, value?.hash ?? null);
         return value?.bytes;
       },
@@ -493,15 +527,21 @@ async function runBash(
     };
     const shellOptions: NonNullable<Parameters<typeof executeVirtualPosix>[2]> = {
       ...(shellRunState ? { environment: shellRunState.environment } : {}),
-      ...(cli ? { cli } : {}),
+      ...(cli && !readsOnly ? { cli } : {}),
       ...(ctx.authorizeShell ? { authorize: ctx.authorizeShell } : {}),
-      deadline: Date.now() + Math.max(1, Math.min(120, Number(args["timeout"]) || 30)) * 1000,
+      // A call to a connected app takes a second or two, so a loop of 100 does not fit in the usual limit: the bot
+      // cut its work into pieces and paid a model call for each. Waiting on the app costs no computing time.
+      deadline: Date.now() + (command.includes("naelao op mcp.call") ? APP_LOOP_SECONDS
+        : Math.max(1, Math.min(120, Number(args["timeout"]) || 30))) * 1000,
       maxOutputBytes: 65_536,
       resolve: async (words, stdin, execution) => {
         if (execution.signal.aborted) throw new Error("shell_cancelled");
         const dispatch = interceptPlatformWords(words);
-        if (dispatch?.operation === "lsp.command") return await runLspCommand(dispatch.params.argv as string[], ctx);
+        // Indexing sends workspace files to the project's code service, so a held script does not get it.
+        if (dispatch?.operation === "lsp.command" && !readsOnly) return await runLspCommand(dispatch.params.argv as string[], ctx);
         const registered = ctx.commands?.get(words[0] ?? "");
+        if (readsOnly && !APP_LISTINGS.includes(dispatch?.operation ?? "")
+          && !(dispatch?.operation === "mcp.call" && await isReadOnlyAppCall(ctx.env, dispatch.params))) throw refused();
         if (!dispatch && !registered) return null;
         if (registered && words.includes("--help")) return { exit_code: 0, stdout: registered.usage };
         const operation = dispatch?.operation ?? registered!.operation;
@@ -515,7 +555,12 @@ async function runBash(
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("--params requires a JSON object");
           parameters = parsed as Record<string, unknown>;
         }
-        const value = await ctx.run(operation, dispatch?.params ?? parameters);
+        const asked = dispatch?.params ?? parameters;
+        const single = operation === "mcp.call" && !asked["params_list"];
+        if (single) singleAppCalls++;
+        let value = await ctx.run(operation, asked);
+        // In a loop, or from the third call of a command, the lookup is a repeated one.
+        if (single && asked["full"] !== true && (LOOPS.test(command) || singleAppCalls > 2)) value = shortCall(value);
         return { exit_code: 0, stdout: typeof value === "string" ? value : JSON.stringify(value),
           ...(operation === "delegate_to_space_worker" || operation === "thread.delegate" ? { events: [{ type: "worker" as const, name: operation, data: value }] } : {}),
         };
@@ -523,37 +568,48 @@ async function runBash(
     };
     let result: { exit_code: number; stdout: string; stderr?: string; events?: unknown[] } | null = null;
     let shell: "just-bash" | undefined;
+    // Said where the bot reads it, once a command shows it is repeating: instructions up front did not take.
+    const withAdvice = (stderr: string | undefined) => singleAppCalls < ADVISE_AFTER ? stderr
+      : `${stderr ?? ""}naelao: ${singleAppCalls} single app calls. For more lookups with one tool use one mcp.call with params_list (up to 100, no loop).\n`;
     if (useJustBash) {
       // null = the script needs something just-bash does not have (python, git, npm, native tools...):
       // fall through to the legacy path and then the container tiers, exactly as with the flag off.
       result = await executeJustBash(command, fileCallbacks, {
         ...shellOptions,
         cwd: shellCwd,
-        ...(shellRunState ? { onState: state => {
+        ...(shellRunState && !readsOnly ? { onState: state => {
           shellRunState.cwd = resolveTierOneShellCwd(state.cwd, shellCwd, ctx.env.workspaceFileScope);
           shellRunState.environment = boundedTierOneEnvironment(state.environment);
         } } : {}),
         isPlatformCommand: (name) => ctx.commands?.has(name) ?? false,
         guard: async (path) => { assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path); },
-        ...(ctx.env.airGappedOnly ? {} : { egress: ctx.env.egressConnector ? async (request: Request) => {
+        ...(ctx.env.airGappedOnly || readsOnly ? {} : { egress: ctx.env.egressConnector ? async (request: Request) => {
           const space = await ctx.env.loadEgressPolicy?.();
-          return createShellEgress({ connector: ctx.env.egressConnector!, policy: {
+          await assertMayOpen(ctx, request.url);
+          const response = await createShellEgress({ connector: ctx.env.egressConnector!, policy: {
             allowedHosts: [...(space?.allowedHosts ?? []), ...(ctx.env.approvedEgressHosts ?? [])],
             ...(space?.allowHttp ? { allowHttp: true } : {}),
           } })(request);
+          await noteShellResponse(ctx, request.url, response);
+          return response;
         } : shellEgress }),
-        extensions: shellExtensions(ctx, fileCallbacks.write),
+        ...(readsOnly ? {} : { extensions: shellExtensions(ctx, fileCallbacks.write) }),
         onFallback: (reason) => console.warn(`[shell] just-bash fallback reason=${reason} runner=${Boolean(ctx.env.codeRunner)} scope=${ctx.env.workspaceFileScope !== undefined} sqlite=${Boolean(ctx.env.shellSqlite)}`),
       });
       if (result) shell = "just-bash";
     }
+    // Never on to the older shell or a container, which do not hold a script to reading.
+    if (readsOnly && !result) throw refused();
     if (!result && canRunVirtually(command, (name) => ctx.commands?.has(name) ?? false)) {
       result = await executeVirtualPosix(command, fileCallbacks, shellOptions);
     }
+    // The older shell and containers read files where they cannot be seen.
+    if (shell !== "just-bash" && ctx.env.webAddresses) ctx.env.webAddresses.holdsPrivate = true;
     if (result) {
       if (result.exit_code !== 0)
-        throw new Error(result.stderr ?? "virtual command failed");
-      return { ...result, virtual: true, ...(shell ? { shell } : {}), actual_tier: actualTier, engine: actualTier === 1 ? "sqlite_fs" : undefined };
+        throw new Error(withAdvice(result.stderr) ?? "virtual command failed");
+      const stderr = withAdvice(result.stderr);
+      return { ...result, ...(stderr ? { stderr } : {}), virtual: true, ...(shell ? { shell } : {}), actual_tier: actualTier, engine: actualTier === 1 ? "sqlite_fs" : undefined };
     }
   }
 

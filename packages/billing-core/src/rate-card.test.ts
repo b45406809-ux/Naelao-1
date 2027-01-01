@@ -29,16 +29,16 @@ describe("rate card", () => {
   });
   it("converts provider cost independently from the platform charge", () => {
     expect(providerCostMicrosFromUsd(0.005)).toBe(5_000);
-    expect(chargeMicrosFromProviderCost(0.005)).toBe(5_750);
+    expect(chargeMicrosFromProviderCost(0.005)).toBe(6_500);
     expect(() => providerCostMicrosFromUsd(-1)).toThrow(RangeError);
     expect(() => providerCostMicrosFromUsd(Number.POSITIVE_INFINITY)).toThrow(RangeError);
   });
-  it("has a content hash version and the 1.15 default margin", async () => {
+  it("has a content hash version and the 1.3 default margin", async () => {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(RATE_CARD)));
     const rateCardHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
     expect(RATE_CARD_VERSION).toBe(`naelao-rate-${rateCardHash}`);
     expect(RATE_CARD_VERSION).toMatch(/^naelao-rate-[a-f0-9]{64}$/);
-    expect(DEFAULT_MARGIN).toBe(1.15);
+    expect(DEFAULT_MARGIN).toBe(1.3);
     expect(CREDITS_PER_USD).toBe(100);
   });
   it("covers every meter kind and returns integers", () => {
@@ -53,9 +53,9 @@ describe("rate card", () => {
     }
   });
   it("applies the margin and rounds up", () => {
-    // 10 vCPU-hours * $0.072 * 1.15 * 100 = 82.8 -> 83
-    expect(meterCredits("container_vcpu_hour", 10)).toBe(83);
-    expect(meterCredits("llm_input_tokens", 1_000_000, { unitCostUsd: 0.000001 })).toBe(115);
+    // 10 vCPU-hours * $0.072 * 1.3 * 100 = 93.6 -> 94
+    expect(meterCredits("container_vcpu_hour", 10)).toBe(94);
+    expect(meterCredits("llm_input_tokens", 1_000_000, { unitCostUsd: 0.000001 })).toBe(130);
     expect(meterCredits("llm_output_tokens", 1, { unitCostUsd: 0.000001 })).toBe(1);
   });
   it("rejects invalid quantities", () => {
@@ -76,7 +76,7 @@ describe("rate card", () => {
       expect(calculateResourceCredits("voice_minute", n)).toBe(Math.ceil(n * 4));
     }
   });
-  it("token conversion still uses the 1.15 margin", () => {
-    expect(tokensToCredits(1_000_000, 0, "claude-sonnet-4-6")).toBe(Math.max(1, Math.ceil(3_000_000 * 1.15 * 100 / 1_000_000)));
+  it("token conversion still uses the 1.3 margin", () => {
+    expect(tokensToCredits(1_000_000, 0, "claude-sonnet-4-6")).toBe(Math.max(1, Math.ceil(3_000_000 * 1.3 * 100 / 1_000_000)));
   });
 });

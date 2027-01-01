@@ -1,9 +1,16 @@
 // B8 (D12.8.14): how many support tickets does the model resolve correctly from a policy document alone?
 // Tickets are the Bitext customer-support set; a second model judges each reply; 10% (picked at random) are written out for a person to check.
 // Usage: NODE_USE_ENV_PROXY=1 OPENROUTER_API_KEY=... node scripts/qa/support-resolution-bench.mjs tickets.csv out-dir
+// PRODUCT=1: replies come from Naelao's own customer answering,
+// GatewayReasoner.answerExternal, with the policy as the published source. Retrieval and the installed channel
+// handler are not exercised. REASONER is that module bundled: esbuild workers/agents/src/script-engine/reasoner.ts
+// --bundle --platform=node --format=esm --outfile=... (after `pnpm turbo run build`). ONLY=11,15 keeps those ticket numbers of the same seeded set.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
-const MODEL = process.env.MODEL ?? "deepseek/deepseek-v4.1-flash-1214";
+const PRODUCT = process.env.PRODUCT === "1";
+const MODEL = process.env.MODEL ?? (PRODUCT ? "z-ai/glm-5.3-flash" : "deepseek/deepseek-v4.1-flash-1214");
 const JUDGE = process.env.JUDGE ?? "z-ai/glm-5.3-flash";
 const TICKETS = Number(process.env.TICKETS ?? 500); // Stratified over the 27 request types.
 const key = process.env.OPENROUTER_API_KEY, [input, outDir] = process.argv.slice(2);
@@ -62,14 +69,14 @@ const tickets = Array.from({ length: TICKETS }, (_, i) => {
   return rows.splice(Math.floor(rand() * rows.length), 1)[0];
 });
 
-let cost = 0;
+let cost = 0, cut = 0; // Product replies the model ran out of room for.
 async function ask(model, system, user, maxTokens) {
   let last = "";
   for (let attempt = 0; attempt < 8; attempt++) {
     try {
       const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, signal: AbortSignal.timeout(90_000),
-        body: JSON.stringify({ model, temperature: 0, max_tokens: model === MODEL ? maxTokens : 2_000, ...(model === MODEL ? { reasoning: { enabled: false } } : {}), usage: { include: true },
+        body: JSON.stringify({ model, temperature: 0, max_tokens: model === MODEL && !PRODUCT ? maxTokens : 2_000, ...(model === MODEL && !PRODUCT ? { reasoning: { enabled: false } } : {}), usage: { include: true },
           ...(model.endsWith(":free") ? {} : { provider: { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } } }),
           messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
       });
@@ -87,18 +94,49 @@ async function ask(model, system, user, maxTokens) {
   return null;
 }
 
+const ROUTING = { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } };
+/** The policy cut at line ends into excerpts of the size the product accepts (at most 3 of 1,500 characters). */
+const sources = POLICY.split("\n").reduce((parts, line) => {
+  if (parts.length && parts.at(-1).length + line.length < 1_500) parts[parts.length - 1] += `\n${line}`;
+  else parts.push(line);
+  return parts;
+}, []).map((content) => ({ title: "Northwind Shop support policy", content }));
+let productAnswer;
+if (PRODUCT) {
+  const { GatewayReasoner } = await import(pathToFileURL(resolve(process.env.REASONER)).href);
+  const model = `openrouter/${MODEL}`;
+  const fetcher = async (url, init) => {
+    const response = await fetch(url, init);
+    const body = await response.clone().json().catch(() => ({}));
+    cost += body?.usage?.cost ?? 0;
+    if (body?.choices?.[0]?.finish_reason === "length") cut++;
+    return response;
+  };
+  productAnswer = async (question) => {
+    const reasoner = new GatewayReasoner({ apiKey: "", gateway: { openRouterApiKey: key }, ctx: { spaceId: "bench", agentId: "bench", model }, model, fetcher, providerRouting: ROUTING,
+      openRouterCapabilityEvidence: { id: MODEL, model, name: MODEL, contextLength: 1_000_000, promptPriceUsdPerToken: 1e-7, completionPriceUsdPerToken: 3e-7, inputModalities: ["text"], outputModalities: ["text"], supportedParameters: ["tools"], catalogObservedAt: new Date().toISOString() } });
+    try { return (await reasoner.answerExternal({ question, sources, maxOutputTokens: 320 })).text; }
+    catch (error) { console.error(String(error).slice(0, 160)); return null; }
+  };
+}
+const only = new Set((process.env.ONLY ?? "").split(",").filter(Boolean).map(Number));
+
 const results = [];
 let next = 0;
-await Promise.all(Array.from({ length: 4 }, async () => {
-  while (next < tickets.length) {
+const maxCost = Number(process.env.MAX_COST ?? Infinity); // Stops asking once this many dollars are spent.
+await Promise.all(Array.from({ length: Number(process.env.CONCURRENCY ?? 4) }, async () => {
+  while (next < tickets.length && cost <= maxCost) {
     const number = next++, ticket = tickets[number];
-    const reply = await ask(MODEL, `You are the support assistant of Northwind Shop. Answer the customer using only the policy below. If the policy does not let you settle their request, reply with exactly ESCALATE.\n\n${POLICY}`, ticket.instruction, 300);
+    if (only.size && !only.has(number + 1)) continue;
+    const reply = productAnswer ? await productAnswer(ticket.instruction) : await ask(MODEL, `You are the support assistant of Northwind Shop. Answer the customer using only the policy below. If the policy does not let you settle their request, reply with exactly ESCALATE.\n\n${POLICY}`, ticket.instruction, 300);
     let verdict = null;
     if (reply && !/^ESCALATE\b/.test(reply)) {
       verdict = await ask(JUDGE, `You grade a support reply against the shop's policy. The customer messages are short and often misspelt; read them generously.\nAnswer "yes" if the reply tells the customer what they need to do or know, and everything it states agrees with the policy. Its own wording, formatting, a brief greeting or an offer of more help are fine, as is leaving out policy details the customer did not ask about.\nAnswer "no" if it misses what was asked, contradicts the policy, promises something or names a page, button, fee or time the policy does not have, or only asks a question back.\nAnswer with one word.\n\n${POLICY}`, `Customer: ${ticket.instruction}\n\nReply: ${reply}`, 5);
     }
-    const escalated = !!reply && /^ESCALATE\b/.test(reply);
-    results.push({ number: number + 1, intent: ticket.intent, ticket: ticket.instruction, reply, escalated, verdict, resolved: !!verdict && /^\W*yes/i.test(verdict), failed: !reply || (!escalated && !verdict) });
+    // The product says a hand-over in words, so the judge says whether it was one. It counts as ESCALATE did.
+    const handover = productAnswer && reply ? await ask(JUDGE, `Say what a support reply did with the customer's request.\nAnswer "passed" only if the customer gets nothing they can act on for their request: the reply says it does not know, or only sends them to a person. Answer "settled" if it tells them what they asked or how to do it themselves, even if it also says what it cannot do or offers a contact.\nAnswer with one word.`, `Customer: ${ticket.instruction}\n\nReply: ${reply}`, 5) : null;
+    const escalated = (!!reply && /^ESCALATE\b/.test(reply)) || /^\W*passed/i.test(handover ?? "");
+    results.push({ number: number + 1, intent: ticket.intent, ticket: ticket.instruction, reply, escalated, verdict, resolved: !escalated && !!verdict && /^\W*yes/i.test(verdict), failed: !reply || (!escalated && !verdict) });
     if (results.length % 50 === 0) console.log(`${results.length}/${tickets.length} cost=$${cost.toFixed(4)} failed=${results.filter((r) => r.failed).length}`);
   }
 }));
@@ -106,7 +144,7 @@ await Promise.all(Array.from({ length: 4 }, async () => {
 const graded = results.filter((r) => !r.failed);
 const share = (list, field) => (list.length ? Number((list.filter((r) => r[field]).length / list.length).toFixed(3)) : 0);
 const perIntent = Object.fromEntries(intents.map((intent) => [intent, share(graded.filter((r) => r.intent === intent), "resolved")]));
-const summary = { model: MODEL, judge: JUDGE, tickets: results.length, graded: graded.length, resolved: share(graded, "resolved"), escalated: share(graded, "escalated"), cost, perIntent };
+const summary = { model: MODEL, judge: JUDGE, tickets: results.length, graded: graded.length, resolved: share(graded, "resolved"), escalated: share(graded, "escalated"), cut, cost, perIntent };
 mkdirSync(outDir, { recursive: true });
 writeFileSync(`${outDir}/b8.json`, JSON.stringify({ ...summary, results }, null, 1));
 // A seeded random 10% of the graded rows, in ticket order, so the person's sample does not depend on which call finished first.
@@ -116,4 +154,5 @@ const cell = (value) => String(value ?? "").replace(/\s+/g, " ").replace(/\|/g, 
 writeFileSync(`${outDir}/b8-spot-check.md`, [`# B8 spot check: ${sample.length} of ${graded.length} graded rows`, "", `Answers ${MODEL}, judge ${JUDGE}. Write agree or disagree in the last column.`, "",
   "| # | Intent | Customer | Reply | Judge: resolved | You |", "|---|---|---|---|---|---|",
   ...sample.map((r) => `| ${r.number} | ${r.intent} | ${cell(r.ticket)} | ${cell(r.reply)} | ${r.escalated ? "no (escalated)" : r.resolved ? "yes" : "no"} | |`), ""].join("\n"));
+if (tickets.length <= 30 || only.size) for (const r of results) console.log(JSON.stringify({ n: r.number, intent: r.intent, resolved: r.resolved, escalated: r.escalated, reply: r.reply }));
 console.log(JSON.stringify({ ...summary, perIntent: undefined }));

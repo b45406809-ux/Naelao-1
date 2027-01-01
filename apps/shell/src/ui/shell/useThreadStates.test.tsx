@@ -23,4 +23,12 @@ describe("the ring beside a listed session", () => {
     expect(api.getActiveRun).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
+
+  it("spins at once for the run the open chat reports", () => {
+    api.getActiveRun.mockResolvedValue({ active: false });
+    const value = { spaceId: "s1", session: {}, approvals: [], liveRuns: { b1: { running: true, steps: [], threadId: "t2" } } } as never;
+    const threads = [{ id: "t2", session_id: "just-sent" }] as never[];
+    const hook = renderHook(() => useThreadStates(threads)(threads[0]!), { wrapper: ({ children }) => <Context.Provider value={value}>{children}</Context.Provider> });
+    expect(hook.result.current).toBe("running");
+  });
 });

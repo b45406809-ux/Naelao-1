@@ -76,8 +76,8 @@ describe("deferred OpenRouter price reconciliation", () => {
     await agent.alarm();
 
     expect(generationFetch).toHaveBeenCalledOnce();
-    expect(reprices).toEqual([{ run_id: runId, provider_cost_usd: 0.001, charge_micros: 1_150, price_status: "priced", price_capped: false }]);
-    expect(jobs.get(`llm-deferred-price:${runId}`)).toMatchObject({ status: "settled", settledChargeMicros: 1_150,
+    expect(reprices).toEqual([{ run_id: runId, provider_cost_usd: 0.001, charge_micros: 1_300, price_status: "priced", price_capped: false }]);
+    expect(jobs.get(`llm-deferred-price:${runId}`)).toMatchObject({ status: "settled", settledChargeMicros: 1_300,
       providerCostUsd: 0.001, reservationId: runId, generationIds: [generationId], maxChargeMicros });
     expect(billing.fetch).toHaveBeenCalledTimes(2);
 
@@ -203,7 +203,7 @@ describe("deferred OpenRouter price reconciliation", () => {
     vi.stubGlobal("fetch", generationFetch);
     const { agent, billing } = agentWithJobs(jobs, async (request) => {
       expect(new URL(request.url).pathname).toBe("/internal/usage/llm-tokens/reservations/reprice");
-      expect(await request.json()).toMatchObject({ run_id: "run-1", provider_cost_usd: 0.001, charge_micros: 1_150, price_status: "priced" });
+      expect(await request.json()).toMatchObject({ run_id: "run-1", provider_cost_usd: 0.001, charge_micros: 1_300, price_status: "priced" });
       return Response.json({ repriced: true });
     });
 
@@ -211,7 +211,7 @@ describe("deferred OpenRouter price reconciliation", () => {
 
     expect(generationFetch).toHaveBeenCalledOnce();
     expect(billing.fetch).toHaveBeenCalledOnce();
-    expect(jobs.get("llm-deferred-price:run-1")).toMatchObject({ status: "settled", settledChargeMicros: 1_150, providerCostUsd: 0.001 });
+    expect(jobs.get("llm-deferred-price:run-1")).toMatchObject({ status: "settled", settledChargeMicros: 1_300, providerCostUsd: 0.001 });
   });
 
   it("uses the saved headroom list price only after the deadline", async () => {
@@ -281,7 +281,7 @@ describe("deferred OpenRouter price reconciliation", () => {
     expect(settlementBodies[0]).not.toHaveProperty("cost_credits");
     expect(reprices).toBe(1);
     expect(generationFetch).toHaveBeenCalledOnce();
-    expect(jobs.get("llm-deferred-price:run-3")).toMatchObject({ status: "settled", settledChargeMicros: 1_150 });
+    expect(jobs.get("llm-deferred-price:run-3")).toMatchObject({ status: "settled", settledChargeMicros: 1_300 });
   });
 
   it("replays a project spend adjustment after its acknowledgement is lost", async () => {
@@ -322,7 +322,7 @@ describe("deferred OpenRouter price reconciliation", () => {
     expect(billing.fetch).toHaveBeenCalledOnce();
     expect(spaces?.fetch).toHaveBeenCalledOnce();
     expect(restarted.spaces?.fetch).toHaveBeenCalledOnce();
-    expect(jobs.get("llm-deferred-price:run-4")).toMatchObject({ status: "settled", settledChargeMicros: 1_150 });
+    expect(jobs.get("llm-deferred-price:run-4")).toMatchObject({ status: "settled", settledChargeMicros: 1_300 });
   });
 
   it("persists and tenant-filters missing-price review items", async () => {

@@ -534,6 +534,18 @@ export async function getConnectorStatus(spaceId: string, session: SessionCreden
   return res.connectors ?? [];
 }
 
+/** A signed-in app account and whose it is. Listed only when more than one person is in the Space. */
+export interface ConnectedAccount { connector: string; shared: boolean; mine: boolean; unclaimed: boolean; can_share: boolean }
+
+export async function getConnectedAccounts(spaceId: string, session: SessionCredentials): Promise<ConnectedAccount[]> {
+  const res = await apiFetch<{ accounts?: ConnectedAccount[] }>(`/v1/spaces/${spaceId}/connectors/status`, { session });
+  return res.accounts ?? [];
+}
+
+export async function setConnectionShared(spaceId: string, connector: string, shared: boolean, session: SessionCredentials): Promise<void> {
+  await apiFetch(`/v1/spaces/${spaceId}/connectors/share`, { method: "POST", body: JSON.stringify({ connector, shared }), session, retries: 0 });
+}
+
 // Per-bot app permissions (Connected apps → "Who can touch what"). A missing grant is today's
 // behaviour (read & write); business cells need Space owner/admin, personal cells are the caller's
 // own. The server re-checks every change and the MCP hub enforces grants on every bot action.

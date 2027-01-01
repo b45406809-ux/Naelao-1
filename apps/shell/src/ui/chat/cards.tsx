@@ -27,7 +27,15 @@ export function requestOf(item: PendingApproval): RunPendingApproval {
     return { approval_id: item.id, question_id: item.id, action_name: "AskUser", question: item.question ?? st("chat.request.missing"), options: parse<string[]>(item.options_json) ?? [], ...((questions) => questions ? { questions } : {})(parse<NonNullable<RunPendingApproval["questions"]>>(item.questions_json)) };
   }
   const params = parse<Record<string, unknown>>(item.tool_input);
-  return { approval_id: item.id, action_name: item.tool_name, ...(params ? { params } : {}), expires_at: item.expires_at };
+  return { approval_id: item.id, action_name: item.tool_name, ...(params ? { params } : {}), ...(item.action_description ? { description: item.action_description } : {}), expires_at: item.expires_at };
+}
+
+/** The two reasons the made-up-address rule gives (spec P29.02), said in the person's language with the address whole. */
+function ruleReason(description: string | undefined): { text: string; address?: string } | undefined {
+  const address = /^The bot put this web address together itself[^:]*: ([\s\S]+)$/.exec(description ?? "")?.[1];
+  if (address) return { text: st("chat.ui.askAddress"), address };
+  const site = /^The bot wants to type into a page on (\S+), /.exec(description ?? "")?.[1];
+  return site ? { text: st("chat.ui.askTyping", { site }) } : undefined;
 }
 
 /** The bot stopped before doing something and needs a yes or no. */
@@ -38,6 +46,7 @@ export function DecisionCard({ spaceId, session, request, who, onDone }: Scope &
   const [always, setAlways] = React.useState<"" | "done" | "failed">("");
   const [failed, setFailed] = React.useState(false);
   const params = Object.entries(request.params ?? {}).slice(0, 6);
+  const rule = ruleReason(request.description);
   const act = async (answer: "approved" | "declined", alwaysAllow = false) => {
     setBusy(true); setFailed(false);
     try {
@@ -51,10 +60,11 @@ export function DecisionCard({ spaceId, session, request, who, onDone }: Scope &
   return (
     <div className="n-card" role="group" aria-label={t("appr.group", { who })}>
       <strong>{t("appr.wants", { who, action: currentLocale() === "en" ? humanAction(request.action_name) : request.action_name })}</strong>
+      {rule && <p>{rule.text}{rule.address && <><br /><code style={{ overflowWrap: "anywhere" }}>{rule.address}</code></>}</p>}
       {params.length > 0 && <dl className="n-params">{params.map(([key, value]) => <React.Fragment key={key}><dt>{key.replace(/[_-]+/g, " ")}</dt><dd>{paramPreview(value)}</dd></React.Fragment>)}</dl>}
       {done ? <span className="n-status"><Ring state={done === "approved" ? "done" : "failed"} />{done === "approved" ? t("appr.approvedCarries") : t("appr.skipped")}{always === "done" && ` ${t("appr.wontAsk")}`}{always === "failed" && ` ${t("appr.adminOnly")}`}</span>
         : why !== null ? <><Input autoFocus value={why} onChange={(event) => setWhy(event.target.value)} placeholder={t("appr.whyNotOptional")} aria-label={t("appr.whyNot")} /><span className="n-card-end"><Button tone="dark" busy={busy} onClick={() => void act("declined")}>{t("appr.skipIt")}</Button><Button disabled={busy} onClick={() => setWhy(null)}>{t("appr.back")}</Button></span></>
-          : <span className="n-card-end"><Button tone="dark" busy={busy} onClick={() => void act("approved")}>{t("appr.approve")}</Button><Button disabled={busy} onClick={() => setWhy("")}>{t("appr.skip")}</Button><Button disabled={busy} className="n-grey" onClick={() => void act("approved", true)}>{t("appr.always")}</Button></span>}
+          : <span className="n-card-end"><Button tone="dark" busy={busy} onClick={() => void act("approved")}>{t("appr.approve")}</Button><Button disabled={busy} onClick={() => setWhy("")}>{t("appr.skip")}</Button>{/* Reads of a connected app no longer ask, so this card is a change: trusting `mcp.call` would stop it asking for every app. */}{request.action_name !== "mcp.call" && !rule && <Button disabled={busy} className="n-grey" onClick={() => void act("approved", true)}>{t("appr.always")}</Button>}</span>}
       {failed && <Note tone="bad">{t("appr.failed")}</Note>}
     </div>
   );

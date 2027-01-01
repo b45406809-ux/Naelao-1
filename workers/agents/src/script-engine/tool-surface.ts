@@ -1,5 +1,6 @@
 import { offloadToolOutput, toolOutputKey, toolOutputReadBucket } from "./tool-output.js";
 import { unquotedShellText } from "./shell-quote.js";
+import { heldBack, isTyping, noteResult, MADE_UP_REFUSAL, TYPING_REFUSAL } from "./web-addresses.js";
 export { unquotedShellText };
 import { normalizeAvosPath } from "./workspace-paths.js";
 /**
@@ -670,6 +671,8 @@ export class ScriptToolSurface {
     if (this.env.effectiveRole === "viewer" && !this.isViewerOperationDiscoverable(name)) return undefined;
     const entry = this.ops.get(name);
     if (!entry || this.isPlannerVisible(name)) return undefined;
+    // The coder can script connected apps too, but the helper for app work is the apps one.
+    if (entry.prebuilt.name === "mcp-connector") return WORKER_ROSTER.find((worker) => worker.id === "apps");
     return WORKER_ROSTER.find((worker) => worker.tools.includes(name))
       ?? WORKER_ROSTER.find((worker) => worker.prebuilts.includes(entry.prebuilt.name));
   }
@@ -1192,6 +1195,13 @@ export class ScriptToolSurface {
   ): Promise<ScriptRunResult> {
     const started = Date.now();
 
+    // Spec P29.02, for web operations called from inside a script, which the loop's gate does not see one by one.
+    const addresses = this.env.webAddresses;
+    if (addresses?.outside && addresses.holdsPrivate && !/^(?:Bash|Naelao)/.test(name) && (typeof params["url"] === "string" || name === "mcp.call" || name.startsWith("browser."))) {
+      const held = heldBack(addresses, name, params, (await this.env.loadEgressPolicy?.())?.allowedHosts ?? []);
+      if (held.length) return { ok: false, error: isTyping(held) ? TYPING_REFUSAL : MADE_UP_REFUSAL, tier: 1, duration_ms: 0, tokens_used: 0 };
+    }
+
     // A planner tool may read through a read-safe operation on the planner's behalf (Read of a
     // spilled tool result); nothing that changes state crosses the planner boundary this way.
     const plannerInternalRead = invocation.plannerInternal === true && isReadSafeOperation(name);
@@ -1330,7 +1340,10 @@ export class ScriptToolSurface {
               // Executive Cabinet receives a closure for exactly one allowlisted operation. Its
               // nested call is therefore capability delegation, not a planner bypass.
               delegatedByCabinet: prebuilt.prebuilt.name === "executive-cabinet",
-              ...(invocation.codeResult ? { codeResult: true } : {}),
+              // A shell command pipes what an op returns into jq or a script, so it gets the whole answer: a
+              // preview in its place read as no results, and the bot ran every search again. What the command
+              // prints is still cut down before the model sees it.
+              ...(invocation.codeResult || prebuilt.prebuilt.name === "code-exec" ? { codeResult: true } : {}),
             });
             if (!r.ok) throw new Error(r.error ?? `nested script ${n} failed`);
             return r.output;
@@ -1344,6 +1357,8 @@ export class ScriptToolSurface {
         // paginated view may replace the primary list), then hand the model the size-limited view.
         // Code consumes bounded intermediate JSON through the RPC payload cap, without
         // turning it into model-context previews. Final model delivery still offloads.
+        // Addresses are noted from the whole answer, before a large one is cut to a preview.
+        if (this.env.webAddresses) noteResult(this.env.webAddresses, name, params, output);
         const limited = invocation.codeResult || name === "browser.see" || name === "image.view" ? output : await offloadToolOutput(this.env, pageArg(params, "limit", "_limit", "offset", "_offset") !== undefined ? applyToolResultLimit(output, params) : output);
         const reportedEngine = executionEngine((output as { engine?: unknown } | null)?.engine)
           ?? route?.engine

@@ -1159,6 +1159,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // additionally gated by requireSpaceMembership on the spaces worker exactly like the
   // routes above (status is member-level read, connect is admin-level write).
   /^\/spaces\/([^/]+)\/connectors\/status$/,
+  /^\/spaces\/([^/]+)\/connectors\/share$/,
   /^\/spaces\/([^/]+)\/connectors\/connect$/,
   /^\/spaces\/([^/]+)\/connectors\/oauth-start$/,
   // A business's own sign-in app: Spaces admits only an owner or admin to both.
@@ -2326,6 +2327,7 @@ const proxyBilling = async (c: { env: Env; get: (k: "claims") => NaelaoJwtClaims
     : new Response(JSON.stringify({ error_code: "billing_unavailable", message: "Billing worker not configured" }), { status: 503, headers: { "content-type": "application/json" } });
 api.all("/billing/subscription", proxyBilling);
 api.all("/billing/checkout", proxyBilling);
+api.all("/billing/topup", proxyBilling);
 api.all("/billing/portal", proxyBilling);
 api.all("/billing/dunning-notifications", proxyBilling);
 api.all("/billing/notification-deliveries", proxyBilling);

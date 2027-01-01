@@ -100,13 +100,13 @@ describe("billing STT routes", () => {
     expect((await call(db, "/internal/usage/stt/reserve", { run_id: "stt:r1", space_id: "space-1", project_id: "bot-1", chat_id: "chat-1", originator_user_id: "user-a",
       service_identity_id: "scheduled_job:job-1", service_authorization_revision: "revision-1", seconds: 12 })).body.deduplicated).toBe(true);
     const settled = await call(db, "/internal/usage/stt/settle", { run_id: "stt:r1", seconds: 3.4, model_id: "x-ai/grok-stt-2.0", cost_credits: 1, cost_usd: 0.0000944, price_source: "provider_usage", generation_id: "gen-1" });
-    expect(settled.body).toMatchObject({ settled: true, seconds: 4, provider_cost_micros: 95, charge_micros: 109 });
+    expect(settled.body).toMatchObject({ settled: true, seconds: 4, provider_cost_micros: 95, charge_micros: 123 });
     const row = db.db.prepare("SELECT event_type,quantity,unit,cost_credits,provider_cost_micros,charge_micros,rate_card_version,provider,model_id,payer_kind,project_id,chat_id,payer_id,originator_user_id,service_identity_id,service_authorization_revision FROM usage_events").get() as Record<string, unknown>;
-    expect(row).toEqual({ event_type: "stt_seconds", quantity: 4, unit: "seconds", cost_credits: null, provider_cost_micros: 95, charge_micros: 109,
-      rate_card_version: "naelao-rate-ebe44805abb76ef8fc391a03f52237ccb642fe307c0cd8f8373d28986a358869", provider: "x-ai", model_id: "x-ai/grok-stt-2.0", payer_kind: "plan_quota",
+    expect(row).toEqual({ event_type: "stt_seconds", quantity: 4, unit: "seconds", cost_credits: null, provider_cost_micros: 95, charge_micros: 123,
+      rate_card_version: "naelao-rate-0d8055c2388bc911ebcdc6acff8ccfc220a68d75b42195deca35ba6e613ae502", provider: "x-ai", model_id: "x-ai/grok-stt-2.0", payer_kind: "plan_quota",
       project_id: "bot-1", chat_id: "chat-1", payer_id: "org-a", originator_user_id: "user-a", service_identity_id: "scheduled_job:job-1", service_authorization_revision: "revision-1" });
     expect(db.db.prepare("SELECT usage_event_id,payer_id,charge_micros,provider_cost_micros FROM credit_wallet_usage_ledger").get())
-      .toEqual({ usage_event_id: "stt-run:stt:r1", payer_id: "org-a", charge_micros: 109, provider_cost_micros: 95 });
+      .toEqual({ usage_event_id: "stt-run:stt:r1", payer_id: "org-a", charge_micros: 123, provider_cost_micros: 95 });
     expect((await call(db, "/internal/usage/stt/settle", { run_id: "stt:r1", seconds: 3.4, model_id: "x-ai/grok-stt-2.0", cost_credits: 1 })).body.deduplicated).toBe(true);
     expect(db.db.prepare("SELECT COUNT(*) AS n FROM usage_events").get()).toEqual({ n: 1 });
     expect(db.db.prepare("SELECT COUNT(*) AS n FROM credit_wallet_usage_ledger").get()).toEqual({ n: 1 });
@@ -120,7 +120,7 @@ describe("billing STT routes", () => {
     expect((await call(db, "/internal/usage/stt/reserve", { run_id: "stt:estimate", space_id: "space-1", seconds: 12 })).status).toBe(201);
     const settled = await call(db, "/internal/usage/stt/settle", { run_id: "stt:estimate", seconds: 5,
       model_id: "x-ai/grok-stt-2.0", cost_credits: 0, cost_usd: 0.001, price_source: "model_estimate" });
-    expect(settled.body).toMatchObject({ settled: true, charge_micros: 1_150 });
+    expect(settled.body).toMatchObject({ settled: true, charge_micros: 1_300 });
     expect(db.db.prepare("SELECT price_status FROM usage_events WHERE id='stt-run:stt:estimate'").get()).toEqual({ price_status: "estimated" });
     expect(db.db.prepare("SELECT COUNT(*) AS count FROM credit_wallet_usage_ledger").get()).toEqual({ count: 0 });
   });
@@ -133,7 +133,7 @@ describe("billing STT routes", () => {
     expect(settled.status).toBe(200);
     expect(settled.body).toMatchObject({ settled: true });
     expect(db.db.prepare("SELECT cost_credits,charge_micros,provider_cost_micros FROM usage_events WHERE run_id='stt:usd'").get())
-      .toEqual({ cost_credits: null, charge_micros: 12, provider_cost_micros: 10 }); // spec D10.M1.1 T0-1: ceil(c x 1e6 x 1.15) = ceil(11.5)
+      .toEqual({ cost_credits: null, charge_micros: 13, provider_cost_micros: 10 }); // spec D10.M1.1 T0-1: ceil(c x 1e6 x 1.3) = 13
   });
   it("still rejects a settle with neither USD nor credits, and a negative credit", async () => {
     const db = makeDb("growth");

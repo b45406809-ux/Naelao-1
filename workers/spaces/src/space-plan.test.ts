@@ -6,6 +6,7 @@ import { SpaceTypeRegistryDO } from "./do/SpaceTypeRegistryDO.js";
 import { computerSettingsError, gateSettingsChange, initialPlanSubscription, planUsageFromConfig, readPlanSubscription, type PlanSubscription } from "./routes/space-plan.js";
 
 const secret = "plan-class-test-secret";
+const TEMPLATE_PLANS = { TEMPLATE_PLANS_ENABLED: "true" };
 const billing = { classId: "personal_assistant", shownPlans: ["A", "B", "C"], markupPct: 20, defaultPlan: "A" };
 const sub = (over: Partial<PlanSubscription> = {}): PlanSubscription => ({
   classId: "personal_assistant", level: "A", markupPct: 20, status: "trial", shownPlans: ["A", "B", "C"],
@@ -44,7 +45,7 @@ function harness(opts: { config?: Record<string, unknown>; manifest?: unknown; e
     },
   } as unknown as D1Database;
   const kv = { async get(key: string) { return key.startsWith("space-type-manifest") ? opts.manifest ?? null : null; }, async put() {} };
-  return { state, env: { PLATFORM_DB: db, PLATFORM_SECRET: secret, NAELAO_CONFIG_KV: kv, ENVIRONMENT: "test", ...(opts.env ?? {}) } };
+  return { state, env: { PLATFORM_DB: db, PLATFORM_SECRET: secret, NAELAO_CONFIG_KV: kv, ENVIRONMENT: "test", ...TEMPLATE_PLANS, ...(opts.env ?? {}) } };
 }
 
 async function call(h: ReturnType<typeof harness>, method: string, path: string, body?: unknown, role = "owner") {

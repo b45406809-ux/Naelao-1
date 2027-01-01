@@ -3,7 +3,8 @@
 import { t as st } from "@/lib/i18n/screens/panels-b";
 import { t } from "@/lib/i18n/translator";
 import * as React from "react";
-import { getBillingInvoices, getBillingModelCatalog, getBillingPlans, getBillingUsageAlerts, getProductUserBillingStatus, openBillingPortal, openCustomerPortal, startCustomerCheckout, startPlanCheckout, USAGE_ALERT_THRESHOLDS, type PaidTier, type PurchaseHistory, type UsageAlertMetric } from "@/lib/api";
+import { getBillingInvoices, getBillingModelCatalog, getBillingPlans, getBillingSubscription, getBillingUsageAlerts, getProductUserBillingStatus, openBillingPortal, openCustomerPortal, startCustomerCheckout, startPlanCheckout, startTopupCheckout, USAGE_ALERT_THRESHOLDS, type PaidTier, type PurchaseHistory, type UsageAlertMetric } from "@/lib/api";
+import { normalizePlanTier, PLANS } from "@naelao/billing-core";
 import { modelLabel } from "@/lib/model-label";
 import { changePlan, getSpacePlan, quotePlanChangeRequest, saveAlertThresholds, type SpacePlanResponse } from "@/lib/plan-api";
 import { formatCount, formatDate, formatUsd, planLetter, type PlanOfferDto, type PlanQuoteDto } from "@/lib/plan-format";
@@ -43,20 +44,40 @@ function Account({ session, spacePlans }: Pick<PanelProps, "session"> & { spaceP
 }
 
 
+const SHARED = { free: PLANS.FREE, growth: PLANS.STARTER, business: PLANS.PRO } as const;
+type SharedTier = keyof typeof SHARED;
+const TIER_NAME: Record<SharedTier, string> = { free: "Free", growth: "Growth", business: "Business" };
+
+/** The shared plan this sign-in is on: the team account's, or the one a person pays for. Null when it can't be read. */
+async function accountTier(session: PanelProps["session"], rootId: string): Promise<SharedTier | null> {
+  let tier: string;
+  try { tier = (await getBillingSubscription(session)).plan_tier; }
+  catch (cause) {
+    if (!refused(cause)) return null;
+    const own = await getProductUserBillingStatus(rootId, session).catch(() => null);
+    if (!own) return null;
+    const paid = own.subscription;
+    const ended = paid?.status === "cancelled" && !(Date.parse(paid.current_period_end ?? "") > Date.now());
+    tier = paid && !ended && ["active", "trialing", "past_due", "cancelled"].includes(paid.status) ? paid.plan_tier ?? "free" : "free";
+  }
+  const shared = normalizePlanTier(tier);
+  return shared === "STARTER" ? "growth" : shared === "FREE" ? "free" : "business";
+}
+
 /** Card, account plan and invoices. A team sign-in pays for the account; a person pays for their own subscription. */
-function Payments({ session, help }: Pick<PanelProps, "session"> & { help: string | null | undefined }) {
+function Payments({ session, help, tier }: Pick<PanelProps, "session"> & { help: string | null | undefined; tier: SharedTier | null | undefined }) {
   const { rootId } = useShell();
   const [busy, setBusy] = React.useState(""), [said, setSaid] = React.useState("");
   const { data, error, reload } = useLoad(async () => {
     try {
       const plans = await getBillingPlans(session);
       const invoices = await getBillingInvoices(session).then((list) => list.data.map((row) => ({ ...row, at: row.paid_at }))).catch((cause) => { if (refused(cause)) return []; throw cause; });
-      return { team: true, on: plans.payments_enabled === true, invoices };
+      return { team: true, on: plans.payments_enabled === true, topups: plans.topups ?? [], invoices };
     } catch (cause) {
       if (!refused(cause)) throw cause;
       const own = await getProductUserBillingStatus(rootId, session).catch(() => null) as PurchaseHistory | null;
       // A person's sign-in can't ask whether payments are on; the first try says so.
-      return { team: false, on: true, invoices: (own?.purchase_history?.purchases ?? []).map((row) => ({ ...row, at: row.purchased_at })) };
+      return { team: false, on: true, topups: [], invoices: (own?.purchase_history?.purchases ?? []).map((row) => ({ ...row, at: row.purchased_at })) };
     }
   }, [rootId]);
   if (error) return <Failed onRetry={() => void reload()}>{st("panelsB.plan.payFail")}</Failed>;
@@ -71,9 +92,10 @@ function Payments({ session, help }: Pick<PanelProps, "session"> & { help: strin
   return (
     <div className="n-stack">
       {data.on ? <div className="n-line" style={{ flexWrap: "wrap", gap: 8 }}>
-        <Button tone="line" busy={busy === "growth"} disabled={busy !== ""} onClick={() => buy("growth")}>{st("panelsB.plan.getGrowth")}</Button>
-        <Button tone="line" busy={busy === "business"} disabled={busy !== ""} onClick={() => buy("business")}>{st("panelsB.plan.getBusiness")}</Button>
+        {tier === "growth" || tier === "business" ? null : <Button tone="line" busy={busy === "growth"} disabled={busy !== ""} onClick={() => buy("growth")}>{st("panelsB.plan.getGrowth")}</Button>}
+        {tier === "business" ? null : <Button tone="line" busy={busy === "business"} disabled={busy !== ""} onClick={() => buy("business")}>{st("panelsB.plan.getBusiness")}</Button>}
         <Button tone="line" busy={busy === "card"} disabled={busy !== ""} onClick={() => void go("card", () => data.team ? openBillingPortal(session) : openCustomerPortal(rootId, session))}>{st("panelsB.plan.card")}</Button>
+        {data.topups.map((pack) => <Button key={pack.credits} tone="line" busy={busy === `credits-${pack.credits}`} disabled={busy !== ""} onClick={() => void go(`credits-${pack.credits}`, () => startTopupCheckout(session, pack.credits, window.location.href))}>{st("panelsB.plan.buyCredits", { count: formatCount(pack.credits), price: formatUsd(pack.usd) })}</Button>)}
       </div> : <Note>{st("panelsB.plan.paymentsOff")}</Note>}
       {said ? <Note tone="warn">{said}</Note> : null}
       {data.invoices.length ? <Table head={[st("panelsB.plan.paidOn"), st("panelsB.plan.colPlan"), st("panelsB.plan.amount")]} rows={data.invoices.map((row) => [formatDate(row.at), row.plan_tier.replace(/^./, (letter) => letter.toUpperCase()), `${(row.amount_cents / 100).toFixed(2)} ${row.currency}`])} /> : <p className="n-grey">{st("panelsB.plan.noInvoices")}</p>}
@@ -102,10 +124,11 @@ function Alerts({ spaceId, session, saved, edit }: Pick<PanelProps, "spaceId" | 
 }
 
 export default function Plan({ spaceId, session, small }: PanelProps) {
-  const { space, manifest, go } = useShell();
+  const { space, manifest, go, rootId } = useShell();
   const { say } = useFeedback();
   const [change, setChange] = React.useState<Change | null>(null);
   const plan = useLoad(async (): Promise<SpacePlanResponse | "closed"> => { try { return await getSpacePlan(spaceId, session); } catch (cause) { if (refused(cause)) return "closed"; throw cause; } }, [spaceId]);
+  const account = useLoad(() => accountTier(session, rootId), [rootId]);
   const usage = useLoad(() => getSpaceUsage(spaceId, session, "month").catch(() => null), [spaceId]);
   React.useEffect(() => setChange(null), [spaceId]);
   const head = <PanelHead title={st("panelsB.plan.title")} />;
@@ -115,6 +138,9 @@ export default function Plan({ spaceId, session, small }: PanelProps) {
   const { plan: sub, offers, usage: seats } = plan.data, used = sub && usage.data ? cycleUsage(usage.data, sub) : null;
   const canChange = roleAtLeast(space?.role, "admin"), help = manifest?.legal?.support_contact;
   const left = sub && used !== null ? Math.max(0, sub.included_credits - used) : null;
+  const shared = !sub && !offers.length && account.data ? account.data : null;
+  const sharedLine = shared ? `${TIER_NAME[shared]}, ${st("panelsB.plan.creditsMonth", { count: formatCount(SHARED[shared].monthlyCredits) })}` : null;
+  if (small && shared) return <>{head}<SoftLines><SoftLine onOpen={() => go("plan")} end={st("panelsB.plan.perMonth", { price: formatUsd(SHARED[shared].monthlyPriceUsd) })}>{TIER_NAME[shared]}</SoftLine></SoftLines></>;
   if (small) return <>{head}<SoftLines>{sub ? <><SoftLine onOpen={() => go("plan")} end={st("panelsB.plan.perMonth", { price: formatUsd(sub.retail_monthly_usd) })}>{sub.name}</SoftLine>{left === null ? null : <SoftLine onOpen={() => go("usage")}>{st("panelsB.plan.left", { left: formatCount(left) })}</SoftLine>}<SoftLine>{st("panelsB.plan.renews", { date: formatDate(sub.cycle_end) })}</SoftLine></> : <span className="n-grey">{st("panelsB.plan.noPlanYet")}</span>}</SoftLines></>;
 
   const choose = async (offer: PlanOfferDto) => {
@@ -139,7 +165,8 @@ export default function Plan({ spaceId, session, small }: PanelProps) {
       {head}
       {sub ? <p className="n-lead" style={{ marginTop: 4 }}>{left === null ? st("panelsB.plan.creditsMonth", { count: formatCount(sub.included_credits) }) : st("panelsB.plan.creditsOf", { left: formatCount(left), total: formatCount(sub.included_credits) })}{seats?.seats ? `, ${st("panelsB.plan.people", { used: seats.seats.used, allowed: seats.seats.allowed })}` : ""}.{sub.status === "trial" ? ` ${st("panelsB.plan.trial")}` : ""}{next ? ` ${st("panelsB.plan.moving", { plan: next, date: formatDate(sub.cycle_end) })}` : ""}</p> : null}
       {left === 0 ? <div style={{ marginTop: 12 }}><Note tone="bad">{st("panelsB.plan.usedUp", { date: formatDate(sub!.cycle_end) })}</Note></div> : null}
-      {!sub ? <div style={{ marginTop: 12 }}><Note>{st("panelsB.plan.noPlanYet")}{` ${offers.length ? st("panelsB.plan.pickOne") : st("panelsB.plan.noneHere")}`}</Note></div> : null}
+      {sharedLine ? <p className="n-lead" style={{ marginTop: 4 }}>{st("panelsB.plan.yours")}: {sharedLine}.</p> : null}
+      {!sub && !sharedLine ? <div style={{ marginTop: 12 }}><Note>{st("panelsB.plan.noPlanYet")}{` ${offers.length ? st("panelsB.plan.pickOne") : st("panelsB.plan.noneHere")}`}</Note></div> : null}
 
       {offers.length ? <div role="list" aria-label={st("panelsB.plan.plans")} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12, marginTop: 16 }}>
         {offers.map((offer) => { const on = offer.level === sub?.level, picked = change?.offer.level === offer.level; return (
@@ -168,7 +195,7 @@ export default function Plan({ spaceId, session, small }: PanelProps) {
       <div className="n-rows" style={{ marginTop: 18 }}>
         {offers.length ? <More title={st("panelsB.plan.compare")}><Table head={["", ...offers.map((offer) => offer.name)]} rows={compareRows(offers[0]!).map(([label], index) => [label, ...offers.map((offer) => compareRows(offer)[index]![1])])} /></More> : null}
         <Account session={session} spacePlans={offers.length > 0} />
-        <More title={st("panelsB.plan.cardInvoices")}><Payments session={session} help={help} /></More>
+        <More title={st("panelsB.plan.cardInvoices")}><Payments session={session} help={help} tier={account.data} /></More>
       </div>
       <div className="n-line" style={{ marginTop: 14 }}><Button tone="line" onClick={() => go("usage")}>{st("panelsB.plan.seeUse")}</Button></div>
     </>

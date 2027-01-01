@@ -130,6 +130,7 @@ import {
   providerTicketKey,
   ensureComposioAuthConfig,
 } from "./connectors/composio.js";
+import { connectionHolder, listConnectedAccounts, recordConnectionOwner, setConnectionShared } from "./connectors/connection-owner.js";
 import { listDirectory, resolveConnectTarget, curatedLogos, type DirectoryApp } from "./connectors/directory.js";
 import { startPipedreamConnect, pipedreamConnectionActive } from "./connectors/pipedream.js";
 import { customerChatFetch, customerShardCount } from "./communications/customer-shards.js";
@@ -436,6 +437,8 @@ export interface AgentsEnv extends Cloudflare.Env {
   GOAL_CREDIT_CEILING_ENABLED?: string;
   /** Context-cost routing WP11: speed by plan (free/growth fixed to Standard); off = any plan may pick any speed. */
   PLAN_PROVIDER_POLICY_ENABLED?: string;
+  /** "true": AI use is limited by the plan's credits in the billing worker, not by monthly tokens. */
+  CREDIT_LIMITS_ENABLED?: string;
   /** MS-25 / D10: apply Space/Project/user worker preferences at goal start; off = today's behavior. */
   WORKER_PREFERENCES_ENABLED?: string;
   /** MS-28 / V-spec MD-3: offering and agreement admin routes; off = not-found shape. */
@@ -2904,7 +2907,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     if (usageResult.status === "rejected") throw usageResult.reason;
     const tokenUsageRow = usageResult.value;
     const tokensUsed = tokenUsageRow?.total ?? 0;
-    if (tokensUsed >= limits.monthly_tokens && !(orgResult.status === "fulfilled" && orgResult.value?.allow_quota_overage === 1)) {
+    // Under credit limits the billing hold made before each model call is the limit, in money, not tokens.
+    if (c.env.CREDIT_LIMITS_ENABLED !== "true" && tokensUsed >= limits.monthly_tokens && !(orgResult.status === "fulfilled" && orgResult.value?.allow_quota_overage === 1)) {
       return c.json({
         error_code: "quota_exceeded",
         message: `Monthly token limit (${limits.monthly_tokens}) reached for ${tier} plan`,
@@ -3520,7 +3524,7 @@ app.post("/agents/:agentId/script/run", async (c) => {
 async function fireScriptDirectly(
   env: AgentsEnv,
   params: { spaceId: string; tenantId: string; agentId?: string; projectId?: string; scriptName: string; params?: Record<string, unknown>; airGappedOnly?: boolean; runId?: string;
-    serviceIdentity?: { id: string; authorizationRevision: string } },
+    serviceIdentity?: { id: string; authorizationRevision: string }; sessionOwnerId?: string },
   reqId?: string
 ): Promise<Response> {
   const agentId = params.agentId ?? "naelao-agent";
@@ -3529,7 +3533,7 @@ async function fireScriptDirectly(
   if (params.serviceIdentity) {
     if (!params.projectId || !params.runId) return Response.json({ error_code: "scheduled_script_scope_required" }, { status: 400 });
     sessionId = await createHeartbeatSession(env, params.spaceId, params.tenantId, `Scheduled script — ${params.runId}`,
-      params.projectId, undefined, undefined, params.serviceIdentity);
+      params.projectId, undefined, undefined, params.serviceIdentity, params.sessionOwnerId);
     if (!sessionId) return Response.json({ error_code: "scheduled_script_session_unavailable" }, { status: 503 });
   }
   return traced(stub).fetch(
@@ -3833,7 +3837,9 @@ async function resolveWakeContext(
  * blocking the wake — a heartbeat that can't get a session should still try to do its job.
  */
 async function createHeartbeatSession(env: AgentsEnv, spaceId: string, tenantId: string, title: string, projectId?: string, sessionId?: string, userId?: string,
-  serviceIdentity?: { id: string; authorizationRevision: string }): Promise<string | null> {
+  serviceIdentity?: { id: string; authorizationRevision: string },
+  /** Who may open the chat, when nobody is acting in the run (a schedule's creator). Not a run identity. */
+  sessionOwnerId?: string): Promise<string | null> {
   const fallback = null;
   if (!env.SPACES_WORKER) return null;
   try {
@@ -3860,7 +3866,8 @@ async function createHeartbeatSession(env: AgentsEnv, spaceId: string, tenantId:
     const res = await traced(env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(`http://spaces-worker/spaces/${spaceId}/sessions`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ ...(sessionId ? { id: sessionId } : {}), ...(threadId ? { thread_id: threadId } : {}), metadata: { session_kind: "heartbeat", title,
+      body: JSON.stringify({ ...(sessionId ? { id: sessionId } : {}), ...(threadId ? { thread_id: threadId } : {}),
+        ...(sessionOwnerId ? { end_user_id: sessionOwnerId } : {}), metadata: { session_kind: "heartbeat", title,
         ...(projectId ? { project_id: projectId } : {}), ...(serviceIdentity ? { service_identity_id: serviceIdentity.id,
           authorization_revision: serviceIdentity.authorizationRevision } : {}) } }),
     }), env.PLATFORM_SECRET));
@@ -3977,7 +3984,8 @@ async function wakeAgentGoal(
     sessionCreditCeiling?: number;
     /** D10.8.6 part 2: the scheduled run's plan hold (`<runId>:allowance`) the AgentDO adopts and settles. */
     allowanceReservationId?: string;
-    serviceIdentity?: { id: string; authorizationRevision: string }; trigger?: "scheduled_job" | "blackboard_wake" },
+    serviceIdentity?: { id: string; authorizationRevision: string }; trigger?: "scheduled_job" | "blackboard_wake";
+    sessionOwnerId?: string },
   reqId?: string
 ): Promise<Response> {
   const agentId = params.agentId ?? "naelao-agent";
@@ -4007,6 +4015,7 @@ async function wakeAgentGoal(
     undefined,
     params.userId,
     params.serviceIdentity,
+    params.sessionOwnerId,
   );
   if (!heartbeatSessionId) return Response.json({ error_code: "project_thread_unavailable" }, { status: 503 });
   // The model and the business, resolved the same way /agent/run resolves them.
@@ -6381,6 +6390,20 @@ app.get("/connectors/directory", async (c) => {
 // would tell every OTHER member their own personal account is connected the moment the FIRST one
 // connects theirs, which is exactly backwards. For those, "connected" means THIS caller's own
 // scope='user' credential exists under the connector's name.
+// Share a signed-in account with the Space, or take it back. Only whoever connected it; an unclaimed one, an owner or admin.
+app.post("/connectors/share", async (c) => {
+  const tenantId = await requireVerifiedTenant(c);
+  const { userId, role } = getCallerIdentity(c);
+  const body = await c.req.json<{ space_id?: unknown; connector?: unknown; shared?: unknown }>().catch(() => ({} as Record<string, unknown>));
+  if (typeof body.space_id !== "string" || typeof body.connector !== "string" || typeof body.shared !== "boolean") throw badRequest("space_id, connector and shared are required");
+  if (!userId) return c.json({ error_code: "forbidden" }, 403);
+  const result = await setConnectionShared(c.env.PLATFORM_DB, { tenantId, spaceId: body.space_id }, body.connector, userId, body.shared);
+  if (result !== "ok") return c.json({ error_code: result, message: result === "forbidden" ? "Only whoever connected this account can share it" : "Connected app not found" }, result === "forbidden" ? 403 : 404);
+  await recordAudit(c.env.PLATFORM_DB, { tenantId, eventType: "connection_share", actorId: userId, ...(role ? { actorRole: role } : {}),
+    resourceType: "connection", resourceId: body.connector, action: body.shared ? "share" : "unshare", metadata: { space_id: body.space_id } });
+  return c.json({ connector: body.connector, shared: body.shared });
+});
+
 app.get("/connectors/status", async (c) => {
   const tenantId = await requireVerifiedTenant(c);
   const { userId } = getCallerIdentity(c);
@@ -6445,7 +6468,9 @@ app.get("/connectors/status", async (c) => {
   // The organisation's own OAuth apps are not in the catalogue, so their marks are listed beside it.
   const customExpired = await platformsNeedingReauth(c.env.AGENT_CACHE, tenantId, spaceId, [...connectedNames].filter((name) => name.startsWith("custom-oauth:")));
 
+  const accounts = await listConnectedAccounts(c.env.PLATFORM_DB, { tenantId, spaceId }, userId);
   return c.json({
+    accounts,
     custom_needs_reconnect: [...customExpired].map((name) => name.slice("custom-oauth:".length)),
     connectors: CONNECTOR_CATALOGUE.map((conn) => ({
       ...(expired.has(conn.id) ? { needs_reconnect: true } : {}),
@@ -8380,6 +8405,8 @@ app.get("/connectors/custom-oauth/:connectorId/oauth/callback", async (c) => {
     const redirectUri = `${c.env.PUBLIC_AGENTS_URL.replace(/\/$/, "")}/connectors/custom-oauth/${encodeURIComponent(id)}/oauth/callback`;
     const tokens = await exchangeCodeForTokens({ tokenUrl: config.token_url, clientId: config.client_id, clientSecret: config.client_secret, code, codeVerifier: ticket.verifier, redirectUri });
     const tokenName = tenantOAuthCredentialName(id, "tokens");
+    const owned = { tenantId: ticket.tenantId, spaceId: ticket.spaceId };
+    if (await connectionHolder(c.env.PLATFORM_DB, owned, `custom-oauth:${id}`, ticket.userId) === "held") return fail("connected_by_another_person");
     const saved = await storeConnectorCredential(c.env, { tenantId: ticket.tenantId, spaceId: ticket.spaceId, userId: ticket.userId, name: tokenName, value: JSON.stringify(tokens), description: `${config.display_name} OAuth tokens` });
     if (!saved.ok) return fail("credential_store_failed");
     const internalToken = await mintInternalToken(c.env.PLATFORM_SECRET, ticket.tenantId);
@@ -8400,6 +8427,7 @@ app.get("/connectors/custom-oauth/:connectorId/oauth/callback", async (c) => {
       response = await hub("", "POST", { name, url: config.mcp_url, auth_type: "oauth2", auth_secret_name: tokenName });
     }
     if (!response.ok) return fail("mcp_registration_failed");
+    await recordConnectionOwner(c.env.PLATFORM_DB, owned, name, ticket.userId);
     await setReauth(c.env.AGENT_CACHE, ticket.tenantId, ticket.spaceId, name, false);
     const success = new URL(ticket.returnUrl); success.searchParams.set(`${id}_connected`, "1");
     return c.redirect(success.toString(), 302);
@@ -8506,6 +8534,8 @@ app.get("/connectors/:platform/oauth/callback", async (c) => {
     // entirely, which the credentials worker defaults to scope='user', a row mcp-hub's
     // actingUserId-less resolveCredential() call can never find. Without this fix every OAuth
     // connect "succeeded" but left the connector permanently unusable.
+    const owned = { tenantId: ticket.tenantId, spaceId: ticket.spaceId };
+    if (await connectionHolder(c.env.PLATFORM_DB, owned, connector.id, ticket.userId) === "held") return failRedirect("connected_by_another_person");
     const credResp = await storeConnectorCredential(c.env, {
       tenantId: ticket.tenantId,
       spaceId: ticket.spaceId,
@@ -8555,6 +8585,8 @@ app.get("/connectors/:platform/oauth/callback", async (c) => {
       );
     }
 
+    await recordConnectionOwner(c.env.PLATFORM_DB, owned, connector.id, ticket.userId);
+
     const successUrl = new URL(ticket.returnUrl);
     successUrl.searchParams.set(`${platform}_connected`, "1");
     if (duplicateOfSpaceId) {
@@ -8570,7 +8602,7 @@ app.get("/connectors/:platform/oauth/callback", async (c) => {
 // Register or re-enable the MCP server once Composio confirms the account is active.
 async function upsertProviderMcpServer(
   env: AgentsEnv,
-  ticket: { spaceId: string; tenantId: string; connectionId: string },
+  ticket: { spaceId: string; tenantId: string; userId: string; connectionId: string },
   connectorId: string,
   provider: "composio" | "pipedream"
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
@@ -8587,6 +8619,17 @@ async function upsertProviderMcpServer(
     const existing = (data ?? []).find((s) => s.name === connectorId);
     if (existing && existing.connector_provider && existing.connector_provider !== provider) return { ok: false, reason: "connector_provider_pinned" };
     serverId = existing?.id ?? null;
+  }
+  const owned = { tenantId: ticket.tenantId, spaceId: ticket.spaceId };
+  const holder = await connectionHolder(env.PLATFORM_DB, owned, connectorId, ticket.userId);
+  if (holder === "held") return { ok: false, reason: "connected_by_another_person" };
+  // Its owner left: drop the old sign-in so this one takes its place.
+  if (holder === "left" && serverId) {
+    const removed = await traced(env.MCP_HUB).fetch(await signInternalRequest(new Request(`http://mcp-hub/v1/spaces/${ticket.spaceId}/mcp-servers/${serverId}`, {
+      method: "DELETE", headers: { "x-naelao-tenant-id": ticket.tenantId, "x-naelao-internal-token": mcpInternalToken },
+    }), env.PLATFORM_SECRET));
+    if (!removed.ok) return { ok: false, reason: "register_failed" };
+    serverId = null;
   }
   const upsertBody = {
     name: connectorId,
@@ -8612,6 +8655,7 @@ async function upsertProviderMcpServer(
       }), env.PLATFORM_SECRET)
     );
   }
+  await recordConnectionOwner(env.PLATFORM_DB, owned, connectorId, ticket.userId, ticket.connectionId);
   return { ok: true };
 }
 
@@ -9984,7 +10028,7 @@ async function replyOnPlatformChannel(
       await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chat_id: conversationId, text }),
+        body: JSON.stringify({ chat_id: conversationId, text, link_preview_options: { is_disabled: true } }),
         signal: AbortSignal.timeout(10_000),
       });
     } else if (channel === "whatsapp" && env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_WHATSAPP_NUMBER) {

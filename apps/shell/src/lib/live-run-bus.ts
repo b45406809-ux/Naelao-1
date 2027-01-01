@@ -43,12 +43,14 @@ export function compactSteps(labels: string[], max = 4): string[] {
 export interface LiveRunState {
   running: boolean;
   steps: string[];
+  /** The thread the run belongs to, when the chat knows it. */
+  threadId?: string | undefined;
 }
 
 /** Folds a snapshot into a bot's last known run: a new run replaces the trail, an ended run keeps
  *  its last steps (now all done) so the sidebar drop-down still shows what the bot did. */
 export function foldLiveRun(previous: LiveRunState | undefined, snapshot: LiveRunSnapshot): LiveRunState {
   const steps = snapshot.steps ?? [];
-  if (snapshot.running) return { running: true, steps };
+  if (snapshot.running) return { running: true, steps, ...(snapshot.threadId ? { threadId: snapshot.threadId } : {}) };
   return { running: false, steps: steps.length ? steps : previous?.steps ?? [] };
 }

@@ -1,4 +1,6 @@
 // G-D04: Quota checking and enforcement using CF KV as cache with D1 fallback
+import { MICROS_PER_CREDIT, planCreditAllowanceMicros } from "@naelao/billing-core";
+import { topupAllowanceMicros } from "./credit-topups.js";
 import { getPlanLimits } from "@naelao/entitlements";
 import type { PlanTier } from "@naelao/types";
 
@@ -26,6 +28,8 @@ export interface QuotaLimits {
   maxSttSecondsPerHour: number;
   maxSttSecondsPerDay: number;
   maxSttSecondsPerWeek: number;
+  /** Set when CREDIT_LIMITS_ENABLED: AI use is then limited by this month's money, not by token windows. */
+  monthlyCreditMicros?: number;
 }
 
 /**
@@ -63,6 +67,50 @@ export const PLAN_LIMITS: Record<string, QuotaLimits> = {
   enterprise: limitsFromEntitlements("enterprise"),
 };
 
+/** A plan's limits. With `creditLimits`, AI use is held to the plan's monthly credits (money). */
+export function planQuotaLimits(planTier: string, creditLimits: boolean): QuotaLimits {
+  const limits = PLAN_LIMITS[planTier] ?? PLAN_LIMITS.free!;
+  return creditLimits ? { ...limits, monthlyCreditMicros: planCreditAllowanceMicros(planTier) } : limits;
+}
+
+/** The plan a signed-up person has paid for (the same rule as their Space limit), else Free. */
+export async function personPlanTier(db: D1Database, orgId: string, endUserId: string): Promise<string> {
+  const row = await db.prepare(`SELECT s.plan_tier,s.status,s.current_period_end FROM product_user_subscriptions s JOIN products p ON p.id=s.product_id
+      WHERE p.tenant_id=? AND s.end_user_id=? AND s.status IN ('active','trialing','cancelled','past_due') LIMIT 1`)
+    .bind(orgId, endUserId).first<{ plan_tier: string; status: string; current_period_end: string | null }>();
+  if (!row || (row.status === "cancelled" && !(Date.parse(row.current_period_end ?? "") > Date.now()))) return "free";
+  return row.plan_tier;
+}
+
+/** Plan limits with the credits an org bought added. A product's signed-up person spends only the plan's. */
+export async function creditLimitsFor(db: D1Database, orgId: string, planTier: string, creditLimits: boolean, scope?: QuotaScope): Promise<QuotaLimits> {
+  // A product's signed-up person pays for their own plan; they never take the organisation's.
+  const tier = creditLimits && scope && "person" in scope ? await personPlanTier(db, orgId, scope.person) : planTier;
+  const limits = planQuotaLimits(tier, creditLimits);
+  if (limits.monthlyCreditMicros === undefined || (scope && "person" in scope)) return limits;
+  const filter = scopeFilter(orgId, scope);
+  const bought = await topupAllowanceMicros(db, orgId, limits.monthlyCreditMicros, async (month) => {
+    const row = await db.prepare(`SELECT COALESCE(SUM(COALESCE(charge_micros,quantity*${UNPRICED_TOKEN_MICROS})),0) AS used FROM usage_events WHERE org_id=?${filter.sql} AND ${LLM_PLAN_USAGE_PREDICATE} AND substr(recorded_at,1,7)=?`)
+      .bind(orgId, ...filter.bindings, month).first<{ used: number }>();
+    return row?.used ?? 0;
+  });
+  return { ...limits, monthlyCreditMicros: limits.monthlyCreditMicros + bought };
+}
+
+/** Price assumed for a token that has no price yet: 1 micro-USD (US$1 per million), above the included models. */
+export const UNPRICED_TOKEN_MICROS = 1;
+/** Money already used this month, then money on hold. A decision credit is US$0.0001, so 100 micro-USD. */
+const usedMicrosSql = (scope = "") => `COALESCE((SELECT SUM(COALESCE(charge_micros,quantity*${UNPRICED_TOKEN_MICROS})) FROM usage_events WHERE org_id=?${scope} AND ${LLM_PLAN_USAGE_PREDICATE} AND recorded_at>=datetime('now','start of month')),0)`;
+const heldMicrosSql = (scope = "") => `COALESCE((SELECT SUM(COALESCE(max_charge_micros,estimated_tokens*${UNPRICED_TOKEN_MICROS})) FROM llm_token_reservations WHERE org_id=?${scope} AND status='held' AND run_id NOT LIKE 'stt:%' AND julianday(expires_at)>julianday('now') AND created_at>=datetime('now','start of month')),0) + COALESCE((SELECT SUM(max_credits*100) FROM decision_call_reservations WHERE org_id=?${scope} AND status IN ('held','uncertain') AND created_at>=datetime('now','start of month')),0)`;
+
+/** Money used and held this month, in micro-USD, for refusal messages and displays. */
+export async function getPlanCreditUse(db: D1Database, orgId: string, scope?: QuotaScope): Promise<{ usedMicros: number; heldMicros: number }> {
+  const filter = scopeFilter(orgId, scope);
+  const row = await db.prepare(`SELECT ${usedMicrosSql(filter.sql)} AS used, ${heldMicrosSql(filter.sql)} AS held`)
+    .bind(orgId, ...filter.bindings, orgId, ...filter.bindings, orgId, ...filter.bindings).first<{ used: number; held: number }>();
+  return { usedMicros: Math.ceil(row?.used ?? 0), heldMicros: Math.ceil(row?.held ?? 0) };
+}
+
 /** The single definition of which usage_events count against the LLM plan meter. Both the admission
  *  gate (llmReservationAdmission, and the reserve route in index.ts) and the displayed meter
  *  (getUsageForWindow) interpolate this, so the two cannot drift (D10.8.5). Legacy rows always count;
@@ -89,6 +137,14 @@ export async function quotaScope(db: D1Database, orgId: string, originatorUserId
   return found?.mine === 0 ? { others: true } : undefined;
 }
 
+/** Whether a request may run past its limit. With credit limits on, the organisation's `allow_quota_overage`
+ *  covers its own use only: a signed-up person goes over only if listed in `overagePeople` (comma-separated ids),
+ *  otherwise one flag on the product's organisation would lift the limit for everyone who signs up. */
+export function overageFor(orgOverage: boolean, scope: QuotaScope | undefined, creditLimits: boolean, overagePeople = ""): boolean {
+  if (!creditLimits || !scope || !("person" in scope)) return orgOverage;
+  return overagePeople.split(",").map(id => id.trim()).includes(scope.person);
+}
+
 /** The extra condition a scope puts on usage and holds, and the value it binds. */
 function scopeFilter(orgId: string, scope: QuotaScope | undefined): { sql: string; bindings: string[] } {
   if (!scope) return { sql: "", bindings: [] };
@@ -99,8 +155,19 @@ function scopeFilter(orgId: string, scope: QuotaScope | undefined): { sql: strin
 
 /** SQL gate fragments for atomically admitting an estimated LLM request beside real usage and
  * unexpired holds. Values are returned separately so the caller can append them to the D1 INSERT. */
-export function llmReservationAdmission(orgId: string, estimatedTokens: number, limits: QuotaLimits, allowOverage: boolean, useDailyRollup = false, scope?: QuotaScope): { predicate: string; bindings: Array<string | number> } {
+export function llmReservationAdmission(orgId: string, estimatedTokens: number, limits: QuotaLimits, allowOverage: boolean, useDailyRollup = false, scope?: QuotaScope, requestMicros = estimatedTokens * UNPRICED_TOKEN_MICROS): { predicate: string; bindings: Array<string | number> } {
   if (allowOverage) return { predicate: "1=1", bindings: [] };
+  if (limits.monthlyCreditMicros !== undefined) {
+    const filter = scopeFilter(orgId, scope);
+    const bound = [orgId, ...filter.bindings];
+    const predicates = [`? + ${usedMicrosSql(filter.sql)} + ${heldMicrosSql(filter.sql)} <= ?`];
+    const bindings: Array<string | number> = [requestMicros, ...bound, ...bound, ...bound, limits.monthlyCreditMicros];
+    if (scope) {
+      predicates.push(`? + ${usedMicrosSql()} <= ?`);
+      bindings.push(requestMicros, orgId, limits.monthlyCreditMicros * PRODUCT_CEILING_FACTOR);
+    }
+    return { predicate: predicates.join(" AND "), bindings };
+  }
   const windows: Array<{ kind: "day" | "week" | "month"; start: string; limit: number | undefined }> = [
     { kind: "day", start: "datetime('now','start of day')", limit: limits.maxDailyTokens },
     { kind: "week", start: "datetime('now','-7 days')", limit: limits.maxWeeklyTokens },
@@ -466,8 +533,18 @@ export async function checkWindowedQuota(
   orgId: string,
   metric: WindowedMetric,
   planTier: string,
-  allowOverage = false
+  allowOverage = false,
+  creditLimits = false
 ): Promise<WindowedQuotaResult> {
+  if (creditLimits && metric === "llm_tokens") {
+    // Credits, not tokens: `current` and `limit` are whole credits for the month.
+    // No caller is named here, so it is the organisation's own use: signed-up people each have their own allowance.
+    const scope = await quotaScope(db, orgId, null);
+    const current = Math.ceil((await getPlanCreditUse(db, orgId, scope)).usedMicros / MICROS_PER_CREDIT);
+    const limit = Math.floor((await creditLimitsFor(db, orgId, planTier, true, scope)).monthlyCreditMicros! / MICROS_PER_CREDIT);
+    if (current >= limit) return { allowed: allowOverage, current, limit, window: "month", ...(allowOverage ? { overage: true } : {}) };
+    return { allowed: true, current, limit, window: "month" };
+  }
   const limits = PLAN_LIMITS[planTier] ?? {
     maxSpaces: 0, maxKbDocs: 0, maxApiCallsPerMonth: 0, maxMonthlyTokens: 0, maxMonthlyInfraCredits: 0, maxSttSecondsPerHour: 0, maxSttSecondsPerDay: 0, maxSttSecondsPerWeek: 0,
   };

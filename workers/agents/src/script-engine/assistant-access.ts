@@ -35,6 +35,7 @@
  */
 
 import type { ApprovalMode } from "./loop.js";
+import { APP_LISTINGS, APP_READ_ACTION } from "./app-reads.js";
 
 export type AssistantEffectiveRole = "owner" | "editor" | "viewer";
 
@@ -171,6 +172,18 @@ export const DEFAULT_TRUSTED_ACTIONS: readonly string[] = ["Bash", "Edit", "Writ
   // Browser use needs no approval (owner, 2026-12-24); a user opts back in via `ask_before_actions`, and autonomous wakes still ask.
   ...["connections", "navigate", "observe", "click", "type", "select", "scroll", "press", "extract", "screenshot", "see", "reflex", "close"].map((operation) => "browser." + operation)];
 
+/** Lookups that never need a click. Kept apart from READ_SAFE_PREBUILT_OPS, which also sets what a viewer
+ * may run and what an unattended wake may do; this list widens neither. */
+export const UNASKED_READS: readonly string[] = [APP_READ_ACTION, ...APP_LISTINGS,
+  "mail.verification.status", "phone.verification.status", "attachment.list", "attachment.inspect", "attachment.read",
+  "shared_read_file", "shared_list_directory", "knowledge.deletion_status", "artifacts.list", "artifacts.get", "approvals.list", "agent.list_models",
+  "project_journal.read", "project_journal.read_decisions", "project_journal.read_decision", "project_journal.read_workspace_excerpt", "project_journal.read_guide",
+  "subspace.blackboard.read", "coordination.list_facts", "conversation.read", "conversation.search",
+  "project.tasks", "project.apps", "project.app_tools", "project.pull_request.diff", "project.upstream.status", "project.mcp_list_tools",
+  "thread.list", "thread.read", "thread.search", "thread.list_project_models", "thread.list_project_agents",
+  "skill.health", "skill.inspect", "tunnel.list", "tunnel.inspect", "agent37.list",
+  "workers.list", "workers.show", "engine.coordination_patterns", "task_blackboard.read", "task_blackboard.recipients"];
+
 /**
  * Intersect the space-wide assistant policy with the verified acting caller's role
  * (`x-naelao-role`, set by naelao-router from verified claims; `undefined` for internal/system
@@ -208,11 +221,27 @@ export function resolveAssistantApprovalPlan(
   const askSet = new Set(askBefore);
   // Read-only operations (Read/Glob/Grep, list/read files, web search...) cannot change anything, so
   // they never needed a person's click; a worker used to stop for approval before every Glob.
-  const allow = new Set<string>([...(policy?.auto_approved_actions ?? []), ...DEFAULT_TRUSTED_ACTIONS, ...READ_SAFE_PREBUILT_OPS]);
+  const allow = new Set<string>([...(policy?.auto_approved_actions ?? []), ...DEFAULT_TRUSTED_ACTIONS, ...READ_SAFE_PREBUILT_OPS, ...UNASKED_READS]);
+  // Asking first about `mcp.call` covers its read-only calls too.
+  if (askSet.has("mcp.call")) askSet.add(APP_READ_ACTION);
   return {
     requiresApprovalFor: [...allow].filter((action) => !askSet.has(action)),
     approvalMode: "gate_unless_listed",
   };
+}
+
+/** Default-trusted actions that send something or change something outside the run's own sandbox. */
+const STRANGER_ASKS: ReadonlySet<string> = new Set(["browser.click", "browser.type", "browser.select", "browser.press",
+  "project_journal.tell_session", "project_journal.say_in_project"]);
+
+/** Spec P29.03: "never ask" and earlier auto-approvals do not cover a run a stranger's email or message started. */
+export function askFirstPolicy<T extends { approval_mode: "always_ask" | "yolo"; auto_approved_actions: string[] } | null>(policy: T): T {
+  return (policy ? { ...policy, approval_mode: "always_ask", auto_approved_actions: [] } : policy) as T;
+}
+
+export function restrictStrangerApprovalPlan(plan: AssistantApprovalPlan, stranger: boolean): AssistantApprovalPlan {
+  if (!stranger || plan.approvalMode !== "gate_unless_listed") return plan;
+  return { ...plan, requiresApprovalFor: plan.requiresApprovalFor.filter((action) => !STRANGER_ASKS.has(action)) };
 }
 
 /** Actions already granted to a run: dropped from a gated list, added to a trusted one. */

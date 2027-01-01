@@ -162,6 +162,8 @@ export interface Env {
   REFERENCE_TEMPLATES_ENABLED?: string;
   /** Plan classes: refuse settings above the Space's plan (402). Off = shadow: save, log `plan_gating_shadow`, return `plan_warnings`. */
   PLAN_GATING_ENFORCED?: string;
+  /** Off: every template uses the shared account plans (owner, 2026-12-31). "true" restores per-template plan classes. */
+  TEMPLATE_PLANS_ENABLED?: string;
   /** Comma list of tenant ids whose owners/admins may edit plan classes (/platform/plan-classes). */
   PLATFORM_OPERATOR_ORG_IDS?: string;
   /** Plan classes, staging only: POST /spaces/:id/plan/change applies a change without payment. Off = 409 plan_change_requires_checkout. */
@@ -990,7 +992,7 @@ app.post("/spaces/:spaceId/spaces", async (c) => {
     const rootConfig = await c.env.PLATFORM_DB.prepare("SELECT config_json FROM products WHERE id = ? AND tenant_id = ?")
       .bind(owner.root.id, owner.tenantId).first<{ config_json: string | null }>().catch(() => null);
     const rootPc = await loadEffectiveProductConfig(c.env, owner.root.spacetype_id, rootConfig?.config_json ?? null).catch(() => null);
-    const planSubscription = rootPc?.billing ? initialPlanSubscription(rootPc.billing, new Date(), await loadPlanCatalog(c.env)) : null;
+    const planSubscription = c.env.TEMPLATE_PLANS_ENABLED === "true" && rootPc?.billing ? initialPlanSubscription(rootPc.billing, new Date(), await loadPlanCatalog(c.env)) : null;
     // Project ids differ per Space, so a template can set the computer's size and bots at once but not which projects get their own.
     const templateComputer = rootPc?.computer && !computerSettingsError(rootPc.computer)
       ? { ...(rootPc.computer.profile ? { profile: rootPc.computer.profile } : {}), ...(rootPc.computer.accounts ? { accounts: rootPc.computer.accounts } : {}) } : null;
@@ -9239,6 +9241,13 @@ app.get("/spaces/:spaceId/connectors/status", async (c) =>
   proxyToAgentsWorker(c, `/connectors/status?space_id=${encodeURIComponent(c.req.param("spaceId"))}`, "GET")
 );
 
+// Sharing one's own signed-in account: any member may ask; the agents worker lets only its owner.
+app.use("/spaces/:spaceId/connectors/share", requireSpaceMembership({ POST: "member" }));
+app.post("/spaces/:spaceId/connectors/share", async (c) => {
+  const body = await c.req.json<{ connector?: unknown; shared?: unknown }>().catch(() => ({} as { connector?: unknown; shared?: unknown }));
+  return proxyToAgentsWorker(c, "/connectors/share", "POST", { space_id: c.req.param("spaceId"), connector: body.connector, shared: body.shared });
+});
+
 // Everything the platform can reach, not just the curated dozen (connectors/directory.ts).
 // Read-only and identical for every tenant, so "member" is the right floor — connecting one is
 // still gated by /connectors/provider-connect-start's own admin check. Registered as a static
@@ -12745,7 +12754,7 @@ app.get("/spaces/:spaceId/shell/manifest", async (c) => {
       support_contact: pc?.legal?.supportContact ?? null,
     },
     // Plan class and priced offers are public (the ladder is shown pre-login); nothing else from billing.
-    ...shellPlanProjection(pc?.billing, await loadPlanCatalog(c.env)),
+    ...shellPlanProjection(c.env.TEMPLATE_PLANS_ENABLED === "true" ? pc?.billing : undefined, await loadPlanCatalog(c.env)),
   });
 });
 

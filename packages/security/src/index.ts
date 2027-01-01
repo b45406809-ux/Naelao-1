@@ -33,6 +33,7 @@ export {
 export * from "./write-guard.js";
 export * from "./delegation.js";
 export * from "./dlp.js";
+export * from "./record-scrub.js";
 export * from "./ephemeral-grant.js";
 export * from "./knowledge-permissions.js";
 export * from "./blueprint-scrubber.js";
