@@ -13039,8 +13039,10 @@ A person can open, edit, import and export what they write for a bot, as Markdow
   skills. The editor warns that guests may see anything written there.
 - The role is read from the signed-in account, never from what is said in a chat. A shared or group chat inside
   Naelao holds members only and uses the main instructions.
-- An outside group chat (a Telegram group) may hold guests, so every answer sent there is a guest's answer, also when
-  the Space's owner asked.
+- An outside group (Telegram, Slack, Discord, mail with several people) is one conversation of its own, apart from
+  every private chat. Whoever writes there is a guest: no private accounts, memory, files or owner actions, and no
+  approvals are shown or answered there. Without a channel handler the owner or an admin is told, once a day, to
+  ask in their private chat, and other people's messages wait for a person.
 - Role text changes how a bot talks and what it focuses on. It grants nothing.
 - Scripted replies from a channel extension run no model, so no instructions apply to them.
 - D34.07 A guest cannot get other text out. D34.08 Each role gets its own extra text and no other.

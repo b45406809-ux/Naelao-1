@@ -98,4 +98,17 @@ describe("D12b email inbound wiring", () => {
     expect(sent.content).toContain("Yes, please go ahead.");
     expect(sent.content).not.toContain("QUOTED-HISTORY");
   });
+
+  // D34.07: mail with other people on it is a group.
+  it("runs no owner command and keeps its own conversation when other people are on the mail", async () => {
+    const f = fixture();
+    const identity = await ensureIdentity(f.env, scope);
+    const raw = (to: string, id: string) => ({ ...mail(identity.email_address!, { id }), raw: new Blob([
+      `From: owner@example.com\r\nTo: ${to}\r\nSubject: Hello\r\nMessage-ID: <${id}@example.com>\r\nContent-Type: text/plain\r\n\r\nHi`]).stream() }) as unknown as ForwardableEmailMessage;
+    await receiveAssistantEmail(raw(`${identity.email_address}, guest@example.net`, "group-1"), f.env);
+    await receiveAssistantEmail(raw(identity.email_address!, "alone-1"), f.env);
+    const sent = (f.env.CHANNEL_SESSIONS?.send as unknown as ReturnType<typeof vi.fn>).mock.calls.map((call) => (call[0] as { end_user_id: string }).end_user_id);
+    expect(sent[0]).toMatch(/^group:/);
+    expect(sent[1]).toBe("owner@example.com");
+  });
 });

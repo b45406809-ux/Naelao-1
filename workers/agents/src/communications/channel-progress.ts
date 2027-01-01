@@ -37,9 +37,7 @@ export function channelProgressReporter(send: (text: string, index: number) => v
   };
 }
 
-/** Part 34: a Telegram group has negative ids, and anyone in it may read the reply, guests included. The value only
- *  ever narrows what a run reads, so it needs no signature check here. */
-export function isOutsideGroupChat(updates: unknown): boolean {
-  const to = (updates as Partial<ChannelUpdates> | undefined)?.to;
-  return typeof to === "string" && /(^|:)-\d/.test(to);
+/** A Telegram group has a negative id (a bot's own chat reads '<bot>:<chat>'). */
+export function isOutsideGroupChat(updates: Pick<ChannelUpdates, "to">): boolean {
+  return /(^|:)-\d/.test(updates.to);
 }

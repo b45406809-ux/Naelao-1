@@ -140,7 +140,7 @@ import { accountNameFor, connectionHolder, forgetConnectionGrants, listConnected
 import { listDirectory, resolveConnectTarget, curatedLogos, type DirectoryApp } from "./connectors/directory.js";
 import { startPipedreamConnect, pipedreamConnectionActive } from "./connectors/pipedream.js";
 import { customerChatFetch, customerShardCount } from "./communications/customer-shards.js";
-import { isChannelType, getAdapter, twilioWhatsappAdapter, type ChannelType } from "./launchpad/channels.js";
+import { isChannelType, getAdapter, isGroupChat, twilioWhatsappAdapter, type ChannelType } from "./launchpad/channels.js";
 import { splitWhatsAppExtensionWebhook } from "./launchpad/whatsapp-extension-webhook.js";
 import { downloadTwilioWhatsAppAttachments, downloadWhatsAppAttachments, hasWhatsAppVoiceNote, transcribeTwilioWhatsAppVoice, transcribeWhatsAppVoiceNote } from "./launchpad/whatsapp-media.js";
 import { downloadTelegramAttachments, hasTelegramMedia } from "./launchpad/telegram-media.js";
@@ -9967,7 +9967,8 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
     }
   }
 
-  const allowWhatsappInternalRouting = channel !== "whatsapp" || channelLink.member_routing_mode !== "customer_service_only";
+  // Approvals, sign-ins and other owner actions are never taken from a group chat.
+  const allowWhatsappInternalRouting = (channel !== "whatsapp" || channelLink.member_routing_mode !== "customer_service_only") && !isGroupChat(inbound, raw);
   if(allowWhatsappInternalRouting&&(channel==="whatsapp"||channel==="telegram")&&/^ad_[a-f0-9]{48}$/.test(inbound.text.trim())){
     const result=await (await import("./communications/approval-decisions.js")).applyApprovalDecision(c.env,{tenantId:paired.tenantId,spaceId:paired.spaceId,channel,contact:inbound.channel_user_id,token:inbound.text.trim()},promise=>c.executionCtx.waitUntil(promise));
     const pressed=(raw["callback_query"] as {id?:unknown}|undefined)?.id;

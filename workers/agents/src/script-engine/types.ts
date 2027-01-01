@@ -1412,8 +1412,6 @@ export interface ScriptEngineEnv {
   /** The run answers in a group chat: connectors use the shared business account only, never the
    *  asker's own personal account (that stays for their private chat). */
   sharedChat?: boolean;
-  /** Part 34: guests can read this run's answer; its helpers are treated as a guest's. */
-  guestChat?: boolean;
   /** P30.04: writes one audit entry about an action. Throws if it could not be written. */
   auditAction?: (entry: import("./action-audit.js").ActionAuditEntry, from: ScriptEngineEnv) => Promise<unknown>;
   /** P30.04: connected accounts this run has already been logged as using. */
