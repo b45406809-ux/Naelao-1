@@ -1,4 +1,5 @@
 import { cronDueAtInZone } from "@naelao/events";
+import { errorLabel } from "@naelao/http";
 import type { Context, Hono } from "hono";
 
 /**
@@ -117,7 +118,7 @@ export async function runPartnerClientAlerts(db: D1Database, now: number,
         else await db.prepare("DELETE FROM partner_client_alerts WHERE link_id=? AND alert_key=?").bind(link.id, problem.key).run();
       }
     } catch (error) {
-      console.warn(JSON.stringify({ event: "partner_client_alert_failed", link_id: link.id, reason: error instanceof Error ? error.name : "unknown" }));
+      console.warn(JSON.stringify({ event: "partner_client_alert_failed", link_id: link.id, reason: errorLabel(error) }));
     }
   }
   return { checked: links.results?.length ?? 0, sent };
