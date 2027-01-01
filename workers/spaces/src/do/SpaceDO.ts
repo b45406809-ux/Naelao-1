@@ -24039,6 +24039,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     };
     try {
       if (!body.tenantId || !body.spaceId) throw new Error("tunnel_identity_invalid");
+      // D10.M11.9: how many computers this Space has connected, for the account's count. Internal callers only.
+      if (body.action === "count") {
+        const row = queryOne<{ n: number }>(db, "SELECT COUNT(*) AS n FROM named_machines WHERE tenant_id=? AND space_id=? AND status='active'", body.tenantId, body.spaceId);
+        return Response.json({ count: row?.n ?? 0 });
+      }
       if (body.action === "enrollment") {
         requireAdmin();
         if (!body.name || !MACHINE_NAME.test(body.name)) throw new Error("tunnel_name_invalid");

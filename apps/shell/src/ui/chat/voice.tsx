@@ -91,7 +91,7 @@ export function useVoiceCall({ spaceId, session, projectId, sessionId }: { space
           },
           onStatus: setStatus,
           onLine: (role, text) => setLines((current) => [...current, { role, text }].slice(-4)),
-          onError: () => setError(t("voice.callFailed")),
+          onError: (reason) => setError(t(reason === "voice_line_busy" ? "voice.lineBusy" : "voice.callFailed")),
           onUnavailable: () => {
             if (realtimeRef.current !== realtime) return;
             setNotice(t("voice.basicCall"));

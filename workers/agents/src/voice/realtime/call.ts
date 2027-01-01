@@ -3,7 +3,6 @@
 
 export const REALTIME_MODEL = "openai/gpt-realtime-2.1-mini";
 /** Turns caller speech into text for the chat. OpenRouter prices only this one for the model. */
-const TRANSCRIBER = "gpt-transcribe";
 const PCM = { type: "audio/pcm", rate: 24_000 } as const;
 const COMPACT_EVERY_MS = 3 * 60_000;
 const KEEP_AUDIO_MS = 60_000;
@@ -115,7 +114,9 @@ export class RealtimeCall {
       this.items = [];
       this.deps.upstream({ type: "session.update", session: {
         type: "realtime", instructions: instructions(setup), output_modalities: ["audio"], tools: TOOLS,
-        audio: { input: { format: PCM, turn_detection: { type: "server_vad" }, transcription: { model: TRANSCRIBER } }, output: { format: PCM, voice: setup.voice } },
+        // No `transcription`: the Azure endpoint, the only one open to an unmoderated account, refuses it and with
+        // it the whole setup. OpenAI's own endpoint requires moderation, which realtime does not have.
+        audio: { input: { format: PCM, turn_detection: { type: "server_vad" } }, output: { format: PCM, voice: setup.voice } },
       } });
       const open = this.jobs.filter((job) => !job.told);
       if (open.length) this.system(`Tasks from earlier: ${open.map((job) => `${job.task.slice(0, 120)} (${job.status})`).join("; ")}`);
