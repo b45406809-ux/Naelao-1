@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { errorLabel, mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
 import type { AssistantVoiceSettings } from "@naelao/agent-sdk";
-import { traced, traceClass } from "@naelao/tracing";
+import { currentTraceId, generateSpanId, traced, traceClass } from "@naelao/tracing";
 import type { AgentsEnv } from "../../index.js";
 import { credentialToken } from "../../script-engine/vault-proxy.js";
 import { auditModeEnabled } from "../../shared/audit-gate.js";
@@ -23,6 +23,11 @@ type Active = {
   ticket: OwnerVoiceTicket; call: RealtimeCall; setup: CallSetup; upstream: WebSocket | null; browser: WebSocket | null;
   deadline: number; droppedAt?: number; reopened: boolean; finish: () => Promise<void>;
 };
+
+/** Asks the credentials worker for the Space's own key. It takes only W3C-shaped trace and span ids. */
+export const realtimeKeyToken = (secret: string, ticket: OwnerVoiceTicket) =>
+  credentialToken(secret, ticket.tenantId, ticket.spaceId, ticket.agentName, ticket.projectId,
+    { actorId: ticket.userId, runId: `voice-${ticket.nonce}`, traceId: currentTraceId(), spanId: generateSpanId() }, "assistant-audio");
 
 /** Relays the app's microphone to the realtime model and runs its tools. The key never reaches the app. */
 export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
@@ -164,8 +169,7 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
     const upgrade = { upgrade: "websocket" };
     let response: Response | null = null;
     if (this.env.CREDENTIALS_WORKER) {
-      const token = await credentialToken(this.env.PLATFORM_SECRET, ticket.tenantId, ticket.spaceId, ticket.agentName, ticket.projectId,
-        { actorId: ticket.userId, runId: `voice-${ticket.nonce}`, traceId: crypto.randomUUID(), spanId: crypto.randomUUID() }, "assistant-audio");
+      const token = await realtimeKeyToken(this.env.PLATFORM_SECRET, ticket);
       response = await traced(this.env.CREDENTIALS_WORKER).fetch(new Request(
         `http://credentials/v1/internal/spaces/${encodeURIComponent(ticket.spaceId)}/realtime`,
         { headers: { ...upgrade, "x-naelao-tenant-id": ticket.tenantId, "x-naelao-credential-token": token } }));
