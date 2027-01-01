@@ -55,7 +55,7 @@ function SpaceApps(props: PanelProps) {
       {tab !== "websites" && broken?.map((id) => <Note key={id} tone="warn"><span className="n-line">{t("panelsA.apps.broken", { name: words(id) })}<Button size="small" tone="line" aria-label={t("panelsA.apps.signInTo", { name: words(id) })} onClick={() => { setAgain(id); setTab("own"); }}>{t("panelsA.apps.signIn")}</Button></span></Note>)}
       {tab === "websites" ? <Websites spaceId={spaceId} session={session} bots={bots} small={false} />
         : list.error && !list.data ? <Failed onRetry={() => void list.reload()}>{list.error}</Failed> : !list.data ? <Loading rows={5} />
-          : tab === "apps" ? <Catalogue spaceId={spaceId} session={session} connectors={list.data} access={access} bots={bots} connect={connect} />
+          : tab === "apps" ? <Catalogue spaceId={spaceId} session={session} connectors={list.data} access={access} bots={bots} connect={connect} reload={async () => { await Promise.all([list.reload(), access.reload()]); }} />
             : <OwnApps spaceId={spaceId} session={session} connectors={list.data} bots={bots} again={again} onChange={async () => { await Promise.all([list.reload(), access.reload()]); }} />}
       {tab === "apps" && <Accounts spaceId={spaceId} session={session} />}
       {connect.dialog}

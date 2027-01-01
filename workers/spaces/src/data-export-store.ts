@@ -70,7 +70,9 @@ function rows(sql: Sql, who: Who, section: string, offset: number): unknown[] | 
   const owned = JSON.stringify(allowed.filter((project) => project.owned).map((project) => project.id));
   // Memory a whole team shares: only in a Space export; in a personal one, only of bots this person owns.
   // `_assistant` is the Space bot's memory (import-store.ts).
-  const team = who.scope === "space" ? JSON.stringify([...allowed.map((project) => project.id), "_assistant"]) : owned;
+  const team = JSON.stringify([...(who.scope === "space" ? [...allowed.map((project) => project.id), "_assistant"] : allowed.filter((project) => project.owned).map((project) => project.id)),
+    // What the Space bot remembers for this person alone.
+    `_assistant~${userId}`]);
   const page = (query: string, ...params: unknown[]) => queryAll(sql, `${query} LIMIT ${PAGE} OFFSET ?`, ...params, offset);
   switch (section) {
     case "facts": return page(`SELECT id, project_id, entity, relation, attribute, visibility, created_at, updated_at FROM project_facts

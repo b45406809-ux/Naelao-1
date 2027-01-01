@@ -1529,6 +1529,10 @@
       "sha256": "33f7de51147b608eb5eb6ee729ac1c29d5be4d508d80ac20412396e031d03213"
     },
     {
+      "filename": "0382_connection_app.sql",
+      "sha256": "edc543aa7a90626438700486c52e2aa2eb93f378a50e4e9adcb11b631bf0f604"
+    },
+    {
       "filename": "0383_audit_log_append_only.sql",
       "sha256": "e50e641cb43133d55cbc159d337024b8ae6957eac945a936346350ecf2787c37"
     }

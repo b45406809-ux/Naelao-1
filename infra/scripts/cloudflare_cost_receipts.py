@@ -11,7 +11,11 @@ A bot is a project (project_id). Owner cost of an event is provider_cost_micros,
 cost was not recorded (counted in charge_fallback_events). BYOK events cost the owner nothing. Events with neither
 amount are counted in unpriced_events and make the total a lower bound.
 
-Exit code: 0 within budget (stderr warns from 80%), 1 budget exceeded, 2 bad input. No budget is assumed.
+The monthly budget and warning line default to infra/release/owner-budget.json (--budget-usd / --warn-usd override).
+The budget only warns; it stops and charges nothing. The total covers only what is in the inputs; `not_counted`
+names the spend it cannot see.
+
+Exit code: 0 within budget (stderr warns from the warning line), 1 budget exceeded, 2 bad input.
 """
 
 from __future__ import annotations
@@ -26,6 +30,12 @@ from typing import Any
 import cloudflare_cost_estimate as estimator
 
 UNATTRIBUTED = "(unattributed)"
+BUDGET_FILE = Path(__file__).resolve().parents[1] / "release" / "owner-budget.json"
+NOT_COUNTED = [
+    "OpenRouter calls made outside the product (tests and evaluations that call it directly)",
+    "Cloudflare monthly plan fees and container time",
+    "other paid services billed outside usage_events",
+]
 
 
 def load_rows(export: Any) -> list[dict[str, Any]]:
@@ -54,9 +64,11 @@ def _resource(row: dict[str, Any]) -> str:
 
 
 def build(rows: list[dict[str, Any]], *, month: str | None = None, cf_usage: dict[str, Any] | None = None,
-          prices: dict[str, Any] | None = None, budget_usd: float | None = None) -> dict[str, Any]:
-    if budget_usd is not None and not (math.isfinite(budget_usd) and budget_usd >= 0):
-        raise ValueError("budget must be a non-negative number")
+          prices: dict[str, Any] | None = None, budget_usd: float | None = None,
+          warn_usd: float | None = None) -> dict[str, Any]:
+    for value in (budget_usd, warn_usd):
+        if value is not None and not (math.isfinite(value) and value >= 0):
+            raise ValueError("budget must be a non-negative number")
     if cf_usage is not None and prices is None:
         raise ValueError("Cloudflare usage needs a price table (--prices)")
 
@@ -115,7 +127,9 @@ def build(rows: list[dict[str, Any]], *, month: str | None = None, cf_usage: dic
     elif total > budget_usd:
         status = "exceeded"
     else:
-        status = "alert" if total >= round(estimator.ALERT_FRACTION * budget_usd, 6) else "ok"
+        if warn_usd is None:
+            warn_usd = round(estimator.ALERT_FRACTION * budget_usd, 6)
+        status = "alert" if total >= warn_usd else "ok"
     return {
         "month": month or next(iter(months), None),
         "total_usd": total,
@@ -123,7 +137,9 @@ def build(rows: list[dict[str, Any]], *, month: str | None = None, cf_usage: dic
         "by_bot_usd": {k: round(v, 6) for k, v in sorted(by_bot.items())},
         "by_resource_usd": {k: round(v, 6) for k, v in sorted(by_resource.items())},
         "budget_usd": budget_usd,
+        "warn_usd": warn_usd if budget_usd is not None else None,
         "budget_status": status,
+        "not_counted": NOT_COUNTED + ([] if cf_usage is not None else ["Cloudflare usage charges (no usage file given)"]),
         **counts,
     }
 
@@ -139,11 +155,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cloudflare-usage", type=Path, help="this month's Cloudflare usage per bot")
     parser.add_argument("--prices", type=Path, help="owner-supplied price table for --cloudflare-usage")
     parser.add_argument("--budget-usd", type=float)
+    parser.add_argument("--warn-usd", type=float)
     args = parser.parse_args(argv)
     try:
+        if args.budget_usd is None:
+            owner = _read(BUDGET_FILE)
+            args.budget_usd = float(owner["monthly_budget_usd"])
+            if args.warn_usd is None:
+                args.warn_usd = float(owner["warn_usd"])
         result = build(load_rows(_read(args.usage_events)), month=args.month,
                        cf_usage=_read(args.cloudflare_usage) if args.cloudflare_usage else None,
-                       prices=_read(args.prices) if args.prices else None, budget_usd=args.budget_usd)
+                       prices=_read(args.prices) if args.prices else None, budget_usd=args.budget_usd,
+                       warn_usd=args.warn_usd)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
         print(f"cost receipts stopped: {error}", file=sys.stderr)
         return 2
