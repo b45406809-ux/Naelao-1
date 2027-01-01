@@ -2424,7 +2424,7 @@ All through staging-only seed tooling (a seed route behind `SEED_TOOLING_ENABLED
 |---|---|---|
 | Planner-first framing | `script-engine/planner-first.ts` | protocol tells the planner to use **Bash** `naelao goal plan` (`planner-first.ts:29-33`) but NPR8 hides Bash from planners (`tool-surface.ts:187-192` `PLANNER_INTERNAL_OPERATIONS` includes "Bash"; plan doc NPR8 row). Prompt/tool contradiction. |
 | Planner tools (NPR8) | `tool-surface.ts` `registerPlannerTools` (~1255), `PLANNER_SHELL_COMMANDS` (`:87-91`) | Read/Glob/Grep/Delegate/Discover/AskUser + `Naelao` coordination tool |
-| Roster | `script-engine/worker-roster.ts` | 6 workers (coder, researcher, data, browser, comms, writer); NPR4 enforcement via `constrainRosterCapabilities` |
+| Roster | `script-engine/worker-roster.ts` | 7 workers (coder, researcher, data, browser, apps, comms, writer); NPR4 enforcement via `constrainRosterCapabilities` |
 | Plan op | `prebuilt/goal-planner.ts` (`workers.*`, `engine.plan_and_delegate_goal`) | ≤12 tasks, alias-tolerant parsing, cycle and communication-cycle checks |
 | DAG engine | `script-engine/goal-dag.ts` (849 lines) | journal, progressive routing, fixers ≤2, escalations, budget hold |
 | Expansion | `goal-expansion.ts`, `goal-expansion-admission.ts` | one-level, `MAX_GOAL_EXPANSION_TASKS` |
@@ -2460,7 +2460,8 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
   - P2.b *Brief* — `workerBrief` (`:53-62`). T: T0 brief < 1,200 chars; no secrets.
   - P2.c *Capability constraint* — `constrainRosterCapabilities` (`:65-77`). T: T0 resumed contract cannot add prebuilts; T0 unknown custom role without allowlist fails closed (NPR4).
   - P2.d *Custom worker build* — `workers.build` (`goal-planner.ts:225-236`). F: unknown tools rejected only when `ctx.commands` present. T: T0 `ctx.commands` undefined → reject (fail closed) instead of accept.
-  - P2.e *Owner-defined workers per bot (missing)* — C: owner saves a custom worker (name, tools, skills, model tier) to the bot; appears in roster for that bot only; template builders can ship workers. Default: 6 built-ins + bot's own. Ruling R-B7.
+  - P2.e *Owner-defined workers per bot (missing)* — C: owner saves a custom worker (name, tools, skills, model tier) to the bot; appears in roster for that bot only; template builders can ship workers. Default: 7 built-ins + bot's own. Ruling R-B7.
+  - P2.f *One-off workers* — C: the planner names a built-in worker when one fits; only when none does, `workers.build` takes a name, tools, skills and up to 2,000 characters of extra instructions added to the standard brief (approvals and permissions stay host-enforced). A made-up role without tools is refused.
 
 - **D07.P3 Plan parsing and validation**
   - P3.a *Alias tolerance* (`parseTasks`, `taskDependencies`) — T: T0 `depends_on`, `dependsOn`, `deps`, `after`, comma string. Property test: random alias combos produce identical normalised DAG.
@@ -2960,7 +2961,7 @@ Scenario to beat: "fresh owner installs a template and gets a working customer-c
 - Ruling R-B4: Owner-taught facts do not decay; only automatic notes decay, using non-compounding math — owners expect told facts to persist; current decay would delete them in ~2–3 days — cost if wrong: stale facts linger (mitigated by supersede-with-history and the memory panel).
 - Ruling R-B5: On bot transfer, `owner_only` facts are excluded by default; the giving owner can choose to include them — protects the previous owner's private information — cost if wrong: the new owner loses context and re-teaches.
 - Ruling R-B6: Automatic fact extraction is on for owner chats and off for customer chats until the owner enables it; Space admins can disable it Space-wide — balances usefulness, cost (caller pays) and privacy — cost if wrong: customer-memory value is delayed.
-- Ruling R-B7: The roster = 6 built-in workers + workers the bot owner or template builder defines for that bot; no Space-wide custom workers in v1 — keeps capabilities attributable to one owner (decision 2) — cost if wrong: Space admins duplicate workers across bots.
+- Ruling R-B7: The roster = 7 built-in workers + workers the bot owner or template builder defines for that bot; no Space-wide custom workers in v1 — keeps capabilities attributable to one owner (decision 2) — cost if wrong: Space admins duplicate workers across bots.
 - Ruling R-B8: Goals estimated over 60 s run asynchronously and notify the owner on completion; owners can force synchronous — avoids 900 s token expiry and blocked chats — cost if wrong: short tasks feel less immediate (threshold changeable by Space admin).
 - Ruling R-B9 (applied 2026-12-27): the condition below was met, so the Knowledge default is now `baai/bge-m3`. XQuAD nDCG@10: 0.974 against 0.528 over nine languages, 0.989 against 0.968 in English, same price and vector size (docs/quality/memory-bench.md, NMB-5). Older documents are re-embedded in place by the knowledge worker's schedule — cost if wrong: one more re-embed. Original ruling: Knowledge embedding default stays `bge-large-en-v1.5` until NMB-5 shows a multilingual OpenRouter model gains ≥ 5 nDCG points at ≤ 2× cost — avoids unmeasured switches — cost if wrong: non-English users get weaker dense retrieval meanwhile (lexical FTS and Unicode tokenizer fixes still help).
 - Ruling R-B10: Marketplace reviews require a fork or license in the reviewing tenant — stops review bombing — cost if wrong: fewer reviews on new listings.
