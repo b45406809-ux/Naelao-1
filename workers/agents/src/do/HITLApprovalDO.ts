@@ -227,6 +227,7 @@ export class HITLApprovalDO extends DurableObject {
       return Response.json({ approval_id: id, expires_at: new Date(expiresAt).toISOString() }, { status: 201 });
     }
 
+    // A scheduled run's id has a colon too, but its request is the run's own: it waits in that run's chat.
     // POST /close-worker-requests — the planner run that started these workers has ended, so
     // nobody will consume an answer. Left pending they showed as stale cards in the chat (a
     // worker's question appeared under a finished answer) and piled up in the inbox.
@@ -242,7 +243,7 @@ export class HITLApprovalDO extends DurableObject {
       const keepJson = JSON.stringify(keep);
       const closed = this.ctx.storage.sql.exec(
         `UPDATE approvals SET status = 'timeout', reject_reason = ?, resolved_at = ?
-          WHERE status = 'pending' AND session_id = ? AND instr(run_id, ':') > 0 AND created_at >= ?
+          WHERE status = 'pending' AND session_id = ? AND instr(run_id, ':') > 0 AND run_id NOT LIKE 'scheduled-job:%' AND created_at >= ?
             AND run_id NOT IN (SELECT value FROM json_each(?)) RETURNING id`,
         "The task that asked this has finished — ask again if it is still needed.",
         new Date().toISOString(), value.session_id, value.since, keepJson,
@@ -260,7 +261,7 @@ export class HITLApprovalDO extends DurableObject {
         return Response.json({ error: "invalid_request" }, { status: 400 });
       const closed = this.ctx.storage.sql.exec(
         `UPDATE approvals SET status = 'timeout', reject_reason = ?, resolved_at = ?
-          WHERE status = 'pending' AND session_id = ? AND instr(run_id, ':') > 0 AND created_at < ? RETURNING id`,
+          WHERE status = 'pending' AND session_id = ? AND instr(run_id, ':') > 0 AND run_id NOT LIKE 'scheduled-job:%' AND created_at < ? RETURNING id`,
         "superseded: a newer message started in this chat — ask again if it is still needed.",
         new Date().toISOString(), value.session_id, value.before,
       ).toArray() as unknown as Array<{ id: string }>;

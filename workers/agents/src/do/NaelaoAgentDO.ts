@@ -6014,6 +6014,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             // no callerRole so the owner's standing assistant policy applies; synthesizing
             // "viewer" here turns yolo into an unavailable HITL approval for background workers.
             ...(runtimeEnv.callerRole ? { callerRole: runtimeEnv.callerRole } : {}),
+            ...(runtimeEnv.scheduleRules ? { schedule: runtimeEnv.scheduleRules } : {}),
             maxTier: runtimeEnv.maxTier ?? 6, localOnly: runtimeEnv.airGappedOnly === true,
             ...(workerCapabilities ? { workerCapabilities } : {}),
             // D07.P10: a worker of a project-bound parent may also search that project's knowledge base.
@@ -6087,6 +6088,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               ...(contract.localModelMachine ? { localMachineId: contract.localModelMachine } : {}),
               context: {
                 delegation_token: delegationToken,
+                ...(contract.schedule ? { schedule_rules: contract.schedule } : {}),
                 worker_attempt: attempt,
                 delegation_depth: contract.depth, delegation_planner: contract.planner, root_run_id: contract.rootRunId, delegation_max_tier: contract.maxTier,
                 ...(contract.filePaths !== undefined ? { file_paths: contract.filePaths } : {}),
@@ -8892,7 +8894,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }
     }
     const scheduledRunCreditCeiling = scheduledJobGrants?.maxRunCredits ? scheduledJobGrants.maxRunCredits : undefined;
-    const effectiveSessionCreditCeiling = scheduledRunCreditCeiling !== undefined
+    let effectiveSessionCreditCeiling = scheduledRunCreditCeiling !== undefined
       ? typeof body.sessionCreditCeiling === "number" && Number.isSafeInteger(body.sessionCreditCeiling) && body.sessionCreditCeiling > 0
         ? Math.min(body.sessionCreditCeiling, scheduledRunCreditCeiling) : scheduledRunCreditCeiling
       : body.sessionCreditCeiling;
@@ -8952,6 +8954,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         model: requestedModel, role: body.functionalRole ?? "DEV_OPERATOR", ...(callerRole ? { callerRole } : {}),
         ...(context["stranger_origin"] === true ? { strangerOrigin: true } : {}),
         ...(context["voice_brief"] === true ? { voiceBrief: true } : {}),
+        ...(context["schedule_rules"] && typeof context["schedule_rules"] === "object"
+          ? { schedule: context["schedule_rules"] as NonNullable<DelegationContract["schedule"]> } : {}),
         maxTier: context["delegation_max_tier"] as number, localOnly: body.airGappedOnly === true,
         ...(context["worker_model_requirements"] !== undefined ? {modelRequirements:context["worker_model_requirements"] as NonNullable<DelegationContract["modelRequirements"]>}:{}),
         ...(context["worker_capabilities"] && typeof context["worker_capabilities"] === "object"
@@ -8964,6 +8968,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       };
       try { await verifyDelegationContract(delegation as DelegationContract, context["delegation_token"] as string, this.env.PLATFORM_SECRET); }
       catch { return this.finishScriptFailure(runId, "delegation contract denied", 403, "delegation_contract_denied"); }
+      if (delegation.schedule) {
+        const { jobId, revision, agentId: owner, projectId: ownerProject } = delegation.schedule;
+        const current = this.env.PLATFORM_DB ? await scheduledGoalGrantConfig(this.env.PLATFORM_DB, { tenantId, spaceId,
+          projectId: ownerProject, agentId: owner, serviceIdentityId: `scheduled_job:${jobId}`, authorizationRevision: revision }).catch(() => null) : null;
+        if (!current) return this.finishScriptFailure(runId, "The schedule this helper works for was changed or revoked", 409, "scheduled_job_authorization_changed");
+        scheduledJobGrants = current;
+        scheduledJobLimits = scheduledJobLimitChecker({ db: this.env.PLATFORM_DB!, tenantId, spaceId, jobId });
+        if (current.maxRunCredits) effectiveSessionCreditCeiling = Math.min(effectiveSessionCreditCeiling ?? current.maxRunCredits, current.maxRunCredits);
+      }
       if (/^[a-f0-9]{64}:/.test(delegation.workerId)) {
         if (!this.env.NAELAO_AGENT_DO) return this.finishScriptFailure(runId, "goal worker authority is unavailable", 503, "goal_worker_authority_unavailable");
         try {
@@ -9222,9 +9235,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // a person's own connected accounts are for their private chat, where the answer is theirs alone.
     engineEnv.sharedChat = Boolean(sharedRun || verifiedGroupExecution || verifiedGroupMemberInvocation)
       || await this.isSharedChatSession(spaceId, sessionId, tenantId, userId);
+    // A schedule's rules cover the run it fires and every helper that run starts.
+    const scheduleRules = delegation?.schedule ?? (body.context?.["trigger"] === "scheduled_job"
+      && typeof body.context["service_identity_id"] === "string" && typeof body.context["authorization_revision"] === "string"
+      ? { jobId: body.context["service_identity_id"].slice("scheduled_job:".length), revision: body.context["authorization_revision"],
+        projectId: projectId ?? "", agentId } : undefined);
+    if (scheduleRules) engineEnv.scheduleRules = scheduleRules;
     // A person's own app accounts answer only to them: their private chat, or their own schedule.
-    engineEnv.privateConnectionUser = body.context?.["trigger"] === "scheduled_job"
-      ? await scheduleCreator(this.env, { tenantId, spaceId, serviceIdentityId: body.context["service_identity_id"] })
+    engineEnv.privateConnectionUser = scheduleRules
+      ? await scheduleCreator(this.env, { tenantId, spaceId, serviceIdentityId: `scheduled_job:${scheduleRules.jobId}` })
       : userId && callerRole && !engineEnv.sharedChat
         && await isPrivateChatOf(this.env, { tenantId, spaceId, sessionId, userId }) ? userId : "";
     // Per-bot app permissions (Connected apps → Who can touch what): this bot's grants, business
@@ -9400,9 +9419,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // reach only the Project's own memory and files.
     const sharedGranted = !sharedRun ? [] : ["memory.remember", "code.execute_python", "project.shell", "project.apps", "project.app_tools", "project.app_call", ...(engineEnv.sharedProjectWorkflows ? ["workflow.run"] : []), ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit", "project.add_task", "project.finish_task"])];
     const approvalPlanForRun = (plan: ReturnType<typeof resolveAssistantApprovalPlan>) =>
-      withGranted(restrictStrangerApprovalPlan(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun, scheduledReadSafeActions,
-        scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : [], scheduledServiceRun ? SCHEDULED_RUN_UNASKED : []), askFirst), sharedGranted);
-    if (scheduledServiceRun) engineEnv.scheduledRun = true;
+      withGranted(restrictStrangerApprovalPlan(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun || Boolean(scheduleRules), scheduledReadSafeActions,
+        scheduleRules ? scheduledJobGrants?.approvedActions ?? [] : [], scheduleRules ? SCHEDULED_RUN_UNASKED : []), askFirst), sharedGranted);
     // A task from a live call is a model's words too: it asks before acting, whatever the Space is set to.
     const askFirst = stranger || voiceBrief;
     const planFor = (policy: Parameters<typeof resolveAssistantApprovalPlan>[0]) =>
@@ -12728,6 +12746,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           parent_run_id: resumeDelegation.parentRunId, parent_do_id: resumeDelegation.parentDoId,
           ...(resumeDelegation.strangerOrigin ? { stranger_origin: true } : {}),
           ...(resumeDelegation.voiceBrief ? { voice_brief: true } : {}),
+          ...(resumeDelegation.schedule ? { schedule_rules: resumeDelegation.schedule } : {}),
           sub_agent_id: resumeDelegation.workerId, max_steps: resumeDelegation.maxSteps, max_tokens: resumeDelegation.maxTokens,
           worker_token_budget: resumeDelegation.maxTokens,
           ...(resumeDelegation.runtimeCapability ? { runtime_capability: resumeDelegation.runtimeCapability } : {}),
