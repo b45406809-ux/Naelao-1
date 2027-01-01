@@ -52,7 +52,7 @@ describe("support desk example", () => {
     expect(code(edit({ schedule: "*/20 8-18 * * 1-5" }))).toBe("ok");
     expect(code(edit({ schedule: "* * * * *" }))).toBe("workflow_schedule_invalid");
     expect(code(edit({ schedule: "0,30 * * * *" }))).toBe("workflow_schedule_invalid");
-    expect(code(edit({ schedule: "0 * * * *", toolNames: ["mcp.call"] }))).toBe("workflow_schedule_tools_not_allowed");
+    expect(code(edit({ schedule: "0 * * * *", toolNames: ["extension.gadget.list", "mcp.call"] }))).toBe("workflow_schedule_tools_not_allowed");
   });
 
   it("runs its workflow offline", async () => {
