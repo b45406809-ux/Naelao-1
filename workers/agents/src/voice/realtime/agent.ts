@@ -191,8 +191,7 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
       if (!this.env.OPENROUTER_API_KEY) throw new Error("voice_key_unavailable");
       if (await isSpaceNetworkEgressDenied(this.env.PLATFORM_DB, ticket.spaceId)) throw new Error("voice_egress_denied");
       platformKey = this.env.OPENROUTER_API_KEY;
-      // OpenAI's own endpoint only: the Azure one refuses caller transcripts, which throws away the whole setup.
-      response = await fetch("https://openrouter.ai/api/alpha/realtime?model=openai%2Fgpt-realtime-2.1-mini&provider=%7B%22only%22%3A%5B%22openai%22%5D%7D", { headers: { ...upgrade, authorization: `Bearer ${this.env.OPENROUTER_API_KEY}` } });
+      response = await fetch("https://openrouter.ai/api/alpha/realtime?model=openai%2Fgpt-realtime-2.1-mini", { headers: { ...upgrade, authorization: `Bearer ${this.env.OPENROUTER_API_KEY}` } });
     }
     if (!response.webSocket) {
       console.warn(JSON.stringify({ event: "realtime_voice_refused", status: response.status }));
