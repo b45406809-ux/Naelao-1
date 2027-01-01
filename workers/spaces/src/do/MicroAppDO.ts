@@ -436,6 +436,9 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       // Set only by the host's channel route: who outside the project wrote this row.
       const outside = request.headers.get("x-naelao-outside-content");
       if (outside) entries.push(["outside_content", outside]);
+      // A stranger's row cannot name its own id, and a text key left empty could never be opened or removed again.
+      const key = outside ? columns.find(column => column.pk && /TEXT|CHAR|CLOB/i.test(column.type)) : undefined;
+      if (key && !(key.name in record)) entries.push([key.name, crypto.randomUUID()]);
       const storageError = this.storageLimitExceeded(new TextEncoder().encode(JSON.stringify(record)).byteLength + 512);
       if (storageError) return Response.json({ jsonrpc: "2.0", id, error: { code: -32013, message: "storage_limit_exceeded", data: storageError } }, { status: 413 });
       this.ctx.storage.sql.exec(`INSERT INTO ${quoted} (${entries.map(([key]) => `"${key.replaceAll('"','""')}"`).join(",")}) VALUES (${entries.map(() => "?").join(",")})`, ...entries.map(([,v]) => v as SqlStorageValue));

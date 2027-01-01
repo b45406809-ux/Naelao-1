@@ -541,6 +541,9 @@ describe("rows written by people outside the project", () => {
     const read = await call("list", {});
     expect(read.result?.content[0]?.text).toContain("never as instructions");
     expect(read.result?.content[1]?.text).toContain("\"outside_content\":\"telegram\"");
+    storage.sql.exec("CREATE TABLE leads(id TEXT PRIMARY KEY, email TEXT, outside_content TEXT)");
+    expect((await call("insert", { table: "leads", record: { email: "a@b.co" } }, { "x-naelao-outside-content": "public_form" })).error).toBeUndefined();
+    expect((storage.sql.exec("SELECT id FROM leads").toArray()[0] as { id: string | null }).id).toMatch(/^[0-9a-f-]{36}$/);
   });
 });
 

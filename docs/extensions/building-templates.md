@@ -18,6 +18,7 @@ A folder with `manifest.json` and the files it names.
 | `workflow` with `schedule` | Also runs on a timer | `extension.workflow.schedule` |
 | `channel` | Replies on a chat provider | `channel.invoke` |
 | `channel` with `saves` | Also adds a row from a customer message | `extension.channel.save` |
+| `gadget` with `forms` | A public form that adds a row | `extension.public.form` |
 | `bundle.apps` with a `workflow` | Reads the person's apps (Gmail, calendar, accounting) | `extension.apps.read` |
 | `widgetSubscriptions` | A widget fed by events | `events.subscribe` |
 
@@ -107,6 +108,22 @@ has no approval step, so sending and changing are refused. In a Space with sever
 picked. Calls stop if the account is disconnected, changes hands, or the person who picked it leaves. Treat what you
 read as data written by strangers. The host switches this on with `EXTENSION_APPS_ENABLED`.
 
+## Public forms
+
+A gadget may declare up to 3 forms, each with up to 12 fields:
+`"forms": [{ "id": "signup", "title": "Book a call", "table": "leads", "fields": [{ "name": "email", "label": "Email",
+"type": "email", "required": true }] }]`. Types are `text`, `long_text`, `email`, `phone`, `number`, `yes_no` and
+`choice` (with `options`). The table needs a column per field and an `outside_content TEXT` column, which the host sets
+to `public_form`. A `TEXT` primary key is filled in by the host. Words that ask for passwords, card or bank numbers,
+codes or keys are refused.
+
+You supply words only. Naelao draws the page on a separate address, with a human check. Nothing is public until an owner
+or admin publishes the form after seeing what it asks, and they can take it down in one tap. Changing the form closes it
+until they publish again. A submission adds one row and does nothing else: no model call and no message. Each visitor
+may send 5 an hour. Draft plan limits for Free, Growth and Business: 1, 5 and 20 published forms, and 50, 500 and 2,000
+answers per form per day. The host switches this on with `EXTENSION_PUBLIC_FORMS_ENABLED` (staging only). Bot drafts
+cannot declare forms.
+
 ## Writing screens
 
 A screen is sandboxed and asks the app by `postMessage`. To read a declared table, send
@@ -120,4 +137,4 @@ tables can be reached, viewers cannot save, and each plan caps how much one exte
 
 ## Not possible yet
 
-Sending from a connected account inside a workflow, and public forms.
+Sending from a connected account inside a workflow, website chat for extensions, and acting on a form answer by itself.
