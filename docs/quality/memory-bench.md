@@ -246,3 +246,51 @@ Limits:
   languages.
 - The product also searches by words, which already helped in these languages, so users saw less than the full gap.
 - Bot memory still uses the English `bge-base-en-v1.5` in a 768-number index. It was not measured here.
+
+## Search by meaning beside word search (D05.M4.5), built 2027-01-01, off by default
+
+`workers/spaces/src/do/message-meaning.ts`, on only with `CHAT_MEANING_SEARCH="true"` on the spaces worker, for runs
+that may send text out (a key, not air-gapped), and not in EU-jurisdiction workers. It covers search across chats
+(`conversation.search`, scope `bot`), not the search inside the current chat. The word ranking and a `bge-m3`
+ranking are merged by rank (k = 20, equal weight, tuned on half of each set). Hosts must keep nothing and train on
+nothing (`zdr`, `data_collection: deny`). A message is embedded when a search first reaches it (newest 5,000 per
+search, at most 512 new ones at a time), kept as 1 KB beside it, and dropped by trigger when it is deleted or
+rewritten. Encrypted chats are skipped. Any failure leaves the word search.
+
+Offline, untuned half, before it was built (float vectors, model only for embeddings):
+
+| Right messages returned | Word search | With meaning |
+|---|---|---|
+| LongMemEval top 10 (247 q) | 0.753 | 0.863 |
+| LongMemEval top 5 | 0.587 | 0.724 |
+| LoCoMo top 10 (776 q, conversations 6-10) | 0.656 | 0.704 |
+| LoCoMo top 5 | 0.564 | 0.601 |
+
+### What it costs (estimate)
+
+Rates: `bge-m3` $0.01 per million tokens (OpenRouter); Durable Object SQLite $0.20 per GB-month, $1.00 per million
+rows written, $0.001 per million rows read
+([Cloudflare pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/), read 2027-01-01).
+Assumed: 200 tokens a message, every new message in a searched chat, and about 15,000 rows read a search.
+
+Per 1,000 messages: about $0.002 to embed, $0.001 to write and $0.0002 a month to keep. Existing chats are embedded
+only when searched: 10,000 messages about $0.03 once, 100,000 about $0.30.
+
+| Plan | Assumed a month | Cost a month |
+|---|---|---|
+| Free | 300 messages, 50 searches | under $0.01 |
+| Growth | 5,000 messages, 600 searches | about $0.03 |
+| Business | 30,000 messages, 3,000 searches | about $0.20 after a year of stored chats |
+
+Nothing is charged to the customer's credits (other embeddings are not charged either). No extra answer tokens:
+the search returns the same number of results.
+
+## Search by meaning as built, and DMR, 2027-01-01
+
+LongMemEval, the held-out half (260 questions), answers from the product's `searchByMeaning` with the real embedding
+host: **0.700** right against 0.604 for word search (42 gained, 17 lost; target 0.70). No message was left without an
+embedding. GLM 5.3 Flash answers and judges, one run; nobody checked the judge by hand.
+
+NMB-3 DMR (`nmb3-dmr.bench.test.ts`, every fifth of the 500 questions): word search 0.620, with meaning 0.630.
+**Target 0.93 is not met.** The harness does not tell the model which speaker it is, which may cost points (not
+checked), and published figures use other models and harnesses.
