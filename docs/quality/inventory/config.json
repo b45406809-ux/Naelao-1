@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 532,
+    "rows": 533,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -437,6 +437,7 @@
     {"worker":"spaces","scope":"production","kind":"var","name":"EXTENSION_APPS_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"production","kind":"var","name":"EXTENSION_CHANNEL_SAVES_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"production","kind":"var","name":"EXTENSION_DRAFTS_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"spaces","scope":"production","kind":"var","name":"EXTENSION_PUBLIC_FORMS_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"production","kind":"var","name":"EXTENSION_SCREEN_WRITES_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"production","kind":"var","name":"EXTENSION_TIMERS_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"production","kind":"var","name":"PARTNER_RELEASES_ENABLED","class":"public","flag":true,"value":"false"},

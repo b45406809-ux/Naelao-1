@@ -7304,10 +7304,10 @@ app.delete("/spaces/:spaceId/projects/:projectId/channel-extensions/:instanceId"
   if (removed.ok) try {
     await c.env.PLATFORM_DB.prepare(`DELETE FROM scheduled_jobs WHERE tenant_id=? AND space_id=? AND script_name='extension.workflow'
       AND json_extract(params,'$.installation_id')=?`).bind(tenantId, spaceId, instanceId).run();
-  } catch (error) { console.error("[extensions] timer cleanup failed", error instanceof Error ? error.message : "unknown"); }
+  } catch (error) { console.error("[extensions] timer cleanup failed", errorLabel(error)); }
   // Its public forms close at once (they would refuse anyway, and this frees the plan's form count).
   if (removed.ok) try { await removePublicForms(c.env, tenantId, spaceId, instanceId); }
-  catch (error) { console.error("[extensions] form cleanup failed", error instanceof Error ? error.message : "unknown"); }
+  catch (error) { console.error("[extensions] form cleanup failed", errorLabel(error)); }
   return new Response(removed.body, { status: removed.status, headers: { "content-type": "application/json" } });
 });
 
