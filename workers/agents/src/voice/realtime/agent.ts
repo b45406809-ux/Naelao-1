@@ -209,7 +209,7 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
     if (message.type === "audio" && typeof message.data === "string") active.call.audio(message.data);
     else if (message.type === "played" && typeof message.item_id === "string" && typeof message.ms === "number") this.ctx.waitUntil(active.call.played(message.item_id, message.ms));
     else if (message.type === "typed" && typeof message.text === "string") active.call.typed(message.text);
-    else if (message.type === "end") this.ctx.waitUntil(active.call.end("hangup"));
+    else if (message.type === "end") this.ctx.waitUntil(active.call.hangup());
   }
 
   private dropped(socket: WebSocket): void {
@@ -255,8 +255,8 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
   private async history(url: string, headers: Record<string, string>): Promise<string> {
     const response = await traced(this.env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(`${url}?limit=12`, { headers }), this.env.PLATFORM_SECRET)).catch(() => null);
     if (!response?.ok) return "";
-    const body = await readBoundedResponseJson<{ messages?: Array<{ role?: string; content?: string }> } | Array<{ role?: string; content?: string }>>(response, 512 * 1024).catch(() => null);
-    const messages = Array.isArray(body) ? body : body?.messages ?? [];
+    const body = await readBoundedResponseJson<{ data?: Array<{ role?: string; content?: string }> }>(response, 512 * 1024).catch(() => null);
+    const messages = body?.data ?? [];
     return messages.slice(-12).map((message) => `${message.role === "user" ? "Owner" : "You"}: ${String(message.content ?? "").slice(0, 300)}`).join("\n").slice(-3000);
   }
 

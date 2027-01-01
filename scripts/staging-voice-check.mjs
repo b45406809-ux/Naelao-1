@@ -2,7 +2,10 @@
 // The caller's voice is made on this machine (ffmpeg's flite), so no key is needed here and no test route exists.
 // Needs VOICE_REALTIME="on" on naelao-agents-staging. Run: NODE_USE_ENV_PROXY=1 node scripts/staging-voice-check.mjs
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readFile } from "node:fs/promises";
 
 const HUB = "https://naelao-router-staging.crzzphillip.workers.dev";
 const PRODUCT = "5e6dd7ed-966d-40a6-8021-1cb90bd9c21e";
@@ -18,18 +21,19 @@ async function call(method, path, body) {
   if (!response.ok) throw new Error(`${method} ${path.replace(/[0-9a-f-]{36}/g, ":id")} -> ${response.status} ${text.slice(0, 200)}`);
   return JSON.parse(text || "{}");
 }
-const speech = (text) => execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `flite=text='${text.replace(/'/g, "")}':voice=slt`, "-ar", String(RATE), "-ac", "1", "-f", "s16le", "-"], { maxBuffer: 8 << 20 });
+const words = join(tmpdir(), `naelao-voice-words-${process.pid}.txt`);
+// Read from a file, so the words may hold any punctuation.
+const speech = (text) => {
+  writeFileSync(words, text);
+  return execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `flite=textfile=${words}:voice=slt`, "-ar", String(RATE), "-ac", "1", "-f", "s16le", "-"], { maxBuffer: 8 << 20 });
+};
 
-session = await call("POST", `/v1/spaces/${PRODUCT}/end-users/signup`, { email: `qa-voice-${randomBytes(5).toString("hex")}@example.com`, password: randomBytes(18).toString("base64url") });
-await call("POST", `/v1/spaces/${PRODUCT}/spaces`, { name: "Voice call check" });
-let space;
-for (let i = 0; i < 40 && !space; i += 1) {
-  await wait(3000);
-  const made = (await call("GET", `/v1/spaces/${PRODUCT}/my-spaces`)).data?.[0];
-  if (made && (made.status === undefined ? i > 14 : made.status === "active")) space = made.id;
-}
-if (!space) throw new Error("no active space after two minutes");
-await call("PATCH", `/v1/spaces/${space}/assistant-voice`, { preferences: { enabled: true, maxCallMinutes: 5 }, revision: 0 });
+// A kept made-up account (its plan allows voice calls; the Free plan allows none). Its file is not in the repository.
+const account = JSON.parse(await readFile(process.env.VOICE_ACCOUNT ?? "/mnt/project-files/qa/staging-voice-test-account.json", "utf8"));
+session = await call("POST", `/v1/spaces/${PRODUCT}/end-users/login`, { email: account.email, password: account.password });
+const space = account.space_id;
+const voice = await call("GET", `/v1/spaces/${space}/assistant-voice`);
+await call("PATCH", `/v1/spaces/${space}/assistant-voice`, { preferences: { enabled: true, maxCallMinutes: 5 }, revision: voice.revision ?? 0 });
 const chat = await call("POST", `/v1/spaces/${space}/sessions`, {});
 
 /** One call. Says each line in turn, waiting for the bot to finish, then hangs up. */
@@ -47,7 +51,7 @@ async function talk(label, lines) {
     else if (event.type === "spoken") setTimeout(() => send({ type: "played", item_id: event.item_id, ms: Math.round(seen.audio.get(event.item_id) * 1000) }), (seen.audio.get(event.item_id) ?? 0) * 1000);
     else if (event.type === "line") seen.lines.push(`${event.role}: ${event.text}`);
     else if (event.type === "job") seen.jobs.push(event.status);
-    else if (event.type === "notice") seen.notices.push(event.text ?? event.message ?? "");
+    else if (event.type === "notice") seen.notices.push(`notice: ${event.code} ${event.message ?? ""}`);
     else if (event.type === "ended") { seen.ended = event.reason; if (event.detail) console.log("OpenRouter said:", JSON.stringify(event.detail, null, 1)); }
   };
   socket.onclose = () => { seen.ended ??= "closed"; };
@@ -76,6 +80,7 @@ async function talk(label, lines) {
   return seen;
 }
 
+if (process.argv.includes("--one")) { await talk("one call", ["Hello. Please hand a task to a worker: list my files. Then say goodbye and hang up."]); process.exit(0); }
 const small = await talk("small talk", ["Hello. What is seven plus five?"]);
 const task = await talk("delegate", ["Please write a short thank you note to my neighbour Sam for watering the plants."]);
 const look = await talk("look up", ["What did I just ask you to write? Check the chat."]);

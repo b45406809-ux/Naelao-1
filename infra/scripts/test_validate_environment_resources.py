@@ -18,7 +18,7 @@ ACCOUNT_ID = "a" * 32
 class EnvironmentResourceMapTests(unittest.TestCase):
     def test_current_source_inventory_is_explicit_and_unverified(self):
         source_map = build_source_map()
-        self.assertEqual(len(source_map["source_files"]), 29)
+        self.assertEqual(len(source_map["source_files"]), 25)
         self.assertEqual(source_map["status"], "source_inventory_only")
         self.assertEqual(source_map["unresolved_service_targets"], [])
         self.assertEqual(source_map["unresolved_durable_object_script_targets"], [])

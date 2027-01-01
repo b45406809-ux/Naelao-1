@@ -2676,7 +2676,7 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
     T0 a revision over a limit is refused; T0 a wider scope asks; T3 n=20 jobs with a planted surprise. *Metrics:* share of
     surprises handled without a second plan; tokens against the fixed plan (NPB-1 already uses 3.7 times CrewAI's tokens, so
     measure before making it the default).
-    *Built 2027-01-01 (owner asked), not yet run on staging:* `goal-review.ts` and `goal-dag.ts`, for goal plans on
+    *Partial. Built 2027-01-01 (owner asked). Goal plans live-checked on staging; workers started outside a plan (`spawn-review.ts`) not yet:* `goal-review.ts` and `goal-dag.ts`, for goal plans on
     every plan. A failed result, or one the decision model says matters, costs one short planner turn (at most 4 a
     goal, results that arrive together share one). The planner may cancel, rewrite or add open tasks; additions copy
     an approved task's role and files and share only unused budget, so nothing widens and nothing needs a new
@@ -4709,7 +4709,8 @@ Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 
   - Scheduled workflows at once wait their turn; connected computers are refused at the limit.
   - Voice calls: a plan with none (Free) is refused; a second call at once hears "line busy". The ordinary
     speech-to-text fallback call is checked for none only, not counted.
-  - *Not built:* published sites, the account-wide queues.
+  - Published public pages are counted and refused at the limit; publishing one again is free.
+  - *Not built:* the account-wide queues.
     Worker bots in one run stop at 3 (Business should be 8).
   - *Rulings:* the window anchor is kept from first use; scheduled runs' container holds count as chat share; limit
     checks allow the request if billing cannot be reached; the storage limit refuses uploads only; use with no named

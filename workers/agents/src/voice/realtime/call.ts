@@ -3,7 +3,6 @@
 
 export const REALTIME_MODEL = "openai/gpt-realtime-2.1-mini";
 /** Turns caller speech into text for the chat. OpenRouter prices only this one for the model. */
-const TRANSCRIBER = "gpt-transcribe";
 const PCM = { type: "audio/pcm", rate: 24_000 } as const;
 const COMPACT_EVERY_MS = 3 * 60_000;
 const KEEP_AUDIO_MS = 60_000;
@@ -115,7 +114,9 @@ export class RealtimeCall {
       this.items = [];
       this.deps.upstream({ type: "session.update", session: {
         type: "realtime", instructions: instructions(setup), output_modalities: ["audio"], tools: TOOLS,
-        audio: { input: { format: PCM, turn_detection: { type: "server_vad" }, transcription: { model: TRANSCRIBER } }, output: { format: PCM, voice: setup.voice } },
+        // No `transcription`: the Azure endpoint, the only one open to an unmoderated account, refuses it and with
+        // it the whole setup. OpenAI's own endpoint requires moderation, which realtime does not have.
+        audio: { input: { format: PCM, turn_detection: { type: "server_vad" } }, output: { format: PCM, voice: setup.voice } },
       } });
       const open = this.jobs.filter((job) => !job.told);
       if (open.length) this.system(`Tasks from earlier: ${open.map((job) => `${job.task.slice(0, 120)} (${job.status})`).join("; ")}`);
@@ -152,6 +153,11 @@ export class RealtimeCall {
     });
   }
 
+  /** The app's hang-up, taken in turn so that what it just reported as heard is saved first. */
+  hangup(): Promise<void> {
+    return this.serial(() => this.end("hangup"));
+  }
+
   provider(event: any): Promise<void> {
     return this.serial(async () => {
       if (this.state === "ended") return;
@@ -170,6 +176,7 @@ export class RealtimeCall {
         case "conversation.item.input_audio_transcription.completed": {
           const text = String(event.transcript ?? "").trim();
           const seconds = count(event.usage?.seconds);
+          if (seconds) this.deps.client({ type: "usage", cost_usd: seconds * 0.000075, transcribed_seconds: seconds });
           if (seconds && !(await this.deps.spend(seconds * 0.000075, 0))) await this.end("credits");
           if (!text) return;
           this.remember(event.item_id, `Owner: ${text}`);
@@ -202,6 +209,8 @@ export class RealtimeCall {
           const used = replyCost(event.response?.usage);
           this.responding = false;
           this.telling = undefined;
+          // What this reply cost, for the app and for measuring a call.
+          this.deps.client({ type: "usage", cost_usd: used.costUsd, tokens: used.tokens, usage: event.response?.usage ?? null });
           if (!(await this.deps.spend(used.costUsd, used.tokens))) return this.end("credits");
           if (this.toolWork.length) {
             // Not awaited: the caller can go on talking while a lookup runs.
@@ -219,7 +228,7 @@ export class RealtimeCall {
           return;
         }
         case "error":
-          this.deps.client({ type: "notice", code: String(event.error?.code ?? "voice_provider_error").slice(0, 80) });
+          this.deps.client({ type: "notice", code: String(event.error?.code ?? "voice_provider_error").slice(0, 80), message: String(event.error?.message ?? "").slice(0, 200) });
           return;
       }
     });

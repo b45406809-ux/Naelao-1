@@ -419,6 +419,7 @@ export async function eraseOrgOperationalRecords(db: D1Database, orgId: string, 
     db.prepare("DELETE FROM account_usage_windows WHERE org_id = ?").bind(orgId),
     db.prepare("DELETE FROM credit_settings WHERE org_id = ?").bind(orgId),
     db.prepare("DELETE FROM credit_account_settings WHERE org_id = ?").bind(orgId),
+    db.prepare("DELETE FROM published_pages WHERE tenant_id = ?").bind(orgId),
     // Tenant-keyed outboxes and delivery receipts (erasure-table-policy.ts).
     ...TENANT_ERASURE_TABLES.map((table) => db.prepare(`DELETE FROM ${table} WHERE tenant_id = ?`).bind(orgId)),
     db.prepare("DELETE FROM space_type_tools WHERE tenant_id = ?").bind(orgId),

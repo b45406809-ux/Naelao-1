@@ -85,6 +85,18 @@ describe("realtime call", () => {
     expect(h.told()).toBe(1);
   });
 
+  it("keeps what was heard of a reply when the owner hangs up on it", async () => {
+    const h = harness();
+    await h.call.start(setup);
+    await h.call.provider({ type: "response.output_audio.delta", item_id: "i1", delta: "A".repeat(128_000) });
+    await h.call.provider({ type: "response.output_audio_transcript.done", item_id: "i1", transcript: "one two three four" });
+    // The app reports the cut and hangs up in the same breath.
+    const heard = h.call.played("i1", 1_000);
+    await Promise.all([heard, h.call.hangup()]);
+    expect(h.lines).toEqual([["assistant", expect.stringContaining("one")]]);
+    expect(h.call.state).toBe("ended");
+  });
+
   it("starts a job at once, once per tool call, and runs at most two", async () => {
     const h = harness();
     await h.call.start(setup);
