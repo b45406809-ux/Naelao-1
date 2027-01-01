@@ -50,6 +50,8 @@ export const PANELS = {
   hire: panel(() => t("bots.p.hire"), () => t("bots.p.hire.b"), "hire", "work", SPACE, () => import("./Hire")),
   projects: panel(() => t("bots.p.projects"), () => t("bots.p.projects.b"), "folder", "work", SPACE, () => import("./Projects")),
   discover: panel(() => t("bots.p.discover"), () => t("bots.p.discover.b"), "compass", "work", SPACE, () => import("./Discover")),
+  // Off until partner releases are on for this deployment (spec Part 33).
+  clients: panel(() => t("bots.p.clients"), () => t("bots.p.clients.b"), "people", process.env.NEXT_PUBLIC_PARTNER_CLIENTS === "true" ? "work" : null, SPACE, () => import("./Clients")),
   // Everyday
   brief: panel(() => t("bots.p.brief"), () => t("bots.p.brief.b"), "file", "everyday", ["bot", "project"], () => import("./Brief")),
   files: panel(() => t("bots.p.files"), () => t("bots.p.files.b"), "folder", "everyday", ALL, () => import("./Files")),
