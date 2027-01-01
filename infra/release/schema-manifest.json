@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0381_connection_owner",
+  "requiredSchemaVersion": "0382_space_incident_subscriptions",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1527,6 +1527,10 @@
     {
       "filename": "0381_connection_owner.sql",
       "sha256": "33f7de51147b608eb5eb6ee729ac1c29d5be4d508d80ac20412396e031d03213"
+    },
+    {
+      "filename": "0382_space_incident_subscriptions.sql",
+      "sha256": "f598255a17ad4c89e2126873bd7b65b344284f433773e709e1940f9f51027a2f"
     }
   ]
 }

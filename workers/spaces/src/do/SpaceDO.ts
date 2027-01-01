@@ -14647,11 +14647,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { status: 400 }
       );
     }
-    const id = crypto.randomUUID();
+    // D21.7: one notice per incident update, however often it is sent.
+    const id = body.kind === "status_incident" && body.related_id ? body.related_id : crypto.randomUUID();
     execute(
       this.ctx.storage.sql as never,
       `INSERT INTO notifications (id, space_id, project_id, kind, title, body, severity, source_agent_id, related_id, recipient_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
       id,
       body.space_id,
       body.project_id ?? null,
@@ -14686,6 +14687,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         this.ctx.storage.sql as never,
         `SELECT * FROM notifications
          WHERE status = 'unread' AND delivered_at IS NULL AND recipient_user_id IS NULL
+           AND kind != 'status_incident' /* in-app only: this list is emailed on */
            AND created_at <= datetime('now', ?)
          ORDER BY created_at ASC LIMIT ?`,
         `-${staleMinutes} minutes`,

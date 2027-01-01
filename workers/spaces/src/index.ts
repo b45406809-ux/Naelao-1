@@ -109,6 +109,7 @@ import { handleBotModel } from "./bot-model.js";
 import { refuseTeamMemberModelWrite, requireTeamAdminToWrite } from "./byok-admin-gate.js";
 import { registerDataExportRoutes } from "./routes/data-export.js";
 import { readSpaceDefaultLanguage, writeSpaceDefaultLanguage } from "./space-default-language.js";
+import { readIncidentAlerts, writeIncidentAlerts } from "./space-incident-alerts.js";
 import { sweepDataExports } from "./data-export-job.js";
 import { deletionIsDue, sweepAccountDeletions } from "./account-deletion.js";
 import { loadTemplateCostEstimate, selectedTemplateListingId, validateTemplateExpectedUsage } from "./template-cost-estimate.js";
@@ -632,6 +633,18 @@ app.on(["GET", "PUT"], defaultLanguagePath, async (c) => {
   const body = await c.req.json<{ default_language?: unknown }>().catch(() => ({ default_language: undefined }));
   const written = await writeSpaceDefaultLanguage(c.env.PLATFORM_DB, tenantId, spaceId, body.default_language);
   return written.ok ? c.json({ default_language: written.default_language }) : c.json({ error_code: "invalid_language", message: written.message }, 400);
+});
+const incidentAlertsPath = "/spaces/:spaceId/incident-alerts";
+app.use(incidentAlertsPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use(incidentAlertsPath, requireSpaceMembership({ GET: "admin", PUT: "admin" }));
+app.on(["GET", "PUT"], incidentAlertsPath, async (c) => {
+  const spaceId = c.req.param("spaceId") ?? "", tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
+  if (c.req.method === "GET") return c.json({ subscribed: await readIncidentAlerts(c.env.PLATFORM_DB, tenantId, spaceId) });
+  const { subscribed } = await c.req.json<{ subscribed?: unknown }>().catch(() => ({ subscribed: undefined }));
+  if (typeof subscribed !== "boolean") return c.json({ error_code: "bad_request", message: "subscribed must be true or false" }, 400);
+  await writeIncidentAlerts(c.env.PLATFORM_DB, tenantId, spaceId, subscribed);
+  return c.json({ subscribed });
 });
 registerSpaceAuditRoutes(app, async (c, spaceId, tenantId, eventType) =>
   forwardToSpaceDO(await spaceDoStub(c.env, spaceId, tenantId), `/agent-activity?event_type=${eventType}&limit=200`, "GET"));
