@@ -122,6 +122,8 @@ export const READ_SAFE_PREBUILT_OPS: ReadonlySet<string> = new Set([
   "project_journal.ask_session",
   // Listing this bot's schedules reads only; creating or changing one is a write and stays off.
   "schedule.list",
+  // Reads only health facts and credits that clients agreed to share.
+  "partner.clients",
   "package.inspect",
   "plan.clear",
 ]);
