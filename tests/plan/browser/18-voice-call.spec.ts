@@ -19,6 +19,9 @@ header.writeUInt32LE(RATE * 2, 28); header.writeUInt16LE(2, 32); header.writeUIn
 header.write("data", 36); header.writeUInt32LE(samples.length, 40);
 writeFileSync(microphone, Buffer.concat([header, samples]));
 
+// Decided before a browser starts: WebKit does not launch at all with Chromium's switches below.
+test.skip(({ browserName }) => browserName !== "chromium", "only Chromium takes a sound file as its microphone");
+
 test.use({
   launchOptions: {
     ...(process.env.NAELAO_BROWSER_EXECUTABLE ? { executablePath: process.env.NAELAO_BROWSER_EXECUTABLE } : {}),
@@ -26,8 +29,7 @@ test.use({
   },
 });
 
-test("P31.9: a voice call sends the microphone, plays the reply, stops it when talked over and hangs up", async ({ page, browserName }, testInfo) => {
-  test.skip(browserName !== "chromium", "only Chromium takes a sound file as its microphone");
+test("P31.9: a voice call sends the microphone, plays the reply, stops it when talked over and hangs up", async ({ page }, testInfo) => {
   const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Voice call", true);
   await page.context().grantPermissions(["microphone"]);
   await page.route("**/voice-ticket", (route) => route.fulfill({
