@@ -1,3 +1,4 @@
+import { t as st } from "@/lib/i18n/screens/words";
 import type { ActionLimits } from "@/lib/api";
 
 export interface LimitsForm { amount: string; currency: string; perDay: string; recipients: string; domains: string; quietStart: string; quietEnd: string }
@@ -19,19 +20,19 @@ export function limitsFromForm(form: LimitsForm, timeZone: string): ActionLimits
   const limits: ActionLimits = {};
   const list = (text: string) => text.split(/[\n,;]/).map((item) => item.trim().toLowerCase()).filter(Boolean);
   if (form.amount.trim()) {
-    if (!/^\d+(\.\d{1,2})?$/.test(form.amount.trim())) return "Enter the largest payment as a number, like 50 or 49.99.";
-    if (!/^[A-Za-z]{3}$/.test(form.currency.trim())) return "Enter a three-letter currency, like USD.";
+    if (!/^\d+(\.\d{1,2})?$/.test(form.amount.trim())) return st("words.limit.amount");
+    if (!/^[A-Za-z]{3}$/.test(form.currency.trim())) return st("words.limit.currency");
     limits.maxAmountMinor = Math.round(Number(form.amount) * 100);
     limits.currency = form.currency.trim().toUpperCase();
   }
   if (form.perDay.trim()) {
-    if (!/^\d+$/.test(form.perDay.trim())) return "Enter messages per day as a whole number.";
+    if (!/^\d+$/.test(form.perDay.trim())) return st("words.limit.perDay");
     limits.maxMessagesPerDay = Number(form.perDay);
   }
   if (list(form.recipients).length) limits.recipientAllowlist = list(form.recipients);
   if (list(form.domains).length) limits.domainsAllowlist = list(form.domains);
   if (form.quietStart || form.quietEnd) {
-    if (!form.quietStart || !form.quietEnd) return "Set both the start and the end of quiet hours.";
+    if (!form.quietStart || !form.quietEnd) return st("words.limit.quiet");
     limits.quietHours = { start: form.quietStart, end: form.quietEnd, timeZone };
   }
   return limits;

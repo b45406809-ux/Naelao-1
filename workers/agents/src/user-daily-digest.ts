@@ -54,7 +54,8 @@ function list(items: DigestNotification[], max = 3): string[] {
  *  "waits on you" counts every unread decision still open. Null when there is nothing to report. */
 export function composeUserDailyDigest(items: DigestNotification[], now: number): ComposedDigest | null {
   const since = now - 24 * 60 * 60 * 1000;
-  const real = items.filter((n) => n.kind !== USER_DIGEST_KIND);
+  // Status incidents are in-app only, and a digest can be mailed.
+  const real = items.filter((n) => n.kind !== USER_DIGEST_KIND && n.kind !== "status_incident");
   const recent = real.filter((n) => {
     const at = parseTime(n.created_at);
     return at !== undefined && at >= since && at <= now;

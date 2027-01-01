@@ -1,5 +1,6 @@
 // What the computer panels work out from server data, without any markup.
 
+import { codeWords } from "@/lib/code-words";
 import { dateLocale } from "@/lib/i18n/translator";
 import { t } from "@/lib/i18n/screens/machines";
 import { ACCOUNTS_PER_PROFILE, SANDBOX_PROFILE_ORDER, type SandboxProfile } from "@naelao/billing-core";
@@ -81,7 +82,7 @@ type RuntimeState = NonNullable<ProjectMainRuntimeProfile["runtimeStatus"]>["sta
 const RUNTIME: Record<RuntimeState, Key> = { registered: "machines.gettingReady", active: "machines.on", sleeping: "machines.asleep", recovery_required: "machines.needsCheck", erased: "machines.erased", unknown: "machines.stateUnknown" };
 export const runtimeLabel = (state: RuntimeState | undefined) => state ? t(RUNTIME[state] ?? RUNTIME.unknown) : t("machines.notStartedYet");
 
-export const words = (value: string) => { const text = value.replace(/[_-]+/g, " ").trim(); return text.charAt(0).toUpperCase() + text.slice(1); };
+export const words = (value: string): string => codeWords(value);
 export const plural = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString(dateLocale())} ${count === 1 ? one : many}`;
 /** A translated count; the number is written the way the page's language writes numbers. */
 export const counted = (key: Key, count: number) => t(key, { count, n: count.toLocaleString(dateLocale()) });

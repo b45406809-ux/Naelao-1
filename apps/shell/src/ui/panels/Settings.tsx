@@ -7,6 +7,7 @@ import { LANGUAGE_NAMES, SUPPORTED_LOCALES } from "@/lib/i18n/catalog";
 import { t, dateLocale } from "@/lib/i18n/translator";
 import { LOCALE_COOKIE, localeCookie } from "@/lib/user-locale";
 import { getSpaceDefaultLanguage, setSpaceDefaultLanguage } from "@/lib/space-language";
+import { getIncidentAlerts, setIncidentAlerts } from "@/lib/incident-alerts";
 import { getChatRetention, getProductUserBillingStatus, listMyProductInbox, markMyProductInboxNotificationRead, setChatRetention, updateMe, type ChatRetentionDays } from "@/lib/api";
 import { useProductAuth } from "@/lib/auth-provider";
 import { CHAT_RETENTION_OPTIONS } from "@/lib/member-roles";
@@ -41,6 +42,17 @@ function SpaceLanguage() {
       <option value="">{t("lang.browser")}</option>{SUPPORTED_LOCALES.map((locale) => <option key={locale} value={locale} lang={locale}>{LANGUAGE_NAMES[locale]}</option>)}</Select></Row>);
 }
 
+/** D21.7: a Space admin's switch for status incidents in Activity. */
+function IncidentAlerts({ spaceId, session }: Scope) {
+  const { say } = useFeedback();
+  const [busy, setBusy] = React.useState(false);
+  const saved = useLoad(async () => getIncidentAlerts(spaceId, session), [spaceId]);
+  if (!saved.data) return null;
+  return (
+    <Rows><Row title={st("panelsB.set.incidents")} sub={st("panelsB.set.incidentsSub")}><Switch label={st("panelsB.set.incidents")} on={saved.data.subscribed} disabled={busy}
+      onChange={(on) => { setBusy(true); void setIncidentAlerts(spaceId, session, on).then((next) => { saved.setData(next); say(t("t.saved")); }, () => say(t("t.unchanged"))).finally(() => setBusy(false)); }} /></Row></Rows>);
+}
+
 const TABS = [{ value: "you", word: () => st("panelsB.set.tab.you") }, { value: "alerts", word: () => st("panelsB.set.tab.alerts") }, { value: "ai", word: () => st("panelsB.set.tab.ai") }, { value: "safety", word: () => st("panelsB.set.tab.safety") }, { value: "data", word: () => st("panelsB.set.tab.data") }] as const;
 type Tab = (typeof TABS)[number]["value"];
 /** Older links name the sections of the former page. */
@@ -61,7 +73,7 @@ export default function Settings({ spaceId, session, small, rest }: PanelProps) 
     <>
       <PanelHead title={st("panelsB.set.title")}><Segment label={st("panelsB.set.section")} value={tab} onChange={setTab} options={TABS.filter((item) => spaceId || item.value === "you" || item.value === "data").map((item) => ({ value: item.value, label: item.word() }))} /></PanelHead>
       <div key={spaceId} className="n-stack" style={{ marginTop: 14 }}>
-        {tab === "alerts" ? <Alerts {...scope} /> : tab === "ai" ? <Ai {...scope} edit={edit} />
+        {tab === "alerts" ? <>{edit ? <IncidentAlerts {...scope} /> : null}<Alerts {...scope} /></> : tab === "ai" ? <Ai {...scope} edit={edit} />
           : tab === "safety" ? <><SpaceRules {...scope} /><More title={st("panelsB.set.limitsDay")}><Limits {...scope} canEdit={edit} /></More><Rows><Row title={st("panelsB.set.waitingYes")} sub={st("panelsB.set.waitingYesSub")} onOpen={() => go("approvals")}><Icon name="chevronRight" size={16} /></Row><Row title={st("panelsB.set.rulesOne")} onOpen={() => go("rules")}><Icon name="chevronRight" size={16} /></Row></Rows></>
             : tab === "data" ? <><Data {...scope} edit={edit} />{spaceId && <More title={st("panelsB.set.import")}><ImportChats {...scope} /></More>}</> : <You {...scope} />}
       </div>

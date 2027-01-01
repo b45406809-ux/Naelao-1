@@ -1,5 +1,7 @@
 // Per-file revision timeline for the workspace Files view (D15-10). Read-only: the history route
 // `GET /v1/spaces/:s/projects/:p/workspace/history` returns the revisions where this path changed.
+import { t as st } from "@/lib/i18n/screens/words";
+
 
 export interface WorkspaceHistoryVersion {
   revision: number;
@@ -31,7 +33,7 @@ export interface TimelineRow {
 
 function sizeLabel(version: WorkspaceHistoryVersion): string {
   if (version.deleted) return "Deleted";
-  if (typeof version.size !== "number") return "Unknown size";
+  if (typeof version.size !== "number") return st("words.file.unknownSize");
   return `${Math.max(1, Math.ceil(version.size / 1024))} KB`;
 }
 

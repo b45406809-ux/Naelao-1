@@ -14,6 +14,7 @@ import { signWsTicket, WS_TICKET_TTL_SECONDS } from "./ws-ticket";
 import { publicApi } from "./routes/public-api";
 import { publicStatus } from "./public-status";
 import { operatorIncidents } from "./operator-incidents";
+import { notifyIncidentSubscribers } from "./incident-notices";
 export { RateLimitDO } from "./RateLimitDO";
 
 export interface Env {
@@ -877,6 +878,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/model$/,
   /^\/spaces\/([^/]+)\/customer-portal$/,
   /^\/spaces\/([^/]+)\/default-language$/,
+  // D21.7: owner/admin-only at the Spaces Worker.
+  /^\/spaces\/([^/]+)\/incident-alerts$/,
   /^\/spaces\/([^/]+)\/api-keys(?:\/[^/]+(?:\/(?:rotate|usage))?)?$/,
   /^\/spaces\/([^/]+)\/product-users\/me\/(?:deletion|data-exports(?:\/[^/]+\/download)?)$/,
   /^\/spaces\/([^/]+)\/audit-log$/,
@@ -2327,7 +2330,8 @@ api.get("/builder/operator/health", async (c) => {
     request_id: c.get("requestId"), dependencies: results }, ok ? 200 : 503);
 });
 for (const path of ["/builder/operator/incidents", "/builder/operator/incidents/:id/updates"]) api.all(path, async (c) => operatorIncidents(c.req.raw, c.env.PLATFORM_DB,
-  async () => proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(new URL("/v1/builder/operator/whoami", c.req.url), { headers: c.req.raw.headers }), c.env.PLATFORM_SECRET)));
+  async () => proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(new URL("/v1/builder/operator/whoami", c.req.url), { headers: c.req.raw.headers }), c.env.PLATFORM_SECRET),
+  (update) => c.executionCtx.waitUntil(notifyIncidentSubscribers(c.env, update))));
 // Platform plan classes (usage billing v3): dashboard JWT read/edit; the Spaces worker decides who may edit.
 api.all("/platform/plan-classes", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/platform/plan-classes/*", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));

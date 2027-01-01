@@ -354,6 +354,10 @@ migrations_dir = "../../infra/migrations"
 
 
 [[env.staging.r2_buckets]]
+binding = "AUDIT_CHAIN_R2"
+bucket_name = "naelao-audit-chain-staging"
+
+[[env.staging.r2_buckets]]
 binding = "EXPORTS_BUCKET"
 bucket_name = "naelao-exports-staging"
 
