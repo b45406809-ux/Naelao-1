@@ -8,7 +8,7 @@ import { operatorIncidents } from "./operator-incidents";
 const sql = (name: string) => readFileSync(new URL(`../../../infra/migrations/${name}`, import.meta.url), "utf8");
 
 function setup() {
-  const d1 = createFakeD1([`CREATE TABLE spaces(id TEXT PRIMARY KEY, tenant_id TEXT, status TEXT)`, sql("0378_status_page.sql"), sql("0382_space_incident_subscriptions.sql"),
+  const d1 = createFakeD1([`CREATE TABLE spaces(id TEXT PRIMARY KEY, tenant_id TEXT, status TEXT)`, sql("0378_status_page.sql"), sql("0384_space_incident_subscriptions.sql"),
     `INSERT INTO spaces VALUES('s1','t1','active'),('s2','t2','active'),('s3','t1','suspended'),('s4','t1','active');
      INSERT INTO space_incident_subscriptions(tenant_id,space_id) VALUES('t1','s1'),('t2','s2'),('t1','s3'),('wrong','s4')`]);
   const posted: Array<{ url: string; tenant: string | null; body: Record<string, unknown> }> = [];

@@ -1,4 +1,4 @@
 {
-  "lastMigration": "0382_space_incident_subscriptions.sql",
+  "lastMigration": "0384_space_incident_subscriptions.sql",
   "schemaFingerprint": "e1f1289d91c63a0a1f97ab88c39e391c1ab3584c9d095b54d2133dc84fd7a868"
 }

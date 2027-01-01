@@ -8,7 +8,7 @@ import { NOTIFICATION_CATALOGUE } from "../../notifications/src/catalogue.js";
 import { SpaceDO, SPACE_DO_MIGRATIONS } from "./do/SpaceDO.js";
 import { readIncidentAlerts, writeIncidentAlerts } from "./space-incident-alerts.js";
 
-const migration = readFileSync(new URL("../../../infra/migrations/0382_space_incident_subscriptions.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../../../infra/migrations/0384_space_incident_subscriptions.sql", import.meta.url), "utf8");
 
 describe("incident alert subscription", () => {
   it("is off until turned on, and belongs to one tenant's Space", async () => {
