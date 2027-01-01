@@ -1,6 +1,6 @@
 name = "naelao-provisioner"
 main = "src/index.ts"
-compatibility_date = "2024-12-01"
+compatibility_date = "2026-09-29"
 compatibility_flags = ["nodejs_compat"]
 
 # B1 fix: this worker must never be reachable directly — naelao-router is the only public
@@ -54,6 +54,10 @@ ENVIRONMENT = "development"
 
 [env.staging]
 vars = { ENVIRONMENT = "staging" }
+
+# Redelivers failed rollback cleanup from provisioner_cleanup_outbox (D21.M2.2).
+[env.staging.triggers]
+crons = ["*/5 * * * *"]
 
 [[env.staging.services]]
 binding = "SPACES_WORKER"
@@ -145,8 +149,24 @@ id = "53a3a72c693c432abb2b98223d6e6df2"
 [observability]
 enabled = true
 
+[observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
+
 [env.staging.observability]
 enabled = true
 
+[env.staging.observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
+
 [env.production.observability]
 enabled = true
+
+
+[env.production.observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false

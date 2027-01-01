@@ -32,6 +32,9 @@ const MIGRATIONS = [
   readFileSync(join(__dirname, "../../infra/migrations/0181_managed_service_ownership_and_audit.sql"), "utf8"),
   readFileSync(join(__dirname, "../../infra/migrations/0183_managed_service_reconciliation_schedule.sql"), "utf8"),
   readFileSync(join(__dirname, "../../infra/migrations/0212_userport_agentport_connector_sync.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0021_space_members.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0381_connection_owner.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0382_connection_app.sql"), "utf8"),
 ];
 
 function makeEnv(overrides: Record<string, unknown> = {}) {
@@ -133,13 +136,15 @@ describe("composio tool execution — real v3 API shape", () => {
     const body = (await res.json()) as { result: unknown };
     expect(body.result).toEqual({ id: 42 });
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.url).toBe("https://backend.composio.dev/api/v3/tools/execute/GITHUB_CREATE_ISSUE");
-    expect(calls[0]!.method).toBe("POST");
-    expect(calls[0]!.headers["x-api-key"]).toBe(PLATFORM_COMPOSIO_KEY);
+    // The connection is looked up first, then the tool is sent once.
+    const sent = calls.filter((call) => call.url.includes("/tools/execute/"));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe("https://backend.composio.dev/api/v3/tools/execute/GITHUB_CREATE_ISSUE");
+    expect(sent[0]!.method).toBe("POST");
+    expect(sent[0]!.headers["x-api-key"]).toBe(PLATFORM_COMPOSIO_KEY);
     // The v3 body shape — connected_account_id (not connectedAccountId) and the tool's params
     // under "arguments" (not "input"), per Composio's real OpenAPI schema.
-    expect(calls[0]!.body).toEqual({ connected_account_id: "ca_abc123", arguments: { repo: "x", title: "y" } });
+    expect(sent[0]!.body).toEqual({ connected_account_id: "ca_abc123", arguments: { repo: "x", title: "y" } });
   });
 
   it("treats successful:false as a failure even though the HTTP status was 200", async () => {

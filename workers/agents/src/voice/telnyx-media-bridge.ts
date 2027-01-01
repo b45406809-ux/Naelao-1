@@ -2,6 +2,7 @@ import { verifyOwnerVoiceTicket, type OwnerVoiceTicket } from "./voice-ticket.js
 import type { AgentsEnv } from "../index.js";
 import type { LiveCall } from "../communications/live-calls.js";
 import { liveCallAllowed } from "../communications/live-calls.js";
+import { traced } from "@naelao/tracing";
 
 const pcmRate = 16_000;
 function decodeBase64(value: string): Uint8Array {
@@ -99,7 +100,7 @@ export async function handleTelnyxMediaStream(request: Request, env: AgentsEnv, 
     const target = new URL(request.url);
     target.pathname = `/agents/owner_voice_agent/${encodeURIComponent(agentName)}`;
     target.search = `?ticket=${encodeURIComponent(token)}`;
-    const response = await stub.fetch(new Request(target.toString(), { headers: { Upgrade: "websocket" } }));
+    const response = await traced(stub).fetch(new Request(target.toString(), { headers: { Upgrade: "websocket" } }));
     const socket = response.webSocket;
     if (!socket) throw new Error("voice_agent_websocket_unavailable");
     socket.accept(); socket.binaryType = "arraybuffer"; agent = socket;

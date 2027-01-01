@@ -26,6 +26,12 @@ describe("composeUserDailyDigest", () => {
     expect(digest.body).not.toContain("Daily digest: yesterday");
   });
 
+  it("leaves status incident notices out, so they are never mailed", () => {
+    expect(composeUserDailyDigest([{ id: "8", kind: "status_incident", title: "Sign-in is failing", severity: "warning", status: "unread", created_at: "2026-01-15T08:00:00Z" }], NOW)).toBeNull();
+    const digest = composeUserDailyDigest([...fixtures, { id: "9", kind: "status_incident", title: "Sign-in failed", severity: "critical", status: "unread", created_at: "2026-01-15T08:00:00Z" }], NOW)!;
+    expect(digest.body).not.toContain("Sign-in failed");
+  });
+
   it("batches fifty items into one short digest (D18.M2.3, T0-7)", () => {
     const many = Array.from({ length: 50 }, (_, i): DigestNotification => ({ id: String(i), kind: "run_completed", title: `Report ${i} finished`, status: "read", created_at: "2026-01-15T07:00:00Z" }));
     const digest = composeUserDailyDigest(many, NOW)!;

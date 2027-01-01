@@ -1,7 +1,9 @@
 import { commandCarriesPrivateText, literalHosts } from "./egress-gate.js";
+import { approveHeld, asksPerson, createAddressState, heldBack, heldReason, noteResult, refusalFor, takeMarks } from "./web-addresses.js";
 import { classifyToolResult, withoutFlaggedPassages, QUARANTINED_RESULT } from "./tool-result-classifier.js";
 import { astCommandWords } from "./shell-ast-words.js";
 import {isReadSafeOperation} from "./assistant-access.js";
+import { auditGate } from "./action-audit.js";
 import { unquotedShellText } from "./shell-quote.js";
 import { validProviderUsage } from "@naelao/agent-sdk";
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
@@ -51,11 +53,13 @@ import { directGoalPlanCommand, interceptPlatformCli } from "./virtual-cli.js";
 import { asCommandOperation, buildRunState, SAVE_STATE_PERCENT, saveRunState, type ContextUsage } from "./run-state.js";
 import { SEE } from "./perception.js";
 import { newPrivateOutputPath } from "./tool-output.js";
-import { PLATFORM_COMMAND_NAMES } from "./just-bash-shell.js";
-import { evaluateLoopAfterTool } from "./loop-evaluator.js";
+import { PLATFORM_COMMAND_NAMES, justBashEnabled } from "./just-bash-shell.js";
+import { announcesUndoneWork, evaluateLoopAfterTool } from "./loop-evaluator.js";
 import { beginConsultation, restoreDeliberationState } from "./deliberation-state.js";
 import { botAppDecision, hasAsksFirstGrant } from "../connectors/bot-app-grants.js";
 import { resolveServer } from "./prebuilt/mcp-connector.js";
+import { APP_LISTINGS, APP_READ_ACTION, isReadOnlyAppCall, namesAnEffect } from "./app-reads.js";
+import { traced } from "@naelao/tracing";
 
 /** Approval subject for a shell script that reaches Naelao platform or registered commands other
  *  than a single recognized one. It is not default-trusted, so it asks unless the owner trusts it. */
@@ -86,13 +90,20 @@ const CURL_BODY_FLAG = /(?:^|[\s;&|(])curl(?=\s)[^\n]*?(?:\s-[a-zA-Z]*[dFTX](?=[
 const CURL_CREDENTIAL_FLAG = /(?:^|[\s;&|(])curl(?=\s)[^\n]*?(?:\s-[a-zA-Z]*u(?=[\s=]|$)|\s--user\b|(?:\s-H|\s--header)[\s=]*["']?(?:authorization|cookie|x-api-key|api-key)\s*:)/i;
 /** Platform words that only read (or fetch public pages); everything else can act outside the sandbox. */
 const READ_ONLY_PLATFORM_WORDS = new Set(["fetch-md", "skill", "tool", "see", "lsp", "knowledge", "document", "attachment"]);
+/** A web read written with its script's name in front ("web-search.search") is the same read. */
+const bareWebRead = (operation: string): string => operation.replace(/^web-search[.:](?=(?:search|fetch_page|extract_content)$)/, "");
+
 /** Looking up a job already approved changes nothing, so piping or echoing around it does not ask again. */
 const SHELL_JOB_READ = /\bnaelao\s+op\s+(?:environment|tunnel)\.status\b/g;
 
 /** Making the bot's own media, and reading what commands and skills there are, never needs a person's answer. */
-const QUIET_SHELL_OPS = /\b(?:naelao|avos)\s+(?:(?:op\s+)?(?:audio\.speak|audio\.transcribe|image\.generate|image\.view|model\.ask)|skills?\s+(?:list|read|search)|tool\s+(?:help|search)|help)(?=[\s;&|)]|$)/g;
+const QUIET_SHELL_OPS = /\b(?:naelao|avos)\s+(?:(?:op\s+)?(?:audio\.speak|audio\.transcribe|image\.generate|image\.view|model\.ask|(?:web-search[.:])?(?:search|fetch_page|extract_content))|skills?\s+(?:list|read|search)|tool\s+(?:help|search)|help)(?=[\s;&|)]|$)/g;
 /** `--params "$(cat file)"` only reads a file into an argument; it runs nothing the scan needs to see. */
 const PARAMS_FROM_FILE = /(--params[= ]+)"\$\(cat\s+[A-Za-z0-9_./-]+\)"/g;
+
+/** What the repeat guard remembers a call by. Both names of the shell are one command. */
+const callKeyFor = (name: string, params: Record<string, unknown>): string =>
+  `${name === "code.execute_bash" ? "Bash" : name}:${stableStringify(params)}`;
 
 /**
  * Bind a Bash call's HITL decision to what it can actually do. Plain shell work runs in Naelao's
@@ -123,7 +134,7 @@ export function approvalSubjectForAction(
         // so the Space's trusted-action policy applies, instead of a generic shell-command gate
         // that asked the person to approve every plan.
         if (dispatch?.operation === "engine.plan_and_delegate_goal") return { name: dispatch.operation, params: dispatch.params };
-        if (dispatch && isReadSafeOperation(dispatch.operation))
+        if (dispatch && isReadSafeOperation(bareWebRead(dispatch.operation)))
           return { name: "Bash", params: { commands: full } };
       } catch (error) {
         // The CLI rejects this command before anything runs, so asking a person to approve it only
@@ -134,13 +145,15 @@ export function approvalSubjectForAction(
     }
     return { name, params };
   }
+  // The older name of the same command. Judged as itself it asked even for `ls`, and asked again for a command just approved.
+  if (name === "code.execute_bash") return approvalSubjectForAction("Bash", params, shellOperationNames);
   if (name !== "Bash") return { name, params };
   const command = params.commands ?? params.command ?? params.cmd;
   if (typeof command !== "string") return { name, params };
   try {
     const dispatch = interceptPlatformCli(command);
     if (dispatch) {
-      if (dispatch.operation === "engine.plan_and_delegate_goal" || !isReadSafeOperation(dispatch.operation)) {
+      if (dispatch.operation === "engine.plan_and_delegate_goal" || !isReadSafeOperation(bareWebRead(dispatch.operation))) {
         return { name: dispatch.operation, params: dispatch.params };
       }
       return { name, params };
@@ -164,6 +177,38 @@ export function approvalSubjectForAction(
     return { name: BASH_PLATFORM_COMMANDS_SUBJECT, params };
   }
   return { name, params };
+}
+
+/**
+ * Whether a shell script's only way out of the sandbox is `naelao op` with `mcp.call` or an app listing. This only picks what may be
+ * tried unasked. The reading is enforced where each call is made (code-exec), so a tool name built at run time
+ * that turns out to change something is refused there, not run.
+ */
+export function shellOnlyCallsApps(command: string, shellOperationNames?: ReadonlySet<string>): boolean {
+  const appCall = /\bnaelao\s+op\s+mcp\.(?:call|list_tools|list_servers)(?=\s|$)/g;
+  const calls = command.match(appCall)?.length ?? 0;
+  if (!calls || (command.match(/\b(?:naelao|avos)\b/g)?.length ?? 0) !== calls) return false;
+  // The shell that holds a script to reading has no network or interpreters, so a script that wants one asks.
+  if (/(?:^|[\s;&|(`])(?:curl|fetch-md|python3?|node|sqlite3|git|npm|pnpm|pip)(?=[\s;&|)]|$)/.test(command)) return false;
+  // A tool written out as a send or a change asks, as before.
+  if ([...command.matchAll(/["']tool["']\s*:\s*\\?["']([A-Za-z0-9_.-]+)/g)].some((match) => namesAnEffect(match[1]!))) return false;
+  return approvalSubjectForAction("Bash", { commands: command.replace(appCall, "true") }, shellOperationNames).name === "Bash";
+}
+
+/**
+ * The browser operations a shell script uses, when opening and reading pages is all it does outside the sandbox.
+ * Each is then judged by its own approval setting, as the same call outside the shell is. Clicking, typing and
+ * downloading are not here, nor is anything that names a saved website login or builds its words at run time.
+ */
+export function shellPageReads(command: string, shellOperationNames?: ReadonlySet<string>): string[] | undefined {
+  if (/[$`]|\\u|connection[_-]?id/i.test(command) || /(?:^|[\s;&|(])(?:curl|wget)(?=\s|$)/.test(command)) return undefined;
+  const ops = new Set<string>();
+  const rest = command
+    .replace(/\b(?:naelao|avos)\s+(?:op\s+)?(browser\.(?:navigate|observe|scroll|extract|screenshot|see|close))(?=[\s;&|)]|$)/g,
+      (_match, op: string) => { ops.add(op); return "true"; })
+    .replace(/(^|[;&|(\n]\s*)browse(?=\s+["']?https?:\/\/)/g, (_match, before: string) => { ops.add("browser.navigate"); return `${before}true`; });
+  if (!ops.size || approvalSubjectForAction("Bash", { commands: rest }, shellOperationNames).name !== "Bash") return undefined;
+  return [...ops];
 }
 
 const SHELL_COMMAND_WRAPPERS = new Set(["xargs", "env", "timeout", "nohup", "nice", "time", "command", "exec", "sudo", "stdbuf", "watch", "coproc", "doas"]);
@@ -360,8 +405,9 @@ export function isGated(actionName: string, gatedActions: Set<string>, mode: App
  *  answered yet, the request is still open, and the run should suspend rather than fail. */
 type GateOutcome =
   | { verdict: "proceed" }
-  | { verdict: "denied"; reason?: string }
-  | { verdict: "pending"; approvalId: string; expiresAt?: number };
+  | { verdict: "denied"; reason?: string; byScheduleRule?: boolean }
+  /** `why` is what the person is told when a rule, not their settings, is the reason for asking. */
+  | { verdict: "pending"; approvalId: string; expiresAt?: number; why?: string };
 
 export interface ApprovedActionEvidence {
   actionName: string;
@@ -442,7 +488,7 @@ export async function hitlGate(
   }
   if (pending) {
     notes.push(`HITL ${approvalId}: awaiting a human → suspending the run (nothing was executed)`);
-    return { verdict: "pending", approvalId, ...(expiresAt ? { expiresAt } : {}) };
+    return { verdict: "pending", approvalId, ...(expiresAt ? { expiresAt } : {}), ...(forcedReason ? { why: forcedReason } : {}) };
   }
   notes.push(`HITL ${approvalId}: rejected (${reason ?? "no reason"}) → aborting action`);
   return { verdict: "denied", ...(reason ? { reason } : {}) };
@@ -670,6 +716,22 @@ export interface Reasoner {
    *  permanently rather than replaced. See GatewayReasoner.lastMessage for why this is captured
    *  separately from lastNarration. Optional — set only on the turns that warrant one. */
   lastMessage?: string | undefined;
+  /** The model, upstream provider and time to first streamed token of the most recent decide()
+   *  call, for the run timeline. Optional; absent when unknown. */
+  lastModel?: string | undefined;
+  lastProvider?: string | undefined;
+  lastTtftMs?: number | undefined;
+}
+
+/** What the run timeline records about the model call just made. */
+function modelCallOf(reasoner: Reasoner): Pick<TraceStep, "model" | "provider" | "cost_usd" | "ttft_ms"> {
+  const cost = usageOf(reasoner).cost;
+  return {
+    ...(reasoner.lastModel ? { model: reasoner.lastModel } : {}),
+    ...(reasoner.lastProvider ? { provider: reasoner.lastProvider } : {}),
+    ...(cost !== undefined ? { cost_usd: cost } : {}),
+    ...(reasoner.lastTtftMs !== undefined ? { ttft_ms: reasoner.lastTtftMs } : {}),
+  };
 }
 
 async function freshSpaceCoordinationContext(env: ScriptEngineEnv): Promise<string | undefined> {
@@ -713,6 +775,10 @@ const DEFAULT_ASSUMED_CONTEXT_WINDOW = 24_000;
 const MAX_OVERFLOW_RETRIES = 2;
 
 export interface RunLoopOptions {
+  /** P30.01: the number the next saved step takes, so a resumed run adds to its record. */
+  firstTraceSeq?: number;
+  /** P30.01: each finished step, as it happens, for the saved record. */
+  onTraceStep?: (step: TraceStep) => void;
   pipeline?: StepPipeline;
   goal: string;
   startupObserve: string;
@@ -724,6 +790,9 @@ export interface RunLoopOptions {
    * budget; the interactive path leaves it at the default and is bounded by tokens and time.
    */
   maxSteps?: number;
+  /** A delegated worker stops at the gate instead of working on around it: its planner only keeps the request
+   *  open, and only resumes it, for a worker that is waiting. */
+  suspendOnApproval?: boolean;
   /**
    * Real per-token budget ceiling for this pass (spec: sub-agent budgets must be enforced
    * against actual reasoner token spend, not a coarse step-count proxy). Checked before each
@@ -773,7 +842,7 @@ export interface RunLoopOptions {
   alwaysGatedActions?: string[];
   refreshApprovalPolicy?: () => Promise<{ requiresApprovalFor: string[]; approvalMode: ApprovalMode; alwaysGatedActions?: string[]; policyVersion?: string }>;
   /** D09.8.10: a host action gate checked before every tool action; a denial is a refusal, never a run. */
-  authorizeAction?: (name: string, params: Record<string, unknown>) => { allow: boolean; reason?: string } | Promise<{ allow: boolean; reason?: string }>;
+  authorizeAction?: (name: string, params: Record<string, unknown>, approved?: boolean) => { allow: boolean; reason?: string } | Promise<{ allow: boolean; reason?: string }>;
   /**
    * Resuming a run that suspended waiting on a human: the actions a human has since approved.
    * The gate lets these through once without re-asking — otherwise every resume would open a
@@ -987,6 +1056,22 @@ export async function runScriptLoop(
   let approvalMode: ApprovalMode = opts.approvalMode ?? "gate_listed";
   let alwaysGatedActions = new Set(opts.alwaysGatedActions ?? []);
   const runId = opts.runId ?? crypto.randomUUID();
+  if (!env.webAddresses) {
+    env.webAddresses = createAddressState(env.runOrigin ?? {}, { goal: opts.goal,
+      personMessages: (opts.conversation?.recent ?? []).filter((message) => message.role === "user").map((message) => message.content),
+      ...(opts.memoryContext ? { memory: opts.memoryContext } : {}),
+      chatText: [opts.conversation?.summary ?? "", ...(opts.conversation?.recent ?? []).map((message) => message.content).filter((content) => content !== opts.goal)].join("\n").trim(),
+      earlierChat: Boolean(opts.conversation?.summary) || (opts.conversation?.recent ?? []).some((message) => message.content !== opts.goal) });
+    for (const step of opts.resumeSteps ?? []) if (step.ok) noteResult(env.webAddresses, step.name, step.params, step.output);
+    // Those steps are in the record already.
+    takeMarks(env.webAddresses);
+  }
+  /** What the rule (spec P29.02) does not let this action do by itself. */
+  const heldByRule = async (name: string, params: Record<string, unknown>): Promise<string[]> => {
+    const state = env.webAddresses;
+    if (!state?.outside || !state.holdsPrivate) return [];
+    return heldBack(state, name, params, (await env.loadEgressPolicy?.())?.allowedHosts ?? []);
+  };
   const sessionId = opts.sessionId ?? "unknown";
   const preApproved = buildPreApprovedMap(opts.preApprovedActions ?? []);
   const shellOperationNames: ReadonlySet<string> = new Set(tools.shellOperationNames?.() ?? []);
@@ -1041,6 +1126,11 @@ export async function runScriptLoop(
   };
 
   const gateCurrentPolicy = async (name: string, params: Record<string, unknown>): Promise<GateOutcome> => {
+    const outcome = await judgeByCurrentPolicy(name, params);
+    if (!rehearsal && outcome.verdict !== "proceed") await auditGate(env, name, params, outcome.verdict);
+    return outcome;
+  };
+  const judgeByCurrentPolicy = async (name: string, params: Record<string, unknown>): Promise<GateOutcome> => {
     // A grant is scoped to one approved invocation and cannot survive the next gate.
     delete env.authorizeBlackboardPublication;
     delete env.authorizeBlackboardAction;
@@ -1065,10 +1155,10 @@ export async function runScriptLoop(
       }
     }
     if (opts.authorizeAction) {
-      const decision = await opts.authorizeAction(name, params);
+      const decision = await opts.authorizeAction(name, params, preApproved.has(approvalEvidenceKey(name, stableStringify(params))));
       if (!decision.allow) {
         notes.push(`Action ${name} was refused by the scheduled job gate (${decision.reason ?? "denied"})`);
-        return { verdict: "denied", reason: decision.reason ?? "action_denied" };
+        return { verdict: "denied", reason: decision.reason ?? "action_denied", byScheduleRule: true };
       }
     }
     // D14.M1.4: typed limits are a ceiling. They are checked before anyone is asked, so no approval lifts them.
@@ -1092,7 +1182,7 @@ export async function runScriptLoop(
       if (!["blackboard.request", "blackboard.respond"].includes(name) || alwaysGatedActions.has(name) || isGated(name,gatedActions,approvalMode)
         || !env.spacesWorker || !env.platformSecret || !env.userId || !env.projectId) return false;
       try {
-        const response = await env.spacesWorker.fetch(await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(env.spaceId)}/blackboard/authorize`, {
+        const response = await traced(env.spacesWorker).fetch(await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(env.spaceId)}/blackboard/authorize`, {
           method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":env.tenantId,"x-naelao-user-id":env.userId,"x-naelao-role":"product_end_user","x-naelao-internal-token":await mintInternalToken(env.platformSecret,env.tenantId)},
           body:JSON.stringify({project_id:env.projectId,action:name,params}),
         }), env.platformSecret));
@@ -1104,7 +1194,32 @@ export async function runScriptLoop(
     const overreach = groupGuestOverreach(env, name, params);
     delete env.groupGuestApprovedPath;
     const standingAllowed = appGrantApproval || overreach ? false : await checkStanding();
-    const outcome: GateOutcome = standingAllowed ? { verdict:"proceed" } : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason);
+    // A signed-in person's own lookup in a connected app. Unattended, shared and guest runs still ask.
+    const mayReadUnasked = approvalMode === "gate_unless_listed" && gatedActions.has(APP_READ_ACTION)
+      && !appGrantApproval && !overreach && !alwaysGatedActions.has(name) && Boolean(env.callerRole || env.scheduleRules) && !env.sharedChat
+      && env.groupGuestOwnerApprovalRequired !== true;
+    const appRead = mayReadUnasked && name === "mcp.call" && await isReadOnlyAppCall(env, params);
+    // The same for a script that loops over lookups, when the person has not asked to approve shell commands.
+    const script = String(params.commands ?? params.command ?? params.cmd ?? "").trim();
+    const shellRead = mayReadUnasked && name === BASH_PLATFORM_COMMANDS_SUBJECT && justBashEnabled(env.justBashEnabled)
+      && !alwaysGatedActions.has("Bash") && !isGated("Bash", gatedActions, approvalMode) && shellOnlyCallsApps(script, shellOperationNames)
+      // A person who asked to approve a listing still is, piped or not.
+      && !APP_LISTINGS.some((op) => script.includes(op) && (alwaysGatedActions.has(op) || isGated(op, gatedActions, approvalMode)));
+    // Reading public pages from a script asks no more than the same reads do one at a time.
+    const pageOps = approvalMode === "gate_unless_listed" && name === BASH_PLATFORM_COMMANDS_SUBJECT && !appGrantApproval && !overreach
+      && env.groupGuestOwnerApprovalRequired !== true && !env.webAddresses?.savedLogins.size
+      ? shellPageReads(script, shellOperationNames) : undefined;
+    const pageRead = Boolean(pageOps) && !alwaysGatedActions.has(name)
+      && !["Bash", ...pageOps!].some((op) => alwaysGatedActions.has(op) || isGated(op, gatedActions, approvalMode));
+    if (shellRead) (env.readsOnlyShellCommands ??= new Set()).add(script);
+    else env.readsOnlyShellCommands?.delete(script);
+    // A made-up address, or anything with nobody to ask, is refused where it runs (runOnce) instead.
+    const held = await heldByRule(name, params);
+    const askAddress = asksPerson(held) && !env.webAddresses!.unattended;
+    const outcome: GateOutcome = held.length && !askAddress ? { verdict:"proceed" }
+      : !askAddress && (standingAllowed || appRead || shellRead || pageRead) ? { verdict:"proceed" }
+      : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason ?? (askAddress ? heldReason(held) : undefined));
+    if (askAddress && outcome.verdict === "proceed") approveHeld(env.webAddresses!, held);
     if (overreach && outcome.verdict === "proceed") env.groupGuestApprovedPath = overreach.path;
     // D14-04: the answer to a `Bash.network` request covers the hosts written in that command, this once.
     if (name === BASH_NETWORK_SUBJECT && outcome.verdict === "proceed") {
@@ -1154,7 +1269,13 @@ export async function runScriptLoop(
     return outcome;
   };
   const runOnce = async (name: string, params: Record<string, unknown>): Promise<ScriptRunResult> => {
+    const refused = await heldByRule(name, params);
+    if (refused.length && (env.webAddresses!.unattended || !asksPerson(refused))) {
+      notes.push(`Action ${name} was not run: the rule for data that could leak refused it`);
+      return { ok: false, error: refusalFor(refused), tier: 1, duration_ms: 0, tokens_used: 0 };
+    }
     const result = await runLedgered(name, params);
+    if (result.ok && env.webAddresses && !rehearsal) noteResult(env.webAddresses, name, params, result.output);
     const judge = env.toolResultJudge;
     if (rehearsal || !judge || !result.ok || result.output === undefined) return result;
     // A picture reaches the model as a picture (perception.ts), never as text: its base64 is not words to judge.
@@ -1218,9 +1339,12 @@ export async function runScriptLoop(
   // attaches the accumulated `trace` array to whichever LoopResultCore a return site produces —
   // every return in this function goes through it so no exit path is untraced.
   const trace: TraceStep[] = [];
-  let traceSeq = 0;
+  let traceSeq = opts.firstTraceSeq ?? 0;
   const pushTrace: PushTrace = (step) => {
-    trace.push({ seq: traceSeq++, ts: Date.now(), ...step });
+    const marks = step.phase === "run" && env.webAddresses ? takeMarks(env.webAddresses) : undefined;
+    const saved = { seq: traceSeq++, ts: Date.now(), ...step, ...(marks ? { marks } : {}) };
+    trace.push(saved);
+    try { opts.onTraceStep?.(saved); } catch { /* saving the record never fails the run */ }
     // Fire-and-forget: this is what gives a live activity feed the COMPLETED half of every
     // phase (ok/tokens/duration_ms filled in) with zero extra call sites — see onProgress's doc.
     if (opts.onProgress) void reportProgress(opts, step);
@@ -1288,7 +1412,7 @@ export async function runScriptLoop(
    *  and resumes rather than reporting a failure the user has to redo. */
   const suspend = (
     level: EscalationLevel,
-    gate: { verdict: "pending"; approvalId: string; expiresAt?: number },
+    gate: { verdict: "pending"; approvalId: string; expiresAt?: number; why?: string },
     actionName: string,
     params: Record<string, unknown>,
     stepsCompleted: Array<{ name: string; params: Record<string, unknown>; ok: boolean; output?: unknown; error?: string }>
@@ -1302,6 +1426,7 @@ export async function runScriptLoop(
         approval_id: gate.approvalId,
         action_name: actionName,
         params,
+        ...(gate.why ? { description: gate.why } : {}),
         ...(gate.expiresAt ? { expires_at: gate.expiresAt } : {}),
         steps_completed: stepsCompleted,
       },
@@ -1425,6 +1550,7 @@ export async function runScriptLoop(
         tokens: usage.input + usage.output,
         ...(validProviderUsage(reasoner.lastUsage) ? { input_tokens: usage.input, output_tokens: usage.output, cached_input_tokens: usage.cachedInput, usage_source: "provider" as const } : {}),
         duration_ms: Date.now() - reasonStart,
+        ...modelCallOf(reasoner),
         ...(thinkingOf(reasoner) ? { thinking: thinkingOf(reasoner) } : {}),
         ...(narrationOf(reasoner) ? { narration: narrationOf(reasoner) } : {}),
         ...(messageOf(reasoner) ? { message: messageOf(reasoner) } : {}),
@@ -1512,6 +1638,8 @@ export async function runScriptLoop(
       /** How many times in a row the plan gate has refused a premature stop — bounded so it can
        *  never itself drive the run to the runaway ceiling (see MAX_PLAN_GATE_REFUSALS). */
       let planGateRefusals = 0;
+      /** A reply that only announces the work is sent back once, never more. */
+      let promiseRefused = false;
       const recordPath = newPrivateOutputPath();
       let recordSaved = false, recordAttempt = "", timesCleared = 0;
       let wasNearlyFull = false;
@@ -1559,9 +1687,10 @@ export async function runScriptLoop(
         }
         if (gate.verdict !== "proceed") continue;
         // A gated shell script is approved under its platform-commands subject but runs as Bash.
-        const result = await runOnce(evidence.actionName === BASH_PLATFORM_COMMANDS_SUBJECT || evidence.actionName === BASH_NETWORK_SUBJECT ? "Bash" : evidence.actionName, actionParams);
+        const runName = evidence.actionName === BASH_PLATFORM_COMMANDS_SUBJECT || evidence.actionName === BASH_NETWORK_SUBJECT ? "Bash" : evidence.actionName;
+        const result = await runOnce(runName, actionParams);
         const outcome = { ok: result.ok, ...(result.output !== undefined ? { output: result.output } : {}), ...(result.error !== undefined ? { error: result.error } : {}) };
-        attemptedCalls.set(`${evidence.actionName}:${stableStringify(actionParams)}`, outcome);
+        attemptedCalls.set(callKeyFor(runName, actionParams), outcome);
         priorSteps.push({ name: evidence.actionName, params: actionParams, ...outcome });
         notes.push(`HITL: ran the approved '${evidence.actionName}' on resume`);
         pushTrace({ phase: "run", name: evidence.actionName, tier: result.tier, duration_ms: result.duration_ms, tokens: result.tokens_used, ok: result.ok,
@@ -1781,6 +1910,7 @@ export async function runScriptLoop(
           tokens: stepUsage.input + stepUsage.output,
           ...(validProviderUsage(reasoner.lastUsage) ? { input_tokens: stepUsage.input, output_tokens: stepUsage.output, cached_input_tokens: stepUsage.cachedInput, usage_source: "provider" as const } : {}),
           duration_ms: Date.now() - reasonStart,
+          ...modelCallOf(reasoner),
           ...(thinkingOf(reasoner) ? { thinking: thinkingOf(reasoner) } : {}),
           ...(narrationOf(reasoner) ? { narration: narrationOf(reasoner) } : {}),
         ...(messageOf(reasoner) ? { message: messageOf(reasoner) } : {}),
@@ -1949,7 +2079,7 @@ export async function runScriptLoop(
           // the result it already has costs nothing, keeps the observation accurate, and bounds
           // the damage — while a call with DIFFERENT params is still allowed through, since
           // re-running an op with new arguments is ordinary work, not a pathology.
-          const callKey = `${decision.name}:${stableStringify(decision.params)}`;
+          const callKey = callKeyFor(decision.name, decision.params);
 
           // Checked BEFORE the repeat guard, deliberately. A parked action was added to
           // attemptedCalls but never actually ran, so the repeat guard would answer "already run
@@ -2019,6 +2149,7 @@ export async function runScriptLoop(
           // HITL gate before execution
           const subject = await subjectFor(decision.name, decision.params, priorSteps);
           const gate = await gateCurrentPolicy(subject.name, subject.params);
+          if (gate.verdict === "pending" && opts.suspendOnApproval) return suspend(level, gate, subject.name, subject.params, priorSteps);
           if (gate.verdict === "pending") {
             // Park it and CARRY ON. Blocking the whole run here is what made an agent useless the
             // moment it needed permission for one thing: an assistant with five jobs to do would
@@ -2043,6 +2174,14 @@ export async function runScriptLoop(
                 "the task needs that doesn't depend on it, then answer describing what you did and " +
                 "what is still waiting. Do not retry this call.",
             });
+            stallSteps++;
+            continue;
+          }
+          if (gate.verdict === "denied" && gate.byScheduleRule) {
+            // The run goes on and says what it could not do, rather than ending with nothing to show.
+            pushTrace({ phase: "gate", name: decision.name, detail: "refused_by_schedule", params: decision.params });
+            priorSteps.push({ name: decision.name, params: decision.params, ok: false,
+              error: `This schedule does not allow '${subject.name}'. It has NOT run and must not be retried. Do what you can without it, then answer saying what you could not do.` });
             stallSteps++;
             continue;
           }
@@ -2150,6 +2289,22 @@ export async function runScriptLoop(
                 `plan.complete_step. If a step is genuinely impossible, finish every step you CAN, ` +
                 `then in your answer say plainly which step you couldn't do and why. Do not repeat ` +
                 `this answer/give_up until every step is done or explicitly resolved.`,
+            });
+            stallSteps++;
+            continue;
+          }
+          if (decision.action === "answer" && !isFinalStep && !promiseRefused && !env.airGappedOnly && !env.localModelMachine
+            && await announcesUndoneWork(env.fastDecision, { goal: opts.goal, reply: decision.text, ran: priorSteps.filter((p) => p.ok).map((p) => p.name) })) {
+            promiseRefused = true;
+            notes.push(`${level} answered with a plan and no result — sent back once to do the work`);
+            pushTrace({ phase: "gate", detail: "announced_not_done", ok: false });
+            priorSteps.push({
+              name: "(work not done)",
+              params: {},
+              ok: false,
+              error:
+                "Your reply only said what you were going to do, and replying ends your turn, so nothing would happen. " +
+                "Do the work now with your tools and then answer with the results. If you cannot do it, say so plainly.",
             });
             stallSteps++;
             continue;

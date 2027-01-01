@@ -134,6 +134,8 @@ export interface ConsultedThread {
  *  flight (NaelaoAgentDO's in-memory liveRuns map); the SAME shape is what loop.ts persists to
  *  run_traces once the run completes, so a step seen live never changes shape once it's "done". */
 export interface LiveRunStep {
+  /** What the step read: "outside", "private" or both, comma separated. */
+  marks?: string;
   seq: number;
   phase: string;
   name?: string;
@@ -210,6 +212,8 @@ export interface RunPendingApproval {
   approval_id: string;
   action_name: string;
   params?: Record<string, unknown>;
+  /** Why a rule is asking, when it is not simply the person's approval settings. */
+  description?: string;
   expires_at?: number;
   kind?: "approval" | "question";
   question_id?: string;
@@ -374,6 +378,8 @@ export async function truncateMessagesFrom(
  *  against billing-core's ALLOWED_MODELS/MODEL_CAPABILITIES; an invalid pairing 400s rather than
  *  silently running a different config than the user chose. */
 export interface RunModelOptions {
+  /** Spec P32.01: switches Deep Solve on for this one message, with this many credits. */
+  deepSolveBudget?: number;
   model?: string;
   reasoningEffort?: string;
   /** The escalation-budget dial (billing-core's EffortLevel — "low"/"medium"/"high"/"ultra") —
@@ -406,10 +412,10 @@ export interface RunModelOptions {
 
 /** Persists just the user's message (no agent run) — used by group threads, where mentionRun
  *  decides which bots reply. Same idempotency/retry behaviour as sendMessage's first half. */
-export async function postUserMessage(spaceId: string, sessionId: string, content: string, session: SessionCredentials): Promise<Message> {
+export async function postUserMessage(spaceId: string, sessionId: string, content: string, session: SessionCredentials, clientMessageId: string = crypto.randomUUID()): Promise<Message> {
   return apiFetch<Message>(`/v1/spaces/${spaceId}/sessions/${sessionId}/messages`, {
     method: "POST",
-    body: JSON.stringify({ role: "user", content, client_message_id: crypto.randomUUID() }),
+    body: JSON.stringify({ role: "user", content, client_message_id: clientMessageId }),
     session,
     timeoutMs: 30_000,
     retries: 2,
@@ -442,6 +448,14 @@ export async function mentionRun(
   });
 }
 
+export interface SendControl {
+  /** The outbox entry's key, so a resend of the same message is not saved twice. */
+  clientMessageId?: string;
+  onPosted?: (message: Message) => void;
+  /** Called just before the run start. */
+  beforeRun?: () => void;
+}
+
 /** Persists the user's message, then kicks off an agent run.
  *  `onRetry`, when given, is called on every transient-failure retry attempt (network hiccup or
  *  a 5xx/429 from the gateway) — the caller's hook for showing "Request failed, retrying (x/10)…"
@@ -452,7 +466,8 @@ export async function sendMessage(
   content: string,
   session: SessionCredentials,
   modelOptions?: RunModelOptions,
-  onRetry?: (attempt: number, max: number) => void
+  onRetry?: (attempt: number, max: number) => void,
+  control: SendControl = {}
 ): Promise<{ userMessage: Message; agentRunId: string }> {
   // Minted ONCE, outside the retry loop inside apiFetch, so every retry of this same send carries
   // the same key. apiFetch retries a POST on a network-level throw or a 5xx/429 — and neither
@@ -460,7 +475,7 @@ export async function sendMessage(
   // way back both throw here while the write succeeded). Without this the retry wrote a second
   // identical message: invisible live, since the client only renders the one response it finally
   // got, and plainly visible the moment you reload. SpaceDO dedupes on (session_id, this).
-  const clientMessageId = crypto.randomUUID();
+  const clientMessageId = control.clientMessageId ?? crypto.randomUUID();
   const userMessage = await apiFetch<Message>(`/v1/spaces/${spaceId}/sessions/${sessionId}/messages`, {
     method: "POST",
     body: JSON.stringify({ role: "user", content, client_message_id: clientMessageId }),
@@ -471,6 +486,8 @@ export async function sendMessage(
     retries: 2,
     ...(onRetry ? { onRetry } : {}),
   });
+  control.onPosted?.(userMessage);
+  control.beforeRun?.();
   // §A1.17 Phase Q: pass `goal` explicitly (the message just persisted above) — the backend
   // will still derive it from the session's latest user message if this is ever omitted, but
   // sending it directly avoids that extra round trip on every single message.
@@ -481,6 +498,8 @@ export async function sendMessage(
       body: JSON.stringify({
         session_id: sessionId,
         goal: content,
+        // The server starts one run per key, so sending this message again cannot start a second one.
+        client_message_id: clientMessageId,
         ...(modelOptions?.model ? { model: modelOptions.model } : {}),
         ...(modelOptions?.reasoningEffort ? { reasoning_effort: modelOptions.reasoningEffort } : {}),
         ...(modelOptions?.effort ? { effort: modelOptions.effort } : {}),
@@ -489,13 +508,14 @@ export async function sendMessage(
         ...(modelOptions?.projectId ? { project_id: modelOptions.projectId } : {}),
         ...(modelOptions?.uploadNames?.length ? { upload_names: modelOptions.uploadNames } : {}),
         ...(modelOptions?.temporary ? { memory: "off" } : {}),
+        ...(modelOptions?.deepSolveBudget ? { deep_solve_budget: modelOptions.deepSolveBudget } : {}),
         // Tools the open micro-app declared; the bot may call them as app.<name>.
         ...(activeAppTools() ?? {}),
       }),
       session,
       // Starting a run can take well over the 10 s default while the planner admits the model and
-      // plans; aborting at 10 s cancelled real runs ("server didn't confirm"). No automatic retry:
-      // a timed-out start may still be running, and a retry would start a duplicate run.
+      // plans; aborting at 10 s cancelled real runs ("server didn't confirm"). No retry here: the outbox
+      // sends it again under the same key.
       timeoutMs: 120_000,
       retries: 0,
     }
@@ -684,4 +704,22 @@ export async function listLiveBrowsers(spaceId: string, sessionId: string, sessi
  *  signed live view link: show it in this person's own browser only, never store or send it. */
 export async function liveBrowserAction(spaceId: string, sessionId: string, id: string, action: "watch" | "control" | "handback", session: SessionCredentials): Promise<{ ok?: boolean; live_view?: LiveBrowserLink; error_code?: string }> {
   return apiFetch(`/v1/spaces/${spaceId}/sessions/${encodeURIComponent(sessionId)}/agent/browser-live`, { session, method: "POST", body: JSON.stringify({ id, action }), retries: 0, timeoutMs: 60_000 });
+}
+
+/** A past run for Replay: its own steps, its helpers' steps, and who decided what it asked. */
+export interface RunRecord {
+  trace: LiveRunStep[];
+  helpers?: Array<{ id: string; goal: string; trace: LiveRunStep[] }>;
+  approvals?: Array<{ action: string; status: string; at: string | null; by: string | null }>;
+}
+export function getAgentRunRecord(spaceId: string, sessionId: string, runId: string, session: SessionCredentials): Promise<RunRecord> {
+  return apiFetch<RunRecord>(`/v1/spaces/${spaceId}/sessions/${sessionId}/agent/runs/${runId}/trace`, { session });
+}
+
+/** Spec P32.11: this chat's latest Deep Solve tree. */
+export interface DeepSolveNode { id: string; parentId: string | null; level: number; goal: string; state: "waiting" | "working" | "needs_you" | "done" | "failed" | "stopped"; allotMicros: number; spentMicros: number }
+export interface DeepSolveTree { budgetMicros: number; usedMicros: number; stopped: boolean; nodes: DeepSolveNode[] }
+export async function getDeepSolve(spaceId: string, sessionId: string, session: SessionCredentials, stop = false): Promise<DeepSolveTree | null> {
+  const result = await apiFetch<{ tree: DeepSolveTree | null }>(`/v1/spaces/${spaceId}/sessions/${sessionId}/deep-solve${stop ? "/stop" : ""}`, { method: stop ? "POST" : "GET", session });
+  return result.tree;
 }

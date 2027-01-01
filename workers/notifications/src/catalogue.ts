@@ -19,6 +19,7 @@ export const NOTIFICATION_CATALOGUE = {
   inbound_message_blocked: { severity: "warning", privacyClass: "space_admins", defaultChannels: ["in_app"] },
   channel_extension_required: { severity: "info", privacyClass: "space_admins", defaultChannels: ["in_app"] },
   channel_extension_review_required: { severity: "warning", privacyClass: "space_admins", defaultChannels: ["in_app"] },
+  status_incident: { severity: "warning", privacyClass: "space_admins", defaultChannels: ["in_app"] },
   channel_extension_session_save_failed: { severity: "critical", privacyClass: "owner_only", defaultChannels: ["in_app", "push", "email"] },
 } as const satisfies Record<string, NotificationKindDescriptor>;
 

@@ -8,7 +8,7 @@ import { attributeScheduledRun } from "./index.js";
 describe("monthly LLM quota reservations", () => {
   it("admits against actual usage plus live holds across every configured window", () => {
     const storage = createDOStorage();
-    storage.sql.exec("CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT,space_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,event_hash TEXT,schema_version INTEGER NOT NULL DEFAULT 1,payer_kind TEXT)");
+    storage.sql.exec("CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT,space_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,event_hash TEXT,schema_version INTEGER NOT NULL DEFAULT 1,payer_kind TEXT)");
     storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"));
     storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0152_decision_call_reservations.sql"), "utf8"));
     const limits: QuotaLimits = { maxSpaces: 0, maxKbDocs: 0, maxApiCallsPerMonth: 0, maxMonthlyTokens: 2_000, maxMonthlyInfraCredits: 0, maxDailyTokens: 100, maxWeeklyTokens: 500 };
@@ -24,7 +24,7 @@ describe("monthly LLM quota reservations", () => {
 
   it("does not count an expired ISO hold from earlier today against quota", () => {
     const storage = createDOStorage();
-    storage.sql.exec("CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT,space_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,event_hash TEXT,schema_version INTEGER NOT NULL DEFAULT 1,payer_kind TEXT)");
+    storage.sql.exec("CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT,space_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,event_hash TEXT,schema_version INTEGER NOT NULL DEFAULT 1,payer_kind TEXT)");
     storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"));
     storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0152_decision_call_reservations.sql"), "utf8"));
     storage.sql.exec(
@@ -38,7 +38,7 @@ describe("monthly LLM quota reservations", () => {
 
   it("rolls up eligible usage, tracks insert/update/delete, and matches raw window decisions", () => {
     const storage = createDOStorage();
-    storage.sql.exec(`CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,
+    storage.sql.exec(`CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,
       schema_version INTEGER NOT NULL DEFAULT 1,payer_kind TEXT);
       CREATE TABLE llm_token_reservations(id TEXT PRIMARY KEY,org_id TEXT,status TEXT,expires_at TEXT,estimated_tokens INTEGER,created_at TEXT DEFAULT(datetime('now')));
       CREATE TABLE decision_call_reservations(org_id TEXT,status TEXT,created_at TEXT,max_tokens INTEGER);`);
@@ -81,7 +81,7 @@ describe("monthly LLM quota reservations", () => {
 
   it("preserves the rolling week boundary across ISO and SQLite timestamps", () => {
     const storage = createDOStorage();
-    storage.sql.exec(`CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,
+    storage.sql.exec(`CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,
       schema_version INTEGER NOT NULL DEFAULT 1,payer_kind TEXT);
       CREATE TABLE llm_token_reservations(id TEXT PRIMARY KEY,org_id TEXT,status TEXT,expires_at TEXT,estimated_tokens INTEGER,created_at TEXT DEFAULT(datetime('now')));
       CREATE TABLE decision_call_reservations(org_id TEXT,status TEXT,created_at TEXT,max_tokens INTEGER);`);
@@ -106,7 +106,7 @@ describe("monthly LLM quota reservations", () => {
 describe("each product user has their own allowance", () => {
   it("counts a person's own use, leaves product users out of the organisation's, and keeps a product ceiling", async () => {
     const storage = createDOStorage();
-    storage.sql.exec(`CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,schema_version INTEGER NOT NULL DEFAULT 1,payer_kind TEXT,originator_user_id TEXT);
+    storage.sql.exec(`CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,schema_version INTEGER NOT NULL DEFAULT 1,payer_kind TEXT,originator_user_id TEXT);
       CREATE TABLE llm_token_reservations(org_id TEXT,status TEXT,expires_at TEXT,estimated_tokens INTEGER,created_at TEXT,originator_user_id TEXT,run_id TEXT);
       CREATE TABLE decision_call_reservations(org_id TEXT,status TEXT,created_at TEXT,max_tokens INTEGER,originator_user_id TEXT);
       CREATE TABLE products(id TEXT,tenant_id TEXT); CREATE TABLE product_end_users(product_space_id TEXT,end_user_id TEXT);
@@ -132,7 +132,7 @@ describe("each product user has their own allowance", () => {
 describe("a clock-fired scheduled run counts against the schedule's owner", () => {
   it("names the owner only when nobody else is named", async () => {
     const storage = createDOStorage();
-    storage.sql.exec("CREATE TABLE scheduled_jobs(id TEXT,tenant_id TEXT,owner_user_id TEXT); INSERT INTO scheduled_jobs VALUES('44167c3c-7871-485a-9dea-5d8bd7909926','org-a','owner')");
+    storage.sql.exec("CREATE TABLE scheduled_jobs(id TEXT,tenant_id TEXT,owner_user_id TEXT,created_by_user_id TEXT); INSERT INTO scheduled_jobs VALUES('44167c3c-7871-485a-9dea-5d8bd7909926','org-a','owner','maker')");
     const db = { prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({ first: async () => storage.sql.exec(sql, ...values).toArray()[0] ?? null }) }) } as unknown as D1Database;
     const run_id = "scheduled-job:44167c3c-7871-485a-9dea-5d8bd7909926:499493";
     const named = async (body: { run_id: string; originator_user_id?: string }, org = "org-a") => { await attributeScheduledRun(db, org, body); return body.originator_user_id; };

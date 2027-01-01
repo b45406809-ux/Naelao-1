@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { t } from "@/lib/i18n/screens/shell";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { getShellManifest, getSpaceUserPreferences, updateSpaceUserPreferences, type SessionCredentials } from "@/lib/api";
@@ -8,10 +9,11 @@ import { getShellManifest, getSpaceUserPreferences, updateSpaceUserPreferences, 
 export type PresentationProfile = "guided" | "balanced" | "advanced";
 export type TechnicalDetailFilter = "identifiers" | "model_routing" | "execution_trace";
 
+// Getters, so each word is looked up when it is shown, in the page's language.
 export const PRESENTATION_PROFILE_LABELS: Record<PresentationProfile, { title: string; detail: string }> = {
-  guided: { title: "Guided", detail: "Simple screens, recommended choices, and only the details needed to get work done." },
-  balanced: { title: "Balanced", detail: "Common controls stay visible; diagnostic details are available when useful." },
-  advanced: { title: "Advanced", detail: "Show configuration, model routing, identifiers, and execution details." },
+  guided: { get title() { return t("shell.profile.guided"); }, get detail() { return t("shell.profile.guidedDetail"); } },
+  balanced: { get title() { return t("shell.profile.balanced"); }, get detail() { return t("shell.profile.balancedDetail"); } },
+  advanced: { get title() { return t("shell.profile.advanced"); }, get detail() { return t("shell.profile.advancedDetail"); } },
 };
 
 const PROFILE_FILTERS: Record<PresentationProfile, TechnicalDetailFilter[]> = {
@@ -20,9 +22,9 @@ const PROFILE_FILTERS: Record<PresentationProfile, TechnicalDetailFilter[]> = {
   advanced: [],
 };
 const FILTER_LABELS: Record<TechnicalDetailFilter, string> = {
-  identifiers: "Internal IDs",
-  model_routing: "Model and provider routing",
-  execution_trace: "Execution traces",
+  get identifiers() { return t("shell.filter.identifiers"); },
+  get model_routing() { return t("shell.filter.routing"); },
+  get execution_trace() { return t("shell.filter.traces"); },
 };
 
 interface PresentationContextValue {
@@ -78,7 +80,7 @@ export function PresentationProfileProvider({ children }: { children: React.Reac
       } else {
         setFilters(PROFILE_FILTERS[manifestResult.status === "fulfilled" && validProfile(manifestResult.value.presentation_profile) ? manifestResult.value.presentation_profile : "guided"]);
         setFiltersLoaded(true);
-        setError("Presentation settings couldn't be loaded. Try again from Settings.");
+        setError(t("shell.profile.loadFailed"));
       }
     }).finally(() => { if (live) setLoading(false); });
     return () => { live = false; };

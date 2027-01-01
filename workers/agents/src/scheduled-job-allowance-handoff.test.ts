@@ -162,3 +162,21 @@ describe("D03.M2.3: a paused or archived bot's schedule is held", () => {
     expect(failures).toBe(0);
   });
 });
+
+describe("a schedule whose maker left the Space", () => {
+  it("is switched off and never woken", async () => {
+    const recorded: unknown[] = [];
+    const written: string[] = [];
+    const env = { PLATFORM_DB: { prepare: (sql: string) => ({ bind: () => ({
+      first: async () => sql.includes("FROM audit_log") ? { 1: 1 } : sql.includes("FROM scheduled_jobs") ? { ...GOAL_ROW, created_by_user_id: "gone" } : null,
+      run: async () => { written.push(sql); return { meta: { changes: 1 } }; }, all: async () => ({ results: [] }),
+    }) }) }, PLATFORM_SECRET: "s" } as unknown as Parameters<typeof handleScheduledJobMessage>[0];
+    const deps = {
+      now: () => NOW, wakePolicy: {}, recordScheduledJobRun: async (_env: unknown, _row: unknown, run: { error?: string }) => { recorded.push(run); },
+      wakeAgentGoal: async () => { throw new Error("must not wake"); }, sweepUndeliveredNotifications: async () => undefined,
+    } as unknown as ScheduledJobConsumerDeps;
+    await handleScheduledJobMessage(env, { kind: "scheduled_job", jobId: JOB_ID, spaceId: SPACE, tenantId: TENANT } as unknown as Parameters<typeof handleScheduledJobMessage>[1], deps);
+    expect(recorded).toEqual([expect.objectContaining({ error: "creator_left_space" })]);
+    expect(written).toEqual([expect.stringContaining("SET enabled = 0")]);
+  });
+});

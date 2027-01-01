@@ -4,8 +4,10 @@
 
 import * as React from "react";
 import { useBotCanvasPrefs } from "@/lib/bot-canvas-prefs";
+import { t } from "@/lib/i18n/screens/shell";
 import { Icon } from "../icons";
 import { Button, IconButton, Loading, Note, useDismiss, useIsPhone } from "../kit";
+import { LiveTick, LiveWork } from "../live";
 import { PANELS, PANEL_SECTIONS, isPanelId, panelComponent, panelsFor, type PanelId, type PanelProps } from "../panels/registry";
 
 export const ACCENTS = ["none", "orange", "teal", "blue", "green", "purple"] as const;
@@ -51,14 +53,14 @@ export function CanvasControls({ canvas }: { canvas: CanvasState }) {
   useDismiss(open, () => setOpen(false), ref);
   return (
     <>
-      <span className="n-colors n-desk" role="group" aria-label="Canvas colour">
-        {ACCENTS.map((name) => <button key={name} type="button" className={name === "none" ? "none" : ""} aria-label={name === "none" ? "No colour" : name} aria-pressed={canvas.accent === name} style={name === "none" ? undefined : { background: `rgb(var(--c-${name}))`, "--dot": `rgb(var(--c-${name}))` } as React.CSSProperties} onClick={() => canvas.set({ accent: name })} />)}
+      <span className="n-colors n-desk" role="group" aria-label={t("shell.canvas.colour")}>
+        {ACCENTS.map((name) => <button key={name} type="button" className={name === "none" ? "none" : ""} aria-label={t(`shell.color.${name}`)} aria-pressed={canvas.accent === name} style={name === "none" ? undefined : { background: `rgb(var(--c-${name}))`, "--dot": `rgb(var(--c-${name}))` } as React.CSSProperties} onClick={() => canvas.set({ accent: name })} />)}
       </span>
       <span ref={ref} className="n-desk" style={{ position: "relative" }}>
-        <Button tone="card" icon="plus" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((value) => !value)}>Tabs</Button>
+        <Button tone="card" icon="plus" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{t("shell.canvas.tabs")}</Button>
         {open && <PanelPicker canvas={canvas} />}
       </span>
-      <Button tone="card" className="n-desk" icon={canvas.locked ? "lock" : "unlock"} aria-pressed={!canvas.locked} onClick={() => canvas.set({ locked: !canvas.locked })}>{canvas.locked ? "Layout locked" : "Done moving"}</Button>
+      <Button tone="card" className="n-desk" icon={canvas.locked ? "lock" : "unlock"} aria-pressed={!canvas.locked} onClick={() => canvas.set({ locked: !canvas.locked })}>{t(canvas.locked ? "shell.canvas.locked" : "shell.canvas.doneMoving")}</Button>
     </>
   );
 }
@@ -66,15 +68,15 @@ export function CanvasControls({ canvas }: { canvas: CanvasState }) {
 export function PanelPicker({ canvas, onPick }: { canvas: CanvasState; onPick?: (id: PanelId) => void }) {
   const offered = panelsFor(canvas.home);
   return (
-    <div className="n-picker" role="dialog" aria-label="Add to the canvas" style={{ "--rgb": `var(--c-${canvas.accent === "none" ? "slate" : canvas.accent})` } as React.CSSProperties}>
-      <strong style={{ fontSize: 15 }}>Add to the canvas</strong>
-      <span className="n-grey n-small">Tap to add or hide. Up to four fit.</span>
+    <div className="n-picker" role="dialog" aria-label={t("shell.canvas.add")} style={{ "--rgb": `var(--c-${canvas.accent === "none" ? "slate" : canvas.accent})` } as React.CSSProperties}>
+      <strong style={{ fontSize: 15 }}>{t("shell.canvas.add")}</strong>
+      <span className="n-grey n-small">{t("shell.canvas.addHint")}</span>
       {PANEL_SECTIONS.map((section) => {
         const items = offered.filter((id) => PANELS[id].section === section.id);
         return items.length ? <div key={section.id}><span className="n-caps" style={{ display: "block", marginTop: 14 }}>{section.label}</span>
           <div className="n-picker-grid">{items.map((id) => <button key={id} type="button" aria-pressed={canvas.panels.includes(id)} onClick={() => { canvas.toggle(id); onPick?.(id); }}><span className="ic"><Icon name={PANELS[id].icon} size={17} /></span><span><strong>{PANELS[id].label}</strong><small>{PANELS[id].blurb}</small></span></button>)}</div></div> : null;
       })}
-      <Button size="small" onClick={canvas.reset} style={{ marginTop: 12, alignSelf: "flex-start" }}>Put it back how it was</Button>
+      <Button size="small" onClick={canvas.reset} style={{ marginTop: 12, alignSelf: "flex-start" }}>{t("shell.canvas.reset")}</Button>
     </div>
   );
 }
@@ -83,7 +85,7 @@ class PanelGuard extends React.Component<{ name: string; children: React.ReactNo
   override state = { broken: false };
   static getDerivedStateFromError() { return { broken: true }; }
   override componentDidCatch(error: unknown) { console.error("panel failed", this.props.name, error); }
-  override render() { return this.state.broken ? <Note tone="bad"><span className="n-line">{this.props.name} couldn&apos;t be shown.<Button size="small" tone="line" onClick={() => this.setState({ broken: false })}>Try again</Button></span></Note> : this.props.children; }
+  override render() { return this.state.broken ? <Note tone="bad"><span className="n-line">{t("shell.canvas.panelFailed", { name: this.props.name })}<Button size="small" tone="line" onClick={() => this.setState({ broken: false })}>{t("shell.tryAgain")}</Button></span></Note> : this.props.children; }
 }
 
 const PanelBody = React.memo(function PanelBody({ id, ...props }: PanelProps & { id: PanelId }) {
@@ -91,7 +93,7 @@ const PanelBody = React.memo(function PanelBody({ id, ...props }: PanelProps & {
   return <PanelGuard name={PANELS[id].label}><React.Suspense fallback={<Loading />}><Panel {...props} /></React.Suspense></PanelGuard>;
 });
 
-export function Canvas({ canvas, chat, panelProps, view }: { canvas: CanvasState; chat: React.ReactNode; panelProps: Omit<PanelProps, "small">; view: "chat" | "canvas" }) {
+export function Canvas({ canvas, chat, panelProps, view, live, worked }: { canvas: CanvasState; chat: React.ReactNode; panelProps: Omit<PanelProps, "small">; view: "chat" | "canvas"; live: number; worked: number }) {
   const phone = useIsPhone();
   const root = React.useRef<HTMLDivElement>(null);
   const [held, setHeld] = React.useState<string | null>(null);
@@ -103,7 +105,7 @@ export function Canvas({ canvas, chat, panelProps, view }: { canvas: CanvasState
 
   const handle = (slot: string, label: string) => canvas.locked || phone ? null : (
     <>
-      <button type="button" className="n-panel-move" aria-label={held && held !== slot ? `Swap with ${label}` : `Move ${label}`} aria-pressed={held === slot} style={held === slot ? { background: "var(--ink-bg)", color: "var(--on-ink)" } : undefined}
+      <button type="button" className="n-panel-move" aria-label={t(held && held !== slot ? "shell.canvas.swapWith" : "shell.canvas.move", { label })} aria-pressed={held === slot} style={held === slot ? { background: "var(--ink-bg)", color: "var(--on-ink)" } : undefined}
         onPointerDown={(event) => {
           const button = event.currentTarget, startX = event.clientX, startY = event.clientY;
           let moved = false;
@@ -122,16 +124,16 @@ export function Canvas({ canvas, chat, panelProps, view }: { canvas: CanvasState
           if (event.currentTarget.dataset.dragged) { delete event.currentTarget.dataset.dragged; return; }
           if (held && held !== slot) { canvas.swap(held, slot); setHeld(null); } else setHeld(held === slot ? null : slot);
         }}><Icon name="grip" size={14} /></button>
-      {slot !== "chat" && canvas.panels.length > 1 && <button type="button" className="n-panel-hide" aria-label={`Hide ${label}`} onClick={() => canvas.toggle(slot as PanelId)}><Icon name="close" size={12} /></button>}
+      {slot !== "chat" && canvas.panels.length > 1 && <button type="button" className="n-panel-hide" aria-label={t("shell.canvas.hide", { label })} onClick={() => canvas.toggle(slot as PanelId)}><Icon name="close" size={12} /></button>}
     </>);
   const mark = (slot: string): React.CSSProperties | undefined => over === slot && held !== slot ? { outlineStyle: "solid" } : held === slot ? { opacity: .75 } : undefined;
   const [main, ...under] = canvas.panels;
   const panel = (id: PanelId, small: boolean) => (
     <section key={id} className={`n-panel ${small ? "small" : ""}`} data-slot={id} data-panel={id} aria-label={PANELS[id].label} style={mark(id)}>{handle(id, PANELS[id].label)}<div className="n-panel-body"><PanelBody id={id} {...panelProps} small={small && !phone} /></div></section>);
-  const chatSlot = <section key="chat" className="n-panel chat" data-slot="chat" aria-label="Chat" style={mark("chat")}>{handle("chat", "Chat")}{chat}</section>;
-  const board = <div key="board" className="n-col" style={{ gridTemplateRows: under.length ? "minmax(0,1.35fr) minmax(0,1fr)" : "minmax(0,1fr)" }}>{main && panel(main, false)}{under.length > 0 && <div className="n-under">{under.map((id) => panel(id, true))}</div>}</div>;
+  const chatSlot = <section key="chat" className="n-panel chat" data-slot="chat" aria-label={t("shell.chat")} style={mark("chat")}>{handle("chat", t("shell.chat"))}{chat}</section>;
+  const board = <LiveTick.Provider key="board" value={live}><LiveWork.Provider value={worked}><div className="n-col" style={{ gridTemplateRows: under.length ? "minmax(0,1.35fr) minmax(0,1fr)" : "minmax(0,1fr)" }}>{main && panel(main, false)}{under.length > 0 && <div className="n-under">{under.map((id) => panel(id, true))}</div>}</div></LiveWork.Provider></LiveTick.Provider>;
   const left = canvas.side === "left";
-  const split = <div key="split" className="n-split" role="separator" aria-orientation="vertical" aria-label="Chat width" aria-valuemin={CHAT_WIDTH.min} aria-valuemax={CHAT_WIDTH.max} aria-valuenow={width} tabIndex={0}
+  const split = <div key="split" className="n-split" role="separator" aria-orientation="vertical" aria-label={t("shell.canvas.chatWidth")} aria-valuemin={CHAT_WIDTH.min} aria-valuemax={CHAT_WIDTH.max} aria-valuenow={width} tabIndex={0}
     onKeyDown={(event) => { const step = event.key === "ArrowLeft" ? 24 : event.key === "ArrowRight" ? -24 : 0; if (step) { event.preventDefault(); canvas.set({ width: width + (left ? -step : step) }); } }}
     onPointerDown={(event) => {
       const bar = event.currentTarget, from = event.clientX, before = width;
@@ -156,13 +158,13 @@ export function PhoneBar({ canvas, view, setView, waiting }: { canvas: CanvasSta
   useDismiss(open, () => setOpen(false), ref);
   return (
     <div ref={ref} className="n-phone-bar">
-      <div className="n-phone-seg n-glass" role="group" aria-label="Show">
-        <button type="button" aria-pressed={view === "chat"} onClick={() => setView("chat")}><Icon name="chat" size={20} /><span>Chat{waiting ? " •" : ""}</span></button>
-        <button type="button" aria-pressed={view === "canvas"} onClick={() => setView("canvas")}><Icon name="board" size={20} />Canvas</button>
+      <div className="n-phone-seg n-glass" role="group" aria-label={t("shell.canvas.show")}>
+        <button type="button" aria-pressed={view === "chat"} onClick={() => setView("chat")}><Icon name="chat" size={20} /><span>{t("shell.chat")}{waiting ? " •" : ""}</span></button>
+        <button type="button" aria-pressed={view === "canvas"} onClick={() => setView("canvas")}><Icon name="board" size={20} />{t("shell.canvas.canvas")}</button>
       </div>
-      <button type="button" className="n-phone-tabs n-glass" aria-label="Add to the canvas" aria-expanded={open} onClick={() => setOpen((value) => !value)}><Icon name="tabs" size={22} /></button>
+      <button type="button" className="n-phone-tabs n-glass" aria-label={t("shell.canvas.add")} aria-expanded={open} onClick={() => setOpen((value) => !value)}><Icon name="tabs" size={22} /></button>
       {open && <PanelPicker canvas={canvas} onPick={() => { setView("canvas"); setOpen(false); }} />}
-      {open && <span className="n-sr"><IconButton icon="close" label="Close" onClick={() => setOpen(false)} /></span>}
+      {open && <span className="n-sr"><IconButton icon="close" label={t("shell.close")} onClick={() => setOpen(false)} /></span>}
     </div>
   );
 }

@@ -16,8 +16,10 @@ const BOT_PAGE = "ui/panels/Team.tsx";
 // Panels that serve a bot and a shared Project say "project" only for the shared one. Each line was read by a person;
 // any new one fails here until it is read too.
 const BASELINE: Record<string, number> = {
-  "ui/panels/Apps.tsx": 1, "ui/panels/Files.tsx": 1, "ui/panels/Knowledge.tsx": 1, "ui/panels/Members.tsx": 3, "ui/panels/Schedules.tsx": 1,
-  "ui/panels/Usage.tsx": 1, "ui/panels/bots/BotSettingsView.tsx": 6, "ui/panels/bots/WorthALook.tsx": 1,
+  // Screen text in every language (read 2026-12-31: each English "project" is about a shared Project).
+  "lib/i18n/screens/bots.strings.ts": 13, "lib/i18n/screens/panels-a.strings.ts": 3, "lib/i18n/screens/panels-b.strings.ts": 99,
+  "lib/i18n/screens/people.strings.ts": 8, "lib/i18n/screens/shell.strings.ts": 8,
+  "lib/i18n/screens/guide.strings.ts": 3, "lib/i18n/screens/words.strings.ts": 3,
 };
 
 // Part 24 (P24.13): shared Projects are a different thing from bots and are called Projects on their own page.
@@ -34,7 +36,7 @@ function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) walk(path, out);
-    else if (name.endsWith(".tsx") && !name.includes(".test.")) out.push(path);
+    else if ((name.endsWith(".tsx") || name.endsWith(".strings.ts")) && !name.includes(".test.")) out.push(path);
   }
   return out;
 }

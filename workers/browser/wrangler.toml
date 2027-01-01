@@ -1,6 +1,6 @@
 name = "naelao-browser"
 main = "src/index.ts"
-compatibility_date = "2024-12-01"
+compatibility_date = "2026-09-29"
 compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
 
 # B1 fix: this worker must never be reachable directly — naelao-router is the only public
@@ -54,6 +54,10 @@ bucket_name = "naelao-browser-artifacts-staging"
 [[env.staging.services]]
 binding = "SPACES_WORKER"
 service = "naelao-spaces-staging"
+# D10.M11: browser time is recorded as plan usage.
+[[env.staging.services]]
+binding = "BILLING_WORKER"
+service = "naelao-billing-staging"
 
 [env.production]
 vars = { ENVIRONMENT = "production" }
@@ -95,11 +99,26 @@ class_name = "WebsiteProfileDO"
 [observability]
 enabled = true
 
+[observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
+
 [env.staging.observability]
 enabled = true
 
+[env.staging.observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
+
 [env.production.observability]
 enabled = true
+
+[env.production.observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
 
 # D08b.4: per-Space browser session cap and queue (BrowserAdmissionDO, one instance per Space).
 [[durable_objects.bindings]]

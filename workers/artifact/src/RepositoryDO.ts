@@ -24,6 +24,7 @@ import {
   sha256,
   validateMetadata,
 } from "./repository.js";
+import { traced, traceClass } from "../../../packages/tracing/src/index.js";
 
 interface RepoState {
   initialized: boolean;
@@ -289,7 +290,7 @@ export class RepositoryDO extends DurableObject<Env> {
     const gateKey = `lock:${scope.spaceId}:${scope.projectId}:workspace-migration-barrier`;
     const gate = this.env.CONCURRENCY_DO.get(this.env.CONCURRENCY_DO.idFromName(gateKey));
     const holderId = `repository:${scope.projectId}:${crypto.randomUUID()}`.slice(0, 128);
-    const acquired = await gate.fetch(new Request("http://concurrency-do/locks/acquire", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: gateKey, holderId, ttlMs: 10 * 60_000 }) }));
+    const acquired = await traced(gate).fetch(new Request("http://concurrency-do/locks/acquire", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: gateKey, holderId, ttlMs: 10 * 60_000 }) }));
     const lease = await acquired.json<{ acquired?: boolean; fencingToken?: number }>().catch((): { acquired?: boolean; fencingToken?: number } => ({}));
     if (!acquired.ok || !lease.acquired || !lease.fencingToken) throw new Error("workspace_project_mutation_barrier_busy");
     try {
@@ -300,7 +301,7 @@ export class RepositoryDO extends DurableObject<Env> {
       if (value.readPolicy?.mode === "coordinator") throw new Error("workspace_coordinator_policy_active");
       return await operation();
     } finally {
-      await gate.fetch(new Request("http://concurrency-do/locks/release", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: gateKey, holderId, fencingToken: lease.fencingToken }) })).catch(() => undefined);
+      await traced(gate).fetch(new Request("http://concurrency-do/locks/release", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: gateKey, holderId, fencingToken: lease.fencingToken }) })).catch(() => undefined);
     }
   }
 
@@ -314,7 +315,7 @@ export class RepositoryDO extends DurableObject<Env> {
       "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, scope.tenantId),
     });
     if (body !== undefined) headers.set("content-type", "application/json");
-    return stub.fetch(await upgradeInternalRequest(new Request(`https://workspace-coordinator${path}`, {
+    return traced(stub).fetch(await upgradeInternalRequest(new Request(`https://workspace-coordinator${path}`, {
       method: body === undefined ? "GET" : "POST", headers,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }), this.env.PLATFORM_SECRET));
@@ -1632,3 +1633,4 @@ export class RepositoryDO extends DurableObject<Env> {
     }
   }
 }
+traceClass(RepositoryDO);

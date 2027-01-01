@@ -16,7 +16,7 @@ function harness() {
     `INSERT INTO orgs(id,plan_tier,allow_quota_overage) VALUES('${tenant}','free',0)`,
     `CREATE TABLE spaces(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL)`,
     `INSERT INTO spaces(id,tenant_id) VALUES('space-fixture','${tenant}')`,
-    `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL,
+    `CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL,
       recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE,schema_version INTEGER NOT NULL DEFAULT 2,payer_kind TEXT NOT NULL DEFAULT 'plan_quota',payer_id TEXT)`,
     readFileSync(join(__dirname, "../../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0152_decision_call_reservations.sql"), "utf8"),

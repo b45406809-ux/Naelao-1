@@ -4,6 +4,9 @@
  * `case "scheduled_job"` moved verbatim (dedented), with the index-local helpers and wakePolicy
  * passed in through `deps` and `Date.now()` for the sweep instant routed through `deps.now`.
  */
+import { scheduledRunEnd } from "./scheduled-run-chat.js";
+import { hasLeftSpace } from "./connectors/private-run.js";
+import { errorLabel } from "@naelao/http";
 import { cronDueAtInZone } from "@naelao/events";
 import { oneTimeSchedule } from "./scheduled-job-sweep.js";
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
@@ -16,7 +19,7 @@ import {
   type ScheduledJobRulesV1,
 } from "@naelao/security";
 import { isWithinScheduledQuietHours } from "@naelao/types";
-import { generateTraceId, withTrace } from "@naelao/tracing";
+import { traced } from "@naelao/tracing";
 import {
   claimScheduledJobDispatch, manualScheduledJobClaimCurrent, markScheduledJobDispatchOutcomeUnknown,
   releaseScheduledJobDispatch, scheduledJobDispatchSnapshotCurrent, scheduledJobExecutionIdentity,
@@ -39,6 +42,8 @@ export interface ScheduledJobRow {
   quiet_hours_timezone: string;
   approved_actions_json: string;
   max_run_credits: number;
+  /** Owns each run's chat, so the person who set the schedule can open it. */
+  created_by_user_id?: string | null;
 }
 
 /** D09.8.10: runs per UTC day for one job. Ruling: the job row has no per-day column until the
@@ -101,6 +106,23 @@ export function scheduledJobActionDecision(
   );
 }
 
+/** Refused unless the schedule approved it: these carry work to runs that do not inherit the schedule's rules
+ *  (a planned goal continues on its own later, and a message wakes a long-lived agent). Delegate and
+ *  agent.spawn start helpers that do inherit them. */
+const HANDOFF_ACTIONS = new Set(["engine.plan_and_delegate_goal", "agent.send"]);
+
+/** An action the schedule did not approve in advance is not refused here: it follows the ordinary rules, so a
+ *  sensitive one waits for a person. `granted` says the schedule approved it itself. */
+export function scheduledRunActionDecision(
+  grants: Pick<ScheduledJobGrantConfig, "approvedActions" | "maxRunCredits">,
+  action: string,
+): ScheduledJobGateDecision & { granted?: boolean } {
+  const decision = scheduledJobActionDecision(grants, action);
+  if (decision.allow) return { allow: true, granted: true };
+  if (decision.reason !== "action_not_allowed" || HANDOFF_ACTIONS.has(action)) return decision;
+  return { allow: true, granted: false };
+}
+
 /** D10.8.6: output-token share of a scheduled run's plan hold (the billing worker's own worst-case
  * estimate is one token per request byte plus the output cap). Ruling: 4096, matching a typical cap.
  * Cost if wrong: a hold that is too small under-reserves one run; too large refuses a run early. */
@@ -129,7 +151,7 @@ export async function reserveScheduledRunAllowance(
   const tenantId = input.row.tenant_id;
   const estimatedInputTokens = new TextEncoder().encode(input.row.goal ?? input.row.script_name).byteLength;
   try {
-    const response = await withTrace(env.BILLING_WORKER, { traceId: generateTraceId() }).fetch(await signInternalRequest(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
+    const response = await traced(env.BILLING_WORKER).fetch(await signInternalRequest(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
@@ -161,14 +183,14 @@ export async function releaseScheduledRunAllowance(
 ): Promise<void> {
   if (!env.BILLING_WORKER) return;
   try {
-    await withTrace(env.BILLING_WORKER, { traceId: generateTraceId() }).fetch(await signInternalRequest(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/release", {
+    await traced(env.BILLING_WORKER).fetch(await signInternalRequest(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/release", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId) },
       body: JSON.stringify({ reservation_id: input.reservationId }),
     }), env.PLATFORM_SECRET));
   } catch (error) {
-    console.error(`[scheduled-jobs] plan hold release failed reservation=${input.reservationId}:`, (error as Error).message);
+    console.error(`[scheduled-jobs] plan hold release failed reservation=${input.reservationId}:`, errorLabel(error));
   }
 }
 
@@ -205,7 +227,8 @@ export async function handleScheduledJobMessage(
   const row = await env.PLATFORM_DB.prepare(
     `SELECT id, space_id, tenant_id, project_id, cron_expression, script_name, params, agent_id, goal,
             approved_actions_json, max_run_credits,
-            quiet_hours_start, quiet_hours_end, quiet_hours_timezone, last_run_at, created_at, updated_at, consecutive_failures, tz
+            quiet_hours_start, quiet_hours_end, quiet_hours_timezone, last_run_at, created_at, updated_at, consecutive_failures, tz,
+            created_by_user_id
        FROM scheduled_jobs WHERE id = ? AND space_id = ? AND tenant_id = ? AND enabled = 1`
   ).bind(msg.jobId, msg.spaceId, msg.tenantId).first<ScheduledJobRow>();
   const manual = msg.manual;
@@ -230,6 +253,14 @@ export async function handleScheduledJobMessage(
     }
   }
   if (!row) return; // deleted or already disabled since enqueue — nothing to do.
+  // A schedule runs for its maker, with their accounts, so it stops once they leave or are suspended.
+  // A failed read throws, and the queue delivers again.
+  if (row.created_by_user_id && await hasLeftSpace(env.PLATFORM_DB, row.tenant_id, row.space_id, row.created_by_user_id)) {
+    await env.PLATFORM_DB.prepare("UPDATE scheduled_jobs SET enabled = 0 WHERE id = ? AND tenant_id = ?").bind(row.id, row.tenant_id).run();
+    await recordScheduledJobRun(env, row, { ok: false, outcomeStatus: "skipped", error: "creator_left_space", firedAt: nowFn() });
+    if (manual) await releaseScheduledJobDispatch(env.PLATFORM_DB, { jobId: row.id, sweepKey: msg.sweepKey!, claimToken: manual.claimToken, status: "skipped" });
+    return;
+  }
   void sweepUndeliveredNotifications(env, row.space_id, row.tenant_id);
 
   const now = nowFn();
@@ -352,7 +383,9 @@ export async function handleScheduledJobMessage(
           serviceIdentity: { id: serviceIdentity.serviceIdentityId, authorizationRevision: serviceIdentity.authorizationRevision },
           ...(row.max_run_credits > 0 ? { sessionCreditCeiling: row.max_run_credits } : {}),
           goal: [wakeBrief, row.goal].filter(Boolean).join("\n"),
+          request: row.goal,
           ...(wakePolicy.airGappedOnly ? { airGappedOnly: true } : {}),
+          ...(row.created_by_user_id ? { sessionOwnerId: row.created_by_user_id } : {}),
         })
       : await fireScriptDirectly(env, {
           spaceId: row.space_id,
@@ -364,6 +397,7 @@ export async function handleScheduledJobMessage(
           runId: serviceIdentity.runId,
           serviceIdentity: { id: serviceIdentity.serviceIdentityId, authorizationRevision: serviceIdentity.authorizationRevision },
           ...(wakePolicy.airGappedOnly ? { airGappedOnly: true } : {}),
+          ...(row.created_by_user_id ? { sessionOwnerId: row.created_by_user_id } : {}),
         });
     // A 2xx goal wake means the AgentDO took the run and its run-end settlement owns the hold.
     runAcceptedByDo = Boolean(row.goal) && doResp.ok;
@@ -462,9 +496,12 @@ export async function handleScheduledJobMessage(
       await env.PLATFORM_DB.prepare(
         `UPDATE scheduled_jobs SET last_run_at = ?, consecutive_failures = 0, last_error = NULL${oneShot ? ", enabled = 0, status = 'completed'" : ""} WHERE id = ?`
       ).bind(now, row.id).run();
+      // A 200 only says the exchange happened; the body says whether the work did.
+      const end = row.goal ? scheduledRunEnd(doResp.status, await doResp.clone().json().catch(() => null)) : { state: "done" as const };
       // The run id lets the history show what this run cost.
-      await recordRun({ ok: true, durationMs: Date.now() - dispatchStarted, firedAt: now, runId: serviceIdentity.runId });
-      claimStatus = "completed";
+      await recordRun({ ok: end.state === "done", durationMs: Date.now() - dispatchStarted, firedAt: now, runId: serviceIdentity.runId,
+        ...(end.state === "done" ? {} : { outcomeStatus: end.state, error: end.note ?? (end.state === "waiting" ? "Waiting for your approval" : "This run didn't finish") }) });
+      claimStatus = end.state === "failed" ? "failed" : "completed";
     } else {
       const errText = await doResp.text().catch(() => `HTTP ${doResp.status}`);
       console.error(`[scheduled-jobs] fire failed job=${row.id} space=${row.space_id}: ${doResp.status}`);
@@ -474,7 +511,7 @@ export async function handleScheduledJobMessage(
     }
   } catch (err) {
     const message = (err as Error).message;
-    console.error(`[scheduled-jobs] job failed id=${row.id} space=${row.space_id}:`, message);
+    console.error(`[scheduled-jobs] job failed id=${row.id} space=${row.space_id}:`, errorLabel(err));
     if (directEffectMayHaveStarted) {
       directAttemptReceipt = { ...directAttemptReceipt, outcome: "unknown", error: message.slice(0, 2000) };
       const receipt = JSON.stringify(directAttemptReceipt);
@@ -484,7 +521,7 @@ export async function handleScheduledJobMessage(
           durationMs: Date.now() - dispatchStarted, attemptReceipt: receipt,
         });
       } catch (persistError) {
-        console.error(`[scheduled-jobs] unknown receipt update failed job=${row.id}:`, (persistError as Error).message);
+        console.error(`[scheduled-jobs] unknown receipt update failed job=${row.id}:`, errorLabel(persistError));
       }
       claimStatus = "outcome_unknown";
     } else {

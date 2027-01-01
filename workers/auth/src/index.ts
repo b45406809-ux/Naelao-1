@@ -1,3 +1,4 @@
+import { planLimitCheck } from "@naelao/http";
 import { Hono, type Context } from "hono";
 import { cors, requestId, errorResponse, badRequest, unauthorized, HttpError, readBoundedRequestText, RequestBodyTooLargeError, mintInternalToken, verifyInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { signJwt, verifyJwt, AuthError, hashPassword as hashPasswordHash, verifyPassword } from "@naelao/auth";
@@ -6,7 +7,9 @@ import { generateBackupCodes, generateTotpSecret, hashBackupCode, otpauthUri, ve
 import { issueTotpChallenge, openTotpSecret, sealTotpSecret, verifyTotpChallenge } from "./totp-box.js";
 import { AUDIT_VIEW_CATEGORIES, buildUnifiedAuditQuery, canViewUnifiedAudit, type AuditViewCategory } from "./audit-view.js";
 import { authorizePublicApiKey, canCreatePublicApiKey, generatePublicApiKey, normalizeScopes, type StoredPublicApiKey } from "./public-api-keys.js";
+import { isLiveSpaceOwner, PUBLIC_API_KEY_DEFAULT_DAILY_LIMIT, registerSpaceApiKeyRoutes } from "./public-api-key-space-routes.js";
 import { STAGING_SEED_HEADER, cleanupStagingBuilderPersonas, isValidRunId, seedStagingBuilderPersonas, stagingSeedAllowed } from "./staging-seed.js";
+import { traced, traceHandlers } from "../../../packages/tracing/src/index.js";
 
 export interface AuthEnv {
   ENVIRONMENT: string;
@@ -18,6 +21,7 @@ export interface AuthEnv {
   PLATFORM_DB: D1Database;
   NOTIFICATIONS_WORKER?: Fetcher;
   AGENTPORT_WORKER?: Fetcher;
+  BILLING_WORKER?: Fetcher;
   /** Public base URL of apps/dashboard, used to build a clickable password-reset link. Left
    *  unset rather than guessing a production domain — when unset, the email still carries a raw
    *  token the dashboard's reset page accepts pasted in by hand. */
@@ -464,7 +468,7 @@ app.post("/register", async (c) => {
   // may later link an independently owned AgentPort organization through OAuth.
   if (c.env.AGENTPORT_WORKER) {
     try {
-      const response = await c.env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request("https://agentport.internal/internal/agentport/principals", {
+      const response = await traced(c.env.AGENTPORT_WORKER).fetch(await upgradeInternalRequest(new Request("https://agentport.internal/internal/agentport/principals", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -684,7 +688,6 @@ app.post("/verify", async (c) => {
 });
 
 // ── 11.G7 public API keys (owner creates; keys are scoped, hashed, expiring, revocable and metered per day) ──
-const PUBLIC_API_KEY_DEFAULT_DAILY_LIMIT = 10_000;
 const PUBLIC_API_KEY_MAX_DAILY_LIMIT = 1_000_000;
 
 async function requireTenantOwner(c: Context<{ Bindings: AuthEnv }>) {
@@ -740,36 +743,55 @@ app.delete("/api-keys/:id", async (c) => {
   return c.json({ revoked: true, request_id: c.get("requestId") });
 });
 
-// Key-authenticated check for a single scope. Counts a request against the key's UTC-day allowance only when the
-// key is active, unexpired and carries the scope; the counter update is conditional so the limit cannot be overrun.
+// Key-authenticated check for a single scope. Counts a request against the key's minute and UTC-day allowances only
+// when the key is active, unexpired and carries the scope; the counter updates are conditional so a limit cannot be
+// overrun. A Space-bound key also stops working when its creator no longer owns the Space.
 app.post("/api-keys/authorize", async (c) => {
   const body = await readJsonObject(c.req.raw);
   const scope = normalizeScopes([body.scope]);
   if (!scope) throw badRequest("scope must be a catalogued scope");
-  let dailyLimit = 0;
+  type Row = StoredPublicApiKey & { daily_request_limit: number; per_minute_limit: number; space_id: string | null; bot_id: string | null; created_by: string };
+  let row: Row | null = null;
   const result = await authorizePublicApiKey({
     header: c.req.header("authorization"),
     requiredScope: scope[0]!,
     now: new Date(),
     lookup: async (keyId) => {
-      const row = await c.env.PLATFORM_DB.prepare("SELECT id, tenant_id, key_hash, scopes_json, status, expires_at, daily_request_limit FROM public_api_keys WHERE id = ?1")
-        .bind(keyId).first<StoredPublicApiKey & { daily_request_limit: number }>();
-      dailyLimit = row?.daily_request_limit ?? 0;
-      return row ?? null;
+      row = await c.env.PLATFORM_DB.prepare(`SELECT id, tenant_id, key_hash, scopes_json, status, expires_at, daily_request_limit, per_minute_limit, space_id, bot_id, created_by
+          FROM public_api_keys WHERE id = ?1`).bind(keyId).first<Row>();
+      return row;
     },
   });
   if (!result.ok) {
     return c.json({ ok: false, reason: result.reason }, result.reason === "scope_denied" ? 403 : 401);
   }
-  const day = new Date().toISOString().slice(0, 10);
+  const key = row as unknown as Row;
+  if (key.space_id && !(await isLiveSpaceOwner(c.env.PLATFORM_DB, key.tenant_id, key.space_id, key.created_by))) {
+    return c.json({ ok: false, reason: "owner_changed" }, 401);
+  }
+  const now = new Date().toISOString();
+  const minute = now.slice(0, 16);
+  const inMinute = await c.env.PLATFORM_DB.prepare(`INSERT INTO public_api_key_minute (key_id, minute, request_count) VALUES (?1, ?2, 1)
+      ON CONFLICT(key_id, minute) DO UPDATE SET request_count = request_count + 1 WHERE request_count < ?3`)
+    .bind(result.keyId, minute, key.per_minute_limit).run();
+  if (inMinute.meta.changes === 0) {
+    return c.json({ ok: false, reason: "minute_limit", error_code: "public_api_key_minute_limit" }, 429);
+  }
+  await c.env.PLATFORM_DB.prepare("DELETE FROM public_api_key_minute WHERE key_id = ?1 AND minute < ?2").bind(result.keyId, minute).run();
+  // D10.M11.9: the plan's calls a day, across all of the account's keys.
+  const plan = await planLimitCheck(c.env.BILLING_WORKER, c.env.PLATFORM_SECRET, key.tenant_id, key.space_id ?? "", "api_calls");
+  if (plan && !plan.allowed) return c.json({ ok: false, reason: "daily_limit", error_code: "plan_limit_reached", message: plan.message }, 429);
   const counted = await c.env.PLATFORM_DB.prepare(`INSERT INTO public_api_key_usage (key_id, tenant_id, usage_date, request_count) VALUES (?1, ?2, ?3, 1)
       ON CONFLICT(key_id, usage_date) DO UPDATE SET request_count = request_count + 1 WHERE request_count < ?4`)
-    .bind(result.keyId, result.tenantId, day, dailyLimit).run();
+    .bind(result.keyId, result.tenantId, now.slice(0, 10), key.daily_request_limit).run();
   if (counted.meta.changes === 0) {
     return c.json({ ok: false, reason: "daily_limit", error_code: "public_api_key_daily_limit" }, 429);
   }
-  return c.json({ ok: true, key_id: result.keyId, tenantId: result.tenantId, scopes: result.scopes, request_id: c.get("requestId") });
+  return c.json({ ok: true, key_id: result.keyId, tenantId: result.tenantId, scopes: result.scopes, space_id: key.space_id, bot_id: key.bot_id,
+    created_by: key.created_by, request_id: c.get("requestId") });
 });
+
+registerSpaceApiKeyRoutes(app);
 
 // ── 11.G12 unified audit view (owners and admins of the caller's workspace only) ──
 app.get("/audit", async (c) => {
@@ -797,7 +819,7 @@ app.get("/audit", async (c) => {
     if (separator < 1 || separator === rawCursor.length - 1) throw badRequest("cursor is invalid");
     cursor = { createdAt: rawCursor.slice(0, separator), id: rawCursor.slice(separator + 1) };
   }
-  const query = buildUnifiedAuditQuery({ tenantId: claims.tid, ...(categories ? { categories } : {}), limit: limit + 1, cursor });
+  const query = buildUnifiedAuditQuery({ tenantId: claims.tid, ...(categories ? { categories } : {}), limit: limit + 1, cursor, viewerId: claims.sub });
   const rows = await db.prepare(query.sql).bind(...query.params).all<{ id: string; actor_id: string | null; actor_type: string; event_type: string; resource_type: string | null; resource_id: string | null; event_data: string; created_at: string }>();
   const list = rows.results ?? [];
   const page = list.slice(0, limit);
@@ -814,7 +836,7 @@ app.get("/audit", async (c) => {
 // ── Error handler ─────────────────────────────────────────────────────────────
 app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));
 
-export default {
+export default traceHandlers({
   fetch: app.fetch,
   async scheduled(_controller: ScheduledController, env: AuthEnv): Promise<void> {
     try {
@@ -825,4 +847,4 @@ export default {
       console.error("[builder-password-reset-outbox] dispatch pass failed");
     }
   },
-} satisfies ExportedHandler<AuthEnv>;
+}) satisfies ExportedHandler<AuthEnv>;

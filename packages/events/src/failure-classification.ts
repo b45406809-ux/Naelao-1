@@ -84,16 +84,18 @@ const RULES: Rule[] = [
 
       /spend[_ ]cap/i,
       /inference_budget_cap_reached/i,
-      /\bquota_exceeded\b/i,
-      /infra_quota_exceeded/i,
+      // A provider key's own total limit does not reset; someone has to raise it.
+      /key limit exceeded \(total limit\)/i,
     ],
   },
   {
     kind: "plan_quota_exhausted",
     clears_on_its_own: true,
     agent_actionable: false,
-    summary: "This plan's daily, weekly or monthly token allowance is used up. Wait for its reset or change the plan before continuing.",
-    patterns: [/plan_token_quota_reached/i],
+    summary: "This plan's daily, weekly or monthly allowance is used up. Wait for its reset or change the plan before continuing.",
+    // Same ruling as FAILURE_ERROR_CODE_KINDS (@naelao/analytics-schema): these two are the plan's
+    // own usage allowance, not an owner-set spend cap.
+    patterns: [/plan_token_quota_reached/i, /\bquota_exceeded\b/i, /infra_quota_exceeded/i],
   },
   {
     kind: "quota_exhausted",
@@ -126,7 +128,9 @@ const RULES: Rule[] = [
     // overloaded provider worse. model_unavailable stays for "this model does not exist here",
     // which genuinely does not clear on its own and needs a settings change.
     patterns: [
-      /rate[_ ]?limit/i,
+      /rate[_ -]?limit/i,
+      /throttl/i,
+      /(?:model|provider) is busy/i,
       /too many requests/i,
       /\b429\b/,
       /\b503\b/,
@@ -152,6 +156,9 @@ const RULES: Rule[] = [
       /maximum context/i,
       /too many tokens/i,
       /prompt is too long/i,
+      /conversation is too long/i,
+      /maximum number of tokens/i,
+      /number of tokens exceeds/i,
       /exceeds? .{0,20}token/i,
     ],
   },
@@ -160,7 +167,8 @@ const RULES: Rule[] = [
     clears_on_its_own: false,
     agent_actionable: false,
     summary: "The configured model isn't reachable on this account. It needs to be changed in settings.",
-    patterns: [/model not found/i, /no such model/i, /invalid provider/i, /model_unavailable/i],
+    patterns: [/model not found/i, /no such model/i, /invalid provider/i, /model_unavailable/i,
+      /no endpoints found/i, /not a valid model/i, /model_unsupported/i, /model [^.]{0,80}does not exist/i, /model (?:has been|is) deprecated/i],
   },
   {
     kind: "step_exhaustion",
@@ -188,7 +196,7 @@ const RULES: Rule[] = [
     // Matched explicitly below rather than by pattern order — a tool error's text is
     // shape-based ("name.op failed"), not keyword-based, and would otherwise swallow more
     // specific matches that happen to name a tool.
-    patterns: [],
+    patterns: [/runs inside a helper/i, /target page, context or browser has been closed/i, /^page\.goto: /i],
   },
   {
     kind: "unknown",

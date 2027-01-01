@@ -1,3 +1,4 @@
+import { safePath } from "./log-safe.js";
 /**
  * G-BE02: CF KV value size validation and safe-write helpers.
  *
@@ -36,7 +37,7 @@ export async function safeKvPut(
 
   // Warn — value exceeds 23MB threshold
   console.warn(
-    `[KV] G-BE02 size threshold exceeded: key="${key}" size=${byteLength} bytes (${(byteLength / 1024 / 1024).toFixed(1)}MB)`
+    `[KV] G-BE02 size threshold exceeded: key="${safePath(key)}" size=${byteLength} bytes (${(byteLength / 1024 / 1024).toFixed(1)}MB)`
   );
 
   if (byteLength <= 25 * 1024 * 1024) {

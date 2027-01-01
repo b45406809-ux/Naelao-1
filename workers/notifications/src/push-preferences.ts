@@ -22,9 +22,8 @@ export async function checkPushPreferences(
   let row: NotificationPreferencesRow | null = null;
   try {
     row = await db.prepare(
-      `SELECT alert_decision, alert_failure, alert_sign_in, alert_credits, alert_routine,
-              quiet_enabled, quiet_start, quiet_end, timezone, digest_enabled, digest_time, digest_channel
-         FROM notification_preferences WHERE space_id = ? AND user_id = ?`,
+      // Every column, so a database without the newest alert column (0372) still applies the others.
+      "SELECT * FROM notification_preferences WHERE space_id = ? AND user_id = ?",
     ).bind(input.spaceId, input.userId).first<NotificationPreferencesRow>();
   } catch {
     return { deliver: true, kind };

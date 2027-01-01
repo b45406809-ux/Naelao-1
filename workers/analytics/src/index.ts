@@ -18,6 +18,7 @@
  *               GET  /metrics/platform  (admin, requires x-naelao-role: owner)
  */
 
+import { errorLabel } from "@naelao/http";
 import { Hono } from "hono";
 import { errorResponse, requestId, requireInternalHmac } from "@naelao/http";
 import { type AnalyticsEvent, writeEvent } from "./events.js";
@@ -27,6 +28,7 @@ import {
   getSpaceMetrics,
   getTenantMetrics,
 } from "./query.js";
+import { traceHandlers, entryTrace, runWithTrace } from "../../../packages/tracing/src/index.js";
 
 // ── Environment ───────────────────────────────────────────────────────────────
 
@@ -334,34 +336,34 @@ export async function queue(
   batch: MessageBatch<AnalyticsEvent>,
   env: AnalyticsEnv
 ): Promise<void> {
-  for (const message of batch.messages) {
+  for (const message of batch.messages) await runWithTrace(entryTrace(message.body), async () => {
     try {
       const kind = writeEvent(env.ANALYTICS, message.body);
       if (kind === "malformed") {
         console.warn("[analytics/queue] invalid event — retrying to configured DLQ");
         message.retry();
-        continue;
+        return;
       }
       if (kind === "unknown_event_type") {
         // Retrying cannot make an unknown type known: drop it and count it.
         console.warn("[analytics/queue] unknown event type dropped");
         message.ack();
-        continue;
+        return;
       }
       message.ack();
     } catch (err) {
-      console.error("[analytics/queue] failed to write event:", err);
+      console.error("[analytics/queue] failed to write event:", errorLabel(err));
       // Retry: do NOT ack — CF Queues will retry up to max_retries
       message.retry();
     }
-  }
+  });
 }
 
 // ── Default export ────────────────────────────────────────────────────────────
 
 export { NonceStoreDO } from "@naelao/http";
 
-export default {
+export default traceHandlers({
   fetch: app.fetch,
   queue: queue as ExportedHandlerQueueHandler<AnalyticsEnv>,
-} satisfies ExportedHandler<AnalyticsEnv>;
+}) satisfies ExportedHandler<AnalyticsEnv>;

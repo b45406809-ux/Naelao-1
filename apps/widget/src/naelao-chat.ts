@@ -119,7 +119,7 @@ class NaelaoChat extends HTMLElement {
   private botCheck(url: string): Promise<string> {
     const frame = document.createElement("iframe");
     frame.title = "Security check";
-    frame.style.cssText = "border:0;width:100%;height:80px;flex-shrink:0";
+    frame.style.cssText = "border:0;width:100%;height:96px;flex-shrink:0";
     frame.src = url;
     this.panel.insertBefore(frame, this.msgList);
     return new Promise((resolve, reject) => {
@@ -127,7 +127,7 @@ class NaelaoChat extends HTMLElement {
         window.removeEventListener("message", heard);
         clearTimeout(timer);
         frame.remove();
-        if (token) resolve(token); else reject(new Error(`The security check did not finish. Try again.${code ? ` (code ${code})` : ""}`));
+        if (token) resolve(token); else reject(new Error(`The security check did not finish. Try again, or open this page in Chrome or Safari.${code ? ` (code ${code})` : ""}`));
       };
       const heard = (event: MessageEvent) => {
         const data = event.data as { naelaoTurnstile?: unknown; naelaoTurnstileError?: unknown } | null;

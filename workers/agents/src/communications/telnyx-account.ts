@@ -4,6 +4,7 @@ import { TelnyxTelephony, type TelnyxCredentials } from "../voice/telnyx-telepho
 import { generatePhoneCredentialToken, isE164 } from "../voice/twilio-telephony.js";
 import type { CommunicationIdentity, CommunicationScope } from "./core.js";
 import type { AssistantPhoneBinding } from "./phones.js";
+import { traced } from "@naelao/tracing";
 
 const credentialName = (identity: CommunicationIdentity) => `ASSISTANT_PHONE_TELNYX_${identity.id}`;
 type Account = TelnyxCredentials & { verifiedNumberId: string; verifiedPhoneNumber: string; callControlId?: string | null };
@@ -18,7 +19,7 @@ export async function resolveTelnyxAccount(env: AgentsEnv, identity: Communicati
     return account;
   }
   if (!env.CREDENTIALS_WORKER) throw new Error("credential_vault_unavailable");
-  const response = await env.CREDENTIALS_WORKER.fetch(await upgradeInternalRequest(new Request(
+  const response = await traced(env.CREDENTIALS_WORKER).fetch(await upgradeInternalRequest(new Request(
     `http://credentials/v1/internal/spaces/${encodeURIComponent(identity.space_id)}/credentials/${encodeURIComponent(credentialName(identity))}/plaintext`,
     { method: "POST", headers: { "x-naelao-tenant-id": identity.tenant_id,
       "x-naelao-credential-token": await generatePhoneCredentialToken(env.PLATFORM_SECRET, identity.tenant_id, identity.space_id) } },
@@ -40,12 +41,12 @@ export async function removeTelnyxAccount(env: AgentsEnv, scope: CommunicationSc
   const headers = { "x-naelao-tenant-id": scope.tenantId, "x-naelao-user-id": scope.userId, "x-naelao-role": "admin",
     "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) };
   const root = `http://credentials/spaces/${encodeURIComponent(scope.spaceId)}/credentials`;
-  const response = await env.CREDENTIALS_WORKER.fetch(await upgradeInternalRequest(new Request(root, { headers }), env.PLATFORM_SECRET));
+  const response = await traced(env.CREDENTIALS_WORKER).fetch(await upgradeInternalRequest(new Request(root, { headers }), env.PLATFORM_SECRET));
   if (!response.ok) throw new Error("telnyx_account_status_unavailable");
   const list = await readBoundedResponseJson<{ credentials?: Array<{ id: string; name: string; scope: string; project_id: string | null }> }>(response, 256 * 1024);
   const candidates = list.credentials?.filter(row => row.name === credentialName(identity) && row.scope === "space" && !row.project_id) ?? [];
   for (const row of candidates) {
-    const deleted = await env.CREDENTIALS_WORKER.fetch(await upgradeInternalRequest(new Request(`${root}/${encodeURIComponent(row.id)}`, { method: "DELETE", headers }), env.PLATFORM_SECRET));
+    const deleted = await traced(env.CREDENTIALS_WORKER).fetch(await upgradeInternalRequest(new Request(`${root}/${encodeURIComponent(row.id)}`, { method: "DELETE", headers }), env.PLATFORM_SECRET));
     if (!deleted.ok && deleted.status !== 404) throw new Error("telnyx_account_removal_failed");
   }
   return { configured: false, transport_active: false };
@@ -67,7 +68,7 @@ export async function configureTelnyxAccount(env: AgentsEnv, scope: Communicatio
     throw new Error("telnyx_account_input_invalid");
   const credentials = { apiKey: body.api_key, publicKey: body.public_key };
   const number = await new TelnyxTelephony(credentials, fetcher).inspectPhoneNumber(body.number_id);
-  const response = await env.CREDENTIALS_WORKER.fetch(await signInternalRequest(new Request(
+  const response = await traced(env.CREDENTIALS_WORKER).fetch(await signInternalRequest(new Request(
     `http://credentials/spaces/${encodeURIComponent(scope.spaceId)}/credentials`, {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId,
         "x-naelao-user-id": scope.userId, "x-naelao-role": "admin",

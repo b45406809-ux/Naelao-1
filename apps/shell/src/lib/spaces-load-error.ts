@@ -1,4 +1,5 @@
 import { ApiError } from "./request";
+import { t } from "./i18n/screens/shell";
 
 /** True when the server refused the sign-in itself, so retrying the same request cannot work. */
 export function isRefusedSignIn(cause: unknown): boolean {
@@ -10,16 +11,16 @@ export function describeSpacesLoadFailure(cause: unknown): { detail: string; ref
   const error = cause instanceof ApiError ? cause : undefined;
   const status = error?.status;
   const detail = status === 401
-    ? "Naelao couldn’t confirm your sign-in. If retrying doesn’t help, sign in again."
+    ? t("shell.page.spaces.401")
     : status === 403
-      ? "This sign-in doesn’t have access to the Space list. Check that you’re using the right account."
+      ? t("shell.page.spaces.403")
       : status === 0
-        ? "Naelao couldn’t reach the server. Check your connection and try again."
+        ? t("shell.page.spaces.offline")
         : status === 429
-          ? "Too many requests. Wait a moment and try again."
+          ? t("shell.page.spaces.429")
           : status !== undefined && status >= 500
-            ? "The Spaces service didn’t respond successfully. Try again in a moment."
-            : "Try again. If the problem continues, contact support.";
+            ? t("shell.page.spaces.server")
+            : t("shell.page.spaces.other");
   const reference = error?.requestId;
   return reference && /^[A-Za-z0-9._:-]{1,128}$/.test(reference) ? { detail, reference } : { detail };
 }

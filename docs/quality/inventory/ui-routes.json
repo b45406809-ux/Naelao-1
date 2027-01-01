@@ -1,0 +1,432 @@
+{
+  "schema_version": 1,
+  "routes": [
+    {
+      "id": "dashboard:/dashboard/api-keys",
+      "app": "dashboard",
+      "route": "/dashboard/api-keys",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/dashboard/incidents",
+      "app": "dashboard",
+      "route": "/dashboard/incidents",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/dashboard/notifications",
+      "app": "dashboard",
+      "route": "/dashboard/notifications",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/dashboard",
+      "app": "dashboard",
+      "route": "/dashboard",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/dashboard/plan-classes",
+      "app": "dashboard",
+      "route": "/dashboard/plan-classes",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/dashboard/settings",
+      "app": "dashboard",
+      "route": "/dashboard/settings",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/dashboard/spaces/[spaceId]/activity",
+      "app": "dashboard",
+      "route": "/dashboard/spaces/[spaceId]/activity",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/dashboard/spaces/[spaceId]/connectors",
+      "app": "dashboard",
+      "route": "/dashboard/spaces/[spaceId]/connectors",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/dashboard/spaces/[spaceId]/credentials",
+      "app": "dashboard",
+      "route": "/dashboard/spaces/[spaceId]/credentials",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/dashboard/spaces/[spaceId]/eval",
+      "app": "dashboard",
+      "route": "/dashboard/spaces/[spaceId]/eval",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/dashboard/spaces/[spaceId]/kb",
+      "app": "dashboard",
+      "route": "/dashboard/spaces/[spaceId]/kb",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/dashboard/spaces/[spaceId]",
+      "app": "dashboard",
+      "route": "/dashboard/spaces/[spaceId]",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/dashboard/spaces/[spaceId]/sessions",
+      "app": "dashboard",
+      "route": "/dashboard/spaces/[spaceId]/sessions",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/dashboard/spaces/[spaceId]/webhooks",
+      "app": "dashboard",
+      "route": "/dashboard/spaces/[spaceId]/webhooks",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/dashboard/spaces",
+      "app": "dashboard",
+      "route": "/dashboard/spaces",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/dashboard/templates",
+      "app": "dashboard",
+      "route": "/dashboard/templates",
+      "ownerDomain": "D22",
+      "roles": [
+        "builder owner (dash)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/login",
+      "app": "dashboard",
+      "route": "/login",
+      "ownerDomain": "D01",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/",
+      "app": "dashboard",
+      "route": "/",
+      "ownerDomain": "D22",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "dashboard:/reset-password",
+      "app": "dashboard",
+      "route": "/reset-password",
+      "ownerDomain": "D01",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "marketplace-web:/categories/[category]",
+      "app": "marketplace-web",
+      "route": "/categories/[category]",
+      "ownerDomain": "D17",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "marketplace-web:/listing/[id]",
+      "app": "marketplace-web",
+      "route": "/listing/[id]",
+      "ownerDomain": "D17",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "marketplace-web:/login",
+      "app": "marketplace-web",
+      "route": "/login",
+      "ownerDomain": "D17",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "marketplace-web:/",
+      "app": "marketplace-web",
+      "route": "/",
+      "ownerDomain": "D17",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "portal:/[spaceId]/auth",
+      "app": "portal",
+      "route": "/[spaceId]/auth",
+      "ownerDomain": "D22",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "portal:/[spaceId]",
+      "app": "portal",
+      "route": "/[spaceId]",
+      "ownerDomain": "D22",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "portal:/catalog",
+      "app": "portal",
+      "route": "/catalog",
+      "ownerDomain": "D22",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "portal:/embed/[spaceId]",
+      "app": "portal",
+      "route": "/embed/[spaceId]",
+      "ownerDomain": "D22",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "portal:/launch",
+      "app": "portal",
+      "route": "/launch",
+      "ownerDomain": "D22",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "portal:/login",
+      "app": "portal",
+      "route": "/login",
+      "ownerDomain": "D22",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "portal:/",
+      "app": "portal",
+      "route": "/",
+      "ownerDomain": "D22",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "shell:/auth/google/callback",
+      "app": "shell",
+      "route": "/auth/google/callback",
+      "ownerDomain": "D01",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "shell:/p/[slug]/[[...path]]",
+      "app": "shell",
+      "route": "/p/[slug]/[[...path]]",
+      "ownerDomain": "D22",
+      "roles": [
+        "new end user (unverified)",
+        "verified end user",
+        "Space owner",
+        "Space member"
+      ],
+      "smokeTest": "tests/plan/browser/02-project-bot-journey.spec.ts"
+    },
+    {
+      "id": "shell:/p/[slug]/accept-invitation",
+      "app": "shell",
+      "route": "/p/[slug]/accept-invitation",
+      "ownerDomain": "D02",
+      "roles": [
+        "anonymous",
+        "Space owner",
+        "Space member",
+        "verified end user"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "shell:/p/[slug]/forgot-password",
+      "app": "shell",
+      "route": "/p/[slug]/forgot-password",
+      "ownerDomain": "D01",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "shell:/p/[slug]/docs",
+      "app": "shell",
+      "route": "/p/[slug]/docs",
+      "ownerDomain": "D01",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "shell:/p/[slug]/login",
+      "app": "shell",
+      "route": "/p/[slug]/login",
+      "ownerDomain": "D01",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "shell:/p/[slug]/reset-password",
+      "app": "shell",
+      "route": "/p/[slug]/reset-password",
+      "ownerDomain": "D01",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "shell:/p/[slug]/signup",
+      "app": "shell",
+      "route": "/p/[slug]/signup",
+      "ownerDomain": "D01",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "shell:/p/[slug]/verify-email",
+      "app": "shell",
+      "route": "/p/[slug]/verify-email",
+      "ownerDomain": "D01",
+      "roles": [
+        "anonymous",
+        "new end user (unverified)"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "shell:/",
+      "app": "shell",
+      "route": "/",
+      "ownerDomain": "D22",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "shell:/p/[slug]/accessibility",
+      "app": "shell",
+      "route": "/p/[slug]/accessibility",
+      "ownerDomain": "D01",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
+      "id": "shell:/status",
+      "app": "shell",
+      "route": "/status",
+      "ownerDomain": "D01",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    }
+  ]
+}

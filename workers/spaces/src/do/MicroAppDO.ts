@@ -9,6 +9,7 @@ import { decodeMicroAppArchiveValue, encodeMicroAppArchiveValue, isMicroAppArchi
   MAX_MICRO_APP_ARCHIVE_SNAPSHOT_BYTES, MAX_MICRO_APP_ARCHIVE_TABLE_ROWS, type MicroAppArchiveSnapshot } from "./microapp-archive.js";
 import { publicPageArtifactSha256, validatePublicPageDraft, type PublicPageDraft } from "../dynamic-page-review.js";
 import { scanPublicPagePreflight } from "./public-page-preflight.js";
+import { traceClass } from "@naelao/tracing";
 
 export interface MicroAppDOEnv { PLATFORM_SECRET: string }
 
@@ -245,6 +246,9 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       if (request.method === "POST" && url.pathname === "/page/action") return await this.submitPublicAction(request, url);
       if (request.method === "GET" && url.pathname === "/page/submissions") return this.listPublicSubmissions(url);
       if (request.method === "GET" && url.pathname === "/api/storage") return this.readStorageUsage(request);
+      // Nothing exports or erases what an app that was never installed holds, so it takes no writes.
+      if (request.method === "POST" && url.pathname === "/api/data" && this.metadata("app_id") === undefined)
+        return Response.json({ error: "app_not_installed" }, { status: 404 });
       if (request.method === "GET" && url.pathname === "/api/data") return this.readData(url);
       if (request.method === "POST" && url.pathname === "/api/data") return await this.writeData(request);
       if (request.method === "DELETE" && url.pathname === "/api/data") return this.deleteData(url);
@@ -1494,3 +1498,4 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
     return Response.json({ deleted: true, key });
   }
 }
+traceClass(MicroAppDO);

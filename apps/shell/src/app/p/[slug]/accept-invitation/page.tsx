@@ -7,8 +7,9 @@ import { useProduct } from "@/lib/product-context";
 import { parseSpaceInvitationFragment } from "@/lib/space-invitation-link";
 import { AuthButtonLink, AuthPage, productHref } from "@/ui/auth/AuthPage";
 import { Button, Note, Ring } from "@/ui/kit";
+import { t } from "@/lib/i18n/screens/shell";
 
-const MEANS: Record<string, string> = { viewer: "You can look, not change things.", member: "You see shared projects and can ask the bots for work.", admin: "You can also manage people and bots." };
+const joined = (role: string) => role === "viewer" || role === "member" || role === "admin" ? t(`shell.page.invite.${role}`) : t("shell.page.invite.joinedAs", { role });
 
 export default function AcceptSpaceInvitationPage() {
   const product = useProduct();
@@ -41,17 +42,17 @@ export default function AcceptSpaceInvitationPage() {
   }
 
   if (accepted) return (
-    <AuthPage title="You're in" lead={<span role="status">You joined as {accepted.role}. {MEANS[accepted.role]}</span>}>
-      {accepted.proposed && <Note>Your job, {accepted.proposed.replace(/[_-]+/g, " ")}, is waiting for the owner to approve. It gives no extra access until then.</Note>}
-      <p className="n-grey">The invite opens nothing else to you. Bots, apps and files are shared with you one by one.</p>
-      <AuthButtonLink href={productHref(product.slug)}>Open Naelao</AuthButtonLink>
+    <AuthPage title={t("shell.page.invite.in")} lead={<span role="status">{joined(accepted.role)}</span>}>
+      {accepted.proposed && <Note>{t("shell.page.invite.jobPending", { job: accepted.proposed.replace(/[_-]+/g, " ") })}</Note>}
+      <p className="n-grey">{t("shell.page.invite.nothingElse")}</p>
+      <AuthButtonLink href={productHref(product.slug)}>{t("shell.phone.open")}</AuthButtonLink>
     </AuthPage>);
-  if (broken) return <AuthPage title="This invite doesn't work" lead="The link is incomplete or no longer valid. Ask the person who sent it for a new one."><AuthButtonLink href={productHref(product.slug)}>Open Naelao</AuthButtonLink></AuthPage>;
+  if (broken) return <AuthPage title={t("shell.page.invite.broken")} lead={t("shell.page.invite.brokenBody")}><AuthButtonLink href={productHref(product.slug)}>{t("shell.phone.open")}</AuthButtonLink></AuthPage>;
   return (
-    <AuthPage title="Join your team's Space" lead={isHydrated && !isAuthenticated ? "Sign in first, with the email the invite was sent to. Then come back to this page." : "You see what is shared there. Your own bots and chats stay yours."}>
-      {!isHydrated ? <p role="status" className="n-line"><Ring state="running" />Checking who you are</p>
-        : !isAuthenticated ? <><AuthButtonLink href={productHref(product.slug, "login")} newTab>Sign in</AuthButtonLink><Button tone="line" size="big" onClick={() => window.location.reload()}>I signed in</Button></>
-          : <Button tone="dark" size="big" busy={busy} disabled={!invite} onClick={() => void accept()}>Accept Space invitation</Button>}
-      {refused && <Note tone="bad">The invite could not be accepted. It may have expired or been cancelled, or it was sent to another email than the one you are signed in with. Confirm that email first, or ask for a new invite.</Note>}
+    <AuthPage title={t("shell.page.invite.join")} lead={isHydrated && !isAuthenticated ? t("shell.page.invite.signInFirst") : t("shell.page.invite.whatYouSee")}>
+      {!isHydrated ? <p role="status" className="n-line"><Ring state="running" />{t("shell.page.invite.checking")}</p>
+        : !isAuthenticated ? <><AuthButtonLink href={productHref(product.slug, "login")} newTab>{t("shell.page.signIn")}</AuthButtonLink><Button tone="line" size="big" onClick={() => window.location.reload()}>{t("shell.page.invite.signedIn")}</Button></>
+          : <Button tone="dark" size="big" busy={busy} disabled={!invite} onClick={() => void accept()}>{t("shell.page.invite.accept")}</Button>}
+      {refused && <Note tone="bad">{t("shell.page.invite.refused")}</Note>}
     </AuthPage>);
 }

@@ -54,8 +54,8 @@ describe("Space member lookup suspension boundary", () => {
       body: JSON.stringify({ space_id: "space-a", user_id: "u", role: "owner" }),
     });
     expect((await worker.fetch(req, env, { waitUntil: vi.fn() } as never)).status).toBe(201);
-    expect(binds[0]).toEqual(["space-a", "tenant-a", 1]);
+    expect(binds[0]).toEqual(["space-a", "tenant-a", 1, 0]);
     await worker.fetch(await request(), env, { waitUntil: vi.fn() } as never);
-    expect(binds[1]).toEqual(["space-a", "tenant-a", 0]);
+    expect(binds[1]).toEqual(["space-a", "tenant-a", 0, 0]);
   });
 });

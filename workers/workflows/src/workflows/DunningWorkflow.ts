@@ -4,6 +4,7 @@ import { WorkflowEntrypoint, WorkflowEvent, WorkflowStep } from "cloudflare:work
 import type { Env } from "../env.js";
 import { notifyCurrentPaymentFailure } from "./dunning-recovery.js";
 import type { DunningEventMessage } from "@naelao/types";
+import { traceClass } from "../../../../packages/tracing/src/index.js";
 
 export type DunningParams = DunningEventMessage;
 
@@ -19,3 +20,4 @@ export class DunningWorkflow extends WorkflowEntrypoint<Env, DunningParams> {
     });
   }
 }
+traceClass(DunningWorkflow);

@@ -1,5 +1,7 @@
 "use client";
 
+import { t as st } from "@/lib/i18n/screens/bots";
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { createConnectorAlias, deleteConnectorAlias, getConnectorAliases, getTenantCustomOAuthRedirectUri, startTenantCustomOAuth, type ConnectorAlias, type ConnectorInfo } from "@/lib/api";
 import { submitManualConnectorKey } from "@/lib/connectorActions";
@@ -15,9 +17,9 @@ export function OwnApps({ spaceId, session, connectors, bots, again, onChange }:
   React.useEffect(() => { if (again) setTab("server"); }, [again]);
   return (
     <>
-      {byKey.length > 0 && <Segment label="How to connect it" value={tab} onChange={setTab} options={[{ value: "key", label: "Key" }, { value: "server", label: "Server" }]} />}
+      {byKey.length > 0 && <Segment label={st("bots.oa.how")} value={tab} onChange={setTab} options={[{ value: "key", label: st("bots.oa.key") }, { value: "server", label: st("bots.oa.server") }]} />}
       <div style={{ maxWidth: 480 }}>{tab === "key" ? <KeyForm spaceId={spaceId} session={session} apps={byKey} onChange={onChange} /> : <ServerForm key={again} spaceId={spaceId} session={session} again={again} />}</div>
-      <More title="Names for workflows"><Aliases spaceId={spaceId} session={session} connectors={connectors} bots={bots} /></More>
+      <More title={st("bots.oa.names")}><Aliases spaceId={spaceId} session={session} connectors={connectors} bots={bots} /></More>
     </>
   );
 }
@@ -28,12 +30,12 @@ function KeyForm({ spaceId, session, apps, onChange }: Where & { apps: Connector
   const { busy, error, act } = useAct();
   const app = apps.find((item) => item.id === id);
   return (
-    <form className="n-stack" onSubmit={(event) => { event.preventDefault(); if (app && key.trim()) void act("key", async () => { await submitManualConnectorKey(spaceId, session, app.id, key.trim()); setKey(""); await onChange(); }, `${app.name} is connected`); }}>
-      <Field label="App"><Select value={id} onChange={(event) => setId(event.target.value)}>{apps.map((item) => <option key={item.id} value={item.id}>{item.name}{item.connected ? " (connected)" : ""}</option>)}</Select></Field>
-      <Field label="Key from the app"><Input type="password" autoComplete="off" placeholder="Paste it here" value={key} onChange={(event) => setKey(event.target.value)} /></Field>
-      <p className="n-small n-grey">Keys stay locked away. Bots never see them.</p>
+    <form className="n-stack" onSubmit={(event) => { event.preventDefault(); if (app && key.trim()) void act("key", async () => { await submitManualConnectorKey(spaceId, session, app.id, key.trim()); setKey(""); await onChange(); }, st("bots.oa.connected", { name: app.name })); }}>
+      <Field label={st("bots.app")}><Select value={id} onChange={(event) => setId(event.target.value)}>{apps.map((item) => <option key={item.id} value={item.id}>{item.connected ? st("bots.oa.sfx", { name: item.name }) : item.name}</option>)}</Select></Field>
+      <Field label={st("bots.oa.keyFrom")}><Input type="password" autoComplete="off" placeholder={st("bots.oa.paste")} value={key} onChange={(event) => setKey(event.target.value)} /></Field>
+      <p className="n-small n-grey">{st("bots.oa.locked")}</p>
       <Problem>{error}</Problem>
-      <Button tone="line" type="submit" busy={busy !== null} disabled={!key.trim()} style={{ alignSelf: "flex-start" }}>Connect</Button>
+      <Button tone="line" type="submit" busy={busy !== null} disabled={!key.trim()} style={{ alignSelf: "flex-start" }}>{st("bots.connect")}</Button>
     </form>
   );
 }
@@ -62,26 +64,26 @@ function ServerForm({ spaceId, session, again }: Where & { again: string }) {
         window.location.assign(authorize_url);
       });
     }}>
-      {text("name", "Name", { placeholder: "Booking system", readOnly: Boolean(again) })}
-      {text("mcp_url", "Address of its MCP server", { inputMode: "url", placeholder: "mcp.example.com" }, "The app's help pages or its developer can give you this.")}
-      {back?.address && <div className="n-field"><span>Return address to add in the app</span><CopyText text={back.address} label="Copy the return address" /></div>}
-      {text("client_id", "Client ID")}
-      {text("client_secret", "Client secret", { type: "password" })}
-      {text("authorization_url", "Sign-in address", { inputMode: "url" })}
-      {text("token_url", "Token address", { inputMode: "url" })}
-      {text("scopes", "What it may do", { placeholder: "read write" }, "The app's own words for it, with spaces between. You can leave this empty.")}
-      <label className="n-line"><input type="checkbox" checked={allow} onChange={(event) => setAllow(event.target.checked)} />Allow this Space to connect to the addresses above</label>
-      <p className="n-small n-grey">Only owners and admins can add one.</p>
+      {text("name", st("bots.name"), { placeholder: st("bots.oa.booking"), readOnly: Boolean(again) })}
+      {text("mcp_url", st("bots.oa.mcp"), { inputMode: "url", placeholder: "mcp.example.com" }, st("bots.oa.mcp.h"))}
+      {back?.address && <div className="n-field"><span>{st("bots.oa.return")}</span><CopyText text={back.address} label={st("bots.oa.copyReturn")} /></div>}
+      {text("client_id", st("bots.oa.clientId"))}
+      {text("client_secret", st("bots.oa.secret"), { type: "password" })}
+      {text("authorization_url", st("bots.oa.authUrl"), { inputMode: "url" })}
+      {text("token_url", st("bots.oa.tokenUrl"), { inputMode: "url" })}
+      {text("scopes", st("bots.oa.scopes"), { placeholder: "read write" }, st("bots.oa.scopes.h"))}
+      <label className="n-line"><input type="checkbox" checked={allow} onChange={(event) => setAllow(event.target.checked)} />{st("bots.oa.allow")}</label>
+      <p className="n-small n-grey">{st("bots.oa.ownersOnly")}</p>
       <Problem>{error}</Problem>
-      <Button tone="line" type="submit" busy={busy !== null} disabled={!ready} style={{ alignSelf: "flex-start" }}>Sign in and connect</Button>
+      <Button tone="line" type="submit" busy={busy !== null} disabled={!ready} style={{ alignSelf: "flex-start" }}>{st("bots.oa.signConnect")}</Button>
     </form>
   );
 }
 
-const SCOPES = [{ value: "space", label: "Space bot and the bots allowed to use it" }, { value: "project", label: "One bot" }, { value: "user", label: "Only me" }] as const;
+const SCOPES = [{ value: "space", get label() { return st("bots.sc.space"); } }, { value: "project", get label() { return st("bots.sc.project"); } }, { value: "user", get label() { return st("bots.sc.user"); } }] as const;
 type Scope = (typeof SCOPES)[number]["value"];
-const pending = (cause: unknown): string => /cleanup_pending/.test(cause instanceof Error ? cause.message : "") ? "Sharing is stopped, and the clean-up is still running. Try again in a few minutes."
-  : /sync_pending/.test(cause instanceof Error ? cause.message : "") ? "A change is still being saved. Try again in a few minutes." : errorText(cause);
+const pending = (cause: unknown): string => /cleanup_pending/.test(cause instanceof Error ? cause.message : "") ? st("bots.oa.cleanup")
+  : /sync_pending/.test(cause instanceof Error ? cause.message : "") ? st("bots.oa.sync") : errorText(cause);
 
 /** A steady name for an app, so a workflow keeps working when the account behind it changes. */
 function Aliases({ spaceId, session, connectors, bots }: Where & { connectors: ConnectorInfo[]; bots: AccessBot[] }) {
@@ -95,33 +97,33 @@ function Aliases({ spaceId, session, connectors, bots }: Where & { connectors: C
   if (error) return <Failed onRetry={() => void reload()}>{error}</Failed>;
   if (!data) return <Loading rows={1} />;
   const owner = data.find((item) => item.agentport_owner_link_status === "active" && item.agentport_owner_link_id)?.agentport_owner_link_id;
-  const add = () => act("add", async () => { await createConnectorAlias(spaceId, { alias: form.name, scope: form.scope, connector_name: form.app, ...(form.scope === "project" ? { project_id: form.bot } : {}) }, session); setForm((now) => ({ ...now, name: "" })); await reload(); }, "Name added");
+  const add = () => act("add", async () => { await createConnectorAlias(spaceId, { alias: form.name, scope: form.scope, connector_name: form.app, ...(form.scope === "project" ? { project_id: form.bot } : {}) }, session); setForm((now) => ({ ...now, name: "" })); await reload(); }, st("bots.oa.nameAdded"));
   return (
     <>
-      <p className="n-grey">Give an app a steady name, such as main_inbox. Workflows keep working when you switch the account behind it.</p>
+      <p className="n-grey">{st("bots.oa.steady")}</p>
       {data.length > 0 && <Rows>{data.map((alias) => (
-        <Row key={alias.id} title={alias.alias} sub={`${alias.scope === "space" ? "Space bot and the bots allowed to use it" : alias.scope === "project" ? bots.find((bot) => bot.id === alias.project_id)?.name ?? "One bot" : "Only you"}${alias.agentport_status === "active" ? ", shared with AgentPort" : ""}`}>
+        <Row key={alias.id} title={alias.alias} sub={((who: string) => alias.agentport_status === "active" ? st("bots.oa.aliasSub", { who }) : who)(alias.scope === "space" ? st("bots.sc.space") : alias.scope === "project" ? bots.find((bot) => bot.id === alias.project_id)?.name ?? st("bots.sc.project") : st("bots.onlyYou"))}>
           <Button size="small" onClick={() => setSharing(alias)}>AgentPort</Button>
-          <Button size="small" onClick={() => confirm({ title: `Remove the name ${alias.alias}?`, text: "Workflows that use this name stop working. The app stays connected.", yes: "Remove", red: true, run: async () => { try { await deleteConnectorAlias(spaceId, alias.id, session); } catch (cause) { throw new Error(pending(cause)); } await reload(); say("Name removed"); } })}>Remove</Button>
+          <Button size="small" onClick={() => confirm({ title: st("bots.oa.rmQ", { name: alias.alias }), text: st("bots.oa.rmText"), yes: st("bots.remove"), red: true, run: async () => { try { await deleteConnectorAlias(spaceId, alias.id, session); } catch (cause) { throw new Error(pending(cause)); } await reload(); say(t("t.nameRemoved")); } })}>{st("bots.remove")}</Button>
         </Row>
       ))}</Rows>}
-      {connected.length === 0 ? <p className="n-small n-grey">Connect an app first. Then you can name it here.</p> : (
+      {connected.length === 0 ? <p className="n-small n-grey">{st("bots.oa.first")}</p> : (
         <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void add(); }}>
           <div className="n-grid">
-            <Field label="Name"><Input placeholder="main_inbox" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value.toLowerCase().replace(/[\s-]+/g, "_").replace(/[^a-z0-9_]/g, "") })} /></Field>
-            <Field label="App"><Select value={form.app} onChange={(event) => setForm({ ...form, app: event.target.value })}><option value="">Choose an app</option>{connected.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>
-            <Field label="Who may use it"><Select value={form.scope} onChange={(event) => setForm({ ...form, scope: event.target.value as Scope })}>{SCOPES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</Select></Field>
-            {form.scope === "project" && <Field label="Bot"><Select value={form.bot} onChange={(event) => setForm({ ...form, bot: event.target.value })}><option value="">Choose a bot</option>{bots.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}</Select></Field>}
+            <Field label={st("bots.name")}><Input placeholder="main_inbox" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value.toLowerCase().replace(/[\s-]+/g, "_").replace(/[^a-z0-9_]/g, "") })} /></Field>
+            <Field label={st("bots.app")}><Select value={form.app} onChange={(event) => setForm({ ...form, app: event.target.value })}><option value="">{st("bots.oa.chooseApp")}</option>{connected.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>
+            <Field label={st("bots.oa.whoUse")}><Select value={form.scope} onChange={(event) => setForm({ ...form, scope: event.target.value as Scope })}>{SCOPES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</Select></Field>
+            {form.scope === "project" && <Field label={st("bots.botLbl")}><Select value={form.bot} onChange={(event) => setForm({ ...form, bot: event.target.value })}><option value="">{st("bots.chooseBot")}</option>{bots.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}</Select></Field>}
           </div>
           <Problem>{problem}</Problem>
-          <Button tone="line" type="submit" busy={busy === "add"} disabled={form.name.length < 2 || !form.app || (form.scope === "project" && !form.bot)} style={{ alignSelf: "flex-start" }}>Add name</Button>
+          <Button tone="line" type="submit" busy={busy === "add"} disabled={form.name.length < 2 || !form.app || (form.scope === "project" && !form.bot)} style={{ alignSelf: "flex-start" }}>{st("bots.oa.addName")}</Button>
         </form>
       )}
-      {owner && <Button tone="line" style={{ alignSelf: "flex-start" }} onClick={() => confirm({ title: "Disconnect AgentPort everywhere?", text: "This stops every app you share with AgentPort, in all your Spaces.", yes: "Disconnect", red: true, run: async () => {
+      {owner && <Button tone="line" style={{ alignSelf: "flex-start" }} onClick={() => confirm({ title: st("bots.oa.apQ"), text: st("bots.oa.apText"), yes: st("bots.disconnect"), red: true, run: async () => {
         let left = 0;
         try { left = (await call<{ cleanupPending?: number }>("userport-agentport-owner-unlink", { owner_link_id: owner }, true)).cleanupPending ?? 0; } catch (cause) { throw new Error(pending(cause)); }
-        await reload(); say(left ? "Disconnected. The last clean-up is still running." : "AgentPort is disconnected");
-      } })}>Disconnect AgentPort everywhere</Button>}
+        await reload(); say(left ? t("t.disconnectCleanup") : t("t.isDisconnected", { name: "AgentPort" }));
+      } })}>{st("bots.oa.apBtn")}</Button>}
       {sharing && <ShareTools spaceId={spaceId} session={session} projectId={sharing.scope === "project" ? sharing.project_id ?? undefined : undefined} alias={sharing} onClose={() => setSharing(null)} onChange={reload} />}
     </>
   );
@@ -130,22 +132,22 @@ function Aliases({ spaceId, session, connectors, bots }: Where & { connectors: C
 function ShareTools({ alias, onClose, onChange, ...where }: Where & { alias: ConnectorAlias; onClose: () => void; onChange: () => Promise<void> }) {
   const call = useCall(where);
   const { say } = useFeedback();
-  const { data, error, reload } = useLoad(() => call<{ tools: Array<{ name: string }> }>("userport-agentport-discover", { alias_id: alias.id }, true), [alias.id]);
+  const { data, error, reload } = useLoad(() => call<{ tools: Array<{ name: string }> }>("userport-agentport-discover", { alias_id: alias.id }, true), [alias.id], { live: false });
   const [off, setOff] = React.useState<string[]>([]);
   const { busy, error: problem, act } = useAct();
   const names = data?.tools.map((tool) => tool.name) ?? [];
   const on = names.filter((name) => !off.includes(name));
   const send = (key: string, args: Record<string, unknown>, done: string) => act(key, async () => { try { await call(`userport-agentport-${key}`, { alias_id: alias.id, ...args }, true); } catch (cause) { throw new Error(pending(cause)); } await onChange(); say(done); onClose(); });
   return (
-    <Dialog title={`Share ${alias.alias} with AgentPort`} onClose={onClose}>
-      <p className="n-lead">Choose what bots on AgentPort may do with it. The sign-in itself stays here.</p>
-      {alias.agentport_operations?.length ? <p className="n-small n-grey">Shared now: {alias.agentport_operations.map(words).join(", ")}</p> : null}
-      {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading rows={2} /> : names.length === 0 ? <Note>This app has nothing to share yet.</Note>
+    <Dialog title={st("bots.st.title", { name: alias.alias })} onClose={onClose}>
+      <p className="n-lead">{st("bots.st.lead")}</p>
+      {alias.agentport_operations?.length ? <p className="n-small n-grey">{st("bots.st.now", { list: alias.agentport_operations.map(words).join(", ") })}</p> : null}
+      {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading rows={2} /> : names.length === 0 ? <Note>{st("bots.st.nothing")}</Note>
         : <div className="n-stack" style={{ gap: 8 }}>{names.map((name) => <label key={name} className="n-line"><input type="checkbox" checked={on.includes(name)} onChange={(event) => setOff((now) => event.target.checked ? now.filter((item) => item !== name) : [...now, name])} />{words(name)}</label>)}</div>}
       <Problem>{problem}</Problem>
       <div className="n-dialog-end">
-        {alias.agentport_status === "active" && alias.agentport_owner_link_status === "active" && <Button size="big" busy={busy === "revoke"} disabled={busy !== null} onClick={() => void send("revoke", {}, "No longer shared")}>Stop sharing</Button>}
-        <Button size="big" tone="dark" busy={busy === "sync"} disabled={busy !== null || on.length === 0} onClick={() => void send("sync", { tool_names: on }, "Shared")}>Share</Button>
+        {alias.agentport_status === "active" && alias.agentport_owner_link_status === "active" && <Button size="big" busy={busy === "revoke"} disabled={busy !== null} onClick={() => void send("revoke", {}, st("bots.noLongerShared"))}>{st("bots.stopSharing")}</Button>}
+        <Button size="big" tone="dark" busy={busy === "sync"} disabled={busy !== null || on.length === 0} onClick={() => void send("sync", { tool_names: on }, st("bots.shared"))}>{st("bots.share")}</Button>
       </div>
     </Dialog>
   );

@@ -1,6 +1,6 @@
 name = "naelao-artifact"
 main = "src/index.ts"
-compatibility_date = "2024-12-01"
+compatibility_date = "2026-09-29"
 compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
 
 # B1 fix: this worker must never be reachable directly — naelao-router is the only public
@@ -134,14 +134,34 @@ script_name = "naelao-agents-production"
 [observability]
 enabled = true
 
+[observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
+
 [env.staging.observability]
 enabled = true
 
+[env.staging.observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
+
 [env.production.observability]
 enabled = true
+
+[env.production.observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
 
 # D14-07: single-use internal token nonces (packages/http/src/nonce-store.ts), hosted by analytics.
 [[env.staging.durable_objects.bindings]]
 name = "INTERNAL_NONCES"
 class_name = "NonceStoreDO"
 script_name = "naelao-analytics-staging"
+
+# D10.M11: asked whether the account may store more files.
+[[env.staging.services]]
+binding = "BILLING_WORKER"
+service = "naelao-billing-staging"

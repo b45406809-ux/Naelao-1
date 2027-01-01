@@ -1,6 +1,6 @@
 name = "naelao-router"
 main = "src/index.ts"
-compatibility_date = "2024-12-01"
+compatibility_date = "2026-09-29"
 compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
 
 # NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
@@ -11,6 +11,11 @@ mode = "smart"
 
 [observability]
 enabled = true
+
+[observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
 
 [vars]
 PLATFORM_APEX = "naelao.com"
@@ -105,17 +110,18 @@ service = "naelao-ws-gateway"
 
 [env.staging]
 name = "naelao-router-staging"
-vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "router", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", CORS_ALLOWLIST = "https://staging-dash.naelao.com,https://staging-portal.naelao.com,https://staging-app.naelao.com,https://naelao-marketplace-staging.pages.dev,https://naelao-dashboard-staging.pages.dev,https://naelao-shell-staging.pages.dev", PRODUCT_SHELL_URL = "https://staging-app.naelao.com" }
-# B11: public API hostname. Left commented because a Custom Domain needs the zone to be active in this
-# account (the DNS record and certificate are created by Cloudflare on deploy) and the health probe in
-# infra/release/deployment-manifest.json (healthProbes.apiBaseUrl) pins this exact host. Uncomment after
-# the owner confirms the zone, then set `workers_dev = false` for this env once the domain answers /health.
-# [[env.staging.routes]]
-# pattern = "api.staging.naelao.com"
-# custom_domain = true
+# Ruling R-D21-6: the staging router keeps its workers.dev hostname until its custom domain exists.
+workers_dev = true
+vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "router", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", MEMBER_BOT_SPACES = "73f3f5be-cd2d-46d0-8715-d05af5e80b52", CORS_ALLOWLIST = "https://staging-dash.naelao.com,https://staging-portal.naelao.com,https://staging-app.naelao.com,https://naelao-marketplace-staging.pages.dev,https://naelao-dashboard-staging.pages.dev,https://naelao-shell-staging.pages.dev", PRODUCT_SHELL_URL = "https://staging-app.naelao.com" }
+# D21-10: the staging API hostname (owner confirmed the zone, 2026-12-31). The workers.dev name stays on until the
+# webhooks, provider redirects and widget embeds that use it have moved. To undo: remove this route block.
+[[env.staging.routes]]
+pattern = "api.staging.naelao.com"
+custom_domain = true
 
 [env.production]
 name = "naelao-router-production"
+workers_dev = false
 vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "production", CORS_ALLOWLIST = "https://dash.naelao.com,https://portal.naelao.com,https://app.naelao.com,https://naelao-marketplace.pages.dev", PRODUCT_SHELL_URL = "https://app.naelao.com" }
 # B11: public API hostname. Left commented because a Custom Domain needs the zone to be active in this
 # account (the DNS record and certificate are created by Cloudflare on deploy) and the health probe in
@@ -323,8 +329,18 @@ service = "naelao-ws-gateway-production"
 [env.staging.observability]
 enabled = true
 
+[env.staging.observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
+
 [env.production.observability]
 enabled = true
+
+[env.production.observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
 
 # D14-07: single-use internal token nonces (packages/http/src/nonce-store.ts), hosted by analytics.
 [[env.staging.durable_objects.bindings]]

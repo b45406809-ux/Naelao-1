@@ -1,6 +1,7 @@
 import type { AgentsEnv } from "../index.js";
 import type { CommunicationScope } from "./core.js";
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
+import { traced } from "@naelao/tracing";
 
 type Provenance = "operator_imported" | "provider_api_observed";
 type CostBudgetInput = {
@@ -278,7 +279,7 @@ export async function sweepManagedServiceCostBudgetAlertDeliveries(
       .bind(row.tenant_id,row.space_id,row.user_id,row.user_id,row.user_id).first<{ok:number}>();
     if(!stillAuthorized&&row.project_id&&env.SPACES_WORKER){
       try{
-        const response=await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces/spaces/${encodeURIComponent(row.space_id)}/projects/${encodeURIComponent(row.project_id)}/assistant-access?user_id=${encodeURIComponent(row.user_id)}`,{
+        const response=await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(`http://spaces/spaces/${encodeURIComponent(row.space_id)}/projects/${encodeURIComponent(row.project_id)}/assistant-access?user_id=${encodeURIComponent(row.user_id)}`,{
           headers:{"x-naelao-tenant-id":row.tenant_id,"x-naelao-user-id":row.user_id,"x-naelao-role":"product_end_user",
             "x-naelao-internal-token":await mintInternalToken(env.PLATFORM_SECRET,row.tenant_id)},
         }), env.PLATFORM_SECRET));
@@ -296,7 +297,7 @@ export async function sweepManagedServiceCostBudgetAlertDeliveries(
       result.deferred++;continue;
     }
     try{
-      const response=await env.NOTIFICATIONS_WORKER.fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify",{
+      const response=await traced(env.NOTIFICATIONS_WORKER).fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify",{
         method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":row.tenant_id},
         body:JSON.stringify({channel:"web_push",space_id:row.space_id,user_id:row.user_id,
           subject:"Managed service cost threshold reached",
@@ -412,7 +413,7 @@ export async function sweepManagedServiceCostBudgetAlertEmailDeliveries(
       .bind(row.tenant_id, row.space_id, row.user_id, row.user_id, row.user_id).first<{ ok: number }>();
     if (!stillAuthorized && row.project_id && env.SPACES_WORKER) {
       try {
-        const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces/spaces/${encodeURIComponent(row.space_id)}/projects/${encodeURIComponent(row.project_id)}/assistant-access?user_id=${encodeURIComponent(row.user_id)}`, {
+        const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(`http://spaces/spaces/${encodeURIComponent(row.space_id)}/projects/${encodeURIComponent(row.project_id)}/assistant-access?user_id=${encodeURIComponent(row.user_id)}`, {
           headers: { "x-naelao-tenant-id": row.tenant_id, "x-naelao-user-id": row.user_id, "x-naelao-role": "product_end_user",
             "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, row.tenant_id) },
         }), env.PLATFORM_SECRET));
@@ -462,7 +463,7 @@ export async function sweepManagedServiceCostBudgetAlertEmailDeliveries(
     const threshold = `${formatCostMicros(row.limit_provider_cost_micros)} ${row.currency}`;
     const message = `${row.provider} ${row.service_id} recorded ${amount} in provider-cost evidence over the last 30 days, reaching the configured ${threshold} warning threshold. This informational alert does not stop provider activity or verify an invoice.`;
     try {
-      const response = await env.NOTIFICATIONS_WORKER.fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
+      const response = await traced(env.NOTIFICATIONS_WORKER).fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": row.tenant_id },
         body: JSON.stringify({ channel: "email", space_id: row.space_id, to: recipient,
           subject: "Managed service cost warning", body: `<p>${escapeCostAlertHtml(message)}</p><p>You opted in to this warning in Managed Services settings.</p>`,

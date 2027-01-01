@@ -3,19 +3,76 @@
     "defect": "D-028",
     "generated_by": "tests/contract/helpers/d028-triage.ts (static analysis; regenerate with UPDATE_D028=1)",
     "note": "Heuristic. `likely_bug` = downstream spaces/agents declares an end-user member floor but the router allowlist (PRODUCT_END_USER_PATH_PATTERNS) does not list the path. `likely_owner_only` = admin/owner floor, explicit router gate, or no end-user floor at all. Verify against the shell UI that calls it before changing the allowlist.",
-    "unique_paths": 72,
-    "call_sites": 89,
+    "unique_paths": 80,
+    "call_sites": 98,
     "by_triage": {
-      "likely_owner_only": 54,
-      "unknown": 18
+      "unknown": 24,
+      "likely_owner_only": 55,
+      "likely_bug": 1
     },
     "by_principal": {
-      "owner_jwt_default": 48,
-      "unknown": 18,
-      "end_user_admin": 6
+      "unknown": 24,
+      "owner_jwt_default": 49,
+      "end_user_admin": 6,
+      "end_user_member": 1
     }
   },
   "paths": {
+    "/v1/billing/checkout": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/billing/checkout",
+        "concrete": true
+      },
+      "principal_required": "unknown",
+      "downstream": null,
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/billing.ts:100"
+      ],
+      "shell_functions": [
+        "paymentPage"
+      ],
+      "triage": "unknown",
+      "basis": "exported API wrapper paymentPage has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
+    },
+    "/v1/billing/extra-usage": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/billing/extra-usage",
+        "concrete": true
+      },
+      "principal_required": "unknown",
+      "downstream": null,
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/billing.ts:113",
+        "apps/shell/src/lib/api/billing.ts:115"
+      ],
+      "shell_functions": [
+        "paymentPage"
+      ],
+      "triage": "unknown",
+      "basis": "exported API wrapper paymentPage has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
+    },
+    "/v1/billing/invoices": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/billing/invoices",
+        "concrete": true
+      },
+      "principal_required": "unknown",
+      "downstream": null,
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/billing.ts:105"
+      ],
+      "shell_functions": [
+        "paymentPage"
+      ],
+      "triage": "unknown",
+      "basis": "exported API wrapper paymentPage has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
+    },
     "/v1/billing/model-catalog": {
       "router_route_exists": true,
       "router_match": {
@@ -26,7 +83,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/billing.ts:67"
+        "apps/shell/src/lib/api/billing.ts:75"
       ],
       "shell_functions": [
         "getBillingModelCatalog"
@@ -44,13 +101,67 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/billing.ts:56"
+        "apps/shell/src/lib/api/billing.ts:64"
       ],
       "shell_functions": [
         "getBillingPlans"
       ],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+    },
+    "/v1/billing/portal": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/billing/portal",
+        "concrete": true
+      },
+      "principal_required": "unknown",
+      "downstream": null,
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/billing.ts:102"
+      ],
+      "shell_functions": [
+        "paymentPage"
+      ],
+      "triage": "unknown",
+      "basis": "exported API wrapper paymentPage has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
+    },
+    "/v1/billing/subscription": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/billing/subscription",
+        "concrete": true
+      },
+      "principal_required": "unknown",
+      "downstream": null,
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/billing.ts:61"
+      ],
+      "shell_functions": [
+        "usageAlertThresholdQuery"
+      ],
+      "triage": "unknown",
+      "basis": "exported API wrapper usageAlertThresholdQuery has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
+    },
+    "/v1/billing/topup": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/billing/topup",
+        "concrete": true
+      },
+      "principal_required": "unknown",
+      "downstream": null,
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/billing.ts:101"
+      ],
+      "shell_functions": [
+        "paymentPage"
+      ],
+      "triage": "unknown",
+      "basis": "exported API wrapper paymentPage has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/billing/usage-alerts": {
       "router_route_exists": true,
@@ -62,7 +173,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/billing.ts:63"
+        "apps/shell/src/lib/api/billing.ts:71"
       ],
       "shell_functions": [
         "getBillingUsageAlerts"
@@ -80,8 +191,8 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/ui/panels/machines/Rented.tsx:35",
-        "apps/shell/src/ui/panels/machines/Rented.tsx:81"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:37",
+        "apps/shell/src/ui/panels/machines/Rented.tsx:83"
       ],
       "shell_functions": [
         "Rented"
@@ -99,7 +210,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/ui/panels/machines/Rented.tsx:44"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:46"
       ],
       "shell_functions": [
         "Rented"
@@ -117,8 +228,8 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/ui/panels/machines/Rented.tsx:35",
-        "apps/shell/src/ui/panels/machines/Rented.tsx:79"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:37",
+        "apps/shell/src/ui/panels/machines/Rented.tsx:81"
       ],
       "shell_functions": [
         "Rented"
@@ -136,7 +247,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/ui/panels/machines/Rented.tsx:73"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:75"
       ],
       "shell_functions": [
         "Rented"
@@ -154,7 +265,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/ui/panels/machines/Rented.tsx:72"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:74"
       ],
       "shell_functions": [
         "Rented"
@@ -172,7 +283,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/ui/panels/machines/Rented.tsx:71"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:73"
       ],
       "shell_functions": [
         "Rented"
@@ -208,7 +319,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/model-catalog.ts:36"
+        "apps/shell/src/lib/model-catalog.ts:37"
       ],
       "shell_functions": [
         "getModelCatalog"
@@ -226,7 +337,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/ui/panels/machines/Rented.tsx:35"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:37"
       ],
       "shell_functions": [
         "Rented"
@@ -281,7 +392,7 @@
       "downstream": null,
       "shell_caller_file": [
         "apps/shell/src/lib/api/businesses.ts:595",
-        "apps/shell/src/lib/api/core.ts:263",
+        "apps/shell/src/lib/api/core.ts:265",
         "apps/shell/src/lib/api/spaces.ts:175",
         "apps/shell/src/lib/api/threads.ts:116",
         "apps/shell/src/lib/api/threads.ts:398",
@@ -701,7 +812,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/knowledge.ts:649"
+        "apps/shell/src/lib/api/knowledge.ts:670"
       ],
       "shell_functions": [
         "getConnectorDirectory"
@@ -719,7 +830,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/core.ts:221"
+        "apps/shell/src/lib/api/core.ts:223"
       ],
       "shell_functions": [
         "listSpaceCoordinationAuditHistory"
@@ -737,7 +848,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/core.ts:253"
+        "apps/shell/src/lib/api/core.ts:255"
       ],
       "shell_functions": [
         "requestSpaceCoordinationCollaboration"
@@ -755,7 +866,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/core.ts:228"
+        "apps/shell/src/lib/api/core.ts:230"
       ],
       "shell_functions": [
         "listSpaceCoordinationPolicyHistory"
@@ -773,7 +884,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/core.ts:258"
+        "apps/shell/src/lib/api/core.ts:260"
       ],
       "shell_functions": [
         "resolveSpaceCoordinationRequest"
@@ -791,7 +902,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/core.ts:240"
+        "apps/shell/src/lib/api/core.ts:242"
       ],
       "shell_functions": [
         "listSpaceCoordinationSingletonPolicyHistory"
@@ -847,8 +958,8 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/core.ts:316",
-        "apps/shell/src/lib/api/core.ts:319"
+        "apps/shell/src/lib/api/core.ts:318",
+        "apps/shell/src/lib/api/core.ts:321"
       ],
       "shell_functions": [
         "getCustomModelLifecycle",
@@ -867,10 +978,10 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/core.ts:323",
-        "apps/shell/src/lib/api/core.ts:326",
-        "apps/shell/src/lib/api/core.ts:329",
-        "apps/shell/src/lib/api/core.ts:332"
+        "apps/shell/src/lib/api/core.ts:325",
+        "apps/shell/src/lib/api/core.ts:328",
+        "apps/shell/src/lib/api/core.ts:331",
+        "apps/shell/src/lib/api/core.ts:334"
       ],
       "shell_functions": [
         "listCustomModelTestSets",
@@ -943,6 +1054,48 @@
       ],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+    },
+    "/v1/spaces/:p/imports": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/spaces/*",
+        "concrete": false
+      },
+      "principal_required": "owner_jwt_default",
+      "downstream": null,
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/import.ts:40"
+      ],
+      "shell_functions": [
+        "sendImport"
+      ],
+      "triage": "likely_owner_only",
+      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+    },
+    "/v1/spaces/:p/imports/memories/:p": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/spaces/*",
+        "concrete": false
+      },
+      "principal_required": "end_user_member",
+      "downstream": {
+        "worker": "spaces",
+        "floors": {
+          "GET": "member",
+          "POST": "member"
+        }
+      },
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/import.ts:64"
+      ],
+      "shell_functions": [
+        "decideImportedMemory"
+      ],
+      "triage": "likely_bug",
+      "basis": "spaces requireSpaceMembership floors {\"GET\":\"member\",\"POST\":\"member\"} on /spaces/:spaceId/imports/*: designed for end-user members, but the router allowlist rejects nps_ tokens here"
     },
     "/v1/spaces/:p/kb/*": {
       "router_route_exists": true,
@@ -1082,7 +1235,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/core.ts:267"
+        "apps/shell/src/lib/api/core.ts:269"
       ],
       "shell_functions": [
         "listProjectCoordinationProposals"

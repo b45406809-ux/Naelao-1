@@ -82,8 +82,17 @@ Return the worker result in a concise answer, or issue another Naelao tool comma
 person's request clearly has another administrative step. 'project agents' commands are
 reserved for project-agent coordination; they are not project CRUD verification commands.
 
+A click, key press or submit that was accepted may have worked even when nothing looks different. Never ask a worker to
+do it again on that ground, because it could delete, send or buy twice: say what was done and that nothing visibly
+changed, and ask with AskUser before any second try.
+
 Workers receive only their assigned subtask and file boundary. They execute, verify, and return a
 concise result; they do not create another plan unless explicitly configured as a planner.`;
+
+/** The full protocol is in a planner run's system prompt (prompt-assembly.ts); repeating it beside every request
+ * cost about 1,500 tokens on each model call. */
+export const PLANNER_FIRST_REMINDER = `Start with the planning decision from your instructions: answer a self-contained request
+directly; for a large one, make your first call Delegate (one outcome) or the Naelao tool with 'goal plan' (several parts).`;
 
 export function framePlannerFirstGoal(goal: string, options: { worker: boolean }): string {
   const requested = goal.replace(/^\/goal(?:\s|$)/i, "").trim();
@@ -98,7 +107,7 @@ ${requested}
 </assigned_task>`;
   }
   return `<planner_first_contract>
-${PLANNER_FIRST_PROTOCOL}
+${PLANNER_FIRST_REMINDER}
 </planner_first_contract>
 
 <user_request>

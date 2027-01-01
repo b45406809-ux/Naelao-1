@@ -1,4 +1,5 @@
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
+import { traced } from "../../../packages/tracing/src/index.js";
 
 export interface KnowledgeStorageUsageEnv {
   PLATFORM_SECRET: string;
@@ -19,7 +20,7 @@ export async function reportKnowledgeStorageWrite(
     || typeof operationId !== "string" || !operationId || operationId.length > 160) return;
   try {
     const token = await mintInternalToken(env.PLATFORM_SECRET, tenantId);
-    await env.BILLING_WORKER.fetch(await signInternalRequest(new Request("http://billing-worker/billing/usage", {
+    await traced(env.BILLING_WORKER).fetch(await signInternalRequest(new Request("http://billing-worker/billing/usage", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
       body: JSON.stringify({

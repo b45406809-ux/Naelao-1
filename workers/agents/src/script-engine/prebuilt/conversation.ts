@@ -18,7 +18,7 @@
  * contract does not change.
  */
 
-import { generateTraceId, withTrace } from "@naelao/tracing";
+import { traced } from "@naelao/tracing";
 import { mintInternalToken, parseBoundedInteger, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 
@@ -137,7 +137,7 @@ async function loadMessages(ctx: PrebuiltOpContext, sessionId: string, startBefo
       url.searchParams.set("scope_project_id", ctx.env.projectId ?? "");
       url.searchParams.set("scope_thread_id", sessionId);
       if (beforeId) url.searchParams.set("before_id", beforeId);
-      const resp = await ctx.env.spacesWorker.fetch(
+      const resp = await traced(ctx.env.spacesWorker).fetch(
         await upgradeInternalRequest(new Request(url, { headers: readHeaders(ctx, token) }), ctx.env.platformSecret ?? "")
       );
       if (!resp.ok) return { messages, incomplete: true, unavailable: messages.length === 0, error: `Transcript service returned ${resp.status}.`, ...(messages[0]?.id ? { nextCursor: messages[0].id } : {}) };
@@ -188,7 +188,7 @@ async function loadMessages(ctx: PrebuiltOpContext, sessionId: string, startBefo
         probeUrl.searchParams.set("scope_space_id", ctx.env.spaceId);
         probeUrl.searchParams.set("scope_project_id", ctx.env.projectId ?? "");
         probeUrl.searchParams.set("scope_thread_id", sessionId);
-        const probe = await ctx.env.spacesWorker.fetch(await upgradeInternalRequest(new Request(probeUrl, { headers: readHeaders(ctx, token) }), ctx.env.platformSecret ?? ""));
+        const probe = await traced(ctx.env.spacesWorker).fetch(await upgradeInternalRequest(new Request(probeUrl, { headers: readHeaders(ctx, token) }), ctx.env.platformSecret ?? ""));
         if (!probe.ok) { incomplete = true; break; }
         const probeBody = await readBoundedResponseJson<{ data?: StoredMessage[]; messages?: StoredMessage[]; cursor_applied?: boolean }>(probe, 2 * 1024 * 1024);
         if (probeBody.cursor_applied === false) {
@@ -228,7 +228,7 @@ async function read(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
   if (!/^[A-Za-z0-9._:-]{1,160}$/.test(id)) throw new Error("conversation.read requires 'session_id'");
   if (!ctx.env.userId || !ctx.env.spacesWorker) return { ok: false, reason: "conversation.read needs a signed-in person." };
   const base = `http://spaces-worker/spaces/${encodeURIComponent(ctx.env.spaceId)}/sessions/${encodeURIComponent(id)}`;
-  const get = async (url: string) => ctx.env.spacesWorker!.fetch(await upgradeInternalRequest(new Request(url, {
+  const get = async (url: string) => traced(ctx.env.spacesWorker!).fetch(await upgradeInternalRequest(new Request(url, {
     headers: readHeaders(ctx, await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId)),
   }), ctx.env.platformSecret ?? ""));
   const missing = { ok: false, reason: "No session of yours has that id." };
@@ -252,7 +252,7 @@ async function searchBot(query: string, sessionId: string, limit: number, ctx: P
   const url = new URL(`http://spaces-worker/spaces/${encodeURIComponent(ctx.env.spaceId)}/projects/${encodeURIComponent(ctx.env.projectId ?? "_assistant")}/memory/messages`);
   url.search = new URLSearchParams({ session_id: sessionId, user_id: ctx.env.userId ?? "", q: query, limit: String(limit) }).toString();
   const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);
-  const response = await withTrace(ctx.env.spacesWorker, { traceId: generateTraceId() }).fetch(await upgradeInternalRequest(new Request(url, { headers: readHeaders(ctx, token) }), ctx.env.platformSecret ?? ""));
+  const response = await traced(ctx.env.spacesWorker).fetch(await upgradeInternalRequest(new Request(url, { headers: readHeaders(ctx, token) }), ctx.env.platformSecret ?? ""));
   if (!response.ok) return { ok: false, reason: `Search across chats returned ${response.status}.` };
   const body = await readBoundedResponseJson<{ data?: Array<{ session_id: string; message_id: string; role: string; created_at: string; content: string }> }>(response, 256 * 1024);
   const results = (body.data ?? []).map((row) => ({ session_id: row.session_id, message_id: row.message_id, role: row.role, created_at: row.created_at, excerpt: row.content }));

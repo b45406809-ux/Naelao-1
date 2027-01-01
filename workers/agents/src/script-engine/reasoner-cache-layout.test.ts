@@ -36,6 +36,26 @@ describe("D06.M2.8 cache-friendly request layout", () => {
     expect(requests[0]!.user).not.toBe("run-cache-1");
   });
 
+  it("sends the operation list and each step once per transcript, not on every turn", async () => {
+    const requests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(JSON.parse(String(init?.body)));
+      return Response.json({ choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: `call-${requests.length}`, type: "function", function: { name: "Bash", arguments: JSON.stringify({ command: `cat ${requests.length}.txt`, doing: "Reading" }) } }] }, finish_reason: "tool_calls" }], usage: { prompt_tokens: 2, completion_tokens: 1 } });
+    });
+    const reasoner = new GatewayReasoner({ apiKey: "", gateway: { openRouterApiKey: "test-only" }, ctx: { spaceId: "space", agentId: "agent", model }, model, openRouterCapabilityEvidence: evidence, fetcher, messageLayout: "append_only" });
+    const steps: Array<Record<string, unknown>> = [];
+    for (let turn = 1; turn <= 4; turn++) {
+      await reasoner.decide({ goal: "Read the files", level: "L2", sessionId: "run-cache-2", snapshot: {}, candidates: [], availableOperations: ["Bash"], ...(steps.length ? { priorSteps: [...steps] } : {}) } as never);
+      steps.push({ name: "Bash", params: { commands: `cat ${turn}.txt` }, ok: true, output: `result-${turn}` });
+    }
+    const tails = requests.map(request => JSON.parse(request.messages.at(-1)!.content));
+    expect(tails[0].available_operations).toEqual(["Bash"]);
+    for (const tail of tails.slice(1)) expect(tail.available_operations).toBeUndefined();
+    expect(tails[3].steps_so_far.map((step: { result: string }) => step.result)).toEqual(["result-3"]);
+    const whole = JSON.stringify(requests[3]!.messages);
+    for (const result of ["result-1", "result-2", "result-3"]) expect(whole.split(result)).toHaveLength(2);
+  });
+
   it("generates a distinct non-PII session id for each reasoner run when none is supplied", async () => {
     const sessionUsers: string[] = [];
     const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {

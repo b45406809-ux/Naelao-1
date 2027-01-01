@@ -1,6 +1,6 @@
 // 11.G7 public API key routes: owner-only create/list/revoke, hash-only storage, and an authorize call that
 // enforces scope, revocation, expiry and a per-key daily request counter. Runs the real migrations in order
-// (0001, 0002, 0030 and 0356) on node:sqlite through a D1-shaped adapter.
+// (0001, 0002, 0030, 0356 and 0376) on node:sqlite through a D1-shaped adapter.
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,7 @@ const PASSWORD = "builder-password-42";
 
 function sqliteD1() {
   const db = new DatabaseSync(":memory:");
-  for (const name of ["0001_users.sql", "0002_orgs.sql", "0030_token_version.sql", "0356_public_api_keys.sql"]) db.exec(MIG(name));
+  for (const name of ["0001_users.sql", "0002_orgs.sql", "0030_token_version.sql", "0356_public_api_keys.sql", "0376_public_api_key_spaces.sql"]) db.exec(MIG(name));
   const d1 = {
     prepare(sql: string) {
       const stmt = db.prepare(sql);

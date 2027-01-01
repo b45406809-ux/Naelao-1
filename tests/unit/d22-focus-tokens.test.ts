@@ -67,3 +67,27 @@ describe("D22.W4 focus visibility tokens", () => {
     expect(rule![1]).toMatch(/outline:\s*2px solid var\(--focus-ring[,)]/);
   });
 });
+
+describe("D22.W4 no outline is removed without a replacement", () => {
+  const UI = readFileSync(join(ROOT, "apps/shell/src/ui/ui.css"), "utf8");
+  const ring = /outline:\s*2px solid var\(--(ink|focus-ring)\)/;
+
+  it.each([
+    [".n-search input", ".n-search:focus-within"],
+    [".n-palette-input input", ".n-palette-input:focus-within"],
+    [".n-new-ask textarea", ".n-new-ask:focus-within"],
+  ])("shell %s shows focus on its container", (_field, container) => {
+    expect(block(UI, container)).toMatch(ring);
+  });
+
+  it("every shell rule that removes an outline has a listed replacement", () => {
+    const removed = [...UI.matchAll(/^([^\n{]+?)\s*\{[^}\n]*outline:\s*none/gm)].map((match) => match[1].trim());
+    expect(removed.sort()).toEqual([".n-compose textarea", ".n-input:focus", ".n-new-ask textarea", ".n-palette-input input", ".n-search input"]);
+    expect(block(UI, ".n-compose:focus-within")).toMatch(/border-color:\s*var\(--ink\)/);
+    expect(block(UI, ".n-input:focus ")).toMatch(/border-color:\s*var\(--ink\)/);
+  });
+
+  it("the shared search bar shows focus", () => {
+    expect(block(STYLES, ".search-bar:focus-within")).toMatch(ring);
+  });
+});

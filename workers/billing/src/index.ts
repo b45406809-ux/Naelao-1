@@ -1,5 +1,7 @@
+import { errorLabel } from "@naelao/http";
 import { badRequest, errorResponse, internalError, notFound, requestId, readBoundedRequestText, readBoundedRequestBytes, readBoundedResponseJson, RequestBodyTooLargeError, requireInternalHmac, verifyQaSeedRequest, isQaLabTenant, mintInternalToken, signInternalRequest } from "@naelao/http";
 import { usageSummaryHandler } from "./usage-summary.js";
+import { runSpaceCreditAlerts } from "./space-credit-alerts.js";
 import { evaluateUsageAlerts, normalizeUsageAlertThresholds } from "./usage-alerts.js";
 import { buildModelCatalogPreview } from "./model-cost-preview.js";
 // G-D05: Billing worker — Lemon Squeezy webhooks, checkout, subscription sync.
@@ -7,10 +9,15 @@ import { buildModelCatalogPreview } from "./model-cost-preview.js";
 // checkout/portal (previously the last Stripe-backed path) now runs through the same LS store as
 // every other money path. stripe.ts is deleted; /webhooks/stripe removed.
 import { Hono } from "hono";
-import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, llmReservationAdmission, sttReservationAdmission, quotaScope, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE } from "./quota.js";
-import { handleLemonSqueezyWebhook, recordPlatformPlanSubscription, recordProductUserPlanSubscription, sha256Hex, webhookReceipt } from "./lemon-squeezy.js";
+import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, creditLimitsFor, getPlanCreditUse, llmReservationAdmission, sttReservationAdmission, quotaScope, overageFor, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE, personPlanTier, getWindowUse, fullWindow, windowUsedUpMessage, drawCredits } from "./quota.js";
+import { extraUsage, setExtraUsage } from "./extra-usage.js";
+import { usageWindows } from "./usage-windows.js";
+import { PLAN_STORAGE_BYTES, storedBytes } from "./storage-limit.js";
+import { isPlanLimitKind, planLimit, planLimitMessage, planLimitUsed } from "./plan-limits.js";
+import { recordCreditTopup, TOPUP_PLAN_ENV } from "./credit-topups.js";
+import { handleLemonSqueezyWebhook, recordPlatformPlanSubscription, recordProductUserPlanSubscription, webhookReceipt } from "./lemon-squeezy.js";
 import { withReceipt } from "@naelao/idempotency";
-import { normalizePlanTier, PLANS, BILLING_CORE_RATE_CARD_VERSION, RATE_CARD_VERSION, chargeMicrosFromProviderCost, providerCostMicrosFromUsd } from "@naelao/billing-core";
+import { CREDIT_TOPUP_PACKS, normalizePlanTier, PLANS, BILLING_CORE_RATE_CARD_VERSION, RATE_CARD_VERSION, RATE_CARD, chargeMicrosFromProviderCost, providerCostMicrosFromUsd } from "@naelao/billing-core";
 import { registerPartnerPortalRoutes } from "./partner-portal.js";
 import { reconcileDeveloperPayouts } from "./payout-reconciliation.js";
 import { runOpenRouterReconciliationSchedule } from "./openrouter-reconciliation-schedule.js";
@@ -19,6 +26,7 @@ import { validateDecisionUsageReceipt } from "./decision-usage.js";
 import { registerMarketplaceLicenseRoutes } from "./marketplace-licenses.js";
 import { recordManagedProviderCostReceipts, summarizeManagedProviderCostReceipts, type ManagedProviderCostReceiptInput } from "./managed-service-provider-costs.js";
 import { isDevelopmentCheckoutAllowed } from "./checkout-policy.js";
+import { recordBillingEvent, recordCheckoutStarted } from "./billing-audit.js";
 import { diagnoseBindingLimit, externalLimitAdmission, parseExternalLimits, type BindingLimit, type ExternalLimit } from "./composed-limits.js";
 import { legacyReserveQuoteRules, offeringReserveRules, resolveOfferingReserveRules } from "./managed-reserve-policy.js";
 import { isDunningEventMessage } from "@naelao/types";
@@ -28,6 +36,7 @@ import { appendCreditLedgerEntry, getCreditLedgerBalance, releaseCreditLedgerRes
   grantPlanCycleAllowance, settleCreditLedgerReservation, expireGroupCreditPools, type CreditEntryType, type CreditPayerKind } from "./credit-ledger-dao.js";
 import { runCreditWalletDayCloseSchedule } from "./credit-wallet-day-close.js";
 import { journalFinalPlanQuotaUsageEvent } from "./credit-wallet-usage-dao.js";
+import { traced, traceHandlers, tracedQueue, entryTrace, runWithTrace, currentTrace } from "../../../packages/tracing/src/index.js";
 export { settleTemplateSubscriptionPayment } from "./settlement.js";
 
 export interface BillingEnv {
@@ -43,6 +52,20 @@ export interface BillingEnv {
   MANAGED_LIMITS_COMPOSED_ENABLED?: string;
   /** B8 wallet settlement gate. Keep false through B7 shadow measurement. */
   CREDIT_WALLET_ENABLED?: string;
+  /** "true": AI use is limited by the plan's monthly credits (money) instead of token windows. */
+  CREDIT_LIMITS_ENABLED?: string;
+  /** Signed-up people (end user ids, comma-separated) who may go past their credits, for testing. */
+  QUOTA_OVERAGE_PEOPLE?: string;
+  /** D10.M11: the new pricing. Staging only, and only with CREDIT_LIMITS_ENABLED. */
+  NEW_PRICING_ENABLED?: string;
+  /** D10.M11: listed to measure an account's stored files (staging, with the new pricing). */
+  ARTIFACT_BUCKET?: R2Bucket;
+  WORKSPACE_R2?: R2Bucket;
+  KB_BUCKET?: R2Bucket;
+  /** Naelao's one-time Whop plans for the credit top-up packs; a pack without one is not offered. */
+  WHOP_TOPUP_1000_PLAN_ID?: string;
+  WHOP_TOPUP_5000_PLAN_ID?: string;
+  WHOP_TOPUP_20000_PLAN_ID?: string;
   /** Shared inter-worker HMAC secret (mintInternalToken/requireInternalHmac, @naelao/http) —
    *  needed to call spaces worker's internal routes directly (bypassing naelao-router). */
   PLATFORM_SECRET: string;
@@ -73,6 +96,8 @@ export interface BillingEnv {
    *  invite needed). Optional — /billing/checkout falls through to Lemon Squeezy, then the dev
    *  placeholder, when unset. */
   WHOP_API_KEY?: string;
+  /** Whop API base URL; unset means production. Staging points it at Whop's sandbox. */
+  WHOP_API_BASE?: string;
   /** Plan ids for Naelao's own Growth/Business platform plans, created once in Naelao's Whop
    *  company dashboard (like LEMON_SQUEEZY_*_VARIANT_ID). */
   WHOP_GROWTH_PLAN_ID?: string;
@@ -105,7 +130,7 @@ export async function dispatchManagedServiceMeterOutbox(env: BillingEnv, now = n
     try {
       payload = JSON.parse(row.payload_json) as BillingQueueMessage;
       if (payload.type !== "meter" || payload.event_id !== row.event_id || payload.org_id !== row.org_id) throw new Error("outbox_payload_invalid");
-      await env.BILLING_EVENTS.send(payload);
+      await tracedQueue(env.BILLING_EVENTS).send(payload);
       await env.PLATFORM_DB.prepare(`UPDATE managed_service_meter_outbox SET status='sent',lease_until=NULL,sent_at=?,
         last_error=NULL,updated_at=? WHERE event_id=? AND org_id=? AND status='leased' AND lease_until=?`)
         .bind(at,at,row.event_id,row.org_id,leaseUntil).run();
@@ -152,7 +177,7 @@ async function recordPlanCreditWindowShadow(
   requestedMicros: number,
 ): Promise<void> {
   if (!env.SPACES_WORKER || !Number.isSafeInteger(requestedMicros) || requestedMicros < 0) return;
-  const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
+  const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
     `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/plan`,
     { headers: { "x-naelao-tenant-id": orgId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, orgId) } },
   ), env.PLATFORM_SECRET));
@@ -167,7 +192,7 @@ async function recordPlanCreditWindowShadow(
     && (plan.included_credits as number) >= 0) {
     await grantPlanCycleAllowance(env.PLATFORM_DB, orgId, plan.cycle_start, plan.cycle_end, plan.included_credits as number).catch((error) => {
       console.warn(JSON.stringify({ event: "plan_credit_ledger_grant_failed", tenant_id: orgId, space_id: spaceId,
-        reason: error instanceof Error ? error.message : "unknown" }));
+        reason: errorLabel(error) }));
     });
   }
   await evaluatePlanCreditWindowShadow(env.PLATFORM_DB, orgId, spaceId, reservationId, runId, requestedMicros,
@@ -242,10 +267,67 @@ app.get("/billing/subscription", async (c) => {
   });
 });
 
+/** True once a provider key and at least one platform plan id are set, so a checkout can really open. */
+function paymentsEnabled(env: BillingEnv): boolean {
+  return Boolean((env.WHOP_API_KEY && (env.WHOP_GROWTH_PLAN_ID || env.WHOP_BUSINESS_PLAN_ID))
+    || (env.LEMON_SQUEEZY_API_KEY && env.LEMON_SQUEEZY_STORE_ID && (env.LEMON_SQUEEZY_GROWTH_VARIANT_ID || env.LEMON_SQUEEZY_BUSINESS_VARIANT_ID)));
+}
+
+/** The credit packs that can really be bought here. */
+function availableTopups(env: BillingEnv): Array<{ credits: number; usd: number }> {
+  return env.WHOP_API_KEY ? CREDIT_TOPUP_PACKS.filter((pack) => env[TOPUP_PLAN_ENV[pack.credits]!]).map(({ credits, usd }) => ({ credits, usd })) : [];
+}
+
+/** Lemon Squeezy exposes a signed customer-portal URL on the customer object itself. */
+async function lemonSqueezyPortalUrl(apiKey: string, customerId: string): Promise<string> {
+  const resp = await fetch(`https://api.lemonsqueezy.com/v1/customers/${encodeURIComponent(customerId)}`, {
+    redirect: "manual",
+    signal: AbortSignal.timeout(10_000),
+    headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/vnd.api+json" },
+  });
+  if (!resp.ok) throw internalError(`Lemon Squeezy customer lookup failed (${resp.status})`);
+  const data = await readBoundedResponseJson<{ data?: { attributes?: { urls?: { customer_portal?: string } } } }>(resp, 1024 * 1024);
+  const portalUrl = data.data?.attributes?.urls?.customer_portal;
+  if (!portalUrl) throw internalError("Lemon Squeezy returned no customer portal URL");
+  return portalUrl;
+}
+
+// ── GET /billing/invoices (P11 G1) ────────────────────────────────────────────
+// The provider-reported payments this account has made (stored by the webhooks). No provider call.
+app.get("/billing/invoices", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  if (!isOrgBillingAdmin(c.req.header("x-naelao-role"))) return c.json({ error_code: "forbidden", message: "Only organization owners and admins can see invoices" }, 403);
+  const { results } = await c.env.PLATFORM_DB.prepare(`SELECT provider, plan_tier, amount_cents, currency, COALESCE(provider_event_at, recorded_at) AS paid_at
+    FROM billing_plan_purchase_receipts WHERE purchase_scope='platform_plan' AND org_id=?
+    ORDER BY COALESCE(provider_event_at, recorded_at) DESC, provider_event_id DESC LIMIT 51`).bind(orgId).all();
+  return c.json({ data: (results ?? []).slice(0, 50), has_more: (results ?? []).length > 50 }, 200, { "cache-control": "private, no-store" });
+});
+
+// The card and billing page of one product user's own subscription. Spaces verifies the person first.
+app.use("/internal/product-user-portal", requireInternalHmac((c) => c.env.PLATFORM_SECRET ?? ""));
+app.post("/internal/product-user-portal", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  const body = await c.req.json<{ product_id?: string; end_user_id?: string }>().catch(() => ({} as { product_id?: string; end_user_id?: string }));
+  if (!tenantId || !body.product_id || !body.end_user_id) throw badRequest("product_id and end_user_id are required");
+  const sub = await c.env.PLATFORM_DB.prepare(`SELECT s.provider, s.provider_customer_id FROM products p
+    JOIN product_end_users u ON u.product_space_id=p.id
+    JOIN product_user_subscriptions s ON s.product_id=p.id AND s.end_user_id=u.end_user_id
+    WHERE p.id=? AND p.tenant_id=? AND p.status='active' AND u.end_user_id=? AND u.deleted_at IS NULL AND u.suspended_at IS NULL`)
+    .bind(body.product_id, tenantId, body.end_user_id).first<{ provider: string | null; provider_customer_id: string | null }>();
+  if (sub?.provider === "whop") {
+    const { WHOP_CUSTOMER_ORDERS_URL } = await import("@naelao/billing-core");
+    return c.json({ portal_url: WHOP_CUSTOMER_ORDERS_URL });
+  }
+  if (!sub?.provider_customer_id) return c.json({ error_code: "billing_profile_not_found" }, 404);
+  if (!c.env.LEMON_SQUEEZY_API_KEY) return c.json({ error_code: "customer_billing_unavailable" }, 503);
+  return c.json({ portal_url: await lemonSqueezyPortalUrl(c.env.LEMON_SQUEEZY_API_KEY, sub.provider_customer_id) });
+});
+
 // ── GET /billing/plans (P11 G1) ───────────────────────────────────────────────
 // Display-only plan catalogue for the plans page. Prices and credits are not enforced here.
 app.get("/billing/plans", (c) =>
-  c.json({ plans: Object.values(PLANS).map(p => ({ tier: p.tier, monthly_price_usd: p.monthlyPriceUsd,
+  c.json({ payments_enabled: paymentsEnabled(c.env), topups: availableTopups(c.env), plans: Object.values(PLANS).map(p => ({ tier: p.tier, monthly_price_usd: p.monthlyPriceUsd,
     monthly_credits: p.monthlyCredits, max_parallel_workers: p.maxParallelWorkers, byok_only: p.byokOnly })) }));
 
 // ── GET /billing/model-catalog (P11 G9) ───────────────────────────────────────
@@ -333,6 +415,89 @@ app.get("/billing/notification-deliveries", async (c) => {
   return c.json({ data: result.results ?? [] }, 200, { "cache-control": "private, no-store" });
 });
 
+// ── POST /billing/topup ───────────────────────────────────────────────────────
+// Buy a pack of extra credits (one-time). The credits arrive with Whop's signed payment event.
+app.post("/billing/topup", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  if (!isOrgBillingAdmin(c.req.header("x-naelao-role"))) {
+    return c.json({ error_code: "forbidden", message: "Only organization owners and admins can buy credits" }, 403);
+  }
+  const body = await c.req.json<{ credits?: number; success_url?: string }>().catch(() => null);
+  if (!body?.success_url || typeof body.credits !== "number") throw badRequest("credits and success_url are required");
+  const pack = availableTopups(c.env).find((item) => item.credits === body.credits);
+  if (!pack) return c.json({ error_code: "topup_unavailable", message: "That credit pack is not for sale" }, 404);
+  const { createWhopPlatformPlanCheckout } = await import("@naelao/billing-core");
+  const { checkout_url } = await createWhopPlatformPlanCheckout(c.env.WHOP_API_KEY!, {
+    planId: c.env[TOPUP_PLAN_ENV[pack.credits]!]!,
+    redirectUrl: body.success_url,
+    metadata: { kind: "credit_topup", org_id: orgId, credits: String(pack.credits) },
+  }, c.env.WHOP_API_BASE);
+  return c.json({ checkout_url, credits: pack.credits });
+});
+
+// D10.M11.3: whether bought credits carry on past a full window, and how much of them a month.
+app.get("/billing/extra-usage", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  if (!newPricing(c.env)) return c.json({ available: false });
+  return c.json(await extraUsageView(c.env.PLATFORM_DB, orgId, ""));
+});
+
+/** No default amount: turning it on needs a limit the account chose. */
+async function saveExtraUsage(db: D1Database, orgId: string, account: string, input: unknown): Promise<{ enabled: boolean }> {
+  const body = input as { enabled?: unknown; monthly_limit_usd?: unknown } | null;
+  const limit = body?.monthly_limit_usd;
+  if (!body || typeof body.enabled !== "boolean" || (body.enabled && limit === undefined)
+    || (limit !== undefined && (typeof limit !== "number" || !Number.isFinite(limit) || limit < 1 || limit > 100_000))) {
+    throw badRequest("enabled is required, and turning it on needs monthly_limit_usd between 1 and 100000");
+  }
+  const previous = await extraUsage(db, orgId, account);
+  await setExtraUsage(db, orgId, body.enabled, typeof limit === "number" ? Math.round(limit * 1_000_000) : previous.monthlyLimitMicros ?? 0, account);
+  return { enabled: body.enabled };
+}
+
+async function extraUsageView(db: D1Database, orgId: string, account: string) {
+  const extra = await extraUsage(db, orgId, account);
+  return { available: true, enabled: extra.enabled, monthly_limit_usd: extra.monthlyLimitMicros === null ? null : extra.monthlyLimitMicros / 1_000_000,
+    spent_this_month_usd: extra.spentThisMonthMicros / 1_000_000, balance_credits: Math.floor(extra.balanceMicros / 10_000) };
+}
+
+// D10.M11.3 for a product's signed-up people. Spaces derives the person from verified session claims.
+app.use("/internal/product-user-extra-usage", requireInternalHmac((c) => c.env.PLATFORM_SECRET ?? ""));
+app.post("/internal/product-user-extra-usage", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  const body = await c.req.json<{ end_user_id?: unknown; action?: unknown; credits?: unknown; success_url?: unknown; enabled?: unknown; monthly_limit_usd?: unknown }>().catch(() => null);
+  if (!tenantId || !body || typeof body.end_user_id !== "string") return c.json({ error_code: "bad_request" }, 400);
+  const db = c.env.PLATFORM_DB;
+  const person = await db.prepare(`SELECT 1 FROM products p JOIN product_end_users u ON u.product_space_id=p.id
+      WHERE p.tenant_id=? AND u.end_user_id=? AND u.suspended_at IS NULL AND u.deleted_at IS NULL LIMIT 1`).bind(tenantId, body.end_user_id).first();
+  if (!person) return c.json({ error_code: "product_account_not_found" }, 404);
+  if (!newPricing(c.env)) return c.json({ available: false });
+  if (body.action === "set") return c.json(await saveExtraUsage(db, tenantId, body.end_user_id, body));
+  if (body.action === "buy") {
+    const pack = availableTopups(c.env).find((item) => item.credits === body.credits);
+    if (!pack || typeof body.success_url !== "string") return c.json({ error_code: "topup_unavailable", message: "That credit pack is not for sale" }, 404);
+    const { createWhopPlatformPlanCheckout } = await import("@naelao/billing-core");
+    const { checkout_url } = await createWhopPlatformPlanCheckout(c.env.WHOP_API_KEY!, {
+      planId: c.env[TOPUP_PLAN_ENV[pack.credits]!]!, redirectUrl: body.success_url,
+      metadata: { kind: "credit_topup", org_id: tenantId, end_user_id: body.end_user_id, credits: String(pack.credits) },
+    }, c.env.WHOP_API_BASE);
+    return c.json({ checkout_url, credits: pack.credits });
+  }
+  return c.json({ ...await extraUsageView(db, tenantId, body.end_user_id), topups: availableTopups(c.env) });
+});
+
+app.put("/billing/extra-usage", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  if (!isOrgBillingAdmin(c.req.header("x-naelao-role"))) {
+    return c.json({ error_code: "forbidden", message: "Only organization owners and admins can change extra usage" }, 403);
+  }
+  if (!newPricing(c.env)) return c.json({ error_code: "unavailable", message: "Extra usage is not available" }, 404);
+  return c.json(await saveExtraUsage(c.env.PLATFORM_DB, orgId, "", await c.req.json<unknown>().catch(() => null)));
+});
+
 // ── POST /billing/checkout ────────────────────────────────────────────────────
 app.post("/billing/checkout", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
@@ -382,15 +547,15 @@ app.post("/billing/checkout", async (c) => {
     try {
       const { checkout_url } = await createWhopPlatformPlanCheckout(c.env.WHOP_API_KEY, {
         planId: whopPlanId,
-        ...(owner?.email ? { customerEmail: owner.email } : {}),
         redirectUrl: body.success_url,
         // metadata.kind="platform_plan" is what routes the resulting webhook to
         // recordPlatformPlanSubscription — same contract the LS path below uses.
         metadata: { kind: "platform_plan", org_id: orgId, plan: body.plan },
-      });
+      }, c.env.WHOP_API_BASE);
+      await recordCheckoutStarted(c.env.PLATFORM_DB, { tenantId: orgId, actorId: userId || null, resourceType: "org", resourceId: orgId, plan: body.plan });
       return c.json({ checkout_url, plan: body.plan, provider: "whop" });
     } catch (err) {
-      console.warn(`[billing/checkout] Whop platform-plan checkout failed, falling back to LS: ${(err as Error).message}`);
+      console.warn(`[billing/checkout] Whop platform-plan checkout failed, falling back to LS: ${errorLabel(err)}`);
     }
   }
 
@@ -424,6 +589,7 @@ app.post("/billing/checkout", async (c) => {
     metadata: { kind: "platform_plan", org_id: orgId, plan: body.plan },
   });
 
+  await recordCheckoutStarted(c.env.PLATFORM_DB, { tenantId: orgId, actorId: userId || null, resourceType: "org", resourceId: orgId, plan: body.plan });
   return c.json({ checkout_url: url, plan: body.plan });
 });
 
@@ -444,10 +610,13 @@ app.post("/internal/product-user-checkout", async (c) => {
   const variantId = plan === "growth" ? c.env.LEMON_SQUEEZY_CUSTOMER_GROWTH_VARIANT_ID : c.env.LEMON_SQUEEZY_CUSTOMER_BUSINESS_VARIANT_ID;
   const custom = { kind: "product_user_plan", product_id: account.id, end_user_id: body.end_user_id, plan };
   const whopPlanId = plan === "growth" ? c.env.WHOP_CUSTOMER_GROWTH_PLAN_ID : c.env.WHOP_CUSTOMER_BUSINESS_PLAN_ID;
+  const started = () => recordCheckoutStarted(c.env.PLATFORM_DB,
+    { tenantId, actorId: body.end_user_id!, resourceType: "product_user", resourceId: body.end_user_id!, plan });
   if (c.env.WHOP_API_KEY && whopPlanId) {
     const { createWhopPlatformPlanCheckout } = await import("@naelao/billing-core");
     const result = await createWhopPlatformPlanCheckout(c.env.WHOP_API_KEY, { planId: whopPlanId,
-      ...(account.email ? { customerEmail: account.email } : {}), redirectUrl: body.success_url, metadata: custom });
+      redirectUrl: body.success_url, metadata: custom }, c.env.WHOP_API_BASE);
+    await started();
     return c.json({ checkout_url: result.checkout_url, plan, provider: "whop" });
   }
   if (!c.env.LEMON_SQUEEZY_API_KEY || !c.env.LEMON_SQUEEZY_STORE_ID || !variantId)
@@ -456,6 +625,7 @@ app.post("/internal/product-user-checkout", async (c) => {
   const provider = new LemonSqueezyProvider({ LEMON_SQUEEZY_API_KEY: c.env.LEMON_SQUEEZY_API_KEY, LEMON_SQUEEZY_STORE_ID: c.env.LEMON_SQUEEZY_STORE_ID });
   const result = await provider.createCheckout({ spaceId: account.id, variantOrPriceId: variantId,
     ...(account.email ? { customerEmail: account.email } : {}), successUrl: body.success_url, metadata: custom });
+  await started();
   return c.json({ checkout_url: result.url, plan, provider: "lemon_squeezy" });
 });
 
@@ -561,25 +731,7 @@ app.post("/billing/portal", async (c) => {
     return c.json({ error_code: "billing_unavailable", message: "Lemon Squeezy is not configured" }, 503);
   }
 
-  // LS exposes a signed customer-portal URL on the customer object itself.
-  const resp = await fetch(`https://api.lemonsqueezy.com/v1/customers/${encodeURIComponent(customerId)}`, {
-    redirect: "manual",
-    signal: AbortSignal.timeout(10_000),
-    headers: {
-      Authorization: `Bearer ${c.env.LEMON_SQUEEZY_API_KEY}`,
-      Accept: "application/vnd.api+json",
-    },
-  });
-  if (!resp.ok) {
-    throw internalError(`Lemon Squeezy customer lookup failed (${resp.status})`);
-  }
-  const data = await readBoundedResponseJson<{ data?: { attributes?: { urls?: { customer_portal?: string } } } }>(resp, 1024 * 1024);
-  const portalUrl = data.data?.attributes?.urls?.customer_portal;
-  if (!portalUrl) {
-    throw internalError("Lemon Squeezy returned no customer portal URL");
-  }
-
-  return c.json({ portal_url: portalUrl });
+  return c.json({ portal_url: await lemonSqueezyPortalUrl(c.env.LEMON_SQUEEZY_API_KEY, customerId) });
 });
 
 // ── POST /billing/usage ───────────────────────────────────────────────────────
@@ -784,6 +936,24 @@ app.post("/billing/usage", async (c) => {
       || typeof body.service_authorization_revision !== "string" || body.service_authorization_revision.length < 1
       || body.service_authorization_revision.length > 128))) return c.json({ error_code: "invalid_service_attribution" }, 400);
   await attributeScheduledRun(c.env.PLATFORM_DB, orgId, body);
+  if (newPricing(c.env) && (body.event_type === "infra_credits" || body.event_type === "web_search")) {
+    // One isolate run or workflow step is sent rounded up to a whole credit, 20 to 100 times its price. That did
+    // no harm to a separate allowance; out of the usage windows it would cost more than the model's answer.
+    if (body.event_type === "infra_credits" && quantity === 1 && body.provider === undefined && body.runtime_tier !== 5) {
+      body.charge_micros = body.runtime_tier ? chargeMicrosFromProviderCost(RATE_CARD.isolate_run.unitCostUsd, RATE_CARD.isolate_run.margin)
+        : chargeMicrosFromProviderCost(RATE_CARD.workflow_step.unitCostUsd, RATE_CARD.workflow_step.margin);
+    }
+    await attributeSpaceOwner(c.env.PLATFORM_DB, orgId, body.space_id, body);
+    // Use with no hold before it still starts the 5-hour window it is counted in.
+    const scope = await quotaScope(c.env.PLATFORM_DB, orgId, body.originator_user_id ?? body.user_id);
+    await usageWindows(c.env.PLATFORM_DB, orgId, scope && "person" in scope ? scope.person : "", "free", true);
+    // A search is recorded at what it costs us; the new pricing charges it at cost plus the margin.
+    if (body.event_type === "web_search" && body.provider_cost_micros) {
+      body.charge_micros = chargeMicrosFromProviderCost(body.provider_cost_micros / 1_000_000);
+      body.payer_kind = "plan_quota";
+      body.decision = "charged";
+    }
+  }
   const unpricedRecorded = body.cost_credits === undefined && body.charge_micros === undefined
     && body.provider_cost_micros === undefined && body.priced_in_settlement === undefined
     && UNPRICED_RECORDED_EVENT_TYPES.has(body.event_type);
@@ -851,10 +1021,10 @@ app.post("/billing/usage", async (c) => {
 
   // Resolve the canonical row by tenant-scoped event hash so retries repair the wallet journal
   // even though this generic ingestion route assigns a fresh candidate row ID on each attempt.
-  if (["llm_tokens", "project_llm_tokens", "decision_tokens", "stt_seconds", "infra_credits"].includes(body.event_type)) {
+  if (["llm_tokens", "project_llm_tokens", "decision_tokens", "stt_seconds", "infra_credits", "web_search"].includes(body.event_type)) {
     const canonical = await c.env.PLATFORM_DB.prepare("SELECT id FROM usage_events WHERE org_id=? AND event_hash=?")
       .bind(orgId, eventHash).first<{ id: string }>();
-    if (canonical) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, canonical.id);
+    if (canonical) await afterPlanUsage(c.env, orgId, canonical.id);
   }
 
   // If INSERT was ignored (duplicate), return success without re-enqueuing
@@ -879,7 +1049,7 @@ app.post("/billing/usage", async (c) => {
   // `not_billable` rows (for example Space BYOK OpenRouter tokens, which the customer's own key pays
   // for) are ledger-only: they must never reach subscription metering.
   if ((schemaVersion === 1 || body.payer_kind === "plan_quota" || body.payer_kind === "platform" || body.payer_kind === "unknown")
-    && body.decision !== "not_billable") await c.env.BILLING_EVENTS.send({
+    && body.decision !== "not_billable" && body.event_type !== "web_search") await tracedQueue(c.env.BILLING_EVENTS).send({
     type: "meter",
     org_id: orgId,
     space_id: body.space_id,
@@ -1027,9 +1197,12 @@ app.post("/internal/decisions/reservations/reserve", async (c) => {
     return same && prior.status === "held" ? c.json({ reserved: true, reservation_id: body.reservation_id, status: prior.status, deduplicated: true }) : c.json({ error_code: prior.status === "uncertain" ? "reservation_outcome_uncertain" : "reservation_identity_conflict" }, 409);
   }
   const tier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
-  const limits = PLAN_LIMITS[tier] ?? PLAN_LIMITS.free!;
-  const admission = llmReservationAdmission(orgId, body.max_tokens!, limits, await resolveAllowOverage(c.env.PLATFORM_DB, orgId), true,
-    await quotaScope(c.env.PLATFORM_DB, orgId, body.originator_user_id));
+  const decisionScope = await quotaScope(c.env.PLATFORM_DB, orgId, body.originator_user_id);
+  const limits = await creditLimitsFor(c.env.PLATFORM_DB, orgId, tier, c.env.CREDIT_LIMITS_ENABLED === "true", decisionScope,
+    newPricing(c.env) ? { open: true, runId: body.run_id } : undefined);
+  const decisionOverage = overageFor(await resolveAllowOverage(c.env.PLATFORM_DB, orgId), decisionScope, c.env.CREDIT_LIMITS_ENABLED === "true", c.env.QUOTA_OVERAGE_PEOPLE);
+  const admission = llmReservationAdmission(orgId, body.max_tokens!, limits, decisionOverage, true,
+    decisionScope, body.max_credits! * 100);
   const inserted = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO decision_call_reservations
     (id,org_id,space_id,project_id,run_id,model_id,price_snapshot,input_usd_per_token,output_usd_per_token,max_tokens,max_credits,status,payer_id,originator_user_id)
     SELECT ?,?,?,?,?,?,?,?,?,?,?,'held',?,? WHERE ${admission.predicate}`)
@@ -1054,7 +1227,7 @@ app.post("/internal/decisions/reservations/reserve", async (c) => {
   if (c.env.SPACES_WORKER) {
     c.executionCtx.waitUntil(recordPlanCreditWindowShadow(c.env, orgId, body.space_id, body.reservation_id, body.run_id,
       body.max_credits! * 10_000).catch((error) => console.warn(JSON.stringify({ event: "plan_credit_window_shadow_failed",
-        tenant_id: orgId, space_id: body.space_id, reason: error instanceof Error ? error.message : "unknown" }))));
+        tenant_id: orgId, space_id: body.space_id, reason: errorLabel(error) }))));
   }
   return c.json({ reserved: true, reservation_id: body.reservation_id }, 201);
 });
@@ -1066,7 +1239,7 @@ app.post("/internal/decisions/reservations/settle", async (c) => {
   if (!prior) return c.json({ error_code: "reservation_not_found" }, 404);
   if (prior.status === "settled") {
     if (body.generation_id && prior.provider_generation_id !== body.generation_id) return c.json({ error_code: "decision_generation_receipt_conflict" }, 409);
-    await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `decision:${orgId}:${body.reservation_id}`);
+    await afterPlanUsage(c.env, orgId, `decision:${orgId}:${body.reservation_id}`);
     return c.json({ settled: true, deduplicated: true, reservation_id: body.reservation_id, cost_credits: prior.cost_credits,
       charge_micros: prior.charge_micros ?? null, provider_cost_micros: prior.provider_cost_micros ?? null });
   }
@@ -1091,10 +1264,10 @@ app.post("/internal/decisions/reservations/settle", async (c) => {
   const now = new Date().toISOString();
   const result = await c.env.PLATFORM_DB.batch([
     c.env.PLATFORM_DB.prepare("UPDATE decision_call_reservations SET status='settled',actual_tokens=?,cost_credits=?,rate_card_version=?,provider_generation_id=?,provider_cost_usd=?,usage_evidence_source=?,charge_micros=?,provider_cost_micros=?,updated_at=? WHERE id=? AND org_id=? AND status IN ('held','uncertain') AND (provider_generation_id IS NULL OR provider_generation_id=?)").bind(tokens, costCredits, rateCardVersion, generationId, receipt.cost_usd, receipt.evidence_source, chargeMicros, providerCostMicros, now, body.reservation_id, orgId, generationId),
-    c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,project_id,run_id,provider,model_id,payer_kind,decision,charge_micros,provider_cost_micros,price_status,payer_id,originator_user_id) VALUES(?,?,?,'decision_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota','charged',?,?,'priced',?,?)`).bind(`decision:${orgId}:${body.reservation_id}`, orgId, prior.space_id, tokens, now, eventHash, rateCardVersion, prior.project_id, prior.run_id, "openrouter", prior.model_id, chargeMicros, providerCostMicros, payerId, originatorUserId),
+    c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,project_id,run_id,provider,model_id,payer_kind,decision,charge_micros,provider_cost_micros,price_status,payer_id,originator_user_id,trace_id) VALUES(?,?,?,'decision_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota','charged',?,?,'priced',?,?,?)`).bind(`decision:${orgId}:${body.reservation_id}`, orgId, prior.space_id, tokens, now, eventHash, rateCardVersion, prior.project_id, prior.run_id, "openrouter", prior.model_id, chargeMicros, providerCostMicros, payerId, originatorUserId, currentTrace()?.traceId ?? null),
   ]);
   if (!result[0]?.meta.changes && prior.status !== "settled") return c.json({ error_code: "decision_settlement_race" }, 409);
-  await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `decision:${orgId}:${body.reservation_id}`);
+  await afterPlanUsage(c.env, orgId, `decision:${orgId}:${body.reservation_id}`);
   await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "llm_tokens");
   return c.json({ settled: true, reservation_id: body.reservation_id, cost_credits: costCredits,
     charge_micros: chargeMicros, provider_cost_micros: providerCostMicros, generation_id: generationId });
@@ -1190,8 +1363,10 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   }
   const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const allowOverage = await resolveAllowOverage(c.env.PLATFORM_DB, orgId);
-  const limits = PLAN_LIMITS[planTier] ?? PLAN_LIMITS.free!;
-  const admission = llmReservationAdmission(orgId, tokens, limits, allowOverage, true, await quotaScope(c.env.PLATFORM_DB, orgId, body?.originator_user_id));
+  const scope = await quotaScope(c.env.PLATFORM_DB, orgId, body?.originator_user_id);
+  const limits = await creditLimitsFor(c.env.PLATFORM_DB, orgId, planTier, c.env.CREDIT_LIMITS_ENABLED === "true", scope,
+    newPricing(c.env) ? { open: true, runId } : undefined);
+  const admission = llmReservationAdmission(orgId, tokens, limits, overageFor(allowOverage, scope, c.env.CREDIT_LIMITS_ENABLED === "true", c.env.QUOTA_OVERAGE_PEOPLE), true, scope, body?.max_charge_micros);
   const binds: unknown[] = [id, orgId, spaceId, runId, tokens, body?.max_charge_micros ?? null, body?.project_id ?? null, body?.chat_id ?? null, new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
     body?.service_identity_id ?? null, body?.service_authorization_revision ?? null,
     body?.payer_user_id ?? null, body?.bot_owner_id ?? null, body?.group_id ?? null, body?.payer_id ?? orgId, body?.originator_user_id ?? null, body?.chain_id ?? null];
@@ -1213,6 +1388,19 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
         && raced.payer_id === (body?.payer_id ?? orgId) && raced.originator_user_id === (body?.originator_user_id ?? null)
         && raced.chain_id === (body?.chain_id ?? null);
       return same ? c.json({ reserved: true, deduplicated: true, reservation_id: id }) : c.json({ error_code: "reservation_id_conflict" }, 409);
+    }
+    if (limits.windows) {
+      const windows = await getWindowUse(c.env.PLATFORM_DB, orgId, limits, scope);
+      const full = fullWindow(windows, body?.max_charge_micros ?? tokens, limits.creditRoomMicros) ?? windows[0]!;
+      return c.json({ error_code: "quota_exceeded", message: windowUsedUpMessage(full.kind),
+        window: full.kind, unit: "credits", used: Math.ceil(full.usedMicros / 10_000), limit: full.openMicros / 10_000,
+        resets_at: full.resetsAt, price_estimate: body?.max_charge_micros ?? null }, 402);
+    }
+    if (limits.monthlyCreditMicros !== undefined) {
+      const use = await getPlanCreditUse(c.env.PLATFORM_DB, orgId, scope);
+      return c.json({ error_code: "quota_exceeded", message: "This month's plan credits are used up",
+        window: "month", unit: "credits", used: Math.ceil((use.usedMicros + use.heldMicros) / 10_000), limit: limits.monthlyCreditMicros / 10_000,
+        resets_at: nextUtcMonthReset(), price_estimate: body?.max_charge_micros ?? null }, 402);
     }
     const windows = [
       { name: "day", start: "datetime('now','start of day')", limit: limits.maxDailyTokens ?? limits.maxMonthlyTokens, reset: nextUtcDayReset() },
@@ -1236,7 +1424,7 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   if (body?.max_charge_micros !== undefined && c.env.SPACES_WORKER) {
     c.executionCtx.waitUntil(recordPlanCreditWindowShadow(c.env, orgId, spaceId, id, runId, body.max_charge_micros)
       .catch((error) => console.warn(JSON.stringify({ event: "plan_credit_window_shadow_failed", tenant_id: orgId, space_id: spaceId,
-        reason: error instanceof Error ? error.message : "unknown" }))));
+        reason: errorLabel(error) }))));
   }
   return c.json({ reserved: true, reservation_id: id, estimated_tokens: tokens, max_charge_micros: body?.max_charge_micros ?? null }, 201);
 });
@@ -1291,7 +1479,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
     || (body.rate_card_version !== undefined && (typeof body.rate_card_version !== "string" || body.rate_card_version.length < 1 || body.rate_card_version.length > 80))) return c.json({ error_code: "bad_request" }, 400);
   const prior = await c.env.PLATFORM_DB.prepare("SELECT actual_tokens FROM llm_token_run_settlements WHERE org_id=? AND run_id=?").bind(orgId, body.run_id).first<{ actual_tokens: number }>();
   if (prior) {
-    await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `llm-run:${body.run_id}`);
+    await afterPlanUsage(c.env, orgId, `llm-run:${body.run_id}`);
     const cap = await c.env.PLATFORM_DB.prepare("SELECT SUM(max_charge_micros) AS max_charge_micros FROM llm_token_reservations WHERE org_id=? AND run_id=? AND max_charge_micros IS NOT NULL")
       .bind(orgId, body.run_id).first<{ max_charge_micros: number | null }>();
     return c.json({ settled: true, deduplicated: true, actual_tokens: prior.actual_tokens, max_charge_micros: cap?.max_charge_micros ?? null });
@@ -1342,11 +1530,11 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
     c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status IN ('held','released','expired')").bind(now, orgId, body.run_id),
     c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO llm_token_run_settlements(org_id,run_id,actual_tokens,settled_at) VALUES(?,?,?,?)").bind(orgId, body.run_id, body.actual_tokens, now),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-      (id,org_id,space_id,project_id,chat_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id,chain_id${extraColumns.map(c => `,${c}`).join("")})
-      SELECT ?,?,?,?,?,'llm_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota',?,?,?,?,?,?,?,?,?${extraColumns.map(() => ",?").join("")} WHERE ? > 0`)
+      (id,org_id,space_id,project_id,chat_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id,chain_id,trace_id${extraColumns.map(c => `,${c}`).join("")})
+      SELECT ?,?,?,?,?,'llm_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota',?,?,?,?,?,?,?,?,?,?${extraColumns.map(() => ",?").join("")} WHERE ? > 0`)
       .bind(eventId, orgId, held.space_id, held.project_id, held.chat_id, body.actual_tokens, now, eventHash,
         rateCardVersion, chargeMicros === undefined && body.price_missing !== true ? body.cost_credits ?? null : null, body.model_id ? provider : null, body.model_id ?? null,
-        body.run_id, settlementDecision, held.service_identity_id, held.service_authorization_revision, held.payer_user_id, held.bot_owner_id, held.group_id, held.payer_id, held.originator_user_id, held.chain_id,
+        body.run_id, settlementDecision, held.service_identity_id, held.service_authorization_revision, held.payer_user_id, held.bot_owner_id, held.group_id, held.payer_id, held.originator_user_id, held.chain_id, currentTrace()?.traceId ?? null,
         ...extraValues, body.actual_tokens),
   ]);
   if ((batch[2]?.meta.changes ?? 0) > 0 && (body.actual_tokens ?? 0) > 0) {
@@ -1356,7 +1544,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
         .bind(eventId, generationId, body.model_id, now)));
     }
     await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "llm_tokens");
-    await c.env.BILLING_EVENTS.send({
+    await tracedQueue(c.env.BILLING_EVENTS).send({
       type: "meter", org_id: orgId, space_id: held.space_id, event_type: "llm_tokens", quantity: body.actual_tokens!,
       ...(held.project_id ? { project_id: held.project_id } : {}), ...(held.chat_id ? { chat_id: held.chat_id } : {}), payer_id: held.payer_id,
       ...(held.originator_user_id ? { originator_user_id: held.originator_user_id } : {}),
@@ -1375,13 +1563,13 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
       ...(body.model_id ? { model_id: body.model_id, provider } : {}),
     });
   }
-  if ((body.actual_tokens ?? 0) > 0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, eventId);
+  if ((body.actual_tokens ?? 0) > 0) await afterPlanUsage(c.env, orgId, eventId);
   // B7: most chat holds carry no price ceiling, so the shadow windows saw nothing. Look again once the real charge is
   // known. The charge is already in the usage counted, so nothing more is asked for. Never changes admission.
   if (maxChargeMicros === undefined && (chargeMicros ?? 0) > 0 && (batch[2]?.meta.changes ?? 0) > 0 && c.env.SPACES_WORKER) {
     c.executionCtx.waitUntil(recordPlanCreditWindowShadow(c.env, orgId, held.space_id, `settled:${body.run_id}`, body.run_id, 0)
       .catch((error) => console.warn(JSON.stringify({ event: "plan_credit_window_shadow_failed", tenant_id: orgId, space_id: held.space_id,
-        reason: error instanceof Error ? error.message : "unknown" }))));
+        reason: errorLabel(error) }))));
   }
   return c.json({ settled: true, actual_tokens: body.actual_tokens, charge_micros: chargeMicros ?? null,
     provider_cost_micros: providerCostMicros ?? null, price_status: priceStatus ?? null, price_capped: priceCapped,
@@ -1414,14 +1602,14 @@ app.post("/internal/usage/llm-tokens/reservations/reprice", async (c) => {
   const maxChargeMicros = capRow?.max_charge_micros ?? metadataCap;
   if (!Number.isSafeInteger(maxChargeMicros) || (maxChargeMicros ?? 0) < 1 || chargeMicros > maxChargeMicros!) return c.json({ error_code: "charge_exceeds_reservation" }, 409);
   if (prior && prior.price_status === body.price_status && prior.charge_micros === chargeMicros && prior.provider_cost_micros === (providerCostMicros ?? null)) {
-    await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, prior.id);
+    await afterPlanUsage(c.env, orgId, prior.id);
     return c.json({ repriced: true, deduplicated: true, charge_micros: chargeMicros, price_status: body.price_status });
   }
   if (!prior || !["llm_tokens", "project_llm_tokens"].includes(prior.event_type) || prior.price_status !== "missing" || prior.charge_micros !== null) return c.json({ error_code: "missing_price_row_not_found" }, 409);
   const result = await c.env.PLATFORM_DB.prepare(`UPDATE usage_events SET charge_micros=?,provider_cost_micros=?,price_status=?,metadata_json=json_set(json_set(COALESCE(metadata_json,'{}'),'$.price_reconciled',json('true')),'$.price_capped',json(?))
     WHERE id=? AND org_id=? AND run_id=? AND event_type IN ('llm_tokens','project_llm_tokens') AND price_status='missing' AND charge_micros IS NULL`)
     .bind(chargeMicros, providerCostMicros ?? null, body.price_status, body.price_capped === true ? "true" : "false", prior.id, orgId, body.run_id).run();
-  if ((result.meta.changes ?? 0) >= 1) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, prior.id);
+  if ((result.meta.changes ?? 0) >= 1) await afterPlanUsage(c.env, orgId, prior.id);
   return (result.meta.changes ?? 0) >= 1 ? c.json({ repriced: true, deduplicated: false, charge_micros: chargeMicros, price_status: body.price_status })
     : c.json({ error_code: "missing_price_row_not_found" }, 409);
 });
@@ -1484,7 +1672,7 @@ app.post("/internal/usage/stt/settle", async (c) => {
     || (body.price_source !== undefined && !["provider_usage", "model_estimate"].includes(body.price_source))) return c.json({ error_code: "bad_request" }, 400);
   const prior = await c.env.PLATFORM_DB.prepare("SELECT actual_tokens FROM llm_token_run_settlements WHERE org_id=? AND run_id=?").bind(orgId, body.run_id).first<{ actual_tokens: number }>();
   if (prior) {
-    await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `stt-run:${body.run_id}`);
+    await afterPlanUsage(c.env, orgId, `stt-run:${body.run_id}`);
     return c.json({ settled: true, deduplicated: true, seconds: prior.actual_tokens });
   }
   const held = await c.env.PLATFORM_DB.prepare("SELECT space_id,project_id,chat_id,payer_id,originator_user_id,service_identity_id,service_authorization_revision FROM llm_token_reservations WHERE org_id=? AND run_id=? AND status='held' LIMIT 1").bind(orgId, body.run_id).first<{ space_id: string; project_id: string | null; chat_id: string | null; payer_id: string | null; originator_user_id: string | null; service_identity_id: string | null; service_authorization_revision: string | null }>();
@@ -1500,15 +1688,15 @@ app.post("/internal/usage/stt/settle", async (c) => {
     c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status='held'").bind(now, orgId, body.run_id),
     c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO llm_token_run_settlements(org_id,run_id,actual_tokens,settled_at) VALUES(?,?,?,?)").bind(orgId, body.run_id, seconds, now),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-      (id,org_id,space_id,project_id,chat_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,metadata_json,provider_cost_micros,charge_micros,price_status,payer_id,originator_user_id,service_identity_id,service_authorization_revision)
-      VALUES(?,?,?,?,?,'stt_seconds',?,?,?,2,'seconds',?,?,?,?,?,'plan_quota','charged',?,?,?,?,?,?,?,?)`)
+      (id,org_id,space_id,project_id,chat_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,metadata_json,provider_cost_micros,charge_micros,price_status,payer_id,originator_user_id,service_identity_id,service_authorization_revision,trace_id)
+      VALUES(?,?,?,?,?,'stt_seconds',?,?,?,2,'seconds',?,?,?,?,?,'plan_quota','charged',?,?,?,?,?,?,?,?,?)`)
       .bind(`stt-run:${body.run_id}`, orgId, held.space_id, held.project_id, held.chat_id, seconds, now, eventHash, rateCardVersion, null,
         body.model_id.split("/")[0] ?? "unknown", body.model_id, body.run_id,
         JSON.stringify({ cost_usd: typeof body.cost_usd === "number" ? body.cost_usd : null, price_source: body.cost_usd === undefined ? "legacy_credits" : body.price_source ?? "unspecified_usd", generation_id: body.generation_id ?? null, billed_seconds: body.seconds }),
         providerCostMicros ?? null, chargeMicros ?? null, body.cost_usd === undefined ? "priced" : body.price_source === "model_estimate" ? "estimated" : "priced",
-        held.payer_id ?? orgId, held.originator_user_id, held.service_identity_id, held.service_authorization_revision),
+        held.payer_id ?? orgId, held.originator_user_id, held.service_identity_id, held.service_authorization_revision, currentTrace()?.traceId ?? null),
   ]);
-  if (seconds > 0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `stt-run:${body.run_id}`);
+  if (seconds > 0) await afterPlanUsage(c.env, orgId, `stt-run:${body.run_id}`);
   return c.json({ settled: true, seconds, ...(providerCostMicros !== undefined ? { provider_cost_micros: providerCostMicros } : {}), charge_micros: chargeMicros, deduplicated: (batch[2]?.meta.changes ?? 0) === 0 });
 });
 app.get("/internal/usage/stt/summary", async (c) => {
@@ -1546,11 +1734,21 @@ app.post("/internal/workflows/budget/reserve", async (c) => {
     || (body.runtime_tier !== undefined && (!Number.isInteger(body.runtime_tier) || body.runtime_tier < 1 || body.runtime_tier > 6))) return c.json({ error_code: "bad_request" }, 400);
   if (body.originator_user_id !== undefined && (typeof body.originator_user_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(body.originator_user_id)))
     return c.json({ error_code: "bad_request" }, 400);
+  if (newPricing(c.env)) await attributeSpaceOwner(c.env.PLATFORM_DB, orgId, body.space_id, body);
   const existing = await c.env.PLATFORM_DB.prepare("SELECT id,status,credits,space_id,budget_key,project_id,installation_id,installation_budget_credits,installation_budget_revision,runtime_tier,originator_user_id FROM workflow_budget_reservations WHERE org_id = ? AND workflow_id = ?")
     .bind(orgId, workflowId).first<{ id: string; status: string; credits: number; space_id: string; budget_key: string; project_id: string | null;
       installation_id: string | null; installation_budget_credits: number | null; installation_budget_revision: number | null; runtime_tier: number | null; originator_user_id: string | null }>();
   const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const quota = await checkQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "infra_credits", planTier);
+  // The separate monthly computer-time allowance, or (new pricing) the same credits everything else draws on.
+  const admission = newPricing(c.env) ? await computeAdmission(c.env, orgId, planTier, body.originator_user_id, credits! * 10_000, workflowId) : null;
+  const planGate: { sql: string; bindings: Array<string | number> } = admission ? { sql: admission.predicate, bindings: admission.bindings } : {
+    sql: `? +
+      (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id = ? AND event_type = 'infra_credits' AND recorded_at >= datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown'))) +
+      (SELECT COALESCE(SUM(credits),0) FROM workflow_budget_reservations WHERE org_id = ? AND status = 'held' AND julianday(expires_at) > julianday('now')) +
+      (SELECT COALESCE(SUM(credits),0) FROM managed_service_credit_reservations WHERE org_id = ? AND (status='uncertain' OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) <= ?`,
+    bindings: [credits!, orgId, orgId, orgId, quota.limit],
+  };
   if (existing) {
     if (existing.id !== id || existing.space_id !== body.space_id || existing.budget_key !== body.budget_key || existing.credits !== credits
       || existing.project_id !== (body.project_id ?? null) || existing.installation_id !== (body.installation_id ?? null)
@@ -1560,14 +1758,12 @@ app.post("/internal/workflows/budget/reserve", async (c) => {
     if (existing.status === "released") {
       const renewed = await c.env.PLATFORM_DB.prepare(`UPDATE workflow_budget_reservations SET status='held', credits=?, expires_at=?, updated_at=datetime('now')
         WHERE id=? AND org_id=? AND status='released'
-        AND ? + (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id=? AND event_type='infra_credits' AND recorded_at>=datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown')))
-        + (SELECT COALESCE(SUM(credits),0) FROM workflow_budget_reservations WHERE org_id=? AND status='held' AND julianday(expires_at)>julianday('now'))
-        + (SELECT COALESCE(SUM(credits),0) FROM managed_service_credit_reservations WHERE org_id=? AND (status='uncertain' OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) <= ?
+        AND ${planGate.sql}
         AND (? IS NULL OR ? + (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id=? AND installation_id=? AND event_type='infra_credits'
           AND recorded_at>=datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown')))
           + (SELECT COALESCE(SUM(credits),0) FROM workflow_budget_reservations WHERE org_id=? AND installation_id=? AND status='held'
             AND julianday(expires_at)>julianday('now') AND id<>?) <= ?)`)
-        .bind(credits, expiry, existing.id, orgId, credits, orgId, orgId, orgId, quota.limit,
+        .bind(credits, expiry, existing.id, orgId, ...planGate.bindings,
           body.installation_budget_credits ?? null, credits, orgId, body.installation_id ?? "", orgId, body.installation_id ?? "", existing.id,
           body.installation_budget_credits ?? 0).run();
       if (!renewed.meta.changes) return c.json({ error_code: "infra_quota_exceeded", message: "Workflow retry budget is unavailable" }, 402);
@@ -1579,10 +1775,7 @@ app.post("/internal/workflows/budget/reserve", async (c) => {
     INSERT OR IGNORE INTO workflow_budget_reservations
       (id,org_id,space_id,workflow_id,budget_key,project_id,installation_id,installation_budget_credits,installation_budget_revision,runtime_tier,originator_user_id,credits,status,expires_at,created_at,updated_at)
     SELECT ?,?,?,?,?,?,?,?,?,?,?,?,'held',?,datetime('now'),datetime('now')
-    WHERE ? +
-      (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id = ? AND event_type = 'infra_credits' AND recorded_at >= datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown'))) +
-      (SELECT COALESCE(SUM(credits),0) FROM workflow_budget_reservations WHERE org_id = ? AND status = 'held' AND julianday(expires_at) > julianday('now')) +
-      (SELECT COALESCE(SUM(credits),0) FROM managed_service_credit_reservations WHERE org_id = ? AND (status='uncertain' OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) <= ?
+    WHERE ${planGate.sql}
       AND (? IS NULL OR ? +
         (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id=? AND installation_id=? AND event_type='infra_credits'
           AND recorded_at>=datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown'))) +
@@ -1590,7 +1783,7 @@ app.post("/internal/workflows/budget/reserve", async (c) => {
           AND julianday(expires_at)>julianday('now')) <= ?)
   `).bind(id, orgId, body.space_id, workflowId, body.budget_key, body.project_id ?? null, body.installation_id ?? null,
     body.installation_budget_credits ?? null, body.installation_budget_revision ?? null, body.runtime_tier ?? null, body.originator_user_id ?? null, credits, expiry,
-    credits, orgId, orgId, orgId, quota.limit,
+    ...planGate.bindings,
     body.installation_budget_credits ?? null, credits, orgId, body.installation_id ?? "", orgId, body.installation_id ?? "",
     body.installation_budget_credits ?? 0).run();
   if (inserted.meta.changes === 0) {
@@ -1610,7 +1803,8 @@ app.post("/internal/workflows/budget/reserve", async (c) => {
     }
     const idCollision = await c.env.PLATFORM_DB.prepare("SELECT id FROM workflow_budget_reservations WHERE id = ?").bind(id).first<{ id: string }>();
     if (idCollision) return c.json({ error_code: "reservation_scope_conflict" }, 409);
-    return c.json({ error_code: "infra_quota_exceeded", message: "Workflow budget is unavailable for this billing period", limit: quota.limit }, 402);
+    return c.json({ error_code: "infra_quota_exceeded", message: "Workflow budget is unavailable for this billing period",
+      limit: admission ? admission.limits.monthlyCreditMicros! / 10_000 : quota.limit }, 402);
   }
   return c.json({ reserved: true, reservation_id: id, status: "held", credits,
     ...(body.installation_budget_credits !== undefined ? { installation_budget_credits: body.installation_budget_credits,
@@ -1643,7 +1837,7 @@ app.post("/internal/workflows/budget/settle", async (c) => {
     const prior = await c.env.PLATFORM_DB.prepare("SELECT r.status,u.quantity FROM workflow_budget_reservations r LEFT JOIN usage_events u ON u.org_id=r.org_id AND u.run_id=r.workflow_id AND u.event_type='infra_credits' WHERE r.id=? AND r.org_id=?")
       .bind(body.reservation_id, orgId).first<{ status: string; quantity: number | null }>();
     if (prior?.status === "settled") {
-      if ((prior.quantity ?? 0) > 0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `workflow-run:${orgId}:${body.reservation_id}`);
+      if ((prior.quantity ?? 0) > 0) await afterPlanUsage(c.env, orgId, `workflow-run:${orgId}:${body.reservation_id}`);
       return c.json({ settled: true, reservation_id: body.reservation_id, charged: prior.quantity ?? 0, deduplicated: true });
     }
     return c.json({ settled: false, reservation_id: body.reservation_id });
@@ -1653,15 +1847,15 @@ app.post("/internal/workflows/budget/settle", async (c) => {
   const batch = await c.env.PLATFORM_DB.batch([
     c.env.PLATFORM_DB.prepare("UPDATE workflow_budget_reservations SET status = 'settled', updated_at = ? WHERE id = ? AND org_id = ? AND status = 'held'").bind(now, body.reservation_id, orgId),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,installation_id,run_id,runtime_tier,payer_kind,decision,charge_micros,price_status,payer_id,originator_user_id)
-      SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged',?,'priced',?,?
+      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,installation_id,run_id,runtime_tier,payer_kind,decision,charge_micros,price_status,payer_id,originator_user_id,trace_id)
+      SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged',?,'priced',?,?,?
       WHERE EXISTS (SELECT 1 FROM workflow_budget_reservations WHERE id=? AND org_id=? AND status='settled')`)
       .bind(`workflow-run:${orgId}:${body.reservation_id}`, orgId, reservation.space_id, charged, now, eventHash,
-        BILLING_CORE_RATE_CARD_VERSION, null, reservation.project_id, reservation.installation_id, reservation.workflow_id, reservation.runtime_tier, chargeMicros, orgId, reservation.originator_user_id, body.reservation_id, orgId),
+        BILLING_CORE_RATE_CARD_VERSION, null, reservation.project_id, reservation.installation_id, reservation.workflow_id, reservation.runtime_tier, chargeMicros, orgId, reservation.originator_user_id, currentTrace()?.traceId ?? null, body.reservation_id, orgId),
   ]);
   if (charged > 0 && (batch[1]?.meta.changes ?? 0) > 0) {
     await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "infra_credits");
-    await c.env.BILLING_EVENTS.send({
+    await tracedQueue(c.env.BILLING_EVENTS).send({
       type: "meter", org_id: orgId, space_id: reservation.space_id, event_type: "infra_credits", quantity: charged,
       event_id: `workflow-run:${orgId}:${body.reservation_id}`, payer_id: orgId, event_hash: eventHash, recorded_at: now, schema_version: 2, unit: "credits",
       rate_card_version: BILLING_CORE_RATE_CARD_VERSION, charge_micros: chargeMicros, price_status: "priced", run_id: reservation.workflow_id,
@@ -1677,7 +1871,7 @@ app.post("/internal/workflows/budget/settle", async (c) => {
       .bind(body.reservation_id, orgId).first<{ status: string }>();
     if (state?.status !== "settled") return c.json({ settled: false, reservation_id: body.reservation_id });
   }
-  if (charged > 0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `workflow-run:${orgId}:${body.reservation_id}`);
+  if (charged > 0) await afterPlanUsage(c.env, orgId, `workflow-run:${orgId}:${body.reservation_id}`);
   return c.json({ settled: true, reservation_id: body.reservation_id, charged, deduplicated: (batch[1]?.meta.changes ?? 0) === 0 });
 });
 
@@ -2104,7 +2298,17 @@ app.post("/internal/managed-services/credits/reserve", async (c) => {
       return c.json({error_code:"managed_service_operation_quote_required"},409);
   }
   const quota = await checkQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "infra_credits", planTier);
+  // New pricing: paid provider calls come out of the plan's credits too, not the separate allowance.
+  const admission = newPricing(c.env) ? await computeAdmission(c.env, orgId, planTier, body.requester_user_id, credits * 10_000) : null;
   const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
+  const allowance = (excludeOperation: boolean): { sql: string; bindings: Array<string | number> } => admission ? { sql: admission.predicate, bindings: admission.bindings } : {
+    sql: `? +
+      (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id=? AND event_type='infra_credits' AND recorded_at>=datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown'))) +
+      (SELECT COALESCE(SUM(credits),0) FROM workflow_budget_reservations WHERE org_id=? AND status='held' AND julianday(expires_at)>julianday('now')) +
+      (SELECT COALESCE(SUM(credits),0) FROM managed_service_credit_reservations WHERE org_id=?${excludeOperation ? " AND operation_id<>?" : ""} AND (status='uncertain' OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) <= ?`,
+    bindings: [credits, orgId, orgId, orgId, ...(excludeOperation ? [operationId] : []), quota.limit],
+  };
+  const planGate = allowance(true), insertGate = allowance(false);
   if (existingHeld) {
     if (!existing) return c.json({error_code:"reservation_identity_conflict"},409);
     if (!existing.expires_at || Date.parse(existing.expires_at) > Date.now())
@@ -2119,15 +2323,12 @@ app.post("/internal/managed-services/credits/reserve", async (c) => {
         AND (? IS NULL OR (SELECT COUNT(*) FROM managed_service_credit_reservations WHERE org_id=? AND provider=? AND service_id=? AND operation_name=?
           AND ((? IS NULL AND model_id IS NULL) OR model_id=?) AND region=? AND operation_id<>?
           AND created_at>=datetime('now','start of month') AND (status IN ('uncertain','settled') OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) < ?)
-        AND ? +
-          (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id=? AND event_type='infra_credits' AND recorded_at>=datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown'))) +
-          (SELECT COALESCE(SUM(credits),0) FROM workflow_budget_reservations WHERE org_id=? AND status='held' AND julianday(expires_at)>julianday('now')) +
-          (SELECT COALESCE(SUM(credits),0) FROM managed_service_credit_reservations WHERE org_id=? AND operation_id<>? AND (status='uncertain' OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) <= ?${renewalLimits.sql}`)
+        AND ${planGate.sql}${renewalLimits.sql}`)
       .bind(expiresAt,new Date().toISOString(),...(composed?[composedLimitsJson]:[]),existing.id,orgId,operationId,new Date().toISOString(),mandate.max_credits_per_period,orgId,
         body.agentport_agent_id??null,mandate.id,operationId,mandate.period_days,credits,mandate.max_credits_per_period,
         entitlement.max_operations_per_period,orgId,body.provider,body.service_id,body.operation_name,body.model_id??null,body.model_id??null,
         body.region,operationId,entitlement.max_operations_per_period,
-        credits,orgId,orgId,orgId,operationId,quota.limit,...renewalLimits.binds).run();
+        ...planGate.bindings,...renewalLimits.binds).run();
     if (renewed.meta.changes) return c.json({reserved:true,reservation_id:existing.id,status:"held",credits,deduplicated:true});
     if (composed) {
       const bound = await diagnoseBindingLimit({ db: c.env.PLATFORM_DB, orgId, credits, excludeOperationId: operationId, mandate, planLimit: quota.limit, external: externalLimits });
@@ -2155,16 +2356,13 @@ app.post("/internal/managed-services/credits/reserve", async (c) => {
       AND (? IS NULL OR (SELECT COUNT(*) FROM managed_service_credit_reservations WHERE org_id=? AND provider=? AND service_id=? AND operation_name=?
         AND ((? IS NULL AND model_id IS NULL) OR model_id=?) AND region=? AND operation_id<>?
         AND created_at>=datetime('now','start of month') AND (status IN ('uncertain','settled') OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) < ?)
-      AND ? +
-      (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id=? AND event_type='infra_credits' AND recorded_at>=datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown'))) +
-      (SELECT COALESCE(SUM(credits),0) FROM workflow_budget_reservations WHERE org_id=? AND status='held' AND julianday(expires_at)>julianday('now')) +
-      (SELECT COALESCE(SUM(credits),0) FROM managed_service_credit_reservations WHERE org_id=? AND (status='uncertain' OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) <= ?${insertLimits.sql}`)
+      AND ${insertGate.sql}${insertLimits.sql}`)
     .bind(reservationId,orgId,body.space_id,body.project_id??null,body.region,operationId,body.provider,body.service_id,body.operation_name,body.model_id??null,
       body.payer_type,body.payer_id,credits,body.price_version,body.agentport_agent_id??null,mandate.id,body.quote_id??null,body.requester_user_id??null,expiresAt,new Date().toISOString(),new Date().toISOString(),...(composed?[composedLimitsJson]:[]),
       mandate.max_credits_per_period,orgId,body.agentport_agent_id??null,mandate.id,mandate.period_days,credits,mandate.max_credits_per_period,
       entitlement.max_operations_per_period,orgId,body.provider,body.service_id,body.operation_name,body.model_id??null,body.model_id??null,
       body.region,operationId,entitlement.max_operations_per_period,
-      credits,orgId,orgId,orgId,quota.limit,...insertLimits.binds).run();
+      ...insertGate.bindings,...insertLimits.binds).run();
   if (!inserted.meta.changes) {
     const raced = await c.env.PLATFORM_DB.prepare(`SELECT id,status,credits,space_id,project_id,region,provider,service_id,operation_name,model_id,payer_type,payer_id,agentport_agent_id,payer_mandate_id,price_version,quote_id,originator_user_id
       FROM managed_service_credit_reservations WHERE org_id=? AND operation_id=?`)
@@ -2205,7 +2403,7 @@ app.post("/internal/managed-services/credits/reserve", async (c) => {
   if (c.env.SPACES_WORKER) {
     c.executionCtx.waitUntil(recordPlanCreditWindowShadow(c.env, orgId, body.space_id, reservationId, operationId,
       credits * 10_000).catch((error) => console.warn(JSON.stringify({ event: "plan_credit_window_shadow_failed", tenant_id: orgId,
-        space_id: body.space_id, reason: error instanceof Error ? error.message : "unknown" }))));
+        space_id: body.space_id, reason: errorLabel(error) }))));
   }
   return c.json({reserved:true,reservation_id:reservationId,status:"held",credits},201);
 });
@@ -2252,7 +2450,7 @@ app.post("/internal/managed-services/credits/settle", async (c) => {
   if (reservation.model_id && body.credits !== reservation.credits) return c.json({error_code:"managed_service_model_price_conflict"},409);
   if (reservation.status==="settled") {
     if (reservation.settled_credits!==body.credits) return c.json({error_code:"settlement_identity_conflict"},409);
-    if (body.credits>0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `managed-service:${orgId}:${body.reservation_id}`);
+    if (body.credits>0) await afterPlanUsage(c.env, orgId, `managed-service:${orgId}:${body.reservation_id}`);
     return c.json({settled:true,reservation_id:body.reservation_id,credits:body.credits,deduplicated:true});
   }
   if (!["held","uncertain"].includes(reservation.status) || body.credits!>reservation.credits)
@@ -2264,10 +2462,10 @@ app.post("/internal/managed-services/credits/settle", async (c) => {
     WHERE id=? AND org_id=? AND status IN ('held','uncertain') AND credits>=?`).bind(body.credits,now,now,body.reservation_id,orgId,body.credits)];
   if (body.credits!>0) {
     statements.push(c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-    (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,run_id,provider,model_id,payer_kind,decision,charge_micros,price_status,payer_id,originator_user_id)
-    SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged',?,'priced',?,?
+    (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,run_id,provider,model_id,payer_kind,decision,charge_micros,price_status,payer_id,originator_user_id,trace_id)
+    SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged',?,'priced',?,?,?
     WHERE EXISTS(SELECT 1 FROM managed_service_credit_reservations WHERE id=? AND org_id=? AND status='settled' AND settled_credits=?)`)
-    .bind(eventId,orgId,reservation.space_id,body.credits,now,eventHash,reservation.price_version,null,reservation.project_id,reservation.operation_id,reservation.provider,reservation.model_id,body.credits!*10_000,reservation.payer_id,reservation.originator_user_id,body.reservation_id,orgId,body.credits));
+    .bind(eventId,orgId,reservation.space_id,body.credits,now,eventHash,reservation.price_version,null,reservation.project_id,reservation.operation_id,reservation.provider,reservation.model_id,body.credits!*10_000,reservation.payer_id,reservation.originator_user_id,currentTrace()?.traceId ?? null,body.reservation_id,orgId,body.credits));
     statements.push(c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO managed_service_meter_outbox(event_id,org_id,payload_json,status,next_attempt_at,created_at,updated_at)
       SELECT id,org_id,json_object('type','meter','org_id',org_id,'space_id',space_id,'event_type',event_type,'quantity',quantity,
         'event_id',id,'event_hash',event_hash,'recorded_at',recorded_at,'schema_version',schema_version,'unit',unit,
@@ -2283,7 +2481,7 @@ app.post("/internal/managed-services/credits/settle", async (c) => {
   const final=await c.env.PLATFORM_DB.prepare("SELECT status,settled_credits FROM managed_service_credit_reservations WHERE id=? AND org_id=?")
     .bind(body.reservation_id,orgId).first<{status:string;settled_credits:number|null}>();
   if(final?.status!=="settled" || final.settled_credits!==body.credits) return c.json({error_code:"settlement_identity_conflict"},409);
-  if(body.credits!>0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, eventId);
+  if(body.credits!>0) await afterPlanUsage(c.env, orgId, eventId);
   if(body.credits!>0) await dispatchManagedServiceMeterOutbox(c.env).catch(()=>undefined);
   return c.json({settled:true,reservation_id:body.reservation_id,credits:body.credits,deduplicated:(batch[1]?.meta.changes??0)===0});
 });
@@ -2325,9 +2523,49 @@ export async function attributeScheduledRun(db: D1Database, orgId: string, body:
   if (body.originator_user_id || body.user_id || typeof body.run_id !== "string") return;
   const job = /^scheduled-job:([0-9a-f-]{36}):/.exec(body.run_id)?.[1];
   if (!job) return;
-  const row = await db.prepare("SELECT owner_user_id FROM scheduled_jobs WHERE id=? AND tenant_id=?").bind(job, orgId)
+  // A schedule with no named owner is its creator's: it was counted against the organisation before.
+  const row = await db.prepare("SELECT COALESCE(owner_user_id,created_by_user_id) AS owner_user_id FROM scheduled_jobs WHERE id=? AND tenant_id=?").bind(job, orgId)
     .first<{ owner_user_id: string | null }>().catch(() => null);
   if (row?.owner_user_id) body.originator_user_id = row.owner_user_id;
+}
+
+const newPricing = (env: BillingEnv) => env.CREDIT_LIMITS_ENABLED === "true" && env.NEW_PRICING_ENABLED === "true";
+
+/** Every recorded plan use ends here: the wallet journal, then bought credits for what went past a window. */
+async function afterPlanUsage(env: BillingEnv, orgId: string, usageEventId: string): Promise<void> {
+  await journalFinalPlanQuotaUsageEvent(env.PLATFORM_DB, orgId, usageEventId);
+  if (newPricing(env)) await drawCredits(env.PLATFORM_DB, orgId, usageEventId, await resolvePlanTier(env.PLATFORM_DB, orgId));
+}
+
+/** Use with no named person (a cloud computer, a search) counts for the signed-up person whose Space it ran in. */
+export async function attributeSpaceOwner(db: D1Database, orgId: string, spaceId: unknown, body: { originator_user_id?: string | undefined; user_id?: string | undefined }): Promise<void> {
+  if (body.originator_user_id || body.user_id || typeof spaceId !== "string") return;
+  const row = await db.prepare(`SELECT s.created_by AS id FROM spaces s JOIN product_end_users e ON e.end_user_id=s.created_by
+      JOIN products p ON p.id=e.product_space_id WHERE s.id=? AND s.tenant_id=? AND p.tenant_id=? LIMIT 1`)
+    .bind(spaceId, orgId, orgId).first<{ id: string }>();
+  if (row?.id) body.originator_user_id = row.id;
+}
+
+/** May more be used now? Whole credits of the fullest window, and when it refills. Opens no window. */
+async function windowCheck(env: BillingEnv, orgId: string, planTier: string, originatorUserId: string | null) {
+  const db = env.PLATFORM_DB;
+  const scope = await quotaScope(db, orgId, originatorUserId);
+  const limits = await creditLimitsFor(db, orgId, planTier, true, scope, { open: false });
+  const overage = overageFor(await resolveAllowOverage(db, orgId), scope, true, env.QUOTA_OVERAGE_PEOPLE);
+  const windows = await getWindowUse(db, orgId, limits, scope);
+  const full = fullWindow(windows, 0, limits.creditRoomMicros);
+  const shown = full ?? windows.reduce((a, b) => b.usedMicros / b.openMicros > a.usedMicros / a.openMicros ? b : a);
+  return { allowed: overage || !full, current: Math.ceil(shown.usedMicros / 10_000), limit: shown.openMicros / 10_000,
+    window: shown.kind, resets_at: shown.resetsAt, ...(full && !overage ? { message: windowUsedUpMessage(full.kind) } : {}) };
+}
+
+/** The plan-usage condition cloud computer time and paid provider calls are admitted by, under the new pricing. */
+async function computeAdmission(env: BillingEnv, orgId: string, planTier: string, originatorUserId: string | null | undefined, requestMicros: number, runId?: string) {
+  const db = env.PLATFORM_DB;
+  const scope = await quotaScope(db, orgId, originatorUserId);
+  const limits = await creditLimitsFor(db, orgId, planTier, true, scope, { open: true, runId });
+  const overage = overageFor(await resolveAllowOverage(db, orgId), scope, true, env.QUOTA_OVERAGE_PEOPLE);
+  return { ...llmReservationAdmission(orgId, 0, limits, overage, false, scope, requestMicros), scope, limits, overage };
 }
 
 async function resolveAllowOverage(db: D1Database, orgId: string): Promise<boolean> {
@@ -2360,7 +2598,9 @@ app.get("/internal/usage/llm-tokens/check", async (c) => {
     resolveAllowOverage(c.env.PLATFORM_DB, orgId),
   ]);
 
-  const quota = await checkWindowedQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "llm_tokens", planTier, allowOverage);
+  // No caller is named here, so it is the organisation's own use.
+  if (newPricing(c.env)) return c.json({ ...await windowCheck(c.env, orgId, planTier, null), plan_tier: planTier });
+  const quota = await checkWindowedQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "llm_tokens", planTier, allowOverage, c.env.CREDIT_LIMITS_ENABLED === "true");
   return c.json({ ...quota, plan_tier: planTier });
 });
 
@@ -2375,8 +2615,86 @@ app.get("/internal/usage/infra-credits/check", async (c) => {
 
   const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
 
+  if (newPricing(c.env)) {
+    // For the person whose Space asks (`space_id`), else the organisation.
+    const who: { originator_user_id?: string } = {};
+    await attributeSpaceOwner(c.env.PLATFORM_DB, orgId, c.req.query("space_id"), who);
+    return c.json({ ...await windowCheck(c.env, orgId, planTier, who.originator_user_id ?? null), plan_tier: planTier, new_pricing: true });
+  }
+
   const quota = await checkQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "infra_credits", planTier);
   return c.json({ ...quota, plan_tier: planTier });
+});
+
+// D10.M11.6: what the usage screen shows. A share and a refill time for each window, never another account's.
+app.use("/internal/usage/windows", requireInternalHmac((c) => (c as unknown as { env: BillingEnv }).env.PLATFORM_SECRET));
+app.get("/internal/usage/windows", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  if (!newPricing(c.env)) return c.json({ available: false });
+  const db = c.env.PLATFORM_DB;
+  const scope = await quotaScope(db, orgId, c.req.query("user_id") ?? "");
+  const limits = await creditLimitsFor(db, orgId, await resolvePlanTier(db, orgId), true, scope, { open: false });
+  // An account allowed over its limits is not stopped, so it is not warned either.
+  const unlimited = overageFor(await resolveAllowOverage(db, orgId), scope, true, c.env.QUOTA_OVERAGE_PEOPLE);
+  const windows = await getWindowUse(db, orgId, limits, scope);
+  return c.json({ available: true, unlimited, credits_cover: (limits.creditRoomMicros ?? 0) > 0,
+    windows: windows.map((window) => ({ kind: window.kind, resets_at: window.resetsAt,
+      used_percent: window.openMicros > 0 ? Math.min(100, Math.floor(window.usedMicros * 100 / window.openMicros)) : 100 })) });
+});
+
+// D10.M11.9: may this account (for people: this Space) have one more? Asked before something new is made.
+app.use("/internal/usage/plan-limit", requireInternalHmac((c) => (c as unknown as { env: BillingEnv }).env.PLATFORM_SECRET));
+app.get("/internal/usage/plan-limit", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  const spaceId = c.req.query("space_id") ?? "";
+  const what = c.req.query("what") ?? "";
+  // Mail, and an API key with no Space, belong to the organization.
+  const orgWide = what === "mail_daily" || what === "mail_inboxes" || (what === "api_calls" && !spaceId);
+  if ((!spaceId && !orgWide) || spaceId.length > 160 || !isPlanLimitKind(what)) return c.json({ error_code: "bad_request" }, 400);
+  if (!newPricing(c.env)) return c.json({ applies: false });
+  const db = c.env.PLATFORM_DB;
+  const who: { originator_user_id?: string } = {};
+  if (!orgWide) await attributeSpaceOwner(db, orgId, spaceId, who);
+  const scope = await quotaScope(db, orgId, who.originator_user_id);
+  const person = scope && "person" in scope ? scope.person : null;
+  if (overageFor(await resolveAllowOverage(db, orgId), scope, true, c.env.QUOTA_OVERAGE_PEOPLE)) return c.json({ applies: false });
+  const tier = person ? await personPlanTier(db, orgId, person) : await resolvePlanTier(db, orgId);
+  const limit = planLimit(what, tier);
+  const used = await planLimitUsed(db, what, orgId, person, spaceId);
+  return c.json({ applies: true, allowed: used < limit, used, limit, message: planLimitMessage(what, tier), account: person ?? "org" });
+});
+
+// D10.M11.9: may this account upload more files? Asked by the upload routes with the Space being written to.
+app.use("/internal/usage/storage/check", requireInternalHmac((c) => (c as unknown as { env: BillingEnv }).env.PLATFORM_SECRET));
+app.get("/internal/usage/storage/check", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  const spaceId = c.req.query("space_id") ?? "";
+  if (!spaceId || spaceId.length > 160) return c.json({ error_code: "bad_request" }, 400);
+  if (!newPricing(c.env)) return c.json({ allowed: true, new_pricing: false });
+
+  const db = c.env.PLATFORM_DB;
+  const who: { originator_user_id?: string } = {};
+  await attributeSpaceOwner(db, orgId, spaceId, who);
+  const scope = await quotaScope(db, orgId, who.originator_user_id);
+  const person = scope && "person" in scope ? scope.person : null;
+  const tier = person ? await personPlanTier(db, orgId, person) : await resolvePlanTier(db, orgId);
+  const limit = PLAN_STORAGE_BYTES[tier] ?? PLAN_STORAGE_BYTES.free!;
+  // Remembered briefly: listing storage is not free, and a deletion must soon free room again.
+  const key = `storage:${orgId}:${person ?? "org"}`;
+  let used = Number(await c.env.QUOTA_CACHE.get(key, "text") ?? Number.NaN);
+  if (!Number.isFinite(used)) {
+    const spaces = await db.prepare(person
+      ? "SELECT id FROM spaces WHERE tenant_id=? AND created_by=? AND status!='deleted' LIMIT 1000"
+      : `SELECT id FROM spaces WHERE tenant_id=? AND status!='deleted' AND (created_by IS NULL OR created_by NOT IN (SELECT e.end_user_id FROM product_end_users e JOIN products p ON p.id=e.product_space_id WHERE p.tenant_id=?)) LIMIT 1000`)
+      .bind(orgId, person ?? orgId).all<{ id: string }>();
+    used = await storedBytes(c.env, orgId, spaces.results.map(row => row.id), limit);
+    await c.env.QUOTA_CACHE.put(key, String(used), { expirationTtl: used >= limit ? 60 : 600 }).catch(() => {});
+  }
+  const overage = overageFor(await resolveAllowOverage(db, orgId), scope, true, c.env.QUOTA_OVERAGE_PEOPLE);
+  return c.json({ allowed: overage || used < limit, used_bytes: used, limit_bytes: limit, new_pricing: true });
 });
 
 // ── GET /internal/usage/llm-tokens/summary ───────────────────────────────────
@@ -2501,7 +2819,7 @@ app.post("/webhooks/lemon-squeezy", async (c) => {
 
 // ── POST /webhooks/whop-platform-plan ──────────────────────────────────────────
 // Naelao's Whop company webhook (organization and Product-user subscriptions). Unauthenticated
-// route; the Whop-Signature HMAC (verified against
+// route; the Standard Webhooks signature (verified against
 // WHOP_PLATFORM_PLAN_WEBHOOK_SECRET) is the auth, same posture as every other webhook here.
 app.post("/webhooks/whop-platform-plan", async (c) => {
   let rawBody: string;
@@ -2509,13 +2827,13 @@ app.post("/webhooks/whop-platform-plan", async (c) => {
   catch { return c.json({ error_code: "payload_too_large" }, 413); }
   const { verifyWhopPlatformPlanWebhook, parseWhopPlatformPlanEvent } = await import("@naelao/billing-core");
   if (!c.env.WHOP_PLATFORM_PLAN_WEBHOOK_SECRET || !(await verifyWhopPlatformPlanWebhook(rawBody, c.req.raw.headers, c.env.WHOP_PLATFORM_PLAN_WEBHOOK_SECRET))) {
-    return c.json({ error_code: "invalid_signature", message: "Whop-Signature verification failed" }, 401);
+    return c.json({ error_code: "invalid_signature", message: "Whop webhook signature verification failed" }, 401);
   }
   let event;
   try {
     event = parseWhopPlatformPlanEvent(rawBody);
   } catch (err) {
-    console.warn(`[billing/whop-platform-plan] failed to parse event body: ${(err as Error).message}`);
+    console.warn(`[billing/whop-platform-plan] failed to parse event body: ${errorLabel(err)}`);
     return c.json({ ok: true, skipped: true, reason: "unparseable body" });
   }
   const env = {
@@ -2523,12 +2841,18 @@ app.post("/webhooks/whop-platform-plan", async (c) => {
     PLATFORM_SECRET: c.env.PLATFORM_SECRET,
     QUOTA_CACHE: c.env.QUOTA_CACHE,
   };
-  const eventKey = `body:${await sha256Hex(rawBody)}`;
-  const run = await withReceipt(webhookReceipt("whop", eventKey, event.type, env.PLATFORM_DB), async () => ({
-    value: event.metadata.kind === "product_user_plan"
-      ? await recordProductUserPlanSubscription(event, env)
-      : await recordPlatformPlanSubscription(event, env),
-  }));
+  // Signed, and the same on every redelivery.
+  const eventKey = c.req.header("webhook-id")!;
+  const run = await withReceipt(webhookReceipt("whop", eventKey, event.type, env.PLATFORM_DB), async () => {
+    // A top-up is not a plan payment: it adds credits and must not touch the subscription.
+    const value = event.metadata.kind === "credit_topup"
+      ? await recordCreditTopup(event, env.PLATFORM_DB, c.env)
+      : event.metadata.kind === "product_user_plan"
+        ? await recordProductUserPlanSubscription(event, env)
+        : await recordPlatformPlanSubscription(event, env);
+    await recordBillingEvent(env.PLATFORM_DB, event);
+    return { value };
+  });
   return c.json(run.duplicate ? { ok: true, duplicate: true } : { ok: true, handled: run.value });
 });
 
@@ -2557,7 +2881,7 @@ async function handleQueue(
   batch: MessageBatch<BillingQueueMessage>,
   _env: BillingEnv
 ): Promise<void> {
-  for (const message of batch.messages) {
+  for (const message of batch.messages) await runWithTrace(entryTrace(message.body), async () => {
     const msg = message.body;
 
     try {
@@ -2566,7 +2890,7 @@ async function handleQueue(
           if (!isDunningEventMessage(msg)) {
             throw new Error("billing_dunning_message_invalid");
           }
-          await _env.DUNNING_EVENTS.send(msg);
+          await tracedQueue(_env.DUNNING_EVENTS).send(msg);
           message.ack();
           break;
         }
@@ -2611,15 +2935,15 @@ async function handleQueue(
     } catch (err) {
       console.error(
         `[billing/queue] error processing message type=${msg.type}:`,
-        err
+        errorLabel(err)
       );
       // Retry on error by NOT calling ack — CF Queues will retry up to max_retries
       message.retry();
     }
-  }
+  });
 }
 
-export default {
+export default traceHandlers({
   async fetch(request: Request, env: BillingEnv, ctx: ExecutionContext): Promise<Response> {
     if (!request.body || request.method === "GET" || request.method === "HEAD") return app.fetch(request, env, ctx);
     try {
@@ -2635,21 +2959,25 @@ export default {
     const dailyWalletClose = event.cron === "0 0 * * *"
       ? runCreditWalletDayCloseSchedule(env.PLATFORM_DB, event.scheduledTime, env.CREDIT_WALLET_ENABLED === "true")
         .then((report) => console.info("billing_credit_wallet_day_close", report))
-        .catch((error: unknown) => console.error("billing_credit_wallet_day_close_failed", error instanceof Error ? error.message : "unknown"))
+        .catch((error: unknown) => console.error("billing_credit_wallet_day_close_failed", errorLabel(error)))
       : Promise.resolve();
     const expiredGroupPools = expireGroupCreditPools(env.PLATFORM_DB, new Date(event.scheduledTime).toISOString())
       .then((report) => console.info("billing_group_pool_expiry", report))
-      .catch((error: unknown) => console.error("billing_group_pool_expiry_failed", error instanceof Error ? error.message : "unknown"));
+      .catch((error: unknown) => console.error("billing_group_pool_expiry_failed", errorLabel(error)));
     ctx.waitUntil(Promise.allSettled([
       reconcileDeveloperPayouts(env, Date.now(), event.cron === "0 0 * * *"),
       dispatchManagedServiceMeterOutbox(env),
       dispatchDunningOutbox(env),
       runOpenRouterReconciliationSchedule({ db: env.PLATFORM_DB, cron: event.cron, scheduledTime: event.scheduledTime })
-        .catch((error: unknown) => console.error("billing_openrouter_reconciliation_failed", error instanceof Error ? error.message : "unknown")),
+        .catch((error: unknown) => console.error("billing_openrouter_reconciliation_failed", errorLabel(error))),
       expireLlmTokenReservations(env.PLATFORM_DB),
       expiredGroupPools,
       dailyWalletClose,
+      // 11.G1: hourly, tell Spaces that crossed a credit threshold.
+      event.cron === "15 * * * *"
+        ? runSpaceCreditAlerts(env, new Date(event.scheduledTime)).catch((error: unknown) => console.error("billing_space_credit_alerts_failed", errorLabel(error)))
+        : Promise.resolve(),
     ]));
   },
   queue: handleQueue as unknown as ExportedHandlerQueueHandler<BillingEnv>,
-} satisfies ExportedHandler<BillingEnv>;
+}) satisfies ExportedHandler<BillingEnv>;

@@ -2,6 +2,7 @@ import { mintInternalToken, readBoundedResponseJson, signInternalRequest, upgrad
 import type { AgentsEnv } from "../index.js";
 import { ensureAgentPortAssistantIdentity, type CommunicationScope } from "./core.js";
 import { ensureManagedServiceOwnerLink } from "./managed-service-ownership.js";
+import { traced } from "@naelao/tracing";
 
 const MAX_DISCOVERED_TOOLS = 100;
 const MAX_SHARED_TOOLS = 50;
@@ -37,7 +38,7 @@ async function userPortAlias(env: AgentsEnv, scope: CommunicationScope, aliasId:
 
 async function discoverTools(env: AgentsEnv, scope: CommunicationScope, alias: UserPortAliasRow): Promise<DiscoveredTool[]> {
   if (!env.MCP_HUB) throw new Error("userport_connector_hub_unavailable");
-  const response = await env.MCP_HUB.fetch(await signInternalRequest(new Request(
+  const response = await traced(env.MCP_HUB).fetch(await signInternalRequest(new Request(
     `http://mcp-hub/v1/spaces/${encodeURIComponent(scope.spaceId)}/mcp-servers/${encodeURIComponent(alias.server_id)}/tools`,
     { headers: {
       "x-naelao-tenant-id": scope.tenantId,
@@ -64,7 +65,7 @@ async function discoverTools(env: AgentsEnv, scope: CommunicationScope, alias: U
 
 async function agentPort(env: AgentsEnv, tenantId: string, path: string, method = "GET", body?: unknown, allowNotFound = false) {
   if (!env.AGENTPORT_WORKER) throw new Error("agentport_worker_unavailable");
-  const response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request(`https://agentport.internal/internal/agentport${path}`, {
+  const response = await traced(env.AGENTPORT_WORKER).fetch(await upgradeInternalRequest(new Request(`https://agentport.internal/internal/agentport${path}`, {
     method,
     signal: AbortSignal.timeout(10_000),
     headers: { "content-type": "application/json", "x-agentport-tenant-id": tenantId,

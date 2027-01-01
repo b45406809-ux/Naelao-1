@@ -18,6 +18,7 @@
 
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
+import { traced } from "@naelao/tracing";
 
 async function spacesCall(
   ctx: PrebuiltOpContext,
@@ -27,7 +28,7 @@ async function spacesCall(
 ): Promise<{ ok: boolean; status: number; json: unknown }> {
   if (!ctx.env.spacesWorker) throw new Error("schedule unavailable: spaces worker binding not configured");
   const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);
-  const resp = await ctx.env.spacesWorker.fetch(
+  const resp = await traced(ctx.env.spacesWorker).fetch(
     await signInternalRequest(new Request(`http://spaces-worker${path}`, {
       method,
       headers: {

@@ -1,5 +1,7 @@
 "use client";
 
+import { t as st } from "@/lib/i18n/screens/bots";
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { getConnectorDirectory, type DirectoryApp, type SessionCredentials } from "@/lib/api";
 import { connectProjectApp, listProjectApps, removeProjectApp } from "@/lib/api/shared-projects";
@@ -19,7 +21,7 @@ export function ProjectApps({ spaceId, session, projectId, small }: { spaceId: s
     if (!q) return;
     let stale = false;
     const timer = window.setTimeout(() => {
-      getConnectorDirectory(spaceId, session, { q, limit: 6 }).then((page) => { if (!stale) { setFound(page.apps.filter((app) => app.provider === "composio")); setError(null); } }).catch(() => { if (!stale) setError("Couldn't search apps. Try again in a minute."); });
+      getConnectorDirectory(spaceId, session, { q, limit: 6 }).then((page) => { if (!stale) { setFound(page.apps.filter((app) => app.provider === "composio")); setError(null); } }).catch(() => { if (!stale) setError(st("bots.pa.searchFail")); });
     }, 250);
     return () => { stale = true; window.clearTimeout(timer); };
   }, [query, spaceId, session, setError]);
@@ -28,23 +30,23 @@ export function ProjectApps({ spaceId, session, projectId, small }: { spaceId: s
   const apps = small ? data.data.slice(0, 5) : data.data;
   return (
     <>
-      {apps.length === 0 ? <Empty title="No apps in this project yet">{data.manage ? "Connect one and the bots here can use it when someone asks." : "The project's owner can connect some."}</Empty>
+      {apps.length === 0 ? <Empty title={st("bots.pa.none")}>{data.manage ? st("bots.pa.none.can") : st("bots.pa.none.cant")}</Empty>
         : <Rows>{apps.map((item) => (
-          <Row key={item.app} lead={<Letter name={words(item.app)} />} title={words(item.app)} sub="Only for this project">
-            {data.manage && !small && <Button size="small" busy={busy === item.app} onClick={() => confirm({ title: `Disconnect ${words(item.app)}?`, text: "Everyone in this project loses it. You can connect it again later.", yes: "Disconnect", red: true, run: async () => { await removeProjectApp(spaceId, session, projectId, item.app); await reload(); say(`${words(item.app)} is disconnected`); } })}>Disconnect</Button>}
+          <Row key={item.app} lead={<Letter name={words(item.app)} />} title={words(item.app)} sub={st("bots.pa.only")}>
+            {data.manage && !small && <Button size="small" busy={busy === item.app} onClick={() => confirm({ title: st("bots.disconnectQ", { name: words(item.app) }), text: st("bots.pa.lose"), yes: st("bots.disconnect"), red: true, run: async () => { await removeProjectApp(spaceId, session, projectId, item.app); await reload(); say(t("t.isDisconnected", { name: words(item.app) })); } })}>{st("bots.disconnect")}</Button>}
           </Row>
         ))}</Rows>}
       {data.manage && !small && (
         <>
-          <SearchField value={query} onChange={setQuery} placeholder="Find an app to connect" />
-          {found?.length === 0 && <p className="n-grey">No app called "{query.trim()}" can be connected to a project.</p>}
+          <SearchField value={query} onChange={setQuery} placeholder={st("bots.pa.find")} />
+          {found?.length === 0 && <p className="n-grey">{st("bots.pa.noMatch", { name: query.trim() })}</p>}
           {found && found.length > 0 && <Rows>{found.map((app) => (
             <Row key={app.id} lead={<Letter name={app.name} logo={app.logo} />} title={app.name} sub={app.description}>
-              <Button tone="line" size="small" busy={busy === app.slug} onClick={() => void act(app.slug, async () => { window.location.assign((await connectProjectApp(spaceId, session, projectId, app.slug, window.location.href.split("?")[0]!)).connect_url); })}>Connect</Button>
+              <Button tone="line" size="small" busy={busy === app.slug} onClick={() => void act(app.slug, async () => { window.location.assign((await connectProjectApp(spaceId, session, projectId, app.slug, window.location.href.split("?")[0]!)).connect_url); })}>{st("bots.connect")}</Button>
             </Row>
           ))}</Rows>}
           <Problem>{problem}</Problem>
-          <p className="n-small n-grey">Bots with full access in this project can use these when someone here asks.</p>
+          <p className="n-small n-grey">{st("bots.pa.full")}</p>
         </>
       )}
     </>

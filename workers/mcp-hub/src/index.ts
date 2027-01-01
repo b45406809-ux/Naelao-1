@@ -1,10 +1,12 @@
 // G-I17: MCP Tool Server Registry — registers MCP servers per Space and proxies tool calls
+import { errorLabel } from "@naelao/http";
 import { disclosureForTools } from "./tool-search.js";
 import { Hono } from "hono";
 import { errorResponse, requestId, requireInternalHmac, mintInternalToken, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError, signInternalRequest, resignForwardedRequest, upgradeInternalRequest, upgradeInternalInit } from "@naelao/http";
 import { checkSsrf, isSpaceNetworkEgressDenied, scanAndScrubEgress } from "@naelao/security";
 import { missingToolScopes } from "./connector-policy";
 import type { ConnectorScope } from "./connector-policy";
+import { checkConnectionOwner, connectionUsable, PRIVATE_USER_HEADER, spaceMembers } from "./connection-owner-gate.js";
 import { composioListTools, composioToolCall, createHostedOAuthLink, executeComposioAction, personalComposioUserId, spaceComposioUserId } from "./composio";
 import { pipedreamConnected, pipedreamListTools, pipedreamToolCall } from "./pipedream";
 import { authorizeUserPortConnectorTool } from "./agentport-connector-gate.js";
@@ -13,6 +15,7 @@ import { APP_GRANT_APPROVED_HEADER, APP_GRANT_KIND_HEADER, checkBotAppGrant, rea
 import { callMcpTool, listAllMcpTools, McpProtocolError } from "./mcp-client.js";
 import { durableMcpSessionHandle, mcpSessionKey, type McpSessionHandle } from "./mcp-session-store.js";
 import { resolveServerToolGrant } from "./tool-scope-resolver.js";
+import { traced, traceHandlers, currentTraceId } from "../../../packages/tracing/src/index.js";
 export { McpSessionDO } from "./mcp-session-store.js";
 
 export interface Env {
@@ -62,7 +65,7 @@ async function addManagedConnectorBoundaryHeaders(
   spaceId: string,
 ): Promise<void> {
   const url = new URL(serverUrl);
-  if (url.hostname !== "mcp.naelao.com" || !/^\/connectors\/(?:whop|gumroad)\/?$/.test(url.pathname)) return;
+  if (url.hostname !== "mcp.naelao.com" || !/^\/connectors\/gumroad\/?$/.test(url.pathname)) return;
   headers["x-naelao-tenant-id"] = tenantId;
   headers["x-naelao-space-id"] = spaceId;
   headers["x-naelao-internal-token"] = await mintInternalToken(env.PLATFORM_SECRET, tenantId);
@@ -77,7 +80,7 @@ export async function reservePlatformKeyUsage(env: Env, tenantId: string, spaceI
   const unavailable: PlatformKeyReservation = { ok: false, status: 503, errorCode: "metering_unavailable" };
   if (!env.BILLING_WORKER) return unavailable;
   try {
-    const response = await env.BILLING_WORKER.fetch(
+    const response = await traced(env.BILLING_WORKER).fetch(
       await signInternalRequest(new Request("http://billing-worker/billing/usage", {
         method: "POST",
         headers: {
@@ -106,7 +109,7 @@ export async function generateCredentialToken(platformSecret: string, tenantId: 
   const timestamp = Math.floor(Date.now() / 1000);
   if (![tenantId, spaceId, agentId, ...(actorId ? [actorId] : []), ...(projectId ? [projectId] : [])].every((value) => /^[A-Za-z0-9._:-]{1,160}$/.test(value))) throw new Error("invalid_credential_token_scope");
   const runId = actorId ? crypto.randomUUID() : "";
-  const traceId = actorId ? crypto.randomUUID().replace(/-/g, "") : "";
+  const traceId = actorId ? currentTraceId() : "";
   const spanId = actorId ? crypto.randomUUID().replace(/-/g, "").slice(0, 16) : "";
   // Same layout as workers/credentials generateCredentialToken: the project id sits between agent and actor.
   const pid = projectId ?? "";
@@ -174,6 +177,9 @@ export interface McpServer {
   connector_provider: ConnectorProvider;
   /** Provider's opaque connection reference. For Pipedream this is the external user id; never an OAuth token. */
   provider_connection_id: string | null;
+  /** Who connected a sign-in account, and whether they shared it with the Space. */
+  connected_by?: string | null;
+  shared?: number;
   created_at: string;
   updated_at: string;
 }
@@ -341,7 +347,7 @@ export async function buildAuthHeaders(
     throw new Error("Credential resolution requires CREDENTIALS_WORKER binding");
   }
   const token = await generateCredentialToken(env.PLATFORM_SECRET, server.tenant_id, server.space_id, agentId, actingUserId, projectId || undefined);
-  const resp = await env.CREDENTIALS_WORKER.fetch(
+  const resp = await traced(env.CREDENTIALS_WORKER).fetch(
     await upgradeInternalRequest(new Request(
       `http://credentials/v1/internal/spaces/${server.space_id}/credentials/${encodeURIComponent(server.auth_secret_name)}/plaintext`,
       {
@@ -423,7 +429,7 @@ async function refreshOAuthAccessToken(server: McpServer, env: Env, tokens: OAut
   let resp: Response;
   try {
     const token = await mintInternalToken(env.PLATFORM_SECRET, server.tenant_id);
-    resp = await env.AGENTS_WORKER.fetch(
+    resp = await traced(env.AGENTS_WORKER).fetch(
       await signInternalRequest(new Request("http://agents-worker/internal/connectors/oauth/refresh", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": server.tenant_id, "x-naelao-internal-token": token },
@@ -490,12 +496,16 @@ app.get("/v1/spaces/:spaceId/mcp-servers", async (c) => {
   const spaceId = c.req.param("spaceId");
 
   const { results } = await c.env.PLATFORM_DB.prepare(
-    "SELECT id, name, url, auth_type, enabled, connector_provider, provider_connection_id, created_at FROM mcp_servers WHERE space_id = ? AND tenant_id = ?"
+    "SELECT id, name, url, auth_type, enabled, connector_provider, provider_connection_id, connected_by, shared, app, label, created_at FROM mcp_servers WHERE space_id = ? AND tenant_id = ?"
   )
     .bind(spaceId, tenantId)
-    .all();
+    .all<{ connector_provider: string; auth_type: string; connected_by: string | null; shared: number }>();
 
-  return c.json({ data: results });
+  // A bot's run is told which accounts it may use; the call itself is checked again.
+  if (!c.req.header("x-naelao-agent-id")) return c.json({ data: results });
+  const members = await spaceMembers(c.env.PLATFORM_DB, spaceId, tenantId).catch(() => null);
+  const privateUserId = c.req.header(PRIVATE_USER_HEADER) ?? "";
+  return c.json({ data: (results ?? []).map((row) => ({ ...row, usable: members !== null && connectionUsable(row, privateUserId, members) })) });
 });
 
 // POST /v1/spaces/:spaceId/mcp-servers — register a new MCP server
@@ -511,6 +521,7 @@ app.post("/v1/spaces/:spaceId/mcp-servers", async (c) => {
     auth_secret_name?: string;
     connector_provider?: ConnectorProvider;
     provider_connection_id?: string;
+    app?: string;
   }>(c.req.raw, 64 * 1024);
   if (!parsedBody.ok) return c.json({ error_code: parsedBody.errorCode }, parsedBody.status);
   const body = parsedBody.value;
@@ -580,10 +591,10 @@ app.post("/v1/spaces/:spaceId/mcp-servers", async (c) => {
   const providerConnectionId = body.provider_connection_id ?? null;
 
   await c.env.PLATFORM_DB.prepare(
-    `INSERT INTO mcp_servers (id, space_id, tenant_id, name, url, auth_type, auth_secret_name, enabled, connector_provider, provider_connection_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`
+    `INSERT INTO mcp_servers (id, space_id, tenant_id, name, url, auth_type, auth_secret_name, enabled, connector_provider, provider_connection_id, created_at, updated_at, app)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`
   )
-    .bind(id, spaceId, tenantId, body.name, url, authType, authSecretName, connectorProvider, providerConnectionId, now, now)
+    .bind(id, spaceId, tenantId, body.name, url, authType, authSecretName, connectorProvider, providerConnectionId, now, now, typeof body.app === "string" && body.app !== body.name ? body.app : null)
     .run();
 
   return c.json(
@@ -599,7 +610,7 @@ app.patch("/v1/spaces/:spaceId/mcp-servers/:serverId", async (c) => {
   const spaceId = c.req.param("spaceId");
   const serverId = c.req.param("serverId");
 
-  const parsedBody = await parseBoundedJson<{ enabled?: boolean }>(c.req.raw, 16 * 1024);
+  const parsedBody = await parseBoundedJson<{ enabled?: boolean; provider_connection_id?: string }>(c.req.raw, 16 * 1024);
   if (!parsedBody.ok) return c.json({ error_code: parsedBody.errorCode }, parsedBody.status);
   const body = parsedBody.value;
   if (typeof body.enabled !== "boolean") {
@@ -614,10 +625,12 @@ app.patch("/v1/spaces/:spaceId/mcp-servers/:serverId", async (c) => {
       return c.json({ error_code: cleanupPending?error.message:"agentport_connector_revocation_pending" }, cleanupPending?409:503);
     }
   }
+  // A reconnected account signs in under a new provider connection.
+  const connection = typeof body.provider_connection_id === "string" && body.provider_connection_id ? body.provider_connection_id : null;
   const result = await c.env.PLATFORM_DB.prepare(
-    "UPDATE mcp_servers SET enabled = ?, updated_at = ? WHERE id = ? AND space_id = ? AND tenant_id = ?"
+    "UPDATE mcp_servers SET enabled = ?, provider_connection_id = COALESCE(?, provider_connection_id), updated_at = ? WHERE id = ? AND space_id = ? AND tenant_id = ?"
   )
-    .bind(body.enabled ? 1 : 0, now, serverId, spaceId, tenantId)
+    .bind(body.enabled ? 1 : 0, connection, now, serverId, spaceId, tenantId)
     .run();
 
   if (result.meta.changes === 0) {
@@ -677,6 +690,8 @@ app.get("/v1/spaces/:spaceId/mcp-servers/:serverId/tools", async (c) => {
     userId: c.req.header("x-naelao-user-id") ?? "", operation: "list", kind: "read", approved: false,
   });
   if (!listGrant.ok) return c.json({ error_code: listGrant.errorCode, message: listGrant.message }, listGrant.status);
+  const listOwner = await checkConnectionOwner(c.env.PLATFORM_DB, server, { spaceId, tenantId, privateUserId: c.req.header(PRIVATE_USER_HEADER) ?? "" });
+  if (listOwner) return c.json({ error_code: listOwner.errorCode, message: listOwner.message }, listOwner.status);
 
   // Provider-routed connectors skip direct SSRF/credential checks and go through the provider API.
   // G-BF02: key resolution is BYO-credential-first, then Naelao's platform key — see
@@ -738,7 +753,7 @@ app.get("/v1/spaces/:spaceId/mcp-servers/:serverId/tools", async (c) => {
     return c.json({ tools: disclosed.tools, disclosure: disclosed.disclosure, total: disclosed.total, ...(disclosed.other_names ? { other_names: disclosed.other_names } : {}) });
   } catch (error) {
     if (error instanceof McpProtocolError && error.code === "tool_error") return c.json({ error_code: "tool_error", message: error.message }, 422);
-    console.error("[mcp-hub] tools/list failed:", error);
+    console.error("[mcp-hub] tools/list failed:", errorLabel(error));
     return c.json({ error_code: "upstream_error", message: error instanceof McpProtocolError ? error.message : "Failed to reach MCP server" }, 502);
   }
 });
@@ -923,6 +938,10 @@ app.post("/v1/spaces/:spaceId/mcp-servers/:serverId/tools/call", async (c) => {
     return c.json({ error_code: "bad_request", message: "tool_name is required" }, 400);
   }
 
+  // Whose account this is comes first: no alias or bot grant can widen it.
+  const owner = await checkConnectionOwner(c.env.PLATFORM_DB, server, { spaceId, tenantId, privateUserId: c.req.header(PRIVATE_USER_HEADER) ?? "" });
+  if (owner) return c.json({ error_code: owner.errorCode, message: owner.message }, owner.status);
+
   // D11.8.7: the single scope gate for every tool call, alias-routed or direct by server id.
   const toolGrant = await resolveServerToolGrant(c.env.PLATFORM_DB, {
     tenantId, spaceId, serverId, userId: c.req.header("x-naelao-user-id") ?? "",
@@ -994,6 +1013,8 @@ app.post("/v1/spaces/:spaceId/mcp-servers/:serverId/tools/call", async (c) => {
     }
     const providerResult = await composioToolCall(server.provider_connection_id, body.tool_name, body.input, keyRes.apiKey);
     if (providerResult.error) {
+      // Only Composio's status or our own fixed words: the body can quote the person's data.
+      console.error({ event: "connector_call_failed", provider: "composio", reason: providerResult.code ?? (/^Composio (returned an invalid|reported)/.exec(providerResult.error)?.[0] ?? "provider_error") });
       return c.json({ error_code: "upstream_error", message: providerResult.error }, 502);
     }
     return c.json({ result: providerResult.result });
@@ -1036,7 +1057,7 @@ app.post("/v1/spaces/:spaceId/mcp-servers/:serverId/tools/call", async (c) => {
     return c.json({ result: await callMcpTool(server.url, headers, body.tool_name, body.input, signedBoundaryFetch(c.env.PLATFORM_SECRET), sessionStoreFor(c.env, server.id, tenantId, spaceId, c.req.header("x-naelao-user-id") || null)) });
   } catch (error) {
     if (error instanceof McpProtocolError && error.code === "tool_error") return c.json({ error_code: "tool_error", message: error.message }, 422);
-    console.error("[mcp-hub] tools/call failed:", error);
+    console.error("[mcp-hub] tools/call failed:", errorLabel(error));
     return c.json({ error_code: "upstream_error", message: error instanceof McpProtocolError ? error.message : "Failed to reach MCP server" }, 502);
   }
 });
@@ -1049,4 +1070,4 @@ function sessionStoreFor(env: Env, serverId: string, tenantId: string, spaceId: 
   return durableMcpSessionHandle(env.MCP_SESSIONS, mcpSessionKey({ tenantId, spaceId, serverId, userId }));
 }
 
-export default { fetch: app.fetch } satisfies ExportedHandler<Env>;
+export default traceHandlers({ fetch: app.fetch }) satisfies ExportedHandler<Env>;

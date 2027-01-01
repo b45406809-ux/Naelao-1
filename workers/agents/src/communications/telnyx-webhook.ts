@@ -12,6 +12,7 @@ import { claimTelnyxIngress, finishTelnyxIngress } from "./telnyx-ingress-journa
 import { validatePhonePolicy, type AssistantPhoneBinding } from "./phones.js";
 import { dispatchTelnyxVoiceEvent } from "./telnyx-live-calls.js";
 import { managedCarrierBudgetKey, managedMessageReservationId, managedSmsCreditsPerSegment, managedSmsSegments, reserveManagedCarrierCredits } from "./managed-carrier-billing.js";
+import { traced } from "@naelao/tracing";
 
 type TelnyxEvent = Awaited<ReturnType<typeof authenticatedTelnyxEvent>>;
 type WebhookContext = Context<{ Bindings: AgentsEnv }>;
@@ -123,7 +124,7 @@ async function dispatchEvent(c: WebhookContext, binding: AssistantPhoneBinding, 
       }
       return;
     }
-    const dispatched = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", { method: "POST",
+    const dispatched = await traced(c.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", { method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenant_id,
         "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenant_id) },
       body: JSON.stringify({ spaceId: identity.space_id, bindingId: id, event: { id: eventId, type: "message.received", payload: { caller: from, text: text, media: [] } } }) }), c.env.PLATFORM_SECRET));

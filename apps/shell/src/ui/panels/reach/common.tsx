@@ -1,6 +1,9 @@
 "use client";
 
+import { t as st } from "@/lib/i18n/screens/bots";
+import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
+import { codeWords } from "@/lib/code-words";
 import { assistantMailApi, type SessionCredentials } from "@/lib/api";
 import { userFacingErrorMessage } from "@/lib/user-facing-errors";
 import { Button, IconButton, Note, useFeedback } from "../../kit";
@@ -8,7 +11,7 @@ import { Button, IconButton, Note, useFeedback } from "../../kit";
 export interface Where { spaceId: string; session: SessionCredentials; projectId?: string | undefined }
 export type Call = <T>(action: string, args?: Record<string, unknown>, write?: boolean) => Promise<T>;
 
-export const errorText = (cause: unknown, fallback = "That didn't work. Try again."): string => {
+export const errorText = (cause: unknown, fallback = st("bots.didnt")): string => {
   const text = userFacingErrorMessage(cause, undefined, fallback);
   return /^\w+_\w+$/.test(text.trim()) ? fallback : text;
 };
@@ -42,17 +45,17 @@ export function useAct() {
 export const Problem = ({ children }: { children: string | null }) => children ? <Note tone="bad">{children}</Note> : null;
 
 export function Back({ children, onBack }: { children: React.ReactNode; onBack: () => void }) {
-  return <div className="n-line" style={{ marginLeft: -8, flexWrap: "nowrap" }}><IconButton icon="back" label="Back" onClick={onBack} /><strong style={{ minWidth: 0 }}>{children}</strong></div>;
+  return <div className="n-line" style={{ marginInlineStart: -8, flexWrap: "nowrap" }}><IconButton icon="back" label={st("bots.back")} onClick={onBack} /><strong style={{ minWidth: 0 }}>{children}</strong></div>;
 }
 
 /** Text to paste somewhere else, with its copy button. */
 export function CopyText({ text, label, block }: { text: string; label: string; block?: boolean }) {
   const { say } = useFeedback();
-  const copy = () => void navigator.clipboard.writeText(text).then(() => say("Copied"), () => say("Couldn't copy. Select the text and copy it yourself."));
+  const copy = () => void navigator.clipboard.writeText(text).then(() => say(t("t.copied")), () => say(t("t.copyManual")));
   return (
     <div className="n-line" style={{ flexWrap: "nowrap", alignItems: block ? "flex-start" : "center" }}>
       <code className="n-pre" style={{ flex: 1, minWidth: 0 }}>{text}</code>
-      <Button tone="line" size="small" aria-label={label} onClick={copy}>Copy</Button>
+      <Button tone="line" size="small" aria-label={label} onClick={copy}>{st("bots.copyWord")}</Button>
     </div>
   );
 }
@@ -82,11 +85,11 @@ const TILES = ["#a8326b", "#1f47c4", "#1f6b3a", "#2f6a96", "#6b3fc4", "#0f7f82",
 export const day = (value: string | number | null | undefined): string => {
   const date = value == null ? null : new Date(value);
   if (!date || Number.isNaN(date.getTime())) return "";
-  return date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : date.toLocaleDateString([], { day: "numeric", month: "short", ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+  return date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" }) : date.toLocaleDateString(dateLocale(), { day: "numeric", month: "short", ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
 };
-export const moment = (value: string | number | null | undefined): string => value == null || Number.isNaN(new Date(value).getTime()) ? "" : new Date(value).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-export const words = (code: string): string => { const text = code.replace(/[_-]+/g, " ").trim(); return text.charAt(0).toUpperCase() + text.slice(1); };
-export const credits = (count: number): string => `${count.toLocaleString()} credit${count === 1 ? "" : "s"}`;
+export const moment = (value: string | number | null | undefined): string => value == null || Number.isNaN(new Date(value).getTime()) ? "" : new Date(value).toLocaleString(dateLocale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+export const words = (code: string): string => codeWords(code);
+export const credits = (count: number): string => st("bots.ncred", { count, n: count.toLocaleString(dateLocale()) });
 
 /** True when the element is at least this wide. A panel can be narrow on a wide screen, so the window's width won't do. */
 export function useWide(ref: React.RefObject<HTMLElement>, width: number): boolean {
@@ -109,7 +112,7 @@ export function ListAndOne({ list, one, onBack, top }: { list: React.ReactNode; 
       {(room || !one) && top}
       <div style={wide ? { display: "grid", gridTemplateColumns: "minmax(200px, 2fr) minmax(0, 3fr)", gap: 24, alignItems: "start" } : undefined}>
         {(wide || !one) && <div style={{ minWidth: 0 }}>{list}</div>}
-        {one && <div className="n-stack">{!wide && <Back onBack={onBack}>All</Back>}{one}</div>}
+        {one && <div className="n-stack">{!wide && <Back onBack={onBack}>{st("bots.all")}</Back>}{one}</div>}
       </div>
     </div>
   );
@@ -118,7 +121,7 @@ export function ListAndOne({ list, one, onBack, top }: { list: React.ReactNode; 
 /** One line of the list beside an open item. */
 export function Pick({ lead, title, sub, on, onOpen, children }: { lead: React.ReactNode; title: React.ReactNode; sub: React.ReactNode; on: boolean; onOpen: () => void; children?: React.ReactNode }) {
   return (
-    <button type="button" aria-pressed={on} onClick={onOpen} className="n-line" style={{ width: "100%", flexWrap: "nowrap", gap: 10, padding: 10, border: 0, borderRadius: 14, textAlign: "left", background: on ? "var(--soft)" : "none" }}>
+    <button type="button" aria-pressed={on} onClick={onOpen} className="n-line" style={{ width: "100%", flexWrap: "nowrap", gap: 10, padding: 10, border: 0, borderRadius: 14, textAlign: "start", background: on ? "var(--soft)" : "none" }}>
       {lead}<span className="n-row-text" style={{ flexBasis: 0 }}><span className="n-row-title">{title}</span><span className="n-row-sub">{sub}</span></span>{children}
     </button>
   );

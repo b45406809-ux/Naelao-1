@@ -7,8 +7,8 @@ import {
 } from "../../packages/agent-sdk/src/fast-decision.ts";
 
 // D24.M2.4 / D24-08: every System One decision goes to OpenRouter, and only to model ids the client accepts.
-// Open (owner decision): the routing body in billing-core is for chat-completions models; the alpha
-// decisions body is not a chat-completions body, so OPENROUTER_CHEAPEST_PROVIDER_ROUTING is not merged.
+// The Decisions API body is not a chat-completions body, so billing-core's
+// OPENROUTER_CHEAPEST_PROVIDER_ROUTING is not part of it.
 
 function decisionResponse() {
   return Response.json({
@@ -34,7 +34,7 @@ describe("System One decisions are OpenRouter-only (D24-08)", () => {
     expect(new URL(OPENROUTER_DECISIONS_ENDPOINT).hostname).toBe("openrouter.ai");
   });
 
-  it("sends the Clef Flash model id in the decision body", async () => {
+  it("sends the Jev decision model id in the decision body", async () => {
     const bodies: string[] = [];
     const fetcher = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
       bodies.push(String(init?.body));

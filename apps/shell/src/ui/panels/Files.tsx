@@ -1,6 +1,8 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
+import { withOlder } from "../live";
 import {
   deleteArtifact, getArtifact, getAttachmentOcrSettings, getVideoFrameAnalysisSettings, listArtifactsPage, listAssistantFiles, listWorkspaceFiles, readAssistantFile, readWorkspaceFile,
   updateAttachmentOcrSettings, updateVideoFrameAnalysisSettings, type Project,
@@ -14,9 +16,10 @@ import { useShell } from "../shell/ShellData";
 import type { PanelProps } from "./registry";
 import { FileView, type FileEntry } from "./content/FileView";
 import { fileKind, fileName, fileSize, inFolder, type FileFilter } from "./content/files";
+import { t as st } from "@/lib/i18n/screens/panels-a";
 
-interface Listing { files: FileEntry[]; missing: string[]; next?: string | undefined }
-const FILTERS: ReadonlyArray<{ value: FileFilter; label: string }> = [{ value: "all", label: "All" }, { value: "doc", label: "Docs" }, { value: "sheet", label: "Sheets" }, { value: "page", label: "Pages" }, { value: "image", label: "Images" }];
+interface Listing { files: FileEntry[]; missing: string[]; next?: string | undefined; paged?: boolean }
+const FILTERS = [{ value: "all", label: "panelsA.all" }, { value: "doc", label: "panelsA.files.docs" }, { value: "sheet", label: "panelsA.files.sheets" }, { value: "page", label: "panelsA.files.pages" }, { value: "image", label: "panelsA.files.images" }] as const;
 
 export default function Files({ spaceId, session, bot, project, small }: PanelProps) {
   const shell = useShell();
@@ -28,7 +31,7 @@ export default function Files({ spaceId, session, bot, project, small }: PanelPr
     return {
       missing: [], next: page.has_more ? page.next_cursor : undefined,
       files: page.data.map((item) => ({
-        key: `made:${item.artifact_id}`, path: item.filename, size: item.size, at: item.uploaded, owner: "Space bot",
+        key: `made:${item.artifact_id}`, path: item.filename, size: item.size, at: item.uploaded, owner: st("panelsA.spaceBot"),
         read: async () => { const file = await getArtifact(spaceId, item.artifact_id, session); return { path: file.filename, content_type: file.content_type, ...(file.content === undefined ? {} : { content: file.content }), ...(file.too_large ? { too_large: true } : {}), ...(file.binary ? { encoding: "base64" as const } : {}) }; },
         remove: () => deleteArtifact(spaceId, item.artifact_id, session),
       })),
@@ -47,8 +50,8 @@ export default function Files({ spaceId, session, bot, project, small }: PanelPr
       key: `${owner.id}:${file.path}`, path: file.path, size: file.size, at: file.uploaded, owner: owner.name, botId: owner.id, read: () => readWorkspaceFile(spaceId, owner.id, file.path, session),
     })) }) }));
     if (wholeSpace) sources.push(
-      { name: "Space bot", load: async () => ({ missing: [], files: (await listAssistantFiles(spaceId, session)).map((file) => ({ key: `space:${file.path}`, path: file.path, size: file.size, at: file.uploaded, owner: "Space bot", read: () => readAssistantFile(spaceId, file.path, session) })) }) },
-      { name: "finished work", load: () => made() },
+      { name: st("panelsA.spaceBot"), load: async () => ({ missing: [], files: (await listAssistantFiles(spaceId, session)).map((file) => ({ key: `space:${file.path}`, path: file.path, size: file.size, at: file.uploaded, owner: st("panelsA.spaceBot"), read: () => readAssistantFile(spaceId, file.path, session) })) }) },
+      { name: st("panelsA.files.finished"), load: () => made() },
     );
     const results = await Promise.allSettled(sources.map((source) => source.load()));
     const good = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
@@ -59,7 +62,7 @@ export default function Files({ spaceId, session, bot, project, small }: PanelPr
       next: good.find((item) => item.next)?.next,
       missing: [...new Set(results.flatMap((result, index) => result.status === "rejected" ? [sources[index]!.name] : []))],
     };
-  }, [spaceId, project?.id, bots.map((item) => item.id).join()]);
+  }, [spaceId, project?.id, bots.map((item) => item.id).join()], { merge: (shown, fresh) => shown.paged ? { ...fresh, files: withOlder(fresh.files, shown.files, (file) => file.key), next: shown.next, paged: true } : fresh });
 
   const [openKey, setOpenKey] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState("");
@@ -71,8 +74,8 @@ export default function Files({ spaceId, session, bot, project, small }: PanelPr
 
   if (small) return (
     <>
-      <PanelHead title="Files" />
-      {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading /> : data.files.length === 0 ? <p className="n-grey n-small">Files made here will show up here.</p>
+      <PanelHead title={st("panelsA.files.title")} />
+      {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading /> : data.files.length === 0 ? <p className="n-grey n-small">{st("panelsA.files.smallEmpty")}</p>
         : <Rows>{data.files.slice(0, 4).map((file) => <Row key={file.key} lead={<Icon name={fileKind(file.path) === "image" ? "screen" : "file"} />} title={fileName(file.path)} sub={[wholeSpace && file.owner, file.at && relativeTime(file.at)].filter(Boolean).join(", ") || fileSize(file.size)} onOpen={() => openPanel("files")} />)}</Rows>}
     </>
   );
@@ -86,37 +89,37 @@ export default function Files({ spaceId, session, bot, project, small }: PanelPr
   const owners = [...new Set((data?.files ?? []).map((file) => file.owner))];
   const loadMore = async () => {
     if (!data?.next) return;
-    try { const page = await made(data.next); setData((now) => now && { ...now, files: [...now.files, ...page.files], next: page.next }); }
-    catch { say("The rest did not load. Try again."); }
+    try { const page = await made(data.next); setData((now) => now && { ...now, files: [...now.files, ...page.files], next: page.next, paged: true }); }
+    catch { say(t("t.restNotLoaded")); }
   };
   return (
     <div className="n-stack">
-      <PanelHead title="Files">
-        <Segment label="Kind of file" value={filter} options={FILTERS} onChange={setFilter} />
+      <PanelHead title={st("panelsA.files.title")}>
+        <Segment<FileFilter> label={st("panelsA.files.kind")} value={filter} options={FILTERS.map((item) => ({ value: item.value, label: st(item.label) }))} onChange={setFilter} />
         <UploadButton />
       </PanelHead>
       {data && data.files.length > 0 && (
         <div className="n-line" style={{ flexWrap: "nowrap" }}>
-          <div style={{ flex: 1, minWidth: 0 }}><SearchField value={query} onChange={setQuery} placeholder="Find a file" /></div>
-          {owners.length > 1 && <Select aria-label="Whose files" value={owner} onChange={(event) => { setOwner(event.target.value); setFolder(""); }} style={{ width: "auto", maxWidth: 150 }}><option value="">Everyone</option>{owners.map((name) => <option key={name}>{name}</option>)}</Select>}
-          <IconButton icon="refresh" label="Check for new files" onClick={() => void reload()} />
+          <div style={{ flex: 1, minWidth: 0 }}><SearchField value={query} onChange={setQuery} placeholder={st("panelsA.findFile")} /></div>
+          {owners.length > 1 && <Select aria-label={st("panelsA.files.whose")} value={owner} onChange={(event) => { setOwner(event.target.value); setFolder(""); }} style={{ width: "auto", maxWidth: 150 }}><option value="">{st("panelsA.files.everyone")}</option>{owners.map((name) => <option key={name}>{name}</option>)}</Select>}
+          <IconButton icon="refresh" label={st("panelsA.files.check")} onClick={() => void reload()} />
         </div>
       )}
-      {data && data.missing.length > 0 && <Failed onRetry={() => void reload()}>Some files did not load ({data.missing.join(", ")}).</Failed>}
+      {data && data.missing.length > 0 && <Failed onRetry={() => void reload()}>{st("panelsA.files.someMissing", { list: data.missing.join(", ") })}</Failed>}
       {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading rows={4} />
-        : data.files.length === 0 ? <Empty title="No files yet">{project ? "What people and bots make in this project shows up here." : "Quotes, sheets and pages your bots make show up here. Upload one to work on it together."}</Empty>
+        : data.files.length === 0 ? <Empty title={st("panelsA.files.noneTitle")}>{project ? st("panelsA.files.noneProject") : st("panelsA.files.noneText")}</Empty>
           : (
             <>
               {folder && browse && <div className="n-line">
-                <button type="button" className="n-link" onClick={() => setFolder("")}>All files</button>
+                <button type="button" className="n-link" onClick={() => setFolder("")}>{st("panelsA.files.allFiles")}</button>
                 {folder.split("/").map((part, index, parts) => <React.Fragment key={index}><Icon name="chevronRight" size={12} />{index === parts.length - 1 ? <strong>{part}</strong> : <button type="button" className="n-link" onClick={() => setFolder(parts.slice(0, index + 1).join("/"))}>{part}</button>}</React.Fragment>)}
               </div>}
-              {here.folders.length + here.files.length === 0 ? <Empty title="Nothing matches"><Button tone="line" onClick={() => { setQuery(""); setFilter("all"); setOwner(""); setFolder(""); }}>Show all files</Button></Empty>
+              {here.folders.length + here.files.length === 0 ? <Empty title={st("panelsA.files.noMatch")}><Button tone="line" onClick={() => { setQuery(""); setFilter("all"); setOwner(""); setFolder(""); }}>{st("panelsA.files.showAll")}</Button></Empty>
                 : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: "18px 14px" }}>
-                  {here.folders.map((name) => <Tile key={`folder:${name}`} title={name} sub="Folder" kind="folder" onOpen={() => setFolder(folder ? `${folder}/${name}` : name)} />)}
+                  {here.folders.map((name) => <Tile key={`folder:${name}`} title={name} sub={st("panelsA.files.folder")} kind="folder" onOpen={() => setFolder(folder ? `${folder}/${name}` : name)} />)}
                   {here.files.map((file) => <Tile key={file.key} title={fileName(file.path)} sub={[wholeSpace && file.owner, file.at ? relativeTime(file.at) : fileSize(file.size)].filter(Boolean).join(", ")} kind={fileKind(file.path)} onOpen={() => setOpenKey(file.key)} />)}
                 </div>}
-              {data.next && <div><Button tone="line" onClick={() => void loadMore()}>Show older files</Button></div>}
+              {data.next && <div><Button tone="line" onClick={() => void loadMore()}>{st("panelsA.files.older")}</Button></div>}
             </>
           )}
       {wholeSpace && <ReadingSettings spaceId={spaceId} session={session} />}
@@ -132,15 +135,15 @@ function UploadButton() {
   const input = React.useRef<HTMLInputElement>(null);
   return (
     <>
-      <input ref={input} type="file" multiple hidden aria-label="Files to upload" onChange={async (event) => {
+      <input ref={input} type="file" multiple hidden aria-label={st("panelsA.files.toUpload")} onChange={async (event) => {
         const files = Array.from(event.target.files ?? []);
         event.target.value = "";
         if (!files.length) return;
         await engine.attachFiles(files);
         showChat();
-        say("Added to the chat. Say what to do with it.");
+        say(t("t.addedToChat"));
       }} />
-      <Button tone="line" icon="upload" busy={engine.uploading} onClick={() => input.current?.click()}>Upload</Button>
+      <Button tone="line" icon="upload" busy={engine.uploading} onClick={() => input.current?.click()}>{st("panelsA.files.upload")}</Button>
     </>
   );
 }
@@ -149,7 +152,7 @@ const LINE: React.CSSProperties = { display: "block", height: 4, borderRadius: 2
 function Tile({ title, sub, kind, onOpen }: { title: string; sub: string; kind: ReturnType<typeof fileKind> | "folder"; onOpen: () => void }) {
   const page = { width: 58, height: 74, padding: 9, borderRadius: 6, background: "var(--card)", border: "1px solid var(--line)", display: "flex", flexDirection: "column", gap: 6 } as const;
   return (
-    <button type="button" onClick={onOpen} title={title} style={{ border: 0, padding: 0, background: "none", color: "inherit", textAlign: "left", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+    <button type="button" onClick={onOpen} title={title} style={{ border: 0, padding: 0, background: "none", color: "inherit", textAlign: "start", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
       <span aria-hidden="true" style={{ height: 100, marginBottom: 4, borderRadius: 14, background: "var(--soft)", display: "grid", placeItems: "center", overflow: "hidden" }}>
         {kind === "doc" || kind === "page" ? <span style={page}><i style={{ ...LINE, width: "70%", background: kind === "doc" ? "var(--b-blue)" : "var(--b-purple)" }} />{[100, 100, 85, 100, 60].map((width, index) => <i key={index} style={{ ...LINE, width: `${width}%` }} />)}</span>
           : kind === "sheet" ? <span style={{ ...page, width: 84, height: 62, padding: 0, gap: 0, overflow: "hidden", display: "grid", gridTemplate: "repeat(5, 1fr) / repeat(4, 1fr)" }}>{Array.from({ length: 20 }, (_, index) => <i key={index} style={{ background: index < 4 ? "var(--b-green)" : undefined, borderRight: "1px solid var(--line)", borderBottom: "1px solid var(--line)" }} />)}</span>
@@ -170,12 +173,12 @@ function ReadingSettings({ spaceId, session }: Pick<PanelProps, "spaceId" | "ses
     return { text: text.status === "fulfilled" && text.value.enabled, video: video.status === "fulfilled" && video.value.enabled };
   }, [spaceId]);
   if (!data?.text && !data?.video) return null;
-  const off = async (update: typeof updateAttachmentOcrSettings) => { try { await update(spaceId, session, false); say("Turned off"); void reload(); } catch { say("That did not change. Only an owner or admin can turn it off."); } };
+  const off = async (update: typeof updateAttachmentOcrSettings) => { try { await update(spaceId, session, false); say(t("t.turnedOff")); void reload(); } catch { say(t("t.turnOffDenied")); } };
   return (
-    <More title="Reading uploads">
-      {data.text && <Row title="Read text in pictures" sub="Pictures you upload go to an outside service."><Switch on label="Read text in pictures" onChange={() => void off(updateAttachmentOcrSettings)} /></Row>}
-      {data.video && <Row title="Look at videos" sub="Frames of videos you upload go to an outside service."><Switch on label="Look at videos" onChange={() => void off(updateVideoFrameAnalysisSettings)} /></Row>}
-      <Note>Once off, these stay off.</Note>
+    <More title={st("panelsA.files.reading")}>
+      {data.text && <Row title={st("panelsA.files.ocr")} sub={st("panelsA.files.ocrSub")}><Switch on label={st("panelsA.files.ocr")} onChange={() => void off(updateAttachmentOcrSettings)} /></Row>}
+      {data.video && <Row title={st("panelsA.files.video")} sub={st("panelsA.files.videoSub")}><Switch on label={st("panelsA.files.video")} onChange={() => void off(updateVideoFrameAnalysisSettings)} /></Row>}
+      <Note>{st("panelsA.files.offStays")}</Note>
     </More>
   );
 }

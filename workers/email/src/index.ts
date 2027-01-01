@@ -2,12 +2,13 @@ import { Hono, type Context } from "hono";
 import { senderVerified, type AuthVerdicts } from "./auth-results.js";
 import { verifyInternalRequest } from "@naelao/http";
 import { handleInbound } from "./inbound.js";
-import { parseFields, performSend } from "./send.js";
+import { mailPlanLimit, parseFields, performSend } from "./send.js";
 import { SCOPES, authenticate, generateApiKey, isScope, keyPrefix, sha256Hex, type AuthContext, type Scope } from "./keys.js";
 import { checkWebhookUrl, resolveDestination } from "./ssrf.js";
 import { dispatchDue } from "./dispatch.js";
 import { eraseNemailForOrg } from "./erasure.js";
 import { WEBHOOK_EVENT_TYPES, encryptSecret, generateWebhookSecret, isWebhookEventType, webhookAad, webhookKeyUsable } from "./webhooks.js";
+import { traceHandlers } from "../../../packages/tracing/src/index.js";
 
 export interface Env {
   PLATFORM_DB: D1Database;
@@ -235,6 +236,8 @@ app.post("/v1/inboxes", requireScope("inboxes:write"), async c => {
     const localPart = (body!.local_part as string | undefined) ?? `ib-${Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, "0")).join("")}`;
     const address = `${localPart}@${domain}`;
     const id = `inb_${crypto.randomUUID()}`;
+    const plan = await mailPlanLimit(c.env, tenantId, "mail_inboxes");
+    if (plan && !plan.allowed) return { status: 402, body: { error_code: "plan_limit_reached", message: plan.message }, cache: false };
     // Limit enforced inside the INSERT so concurrent creates cannot exceed it.
     let changes = 0;
     try {
@@ -371,9 +374,10 @@ app.get("/v1/inboxes/:id/messages", requireScope("messages:read"), async c => {
   const inboxId = c.req.param("id") as string, tenantId = c.get("auth").tenantId;
   if (!(await ownedInbox(c, inboxId))) return c.json(notFound, 404);
   const cur = page.cursor;
+  const q = (c.req.query("q") ?? "").slice(0, 200).toLowerCase();
   const rows = await c.env.PLATFORM_DB.prepare(
-    `SELECT ${MSG_COLS} FROM nemail_messages WHERE nemail_tenant_id=? AND inbox_id=? ${cur ? "AND (received_at < ? OR (received_at = ? AND id < ?))" : ""} ORDER BY received_at DESC, id DESC LIMIT ?`
-  ).bind(...[tenantId, inboxId, ...(cur ? [cur[0], cur[0], cur[1]] : []), page.limit + 1]).all<MsgRow>();
+    `SELECT ${MSG_COLS} FROM nemail_messages WHERE nemail_tenant_id=? AND inbox_id=? ${q ? "AND (instr(lower(subject), ?) > 0 OR instr(lower(from_address), ?) > 0)" : ""} ${cur ? "AND (received_at < ? OR (received_at = ? AND id < ?))" : ""} ORDER BY received_at DESC, id DESC LIMIT ?`
+  ).bind(...[tenantId, inboxId, ...(q ? [q, q] : []), ...(cur ? [cur[0], cur[0], cur[1]] : []), page.limit + 1]).all<MsgRow>();
   const more = rows.results.length > page.limit;
   const items = rows.results.slice(0, page.limit);
   const last = items[items.length - 1];
@@ -515,7 +519,7 @@ app.post("/internal/v1/tenants/sending", async c => {
   return c.json({ data: { tenant_id: tenantId, sending_paused: t!.sending_paused === 1, sending_paused_reason: t!.sending_paused_reason, daily_send_limit_override: t!.daily_send_limit_override } });
 });
 
-export default {
+export default traceHandlers({
   fetch: app.fetch,
   email: (message: ForwardableEmailMessage, env: Env) => handleInbound(message, env, emailEnabled(env)),
   // Every minute. Flag off: no-op. Work per run is bounded (see dispatch.ts).
@@ -523,4 +527,4 @@ export default {
     if (!emailEnabled(env)) return;
     ctx.waitUntil(dispatchDue(env).then(() => undefined));
   },
-};
+});

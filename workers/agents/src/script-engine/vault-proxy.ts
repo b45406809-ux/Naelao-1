@@ -1,7 +1,7 @@
 import type { VaultFetchOptions } from "@naelao/agent-sdk";
 import { readBoundedResponseText } from "@naelao/http";
 import { scanAndScrubEgress } from "@naelao/security";
-import { formatTraceparent, generateSpanId, generateTraceId } from "@naelao/tracing";
+import { formatTraceparent, generateSpanId, currentTraceId, traced } from "@naelao/tracing";
 
 export interface VaultProxyOptions {
   credentialsWorker: Fetcher;
@@ -34,7 +34,6 @@ export async function credentialToken(secret: string, tenantId: string, spaceId:
 
 /** A narrow service-binding facade: neither this object nor its Response contains the secret. */
 export function createVaultProxy(options: VaultProxyOptions) {
-  const traceId = generateTraceId();
   return Object.freeze({
     async fetchWithAuth(url: string, init: VaultFetchOptions): Promise<Response> {
       if (init?.responseMode === "audio" && options.purpose !== "assistant-audio") throw new Error("audio_stream_requires_host_adapter");
@@ -42,6 +41,7 @@ export function createVaultProxy(options: VaultProxyOptions) {
       const dlp = scanAndScrubEgress(init, "block");
       if (dlp.findings.length) console.warn("[vault-proxy] outbound payload blocked by DLP rules", dlp.audit);
       const spanId = generateSpanId();
+      const traceId = currentTraceId();
       const runContext = options.runId || options.userId ? {
         actorId: options.userId ?? options.agentId,
         runId: options.runId ?? crypto.randomUUID(),
@@ -50,7 +50,7 @@ export function createVaultProxy(options: VaultProxyOptions) {
         spanId,
       } : undefined;
       if (options.purpose && !runContext) throw new Error("audio_stream_requires_run_context");
-      const response = await options.credentialsWorker.fetch(new Request(
+      const response = await traced(options.credentialsWorker).fetch(new Request(
         `http://credentials/v1/internal/spaces/${encodeURIComponent(options.spaceId)}/outbound`,
         {
           method: "POST",

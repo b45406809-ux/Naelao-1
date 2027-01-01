@@ -3,6 +3,7 @@ import type { AgentsEnv } from "../index.js";
 import { ensureIdentity, type CommunicationScope } from "./core.js";
 import { coordinationHash } from "./approval-decisions.js";
 import { verifyVoiceSession } from "../voice/session-scope.js";
+import { traced } from "@naelao/tracing";
 async function openSession(env: AgentsEnv, scope: CommunicationScope, id: string, thread: string | undefined, title: string | undefined, channel?: string) {
   const headers = {
     "content-type": "application/json",
@@ -12,7 +13,7 @@ async function openSession(env: AgentsEnv, scope: CommunicationScope, id: string
     "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId),
   };
   if (thread) {
-    const r = await env.SPACES_WORKER.fetch(
+    const r = await traced(env.SPACES_WORKER).fetch(
       await upgradeInternalRequest(new Request(`http://spaces/spaces/${scope.spaceId}/threads`, {
         method: "POST",
         headers,
@@ -21,7 +22,7 @@ async function openSession(env: AgentsEnv, scope: CommunicationScope, id: string
     );
     if (!r.ok) throw new Error("assistant_conversation_unavailable");
   }
-  const created = await env.SPACES_WORKER.fetch(
+  const created = await traced(env.SPACES_WORKER).fetch(
     await upgradeInternalRequest(new Request(`http://spaces/spaces/${scope.spaceId}/sessions`, {
       method: "POST",
       headers,

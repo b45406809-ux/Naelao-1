@@ -18,6 +18,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
+import { traceClass } from "@naelao/tracing";
 
 interface BucketRow {
   key: string;
@@ -190,3 +191,4 @@ export class RateLimitDO extends DurableObject {
     this.ctx.storage.sql.exec("DELETE FROM login_attempts");
   }
 }
+traceClass(RateLimitDO);

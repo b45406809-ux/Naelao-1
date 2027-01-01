@@ -1,6 +1,9 @@
+import { errorLabel } from "@naelao/http";
 import type { Env } from "./env.js";
+import { storeDeadLetter } from "./dead-letter.js";
 import { isDunningEventMessage } from "@naelao/types";
 import { EventsQueueMessageSchema } from "@naelao/types/contracts";
+import { entryTrace, runWithTrace } from "../../../packages/tracing/src/index.js";
 
 interface QueueMessage {
   type: string;
@@ -31,7 +34,8 @@ export async function queue(
   batch: MessageBatch<QueueMessage>,
   env: Env
 ): Promise<void> {
-  for (const message of batch.messages) {
+  for (const message of batch.messages) await runWithTrace(entryTrace(message.body), async () => {
+    if (batch.queue?.startsWith("naelao-dlq")) return storeDeadLetter(message, env);
     const body = message.body;
     try {
       // Lifecycle notifications have always been acknowledged without a side effect. Preserve
@@ -39,7 +43,7 @@ export async function queue(
       if (body.type === "space.provisioned" || body.type === "org.erased") {
         console.info(`[queue] informational event ${body.type} acknowledged`);
         message.ack();
-        continue;
+        return;
       }
 
       const parsed = EventsQueueMessageSchema.safeParse(body);
@@ -48,9 +52,11 @@ export async function queue(
         // with producers; validation here prevents known event variants from drifting silently.
         console.warn(`[queue] invalid or unknown event type: ${String(body.type)} — retrying to configured DLQ`);
         message.retry();
-        continue;
+        return;
       }
-      const event = parsed.data;
+      // The schema drops unknown keys; the workflow keeps the message's trace.
+      const { trace_id: traceId } = body as { trace_id?: string };
+      const event = traceId ? { ...parsed.data, trace_id: traceId } : parsed.data;
 
       switch (event.type) {
         case "space.provision":
@@ -99,8 +105,8 @@ export async function queue(
 
       }
     } catch (err) {
-      console.error(`[queue] error processing message ${message.id} type=${body.type}:`, err);
+      console.error(`[queue] error processing message ${message.id} type=${body.type}:`, errorLabel(err));
       message.retry();
     }
-  }
+  });
 }

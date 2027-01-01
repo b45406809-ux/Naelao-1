@@ -3,6 +3,9 @@
 // The chat engine: everything a conversation does (history, sending, queueing, streaming, retry and
 // self-heal, approvals and questions, uploads, model and effort) with no markup. ChatPanel draws it.
 
+import { currentLocale, t } from "@/lib/i18n/translator";
+import { t as st } from "@/lib/i18n/screens/chat";
+import { uploadProblem, uploadRefusal } from "./upload-rules";
 import * as React from "react";
 import { watchGroupChat } from "@/lib/realtime";
 import { mergeNewest } from "@/lib/group-refresh";
@@ -24,6 +27,7 @@ import { getPreferredModel, storePreferredModel, getPreferredEffort, storePrefer
 import { DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, nativeReasoningForEffort, isValidEffortLevel, isSpeedLevel, type EffortLevel, type SpeedLevel } from "@naelao/billing-core";
 import { compactSteps, publishLiveRun } from "@/lib/live-run-bus";
 import { useModelCatalog } from "@/lib/model-catalog";
+import { getBotModel, onBotModelChange, setBotModel } from "@/lib/bot-model";
 import { userFacingErrorMessage } from "@/lib/user-facing-errors";
 import { isTrustedDomInspectionMessage } from "@/lib/dom-inspector-message";
 import { buildRunGoal, buildRunOptions, groupMentionOutcome, groupOnlyNotice, isSendBlocked, shouldPostToGroupOnly } from "@/lib/chat-send-plan";
@@ -32,8 +36,10 @@ import { getSpaceUsage } from "@/lib/usage-api";
 import { estimateRequestCreditsFromCatalog, recentAverageCreditsForModel, type UsageSummary } from "@/lib/usage-format";
 import { BILLING_ERROR_CODES, POLL_INTERVAL_MS, STALL_TIMEOUT_MS, nextPollDeadline } from "@/lib/run-poll-progress";
 import { applyAnswerDelta, resolveFinalAnswer } from "@/lib/stream-render";
+import { afterFailure, autoResends, claim, isHeld, resumeStep, wasAnswered, type OutboxEntry } from "@/lib/outbox";
 import { stepLabel } from "./steps";
 import { rememberTemporaryChat, useTemporaryChat } from "./temporary-chat";
+import { useOutbox } from "./useOutbox";
 import { groupDelegations, hideReplyMarks } from "./message-helpers";
 
 export interface PlanStep { label: string; state: "done" | "now" | "next" }
@@ -84,13 +90,15 @@ export function useChatEngine({
     }
     return undefined;
   }, [messages]);
-  const [input, setInput] = React.useState("");
   const [isLoading, setIsLoading] = React.useState(false);
+  // 11.G14: the composer's words and every message on its way out are kept on this device.
+  const outbox = useOutbox({ spaceId, endUserId: session.endUserId, sessionKey, sessionId: chatSessionId });
+  const { input, setInput } = outbox;
   // D22.W5: streaming deltas stay silent; only a completed reply is announced (polite status region).
   const [replyAnnouncement, setReplyAnnouncement] = React.useState("");
   const wasLoadingRef = React.useRef(false);
   React.useEffect(() => {
-    if (wasLoadingRef.current && !isLoading) setReplyAnnouncement("Reply ready.");
+    if (wasLoadingRef.current && !isLoading) setReplyAnnouncement(st("chat.reply.ready"));
     wasLoadingRef.current = isLoading;
   }, [isLoading]);
   const [stopping, setStopping] = React.useState(false);
@@ -132,7 +140,7 @@ export function useChatEngine({
   // preference (modelPreference.ts), NOT the business's own stored default (that's
   // updateModelConfig/the Dashboard tab). Lazily read from localStorage so it survives reloads;
   // falls back to the platform default the very first time this space is ever opened.
-  const [selectedModel, setSelectedModel] = React.useState<string>(() => getPreferredModel(spaceId) ?? DEFAULT_WORKING_MODEL);
+  const [selectedModel, setSelectedModel] = React.useState<string>(() => (projectId ? null : getPreferredModel(spaceId)) ?? DEFAULT_WORKING_MODEL);
   const [recentUsage, setRecentUsage] = React.useState<UsageSummary | null>(null);
   React.useEffect(() => {
     let cancelled = false;
@@ -152,28 +160,36 @@ export function useChatEngine({
   // DEFAULT_WORKING_MODEL and the model a builder had configured was never used. (On a deployment
   // whose default model is out of quota, that alone makes chat fail while a request that simply
   // omits the field succeeds.) Only a real choice is sent.
-  const [modelIsExplicit, setModelIsExplicit] = React.useState<boolean>(() => getPreferredModel(spaceId) !== null);
-  // The business's own configured model, for DISPLAY only — so the picker and the context-window
-  // meter show what a run will really use instead of the placeholder. Never sent as an override.
+  const [modelIsExplicit, setModelIsExplicit] = React.useState<boolean>(() => !projectId && getPreferredModel(spaceId) !== null);
+  // What a run will really use, for DISPLAY only and never sent as an override: the bot's own model
+  // (set by its owner, kept on the server), else the Space's configured one.
   React.useEffect(() => {
-    if (getPreferredModel(spaceId) !== null) return; // an explicit choice wins over the default
+    if (!projectId && getPreferredModel(spaceId) !== null) return; // an explicit choice wins over the default
     let cancelled = false;
-    getShellManifest(spaceId, session)
-      .then((m) => {
-        // A Space with no configured model runs the free-plan default (GLM 5.3 Flash on Naelao's
-        // connection), so show that rather than the legacy placeholder.
-        if (!cancelled && !getPreferredModel(spaceId)) setSelectedModel(m.model ?? GLM_5_3_FLASH_MODEL);
-      })
-      .catch(() => { /* keep the placeholder — display only, never blocks sending */ });
-    return () => { cancelled = true; };
-  }, [spaceId, session]);
+    const show = (model: string) => {
+      setSelectedModel(model);
+      const stored = getPreferredEffort(spaceId, model);
+      setSelectedEffort(stored && isValidEffortLevel(model, stored) ? (stored as EffortLevel) : "low");
+    };
+    const load = async () => {
+      const own = projectId ? await getBotModel(spaceId, projectId, session).catch(() => null) : null;
+      // A Space with no configured model runs the free-plan default (GLM 5.3 Flash on Naelao's
+      // connection), so show that rather than the legacy placeholder.
+      const model = own ?? (await getShellManifest(spaceId, session)).model ?? GLM_5_3_FLASH_MODEL;
+      if (!cancelled && (projectId || !getPreferredModel(spaceId))) show(model);
+    };
+    const reload = () => void load().catch(() => { /* keep the placeholder — display only, never blocks sending */ });
+    reload();
+    const stop = onBotModelChange((botId) => { if (botId === projectId) reload(); });
+    return () => { cancelled = true; stop(); };
+  }, [spaceId, session, projectId]);
   // Effort supersedes a directly-chosen reasoning level as the thing a person actually sets — the
   // model's own native reasoning param (selectedReasoningLevel below) is DERIVED from it, never
   // picked independently, so the two can never disagree. Defaults to "low": every model offers it,
   // and it's the safest default for someone who hasn't thought about escalation cost yet — see
   // effort.ts's own EFFORT_DESCRIPTIONS for what each level actually does.
   const [selectedEffort, setSelectedEffort] = React.useState<EffortLevel>(() => {
-    const model = getPreferredModel(spaceId) ?? DEFAULT_WORKING_MODEL;
+    const model = (projectId ? null : getPreferredModel(spaceId)) ?? DEFAULT_WORKING_MODEL;
     const stored = getPreferredEffort(spaceId, model);
     return stored && isValidEffortLevel(model, stored) ? (stored as EffortLevel) : "low";
   });
@@ -184,15 +200,23 @@ export function useChatEngine({
   const handleModelChange = React.useCallback(
     (model: string) => {
       setSelectedModel(model);
-      setModelIsExplicit(true);
-      storePreferredModel(spaceId, model);
+      if (projectId) {
+        const before = selectedModel;
+        void setBotModel(spaceId, projectId, model, session).catch((err) => {
+          setSelectedModel(before);
+          setError(userFacingErrorMessage(err, undefined, t("model.notChanged")));
+        });
+      } else {
+        setModelIsExplicit(true);
+        storePreferredModel(spaceId, model);
+      }
       // A level stored for the PREVIOUS model may not exist on the new one's own ladder (a model
       // switch can shrink the ladder, e.g. from gpt-oss's 4 levels down to llama-3.3's 2) —
       // re-validate rather than carry over blindly.
       const stored = getPreferredEffort(spaceId, model);
       setSelectedEffort(stored && isValidEffortLevel(model, stored) ? (stored as EffortLevel) : "low");
     },
-    [spaceId]
+    [spaceId, session, projectId, selectedModel]
   );
   const handleEffortChange = React.useCallback(
     (effort: EffortLevel) => {
@@ -234,7 +258,7 @@ export function useChatEngine({
     ]);
     const allowedIds = project.allowed_agent_ids?.length ? project.allowed_agent_ids : (project.default_agent_id ? [project.default_agent_id] : []);
     if (allowedIds.length === 0) {
-      setAgentOptions([{ id: "", name: "Space Assistant (default)" }]);
+      setAgentOptions([{ id: "", name: st("chat.run.spaceAssistant") }]);
       setSelectedAgentId(null);
       return;
     }
@@ -296,6 +320,8 @@ export function useChatEngine({
   // exactly the double/triple-reply bug. This ref is the single gate: whichever call site reaches
   // a given runId first wins, and every other attempt for that same runId is a no-op.
   const attachedRunIdRef = React.useRef<string | null>(null);
+  // Bumped when the current stream or poll is replaced, so an answer it was still waiting for is ignored.
+  const followRef = React.useRef(0);
   // The standing "this didn't finish — continue?" offer for this thread. Server-backed, so it is
   // still here after a refresh: the offer is the only way to pick the work back up without
   // redoing side effects that already happened. Only shown for a failure kind that genuinely
@@ -337,7 +363,7 @@ export function useChatEngine({
         // refreshInterrupted. The standing offer is still open server-side either way, so this
         // isn't lost — just surfaced plainly instead of retried silently forever.
         setSelfHealStatus(null);
-        setError(userFacingErrorMessage(err, undefined, "Couldn't continue automatically."));
+        setError(userFacingErrorMessage(err, undefined, t("run.continueFailed")));
       }
     },
     [spaceId, session, sessionKey]
@@ -469,14 +495,14 @@ export function useChatEngine({
       quotaRetryAttemptsRef.current = MAX_QUOTA_RETRY_ATTEMPTS;
       setSelfHealStatus(null);
       setInterrupted((prev) =>
-        prev ? { ...prev, failure_kind: "user_cancelled", reason: "Retry stopped by you." } : prev
+        prev ? { ...prev, failure_kind: "user_cancelled", reason: t("run.stoppedByYou") } : prev
       );
       if (!interrupted) {
         // Nothing was in local state yet (e.g. the very first waiting cycle) — fetch the real
         // record so the card has real context instead of nothing to show.
         void getInterruptedRun(spaceId, sid, session)
           .then((got) => {
-            if (got) setInterrupted({ ...got, failure_kind: "user_cancelled", reason: "Retry stopped by you." });
+            if (got) setInterrupted({ ...got, failure_kind: "user_cancelled", reason: t("run.stoppedByYou") });
           })
           .catch(() => {});
       }
@@ -545,7 +571,7 @@ export function useChatEngine({
           }
         }
       } catch (err) {
-        if (!cancelled) setError(userFacingErrorMessage(err, undefined, "Failed to connect"));
+        if (!cancelled) setError(userFacingErrorMessage(err, undefined, t("connect.failed")));
       } finally {
         if (!cancelled) setInitializing(false);
       }
@@ -574,6 +600,13 @@ export function useChatEngine({
     sseRef.current?.close();
     sseRef.current = null;
   }, []);
+
+  const dropFollower = React.useCallback(() => {
+    followRef.current += 1;
+    attachedRunIdRef.current = null;
+    closeSSE();
+    stopPolling();
+  }, [closeSSE, stopPolling]);
 
   // Shared by pollUntilDone and streamRun's "done" handling: when this runId is a resume
   // continuation (resumeOriginRef has an entry for it), fold the answer into the ORIGINAL
@@ -657,6 +690,7 @@ export function useChatEngine({
       // approval card too). `settled` is the single gate: only the FIRST tick to observe a
       // terminal status is allowed to finalize; every later overlapping tick is a no-op.
       let settled = false;
+      const following = followRef.current;
       // A retry sequence inside one tick's pollRun call can genuinely outlast POLL_INTERVAL_MS
       // (see apiFetch's own backoff) — without this, a struggling backend would get a NEW,
       // independently-retrying poll call layered on every 1.5s on top of the ones still winding
@@ -680,13 +714,13 @@ export function useChatEngine({
           // Leaving storeActiveRunId in place lets the reattach-on-mount effect pick it back up on
           // the next reload/interaction (item 119's durable-run machinery). A soft, gray notice
           // instead of a red error, since nothing has actually gone wrong.
-          setBackgroundNotice("Still working on this in the background — reopen this conversation to check on it.");
+          setBackgroundNotice(t("run.background"));
           return;
         }
         inFlight = true;
         try {
           const run = await pollRun(spaceId, sid, runId, session, (attempt, max) => setRetryStatus({ attempt, max }));
-          if (settled) return;
+          if (settled || following !== followRef.current) return;
           setRetryStatus(null);
           setLastRun(run);
           if (run.live_steps) {
@@ -724,9 +758,9 @@ export function useChatEngine({
           } else if (run.status === "failed" || run.status === "cancelled") {
             if (!isUserStoppedError(run.error)) {
               if (run.error_code && BILLING_ERROR_CODES.has(run.error_code)) {
-                setBillingWall({ code: run.error_code, message: run.error ?? "Your usage limit has been reached. Check your Space plan or wait for the quota reset." });
+                setBillingWall({ code: run.error_code, message: (currentLocale() === "en" ? run.error : null) ?? t("run.limit") });
               } else {
-                setError(userFacingErrorMessage(run.error, run.error_code, "The agent run failed"));
+                setError(userFacingErrorMessage(run.error, run.error_code, t("run.failed")));
               }
             }
             // The run left a checkpoint; show the offer to continue it rather than only an error
@@ -742,7 +776,7 @@ export function useChatEngine({
                 ...prev,
                 {
                   id: `msg_${Date.now()}`, role: "assistant",
-                  content: "Something else went wrong finishing this — but it also asked to run something that needs your approval first:",
+                  content: t("run.approvalFirst"),
                   created_at: new Date().toISOString(),
                   deferredApprovals: deferred,
                 },
@@ -750,7 +784,7 @@ export function useChatEngine({
             }
           }
         } catch (err) {
-          if (!settled) {
+          if (!settled && following === followRef.current) {
             settled = true;
             stopPolling();
             setIsLoading(false);
@@ -761,11 +795,11 @@ export function useChatEngine({
               // status after bounded retries. Keep its id so the mount-time reattach path can
               // recover it after the service returns; dropping it would strand a successful run
               // behind a generic error and make a user repeat work that may already have run.
-              setBackgroundNotice("Couldn't confirm the run status. It may still be working; reopen this conversation to check.");
+              setBackgroundNotice(t("run.unconfirmed"));
             } else {
               setStreamingContent("");
               clearActiveRunId(spaceId, sessionKey);
-              setError(userFacingErrorMessage(err, undefined, "Polling failed"));
+              setError(userFacingErrorMessage(err, undefined, t("run.pollFailed")));
             }
           }
         } finally {
@@ -785,7 +819,9 @@ export function useChatEngine({
         pollUntilDone(sid, runId);
         return;
       }
+      const following = followRef.current;
       const url = await getRunStreamUrlOrNull(() => getStreamUrl(spaceId, sid, runId, session));
+      if (following !== followRef.current) return;
       if (!url) {
         // A failed ticket has no EventSource error callback. Use the same authorized
         // polling endpoint as a dropped stream, preserving this session and run.
@@ -852,7 +888,7 @@ export function useChatEngine({
                 ...prev,
                 {
                   id: `msg_${Date.now()}`, role: "assistant",
-                  content: "Something else went wrong finishing this — but it also asked to run something that needs your approval first:",
+                  content: t("run.approvalFirst"),
                   created_at: new Date().toISOString(),
                   deferredApprovals: deferred,
                 },
@@ -866,7 +902,7 @@ export function useChatEngine({
             setIsLoading(false);
             setLiveActivity([]);
             clearActiveRunId(spaceId, sessionKey);
-            setError(userFacingErrorMessage(data.message, data.error_code, "The agent run failed"));
+            setError(userFacingErrorMessage(data.message, data.error_code, t("run.failed")));
           }
         } catch {
           // malformed SSE chunk — ignore
@@ -953,7 +989,7 @@ export function useChatEngine({
           attachToRun(chatSessionId, resumed_run_id);
         } else watchForResume(call.call_id, messageId);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "The app's result could not be sent to the bot.");
+        setError(err instanceof Error ? err.message : t("run.appResult"));
       }
     })();
   }, [spaceId, chatSessionId, sessionKey, session, attachToRun, watchForResume]);
@@ -1109,27 +1145,47 @@ export function useChatEngine({
   // the first attempt it's either already promoted (no-op) or genuinely not a heartbeat session.
   const heartbeatPromoteAttemptedRef = React.useRef(false);
 
-  const send = React.useCallback(async (text: string) => {
+  const sendingRef = React.useRef(false);
+  const send = React.useCallback(async (text: string, resent?: OutboxEntry) => {
     const trimmed = text.trim();
-    if (isSendBlocked({ trimmed, uploadCount: pendingUploads.length, hasInspectedElement: Boolean(inspectedElement), isLoading })) return;
+    // A resent message carries its own files and element; the composer's belong to the next one.
+    const uploadNames = resent ? resent.uploadNames ?? [] : pendingUploads.map((upload) => upload.name);
+    const inspected = resent ? resent.inspected ?? null : inspectedElement;
+    if (isSendBlocked({ trimmed, uploadCount: uploadNames.length, hasInspectedElement: Boolean(inspected), isLoading })) return;
+    // Written down before anything is sent, so the words survive a lost connection or a reload.
+    const entry = resent ?? outbox.create(trimmed, { uploadNames: uploadNames.length ? uploadNames : undefined, inspected: inspected ?? undefined });
+    if (isHeld(entry.id)) return;
+    // Busy from here, before any wait, so nothing else is sent alongside.
+    setIsLoading(true);
+    const release = await claim(entry.id);
+    // Null: another tab is sending it. Gone: another tab has sent it.
+    if (!release || !outbox.get(entry.id)) { release?.(); setIsLoading(false); return; }
+    outbox.patch(entry.id, { error: undefined, refused: false });
+    sendingRef.current = true;
+    // After a refusal, a retry takes the model and effort chosen by then.
+    const failed = (cause: unknown, message: string) => { const after = afterFailure(cause); outbox.patch(entry.id, { error: message, ...after, ...(after.refused ? { options: undefined } : {}) }); };
+    try {
     firstWordsRef.current = trimmed;
     setError(null);
     setBillingWall(null);
     setBackgroundNotice(null);
     setRetryStatus(null);
-    setIsLoading(true);
     setStreamingContent("");
     setLiveActivity([]);
-    const optimistic: Message = { id: `optimistic_${Date.now()}`, role: "user", content: trimmed, created_at: new Date().toISOString() };
-    setMessages((prev) => [...prev, optimistic]);
+    const optimistic: Message = { id: `optimistic_${entry.id}`, role: "user", content: trimmed, created_at: new Date().toISOString() };
+    // Once saved, the bubble takes the server's id, so editing or asking again can remove that row.
+    let savedId = optimistic.id;
+    if (!entry.messageId || !messages.some((message) => message.id === entry.messageId)) setMessages((prev) => [...prev, optimistic]);
     if (sharedProject && threadId) {
       let posted = false;
       const asked = { text: trimmed, stopped: false };
       projectAskRef.current = asked;
       try {
         const sid = await ensureSessionId();
-        await postUserMessage(spaceId, sid, trimmed, session);
+        outbox.patch(entry.id, { sessionId: sid });
+        await postUserMessage(spaceId, sid, trimmed, session, entry.id);
         posted = true;
+        outbox.remove(entry.id);
         // Every slot taken: say so and ask again until one is free or the person stops.
         while (sharedProject.hasBots && !asked.stopped && (await replyInProjectChat(spaceId, session, sharedProject.id, threadId, trimmed)).queued) {
           setProjectQueued(true);
@@ -1138,9 +1194,9 @@ export function useChatEngine({
         setProjectQueued(false);
         setMessages(await getMessages(spaceId, sid, session));
       } catch (err) {
-        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? "Failed to get a bot reply" : "Failed to send message");
-        if (!asked.stopped) setError(posted ? `Message sent. ${detail}` : detail);
-        if (!posted) setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
+        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? t("send.noReply") : t("send.failed"));
+        if (!asked.stopped) setError(posted ? t("send.sent", { detail }) : detail);
+        if (!posted) { failed(err, detail); setMessages((prev) => prev.filter((m) => m.id !== optimistic.id)); }
       }
       projectAskRef.current = null;
       setProjectQueued(false);
@@ -1153,16 +1209,19 @@ export function useChatEngine({
       let posted = false;
       try {
         sid = await ensureSessionId();
-        await postUserMessage(spaceId, sid, trimmed, session);
+        outbox.patch(entry.id, { sessionId: sid });
+        await postUserMessage(spaceId, sid, trimmed, session, entry.id);
         posted = true;
+        outbox.remove(entry.id);
         const result = await mentionRun(spaceId, sid, { text: trimmed, project_id: group.rootProjectId ?? projectId, thread_id: threadId }, session);
         const outcome = groupMentionOutcome(result.dispatched);
-        if (result.chain_limit_reached) setBackgroundNotice("The bots stopped replying to each other: the limit for one message was reached.");
+        if (result.chain_limit_reached) setBackgroundNotice(t("bots.limit"));
         else if (outcome.notice) setBackgroundNotice(outcome.notice);
         if (outcome.error) setError(outcome.error);
       } catch (err) {
-        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? "Failed to get a bot reply" : "Failed to send message");
-        setError(posted ? `Message sent. ${detail}` : detail);
+        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? t("send.noReply") : t("send.failed"));
+        setError(posted ? t("send.sent", { detail }) : detail);
+        if (!posted) failed(err, detail);
       }
       try {
         if (sid) setMessages(await getMessages(spaceId, sid, session));
@@ -1177,11 +1236,15 @@ export function useChatEngine({
       // Group chat with other people in it and no @mention: post to the people, do not run the bot.
       try {
         const sid = await ensureSessionId();
-        await postUserMessage(spaceId, sid, trimmed, session);
+        outbox.patch(entry.id, { sessionId: sid });
+        await postUserMessage(spaceId, sid, trimmed, session, entry.id);
+        outbox.remove(entry.id);
         setMessages(await getMessages(spaceId, sid, session));
         setBackgroundNotice(groupOnlyNotice(mentionNames ?? []));
       } catch (err) {
-        setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
+        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, t("send.failed"));
+        setError(detail);
+        if (outbox.get(entry.id)) failed(err, detail);
       }
       setIsLoading(false);
       return;
@@ -1195,44 +1258,61 @@ export function useChatEngine({
       // A path relative to the agent's OWN r2-workspace root (see workspacePrefix() /
       // uploadsPrefix() on the agents worker) — the model can read it directly with
       // r2-workspace.read_file without needing to discover its own session id first.
-      const goal = buildRunGoal({ trimmed, sid, uploadNames: pendingUploads.map((u) => u.name), inspectedElement });
-      setPendingUploads([]);
-      setInspectedElement(null);
-      if (temporary) rememberTemporaryChat(sid);
+      const goal = buildRunGoal({ trimmed, sid, uploadNames, inspectedElement: inspected });
+      if (!resent) { setPendingUploads([]); setInspectedElement(null); }
+      const options = entry.options ?? { ...(temporary ? { temporary: true } : {}), ...buildRunOptions({
+        modelIsExplicit,
+        selectedModel,
+        selectedEffort,
+        selectedSpeed,
+        selectedReasoningLevel,
+        selectedAgentId,
+        projectId,
+        uploadNames,
+      }) };
+      outbox.patch(entry.id, { sessionId: sid, options });
+      if (options.temporary) rememberTemporaryChat(sid);
       const { agentRunId } = await sendMessage(
         spaceId,
         sid,
         goal,
         session,
-        { ...(temporary ? { temporary: true } : {}), ...buildRunOptions({
-          modelIsExplicit,
-          selectedModel,
-          selectedEffort,
-          selectedSpeed,
-          selectedReasoningLevel,
-          selectedAgentId,
-          projectId,
-          uploadNames: pendingUploads.map((upload) => upload.name),
-        }) },
-        (attempt, max) => setRetryStatus({ attempt, max })
+        options,
+        (attempt, max) => setRetryStatus({ attempt, max }),
+        {
+          clientMessageId: entry.id,
+          onPosted: (message) => {
+            outbox.patch(entry.id, { messageId: message.id });
+            savedId = message.id;
+            setMessages((prev) => prev.map((m) => m.id === optimistic.id ? { ...m, id: savedId } : m));
+          },
+          beforeRun: () => outbox.patch(entry.id, { runDispatched: true }),
+        }
       );
+      outbox.remove(entry.id);
       setRetryStatus(null);
       storeActiveRunId(spaceId, agentRunId, sessionKey);
       attachToRun(sid, agentRunId);
     } catch (err) {
       setIsLoading(false);
       setRetryStatus(null);
-      setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
+      setMessages((prev) => prev.filter((m) => m.id !== savedId));
       // The dispatch POST itself failing on a billing gate (rare — apps/shell doesn't send
       // Prefer: respond-sync, so this normally surfaces later via the async run's own error_code
       // above, not here) still deserves the same dialog rather than a bare banner.
       if (err instanceof ApiError && err.errorCode && BILLING_ERROR_CODES.has(err.errorCode)) {
         setBillingWall({ code: err.errorCode, message: err.message });
       } else {
-        setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
+        setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, t("send.failed")));
       }
+      failed(err, userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, t("send.failed")));
     }
-  }, [isLoading, pendingUploads, inspectedElement, ensureSessionId, spaceId, sessionKey, session, attachToRun, selectedModel, modelIsExplicit, selectedEffort, selectedSpeed, selectedReasoningLevel, selectedAgentId, sessionId, projectId, group, threadId, chatSessionId, threadChatKind, mentionNames, messages, sharedProject, temporary]);
+    } finally {
+      sendingRef.current = false;
+      release();
+      outbox.refresh();
+    }
+  }, [outbox.create, outbox.get, outbox.patch, outbox.remove, outbox.refresh, isLoading, pendingUploads, inspectedElement, ensureSessionId, spaceId, sessionKey, session, attachToRun, selectedModel, modelIsExplicit, selectedEffort, selectedSpeed, selectedReasoningLevel, selectedAgentId, sessionId, projectId, group, threadId, chatSessionId, threadChatKind, mentionNames, messages, sharedProject, temporary]);
 
   /**
    * A message typed while the agent is still working.
@@ -1242,18 +1322,24 @@ export function useChatEngine({
    * automatically, in order, as soon as the run finishes — so you can keep talking at your own
    * pace rather than the agent's.
    */
-  const [queued, setQueued] = React.useState<string[]>([]);
-  const queuedRef = React.useRef<string[]>([]);
-  queuedRef.current = queued;
+  const [queued, setQueued] = React.useState<OutboxEntry[]>([]);
+  const enqueue = React.useCallback((text: string) => {
+    const entry = outbox.create(text);
+    setQueued((current) => [...current, entry]);
+  }, [outbox.create]);
+  const clearQueued = React.useCallback(() => {
+    for (const entry of queued) outbox.remove(entry.id);
+    setQueued([]);
+  }, [queued, outbox.remove]);
 
   // Generated widgets are validated before rendering. Fold their typed interaction back into
   // the same planner conversation as a structured user action; if a run is active, queue it so
   // the interaction cannot be dropped or race the current run.
   const handleWidgetAction = React.useCallback((widgetId: string, value: unknown) => {
     const action = `The user interacted with UI widget "${widgetId}". Action value: ${JSON.stringify(value)}. Continue the task using this choice.`;
-    if (isLoading) setQueued((current) => [...current, action]);
+    if (isLoading) enqueue(action);
     else void send(action);
-  }, [isLoading, send]);
+  }, [isLoading, send, enqueue]);
 
   /** Stop the run in flight — OR, if the agent is between retry attempts (the backoff wait, no
    *  server-side run actually executing), end that retry loop right here. Optimistic on the
@@ -1276,7 +1362,8 @@ export function useChatEngine({
       stopPendingRetry(chatSessionId);
       return;
     }
-    const runId = lastRun?.id ?? getActiveRunId(spaceId, sessionKey);
+    // The stored id is the run now going; lastRun may still be the one before it.
+    const runId = getActiveRunId(spaceId, sessionKey) ?? lastRun?.id;
     if (!runId) return;
     setStopping(true);
     try {
@@ -1294,11 +1381,11 @@ export function useChatEngine({
     // Mid-run, the message is queued rather than dropped — the drain effect below sends it the
     // moment the agent is free, in the order you typed.
     if (isLoading) {
-      setQueued((prev) => [...prev, trimmed]);
+      enqueue(trimmed);
       return;
     }
     await send(trimmed);
-  }, [input, send, isLoading]);
+  }, [input, send, isLoading, enqueue, setInput]);
 
   // Drain the queue when the agent goes idle. One at a time and in order: sending them together
   // would collapse several separate thoughts into one goal, which is not what was typed.
@@ -1306,8 +1393,71 @@ export function useChatEngine({
     if (isLoading || queued.length === 0) return;
     const [next, ...rest] = queued;
     setQueued(rest);
-    void send(next!);
+    void send(next!.text, next!);
   }, [isLoading, queued, send]);
+
+  // 11.G14: what did not go out is sent again when the chat opens and when the connection returns, one at
+  // a time. A message whose run start went unanswered is looked for on the server first.
+  const [resume, setResume] = React.useState<string[]>([]);
+  const sendRef = React.useRef(send);
+  sendRef.current = send;
+  const busyRef = React.useRef(isLoading);
+  busyRef.current = isLoading;
+  const resumingRef = React.useRef(false);
+  const queuedIds = React.useRef(new Set<string>());
+  queuedIds.current = new Set(queued.map((entry) => entry.id));
+  React.useEffect(() => {
+    if (initializing) return;
+    const collect = () => setResume(outbox.all().filter((entry) => autoResends(entry) && !isHeld(entry.id) && !queuedIds.current.has(entry.id)).map((entry) => entry.id));
+    collect();
+    window.addEventListener("online", collect);
+    return () => window.removeEventListener("online", collect);
+  }, [initializing, outbox.all]);
+
+  /** True when a run is going and this chat now follows it; the message must wait or is already answered. */
+  const followActiveRun = React.useCallback(async (sid: string) => {
+    const active = await getActiveRun(spaceId, sid, session);
+    if (!active.active || !active.run_id) return false;
+    setIsLoading(true);
+    storeActiveRunId(spaceId, active.run_id, sessionKey);
+    attachToRun(sid, active.run_id);
+    return true;
+  }, [spaceId, session, sessionKey, attachToRun]);
+
+  const deliver = React.useCallback(async (id: string) => {
+    const entry = outbox.get(id);
+    if (!entry || isHeld(id)) return;
+    const later = () => setResume((items) => [id, ...items]);
+    if (entry.sessionId) {
+      try {
+        const history = entry.runDispatched ? await getMessages(spaceId, entry.sessionId, session) : null;
+        const answered = history ? wasAnswered(history, entry.messageId) : false;
+        const running = !answered && await followActiveRun(entry.sessionId);
+        const step = resumeStep(entry, { answered, running });
+        if (step === "drop") { outbox.remove(id); if (answered) setMessages(history!); return; }
+        if (step === "wait") { later(); return; }
+      } catch (err) {
+        outbox.patch(id, { error: userFacingErrorMessage(err, undefined, t("send.failed")) });
+        return;
+      }
+    }
+    // Something else was sent while we asked: wait for it.
+    if (busyRef.current) { later(); return; }
+    await sendRef.current(entry.text, entry);
+  }, [outbox.get, outbox.remove, outbox.patch, spaceId, session, followActiveRun]);
+
+  React.useEffect(() => {
+    if (initializing || isLoading || queued.length > 0 || resume.length === 0 || resumingRef.current) return;
+    const [next, ...rest] = resume;
+    resumingRef.current = true;
+    setResume(rest);
+    void deliver(next!).finally(() => { resumingRef.current = false; setResume((items) => [...items]); });
+  }, [initializing, isLoading, queued, resume, deliver]);
+
+  const retrySend = React.useCallback((id: string) => {
+    setError(null);
+    setResume((items) => [id, ...items.filter((item) => item !== id)]);
+  }, []);
 
   // Home hands its opening line over here rather than duplicating the chat surface on the landing
   // page. Guarded by a ref, not just the empty-history check: React 18 StrictMode double-invokes
@@ -1325,11 +1475,8 @@ export function useChatEngine({
     return null;
   }, [messages]);
 
-  const submitEdit = React.useCallback(
-    async (messageId: string) => {
-      const text = editDraft.trim();
-      if (!text) return;
-      setEditingId(null);
+  const askAgain = React.useCallback(
+    async (messageId: string, text: string) => {
       // Drop the edited message and everything after it, then ask again — on the SERVER as well as
       // in the view. Truncating only locally used to leave the original question and answer in the
       // transcript, so the next reload rendered the old pair and the new pair: four bubbles for
@@ -1348,8 +1495,20 @@ export function useChatEngine({
       }
       await send(text);
     },
-    [editDraft, send, chatSessionId, spaceId, session]
+    [send, chatSessionId, spaceId, session]
   );
+
+  const submitEdit = React.useCallback(async (messageId: string) => {
+    const text = editDraft.trim();
+    if (!text) return;
+    setEditingId(null);
+    await askAgain(messageId, text);
+  }, [editDraft, askAgain]);
+  /** Try again: the last question, asked anew in a new run, replacing its reply. */
+  const regenerate = React.useCallback(async () => {
+    const asked = messages.find((message) => message.id === lastUserMessageId);
+    if (asked && !isLoading) await askAgain(asked.id, asked.content);
+  }, [messages, lastUserMessageId, isLoading, askAgain]);
 
   const initialSentRef = React.useRef(false);
   // Latched separately from the prop. The caller strips the message from the URL as soon as it has
@@ -1370,6 +1529,84 @@ export function useChatEngine({
     void send(pending);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fires once when the surface is ready.
   }, [initialMessage, initializing]);
+
+  // Coming back to a page that stayed open (another app, a locked phone, a lost network). The browser may have frozen or
+  // dropped the live stream meanwhile and the mount-time reattach does not run again, so ask the server and catch up.
+  const catchUpRef = React.useRef<() => Promise<void>>(async () => {});
+  const catchingUpRef = React.useRef(false);
+  catchUpRef.current = async () => {
+    const sid = chatSessionId;
+    // A group chat re-reads by itself, below. A message still on its way out starts its own run.
+    if (!sid || initializing || group || sharedProject || sendingRef.current || catchingUpRef.current) return;
+    catchingUpRef.current = true;
+    const followed = getActiveRunId(spaceId, sessionKey);
+    const before = followRef.current;
+    const overtaken = () => sendingRef.current || before !== followRef.current;
+    const reread = async () => {
+      if (temporary) return [];
+      const newest = await getMessages(spaceId, sid, session);
+      if (overtaken()) return newest;
+      // Keep what is shown when nothing is new: it may carry a card the saved copy does not.
+      setMessages((current) => {
+        const shown = current[current.length - 1], saved = newest[newest.length - 1];
+        return shown?.role === saved?.role && shown?.content === saved?.content ? current : mergeNewest(current, newest);
+      });
+      return newest;
+    };
+    try {
+      await reread();
+      const active = await getActiveRun(spaceId, sid, session);
+      if (overtaken()) return;
+      let runId = active.active ? active.run_id : undefined;
+      const ended = !runId && followed ? await pollRun(spaceId, sid, followed, session) : null;
+      if (overtaken()) return;
+      if (ended?.status === "running") runId = followed!;
+      if (runId) {
+        dropFollower();
+        setBackgroundNotice(null);
+        setIsLoading(true);
+        if (active.live_steps?.length) setLiveActivity(active.live_steps);
+        if (active.partial_answer) setStreamingContent(active.partial_answer);
+        storeActiveRunId(spaceId, runId, sessionKey);
+        attachToRun(sid, runId);
+        return;
+      }
+      if (!followed || !ended) return;
+      // It finished while we were away.
+      const newest = await reread();
+      if (overtaken()) return;
+      dropFollower();
+      clearActiveRunId(spaceId, sessionKey);
+      setIsLoading(false);
+      setStopping(false);
+      setStreamingContent("");
+      setLiveActivity([]);
+      setRetryStatus(null);
+      setBackgroundNotice(null);
+      setLastRun(ended);
+      if (ended.status === "failed" || ended.status === "cancelled") {
+        if (!isUserStoppedError(ended.error)) setError(userFacingErrorMessage(ended.error, ended.error_code, t("run.failed")));
+        void checkInterruptedRun(sid);
+      } else if (ended.final_answer && !newest.some((message) => message.role === "assistant" && message.content.includes(ended.final_answer!))) {
+        finalizeAnswer(followed, ended.final_answer, ended.live_steps ?? [], ended.pending_approval, ended.pending_question, ended.deferred_approvals);
+      }
+    } catch {
+      // Still offline: the next return or reconnect asks again.
+    } finally {
+      catchingUpRef.current = false;
+    }
+  };
+  React.useEffect(() => {
+    const back = () => { if (document.visibilityState === "visible") void catchUpRef.current(); };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("pageshow", back);
+    window.addEventListener("online", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("pageshow", back);
+      window.removeEventListener("online", back);
+    };
+  }, []);
 
   // D04.W10: a group or shared Project chat re-reads when told there is something new, and now and then in case it was not.
   React.useEffect(() => {
@@ -1394,7 +1631,7 @@ export function useChatEngine({
       setMessages((current) => current[0]?.id === first ? [...older, ...current] : current);
       if (older.length < MESSAGE_PAGE) setHistoryStart(sid);
     } catch (err) {
-      setError(userFacingErrorMessage(err, undefined, "Couldn't load earlier messages."));
+      setError(userFacingErrorMessage(err, undefined, t("history.failed")));
     } finally {
       setLoadingEarlier(false);
     }
@@ -1422,15 +1659,17 @@ export function useChatEngine({
   const [uploading, setUploading] = React.useState(false);
   const attachFiles = React.useCallback(async (files: File[]) => {
     if (files.length === 0) return;
-    if (pendingUploads.length + files.length > 6) { setUploadNotice("Attach at most 6 files to one message."); return; }
+    if (pendingUploads.length + files.length > 6) { setUploadNotice(t("upload.tooMany")); return; }
+    const problem = uploadProblem(files);
+    if (problem) { setUploadNotice(problem); return; }
     setUploading(true);
     setUploadNotice(null);
     try {
       const sid = await ensureSessionId();
       const uploaded = await uploadChatFiles(spaceId, sid, files, session, projectId ?? undefined);
       setPendingUploads((current) => [...current, ...uploaded]);
-    } catch {
-      setUploadNotice("That file didn't upload. Try again.");
+    } catch (cause) {
+      setUploadNotice(uploadRefusal(cause, files) ?? t("upload.failed"));
     } finally {
       setUploading(false);
     }
@@ -1463,8 +1702,8 @@ export function useChatEngine({
     error, setError, billingWall, setBillingWall, retryStatus, selfHealStatus, backgroundNotice,
     interrupted, onInterruptedContinued, onInterruptedDismissed,
     unattachedApprovals, resolvedApprovalIds, approvalAnswered, handleWidgetAction,
-    queued, setQueued, pendingUploads, setPendingUploads, attachFiles, uploading, uploadNotice, setUploadNotice, inspectedElement, setInspectedElement,
-    editingId, setEditingId, editDraft, setEditDraft, submitEdit, lastUserMessageId,
+    queued, clearQueued, unsent: outbox.unsent.filter((entry) => !queued.some((other) => other.id === entry.id)), retrySend, discardSend: outbox.remove, pendingUploads, setPendingUploads, attachFiles, uploading, uploadNotice, setUploadNotice, inspectedElement, setInspectedElement,
+    editingId, setEditingId, editDraft, setEditDraft, submitEdit, regenerate, lastUserMessageId,
     temporary, setTemporary,
     /** Only a chat with one person may use that person's own accounts; the server refuses it elsewhere. */
     ownAccounts: !group && !sharedProject,

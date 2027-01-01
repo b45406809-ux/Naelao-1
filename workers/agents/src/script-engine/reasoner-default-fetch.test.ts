@@ -43,4 +43,18 @@ describe("GatewayReasoner default fetch", () => {
     expect(urls[1]).toBe("https://openrouter.ai/api/v1/chat/completions");
     expect(auth[1]).toBe("Bearer platform-key");
   });
+
+  it("never hands a customer a reply that ran out of room, and leaves thinking room in the limit", async () => {
+    let limit = 0;
+    vi.stubGlobal("fetch", (_input: string, init?: RequestInit) => {
+      limit = JSON.parse(String(init?.body)).max_tokens;
+      return Promise.resolve(Response.json({ choices: [{ message: { content: "You can get your money" }, finish_reason: "length" }], usage: { prompt_tokens: 3, completion_tokens: 2 } }));
+    });
+    const model = "openrouter/z-ai/glm-5.3-flash";
+    const reasoner = new GatewayReasoner({ apiKey: "", gateway: { openRouterApiKey: "k" }, ctx: { spaceId: "s", agentId: "a", model }, model,
+      openRouterCapabilityEvidence: { id: "z-ai/glm-5.3-flash", model, name: "GLM", contextLength: 1_000_000, promptPriceUsdPerToken: 1e-7, completionPriceUsdPerToken: 3e-7,
+        inputModalities: ["text"], outputModalities: ["text"], supportedParameters: ["tools"], catalogObservedAt: new Date().toISOString() } });
+    await expect(reasoner.answerExternal({ question: "refund?", sources: [{ title: "t", content: "c" }], maxOutputTokens: 320 })).rejects.toThrow("external_answer_response_invalid");
+    expect(limit).toBe(1_920);
+  });
 });

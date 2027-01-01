@@ -28,6 +28,7 @@
 // could describe in words, not a fabricated precision the platform can't actually back up.
 
 import * as React from "react";
+import { t } from "@/lib/i18n/screens/chat";
 
 const INSPECTOR_SCRIPT = `
 (function () {
@@ -88,7 +89,11 @@ export function buildSandboxedPreviewDocument(html: string, interactive = false,
   const inspector = trustedNonce
     ? `<script nonce="${trustedNonce}">${INSPECTOR_SCRIPT}</script>`
     : "";
-  return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"></head><body>${html}${inspector}</body></html>`;
+  // An interactive frame runs scripts, so the browser also obeys `<meta http-equiv="refresh">`, which would load an
+  // outside address by itself (spec P29.01). An attribute name cannot be written any other way, so renaming it in
+  // the previewed page is enough; no content security policy blocks this.
+  const inert = html.replace(/http-equiv/gi, "data-http-equiv");
+  return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"></head><body>${inert}${inspector}</body></html>`;
 }
 
 function createNonce(): string | undefined {
@@ -122,7 +127,7 @@ export function HtmlPreviewFrame({
   }, [html, interactive]);
   return (
     <iframe
-      title={title ?? "Preview"}
+      title={title ?? t("chat.preview")}
       sandbox={interactive ? "allow-scripts" : ""}
       data-naelao-dom-inspector={interactive ? "true" : undefined}
       srcDoc={srcDoc}

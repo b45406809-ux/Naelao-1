@@ -3,6 +3,9 @@
 // signed into several different builder products in the same browser, so session state is keyed
 // per spaceId, never global.
 
+import { clearOfflineChats, keepOfflineChatsFor } from "./offline-chats";
+import { t } from "./i18n/screens/shell";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8787";
 
 export interface ProductEndUser {
@@ -39,11 +42,12 @@ export async function adoptCookieSession(spaceId: string, session: ProductEndUse
     body: JSON.stringify({ space_id: spaceId, end_user_id: session.end_user_id, session_token: session.session_token, expires_at: session.expires_at }),
   });
   // Fail the sign-in rather than fall back to keeping the token where scripts can read it.
-  if (!response.ok) throw new Error("Could not start a secure session. Try signing in again.");
+  if (!response.ok) throw new Error(t("shell.page.error.secureSession"));
   return { ...session, session_token: "cookie" };
 }
 
 function storeProductSession(spaceId: string, session: ProductEndUser): void {
+  keepOfflineChatsFor(session.end_user_id);
   try {
     localStorage.setItem(storageKey(spaceId), JSON.stringify(session));
   } catch {
@@ -64,6 +68,7 @@ export async function upgradeStoredSession(spaceId: string): Promise<ProductEndU
 }
 
 export function clearProductSession(spaceId: string): void {
+  clearOfflineChats();
   try {
     localStorage.removeItem(storageKey(spaceId));
   } catch {
@@ -84,14 +89,14 @@ async function call<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    let message = `Request failed (${res.status})`;
+    let message = t("shell.page.error.requestFailed", { status: String(res.status) });
     try {
       const b = (await res.json()) as { message?: string; error_code?: string };
       message = b.message ?? b.error_code ?? message;
     } catch {
       /* use default message */
     }
-    throw new Error(message);
+    throw Object.assign(new Error(message), { status: res.status });
   }
   return res.json() as Promise<T>;
 }
@@ -137,14 +142,14 @@ export async function logOut(spaceId: string): Promise<void> {
   const session = getProductSession(spaceId);
   if (session?.session_token === "cookie") {
     const response = await fetch("/api/session", { method: "DELETE", headers: COOKIE_HEADERS });
-    if (!response.ok) throw new Error(`Could not revoke this product session (${response.status}). Try signing out again.`);
+    if (!response.ok) throw new Error(t("shell.page.error.revoke", { status: String(response.status) }));
   } else if (session?.end_user_id && session.session_token) {
     const response = await fetch(`${API_URL}/v1/spaces/${encodeURIComponent(spaceId)}/end-users/logout`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ end_user_id: session.end_user_id, session_token: session.session_token }),
     });
-    if (!response.ok) throw new Error(`Could not revoke this product session (${response.status}). Try signing out again.`);
+    if (!response.ok) throw new Error(t("shell.page.error.revoke", { status: String(response.status) }));
   }
   clearProductSession(spaceId);
 }
@@ -185,7 +190,7 @@ export async function startGoogleSignIn(spaceId: string, slug: string): Promise<
 export async function completeGoogleSignIn(code: string, state: string): Promise<string> {
   const raw = sessionStorage.getItem(GOOGLE_PENDING_KEY);
   const pending = raw ? (JSON.parse(raw) as { spaceId: string; slug: string; binding: string; state: string }) : null;
-  if (!pending || pending.state !== state) throw new Error("This sign-in was not started here. Please try again.");
+  if (!pending || pending.state !== state) throw new Error(t("shell.page.error.notStartedHere"));
   sessionStorage.removeItem(GOOGLE_PENDING_KEY);
   const session = await call<ProductEndUser>(`/v1/spaces/${pending.spaceId}/end-users/google/complete`, { code, state, binding: pending.binding });
   storeProductSession(pending.spaceId, await adoptCookieSession(pending.spaceId, session));

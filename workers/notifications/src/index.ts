@@ -1,5 +1,8 @@
 // G-N01: Notifications worker — email + in-app notification consumer
+import { errorLabel } from "@naelao/http";
+import { safeEmailBody } from "./safe-email-body.js";
 import { telegramText } from "./telegram-text.js";
+import { localizeServerText, recipientLanguage } from "./server-text.js";
 import { isNotificationKind, type NotificationKind } from "./catalogue.js";
 import { parseChannels } from "./preferences.js";
 import { checkDispatchGate } from "./dispatch-gate.js";
@@ -12,7 +15,9 @@ import { buildCloudflareEmail, selectEmailProvider, sendViaCloudflareEmail, type
 import { deliverWebhook, isEventType, openSubscriptionSecret, publishEvent, webhookSubscriptionLoader, type WebhookQueue, type WebhookQueueMessage } from "@naelao/webhooks";
 import { signUnsubscribeToken, unsubscribeHeaders } from "./unsubscribe.js";
 import { checkPushPreferences } from "./push-preferences.js";
+import { pushTargetPath } from "./push-target.js";
 import { decryptSubscription, deliverWebPush, encryptSubscription, hashEndpoint, validatePushSubscription, type BrowserPushSubscription } from "./web-push.js";
+import { traced, traceHandlers, tracedQueue, entryTrace, runWithTrace } from "../../../packages/tracing/src/index.js";
 
 // ── Env ───────────────────────────────────────────────────────────────────────
 
@@ -177,7 +182,7 @@ async function resolveChannelCredential(
   if (!env.CREDENTIALS_WORKER || !env.PLATFORM_SECRET || !spaceId) return null;
   try {
     const token = await generateCredentialToken(env.PLATFORM_SECRET, tenantId, spaceId);
-    const resp = await env.CREDENTIALS_WORKER.fetch(await upgradeInternalRequest(new Request(
+    const resp = await traced(env.CREDENTIALS_WORKER).fetch(await upgradeInternalRequest(new Request(
       `http://credentials-worker/v1/internal/spaces/${spaceId}/credentials/${encodeURIComponent(name)}/plaintext`,
       {
         method: "POST",
@@ -273,13 +278,16 @@ async function sendChatMessageOnce(
     if (typeof last?.received_at === "number" && Date.now() / 1000 - last.received_at > 24 * 3600) {
       // The owner is told, once a day per person, so a follow-up never just disappears.
       const phone = to.replace(/\D/g, "");
+      const owner = await env.PLATFORM_DB.prepare("SELECT u.preferred_language FROM spaces s JOIN orgs o ON o.id = s.tenant_id JOIN users u ON u.id = COALESCE(s.created_by, o.owner_id) WHERE s.id = ?")
+        .bind(opts.spaceId).first<{ preferred_language: string | null }>().catch(() => null);
       await env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO notifications (id, tenant_id, user_id, type, title, body, created_at)
-        SELECT ?, s.tenant_id, COALESCE(s.created_by, o.owner_id), 'space', 'A WhatsApp message was not sent', ?, datetime('now')
+        SELECT ?, s.tenant_id, COALESCE(s.created_by, o.owner_id), 'space', ?, ?, datetime('now')
         FROM spaces s JOIN orgs o ON o.id = s.tenant_id WHERE s.id = ? AND s.tenant_id = ?`)
         .bind(`wa-window:${opts.spaceId}:${phone}:${new Date().toISOString().slice(0, 10)}`,
-          `The person with the number ending ${phone.slice(-4)} last wrote more than 24 hours ago, so WhatsApp allows only an approved template until they write again.`,
+          localizeServerText("A WhatsApp message was not sent", owner?.preferred_language),
+          localizeServerText(`The person with the number ending ${phone.slice(-4)} last wrote more than 24 hours ago, so WhatsApp allows only an approved template until they write again.`, owner?.preferred_language),
           opts.spaceId, opts.tenantId).run()
-        .catch((error: unknown) => console.warn("[notifications] window notice not saved:", error instanceof Error ? error.message : String(error)));
+        .catch((error: unknown) => console.warn("[notifications] window notice not saved:", errorLabel(error)));
       return { delivered: false, reason: "whatsapp_window_closed: this person last wrote more than 24 hours ago, so WhatsApp only allows an approved template until they write again" };
     }
   }
@@ -325,7 +333,7 @@ async function sendChatMessageOnce(
       resp = await chatFetch(`https://api.telegram.org/bot${cred}/sendMessage`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chat_id: own ? own[2] : to, ...telegramText(message), ...(opts.messageThreadId ? { message_thread_id: opts.messageThreadId } : {}), ...(opts.replyToMessageId ? { reply_parameters: { message_id: opts.replyToMessageId, allow_sending_without_reply: true } } : {}), ...(actions.length ? { reply_markup: { inline_keyboard: [actions.map(action => ({ text: action.label, callback_data: action.id }))] } } : {}) }),
+        body: JSON.stringify({ chat_id: own ? own[2] : to, ...telegramText(message), link_preview_options: { is_disabled: true }, ...(opts.messageThreadId ? { message_thread_id: opts.messageThreadId } : {}), ...(opts.replyToMessageId ? { reply_parameters: { message_id: opts.replyToMessageId, allow_sending_without_reply: true } } : {}), ...(actions.length ? { reply_markup: { inline_keyboard: [actions.map(action => ({ text: action.label, callback_data: action.id }))] } } : {}) }),
         redirect: "manual",
         signal: AbortSignal.timeout(CHANNEL_SEND_TIMEOUT_MS),
       });
@@ -333,10 +341,11 @@ async function sendChatMessageOnce(
         await markExtensionConnectionError(env, { tenantId: opts.tenantId, spaceId: opts.spaceId, installationId: opts.installationId, connectionId: opts.providerConnectionId });
       }
     } else if (channel === "slack") {
+      // No link previews: fetching an address by itself can carry private text out (spec P29.01).
       resp = await chatFetch("https://slack.com/api/chat.postMessage", {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${cred}` },
-        body: JSON.stringify({ channel: to, text: message, ...(opts.threadTs ? { thread_ts: opts.threadTs } : {}) }),
+        body: JSON.stringify({ channel: to, text: message, unfurl_links: false, unfurl_media: false, ...(opts.threadTs ? { thread_ts: opts.threadTs } : {}) }),
         redirect: "manual",
         signal: AbortSignal.timeout(CHANNEL_SEND_TIMEOUT_MS),
       });
@@ -354,7 +363,8 @@ async function sendChatMessageOnce(
       resp = await chatFetch(`https://discord.com/api/v10/channels/${encodeURIComponent(to)}/messages`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bot ${cred}` },
-        body: JSON.stringify({ content: message }),
+        // 4 is SUPPRESS_EMBEDS: Discord would otherwise fetch every address in the message (spec P29.01).
+        body: JSON.stringify({ content: message, flags: 4 }),
         redirect: "manual",
         signal: AbortSignal.timeout(CHANNEL_SEND_TIMEOUT_MS),
       });
@@ -638,10 +648,11 @@ async function sendBrowserPush(env: NotificationsEnv, msg: NotificationMessage):
     "SELECT endpoint_hash, encrypted_subscription FROM web_push_subscriptions WHERE tenant_id = ? AND user_id = ?"
   ).bind(msg.tenantId, msg.userId).all<{ endpoint_hash: string; encrypted_subscription: string }>();
   if (!rows.results.length) return 0;
+  const language = await recipientLanguage(env.PLATFORM_DB, { userId: msg.userId });
   const payload = {
-    title: (msg.title ?? "Naelao notification").slice(0, 120),
-    body: (msg.body ?? "You have an update.").slice(0, 500),
-    url: "/notifications",
+    title: localizeServerText(msg.title ?? "Naelao notification", language).slice(0, 120),
+    body: localizeServerText(msg.body ?? "You have an update.", language).slice(0, 500),
+    url: pushTargetPath(msg.alertKind, msg.notificationId),
   };
   const stale: string[] = [];
   for (const row of rows.results) {
@@ -650,12 +661,12 @@ async function sendBrowserPush(env: NotificationsEnv, msg: NotificationMessage):
       const status = await deliverWebPush(subscription, payload, {
         publicKey: env.WEB_PUSH_VAPID_PUBLIC_KEY,
         privateKey: env.WEB_PUSH_VAPID_PRIVATE_KEY,
-        subject: env.WEB_PUSH_VAPID_SUBJECT ?? "mailto: support@naelao.com",
+        subject: env.WEB_PUSH_VAPID_SUBJECT ?? "mailto:support@naelao.com",
       });
       if (status === 404 || status === 410) stale.push(row.endpoint_hash);
       else if (status >= 400) throw new Error(`Web Push service returned HTTP ${status}`);
     } catch (error) {
-      console.error("[notifications/queue] Web Push delivery failed", error);
+      console.error("[notifications/queue] Web Push delivery failed", errorLabel(error));
       throw error;
     }
   }
@@ -864,7 +875,7 @@ async function persistProductUserInboxNotification(
       || message.data?.body !== "A payment for your product subscription failed. Sign in to review your current plan status and payment options.")
     throw new Error("product_user_inbox_message_invalid");
   const token = await mintInternalToken(env.PLATFORM_SECRET, message.tenantId);
-  const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request("http://spaces-worker/internal/product-user-inbox-notifications", {
+  const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request("http://spaces-worker/internal/product-user-inbox-notifications", {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": message.tenantId, "x-naelao-internal-token": token },
     body: JSON.stringify({
@@ -929,7 +940,9 @@ async function sendEmailNow(
   }
 
   if (!msg.email) return { ok: false };
-  html = plainTextToHtml(html);
+  const language = await recipientLanguage(env.PLATFORM_DB, { userId: msg.userId ?? msg.endUserId, email: msg.email });
+  subject = localizeServerText(subject, language);
+  html = plainTextToHtml(localizeServerText(html, language));
   const provider = selectEmailProvider(env);
   let from: string;
   let status: number;
@@ -1051,7 +1064,7 @@ async function deferNotification(env: NotificationsEnv, tenantId: string, reques
   if (!env.NOTIFICATIONS_QUEUE || JSON.stringify(request).length > MAX_DEFERRED_BYTES) return false;
   const seconds = Math.ceil((Date.parse(deliverAfter) - Date.now()) / 1000);
   try {
-    await env.NOTIFICATIONS_QUEUE.send({ type: "deferred_notify", tenantId, deliverAfter, request } satisfies DeferredNotification,
+    await tracedQueue(env.NOTIFICATIONS_QUEUE).send({ type: "deferred_notify", tenantId, deliverAfter, request } satisfies DeferredNotification,
       { delaySeconds: Math.min(Math.max(seconds, 0), MAX_QUEUE_DELAY_SECONDS) });
     return true;
   } catch {
@@ -1077,7 +1090,7 @@ async function handleDeferredNotification(message: Message<DeferredNotification>
     if (response.status === 503) message.retry();
     else message.ack();
   } catch (error) {
-    console.error("[notifications/queue] deferred notification failed:", error instanceof Error ? error.message : "unknown");
+    console.error("[notifications/queue] deferred notification failed:", errorLabel(error));
     message.retry();
   }
 }
@@ -1105,13 +1118,13 @@ async function handleEventDelivery(message: Message<WebhookQueueMessage>, env: N
     const outcome = await deliverWebhook(body, env.NOTIFICATIONS_QUEUE as unknown as WebhookQueue, env.PLATFORM_DB,
       webhookSubscriptionLoader(env.PLATFORM_DB, (sealed, tenantId) => openSubscriptionSecret(env.PLATFORM_SECRET ?? "", tenantId, sealed)));
     if (outcome === "disabled" && subscription.created_by_user_id) {
-      await env.NOTIFICATIONS_QUEUE!.send({ type: "in_app", tenantId: body.tenant_id, userId: subscription.created_by_user_id,
+      await tracedQueue(env.NOTIFICATIONS_QUEUE!).send({ type: "in_app", tenantId: body.tenant_id, userId: subscription.created_by_user_id,
         spaceId: subscription.space_id, notificationId: `webhook-disabled:${body.subscription_id}:${new Date().toISOString().slice(0, 10)}`,
         title: "A webhook was switched off", body: `Deliveries to ${subscription.url} failed for three days, so it was switched off.` });
     }
     message.ack();
   } catch (error) {
-    console.error("[notifications/queue] event delivery failed:", error instanceof Error ? error.message : "unknown");
+    console.error("[notifications/queue] event delivery failed:", errorLabel(error));
     message.retry();
   }
 }
@@ -1121,14 +1134,14 @@ export async function queue(
   env: NotificationsEnv
 ): Promise<void> {
   const deadLetterBatch = typeof batch.queue === "string" && /-dlq(?:-|$)/i.test(batch.queue);
-  for (const message of batch.messages) {
+  for (const message of batch.messages) await runWithTrace(entryTrace(message.body), async () => {
     if ((message.body as { type?: string }).type === "webhook_delivery") {
       await handleEventDelivery(message as unknown as Message<WebhookQueueMessage>, env, deadLetterBatch);
-      continue;
+      return;
     }
     if ((message.body as { type?: string }).type === "deferred_notify") {
       await handleDeferredNotification(message as unknown as Message<DeferredNotification>, env, deadLetterBatch);
-      continue;
+      return;
     }
     const msg = message.body;
     const notificationId = msg.notificationId && /^[A-Za-z0-9._:-]{1,200}$/.test(msg.notificationId)
@@ -1139,7 +1152,7 @@ export async function queue(
         failureCode: "queue_dead_lettered",
       });
       message.ack();
-      continue;
+      return;
     }
     try {
       const tenant = msg.tenantId
@@ -1151,22 +1164,22 @@ export async function queue(
           failureCode: tenant ? "tenant_inactive" : "tenant_unavailable",
         });
         message.ack();
-        continue;
+        return;
       }
       if (msg.subscriptionScope === "product_user_subscription" && msg.type === "email" && !(await isCurrentProductDunningEmail(env, msg))) {
         console.info(`[notifications/queue] skipped stale Product subscription notice ${notificationId}`);
         message.ack();
-        continue;
+        return;
       }
       if (msg.subscriptionScope === "product_user_subscription" && msg.type === "in_app" && !(await isCurrentProductDunningInbox(env, msg))) {
         console.info(`[notifications/queue] skipped stale Product inbox notice ${notificationId}`);
         message.ack();
-        continue;
+        return;
       }
       if (msg.subscriptionScope === "platform_subscription" && !(await isCurrentPlatformDunningEmail(env, msg))) {
         console.info(`[notifications/queue] skipped stale platform subscription notice ${notificationId}`);
         message.ack();
-        continue;
+        return;
       }
       if (msg.type !== "in_app" && msg.spaceId && await isSpaceNetworkEgressDenied(env.PLATFORM_DB, msg.spaceId)) {
         console.warn(`[notifications/queue] blocked ${msg.type} egress for air-gapped space ${msg.spaceId}`);
@@ -1174,7 +1187,7 @@ export async function queue(
           failureCode: "space_egress_blocked",
         });
         message.ack();
-        continue;
+        return;
       }
       if (msg.type === "webhook" && !msg.spaceId) {
         console.warn("[notifications/queue] scoped webhook missing spaceId; denying egress");
@@ -1182,7 +1195,7 @@ export async function queue(
           failureCode: "webhook_space_required",
         });
         message.ack();
-        continue;
+        return;
       }
       if (msg.type === "web_push" && !msg.spaceId) {
         console.warn("[notifications/queue] browser push missing spaceId; denying egress");
@@ -1190,7 +1203,7 @@ export async function queue(
           failureCode: "web_push_space_required",
         });
         message.ack();
-        continue;
+        return;
       }
       switch (msg.type) {
         case "email": {
@@ -1256,6 +1269,7 @@ export async function queue(
             message.ack();
             break;
           }
+          const language = await recipientLanguage(env.PLATFORM_DB, { userId: msg.userId });
           await env.PLATFORM_DB.prepare(
             `INSERT OR IGNORE INTO notifications (id, tenant_id, user_id, type, title, body, created_at)
              VALUES (?, ?, ?, 'in_app', ?, ?, datetime('now'))`
@@ -1264,8 +1278,8 @@ export async function queue(
               notificationId ?? `in-app:${message.id}`,
               msg.tenantId,
               msg.userId,
-              msg.subject ?? "(no subject)",
-              msg.data ? JSON.stringify(msg.data) : ""
+              localizeServerText(msg.subject ?? msg.title ?? "(no subject)", language),
+              msg.data ? JSON.stringify(msg.data) : localizeServerText(msg.body ?? "", language)
             )
             .run();
 
@@ -1365,11 +1379,12 @@ export async function queue(
           }
 
           try {
+            const language = await recipientLanguage(env.PLATFORM_DB, { userId: msg.userId });
             await sendApnsPush(
               env,
               deviceToken,
-              msg.title ?? "Notification",
-              msg.body ?? ""
+              localizeServerText(msg.title ?? "Notification", language),
+              localizeServerText(msg.body ?? "", language)
             );
             await recordNotificationDeliveryAttempt(env, msg, notificationId, "apns", "provider_accepted", message.attempts);
             message.ack();
@@ -1395,7 +1410,7 @@ export async function queue(
             break;
           }
           try {
-            const delivered = await sendBrowserPush(env, msg);
+            const delivered = await sendBrowserPush(env, { ...msg, notificationId });
             await recordNotificationDeliveryAttempt(env, msg, notificationId, "web_push", delivered > 0 ? "provider_accepted" : "not_sent", message.attempts, {
               ...(delivered > 0 ? {} : { failureCode: "no_active_subscriptions" }),
             });
@@ -1424,7 +1439,7 @@ export async function queue(
       console.error(`[notifications/queue] error processing message (${safeErrorName(err)})`);
       message.retry();
     }
-  }
+  });
 }
 
 // ── Hono app ──────────────────────────────────────────────────────────────────
@@ -1694,12 +1709,13 @@ app.post("/internal/notify", async (c) => {
       const token = await signUnsubscribeToken(c.env.PLATFORM_SECRET, { tenantId, userId: body.user_id ? `member:${body.space_id}:${body.user_id}` : `space:${body.space_id}`, kind: "daily_digest" });
       unsubscribeUrl = `${c.env.PUBLIC_API_URL}/v1/unsubscribe?token=${token}`;
     }
+    const stopLine = unsubscribeUrl ? localizeServerText(`Stop these emails: ${unsubscribeUrl}`, await recipientLanguage(c.env.PLATFORM_DB, { userId: body.user_id, email: body.to })) : "";
     try {
       result = await sendEmailNow(c.env, {
         tenantId,
         email: body.to,
         subject: body.subject ?? "(no subject)",
-        html: `${body.html ?? body.body ?? ""}${unsubscribeUrl ? `\n\nStop these emails: ${unsubscribeUrl}` : ""}`,
+        html: `${body.html ?? safeEmailBody(String(body.body ?? ""))}${stopLine ? `\n\n${stopLine}` : ""}`,
         ...(unsubscribeUrl ? { headers: unsubscribeHeaders(unsubscribeUrl) } : {}),
         ...(body.reply_to ? { replyTo: body.reply_to } : {}),
       }, notificationId);
@@ -1742,7 +1758,8 @@ app.post("/internal/notify", async (c) => {
     let delivered: number;
     try {
       delivered = await sendBrowserPush(c.env, {
-        type: "web_push", tenantId, userId: body.user_id,
+        type: "web_push", tenantId, userId: body.user_id, notificationId,
+        ...(body.alert_kind ? { alertKind: body.alert_kind } : {}),
         ...(body.space_id ? { spaceId: body.space_id } : {}),
         ...(body.subject ? { title: body.subject } : {}),
         ...((body.message ?? body.body) ? { body: body.message ?? body.body } : {}),
@@ -1948,8 +1965,8 @@ export async function runDeliveryReconcileSweep(env: NotificationsEnv): Promise<
   return report;
 }
 
-export default {
+export default traceHandlers({
   fetch: app.fetch,
   queue: queue as ExportedHandlerQueueHandler<NotificationsEnv>,
   scheduled: (_controller, env, ctx) => { ctx.waitUntil(runDeliveryReconcileSweep(env)); },
-} satisfies ExportedHandler<NotificationsEnv>;
+}) satisfies ExportedHandler<NotificationsEnv>;

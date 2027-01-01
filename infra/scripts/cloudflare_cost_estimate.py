@@ -23,6 +23,12 @@ RESOURCE_TYPE = {
     "r2_class_a": "r2", "r2_class_b": "r2", "r2_storage_gb_month": "r2",
     "kv_reads": "kv", "kv_writes": "kv",
     "queue_operations": "queues", "analytics_datapoints": "analytics_engine",
+    "do_rows_read": "durable_objects", "do_rows_written": "durable_objects",
+    "do_sql_storage_gb_month": "durable_objects", "d1_storage_gb_month": "d1",
+    "kv_deletes": "kv", "kv_lists": "kv", "kv_storage_gb_month": "kv",
+    "container_cpu_vcpu_s": "containers", "container_memory_gib_s": "containers", "container_disk_gb_s": "containers",
+    "container_egress_gb": "containers", "browser_hours": "browser", "browser_concurrent": "browser",
+    "vectorize_queried_dimensions": "vectorize", "vectorize_stored_dimensions": "vectorize",
 }
 
 

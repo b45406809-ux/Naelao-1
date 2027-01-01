@@ -71,12 +71,14 @@ async function passedBotCheck(secret: string, response: unknown, ip: string | un
 
 /** The bot check runs on Naelao's own address (Turnstile is limited to listed hostnames, and customers' sites are
  *  not among them), framed by the widget, and hands its answer to the framing page only. A first failure is not
- *  reported: Turnstile retries by itself, and the widget drops the frame on any error it hears. */
+ *  reported: Turnstile retries by itself, and the widget drops the frame on any error it hears. Some in-app browsers
+ *  never pass, so a failure also shows where to go instead; the line has to fit under the box in the widget's 96px. */
 function challengePage(siteKey: string, origin: string, nonce: string): string {
   const literal = (value: string) => JSON.stringify(value).replace(/</g, "\\u003c");
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Checking</title>
-<body style="margin:0;display:flex;justify-content:center"><div id="check"></div>
-<script nonce="${nonce}">var gaveUp;function ready(){turnstile.render("#check",{sitekey:${literal(siteKey)},callback:function(token){parent.postMessage({naelaoTurnstile:token},${literal(origin)})},"error-callback":function(code){gaveUp=gaveUp||setTimeout(function(){parent.postMessage({naelaoTurnstileError:String(code)},${literal(origin)})},30000);return true}})}</script>
+<body style="margin:0;display:flex;flex-direction:column;align-items:center"><div id="check"></div>
+<p id="help" role="status" hidden style="margin:0;font:11px/14px system-ui,sans-serif;color:#4b5563">Stuck? Open this page in Chrome or Safari.</p>
+<script nonce="${nonce}">var gaveUp;function ready(){turnstile.render("#check",{sitekey:${literal(siteKey)},callback:function(token){parent.postMessage({naelaoTurnstile:token},${literal(origin)})},"error-callback":function(code){document.getElementById("help").hidden=false;gaveUp=gaveUp||setTimeout(function(){parent.postMessage({naelaoTurnstileError:String(code)},${literal(origin)})},30000);return true}})}</script>
 <script nonce="${nonce}" src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ready" async defer></script>`;
 }
 
@@ -124,7 +126,8 @@ export function websiteWidgetRoutes(deps: WidgetDeps): Hono<{ Bindings: WidgetEn
     const nonce = crypto.randomUUID().replace(/-/g, "");
     return c.html(challengePage(c.env.TURNSTILE_SITE_KEY, origin, nonce), 200, {
       "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'unsafe-inline'; frame-ancestors ${origin}`,
-      "cache-control": "no-store", "referrer-policy": "no-referrer",
+      // Turnstile's script and frame may see which address framed them (the origin only, never the path or query).
+      "cache-control": "no-store", "referrer-policy": "strict-origin",
     });
   });
 

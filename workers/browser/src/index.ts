@@ -9,6 +9,7 @@ export { BrowserSessionDO } from "./BrowserSessionDO.js";
 export { BrowserAdmissionDO } from "./BrowserAdmissionDO.js";
 export { BrowserLiveIndexDO } from "./BrowserLiveIndexDO.js";
 import { liveIndexName, type LiveSessionEntry } from "./browser-live.js";
+import { traced, traceHandlers } from "../../../packages/tracing/src/index.js";
 
 const app = new Hono<{ Bindings: BrowserEnv }>();
 app.use("*", requestId);
@@ -26,14 +27,14 @@ app.post("/v1/website-profile/revoke", async c => {
   if (scope.tenantId !== c.req.header("x-naelao-tenant-id") || !scope.connectionId || !c.env.WEBSITE_PROFILE_DO) return c.json({ error_code: "forbidden" }, 403);
   const { websiteProfileId } = await import("./website-profile.js");
   const digest = await websiteProfileId(scope);
-  const revoked = await c.env.WEBSITE_PROFILE_DO.get(c.env.WEBSITE_PROFILE_DO.idFromName(digest)).fetch(new Request("http://profile/revoke", { method: "POST", body: JSON.stringify({ scope }) }));
+  const revoked = await traced(c.env.WEBSITE_PROFILE_DO.get(c.env.WEBSITE_PROFILE_DO.idFromName(digest))).fetch(new Request("http://profile/revoke", { method: "POST", body: JSON.stringify({ scope }) }));
   if (!revoked.ok) return revoked;
   const { activeScope } = await revoked.json<{activeScope?: import("@naelao/agent-sdk").BrowserRuntimeScope}>();
   if (activeScope && c.env.BROWSER_SESSION_DO) {
     const owner = [activeScope.tenantId, activeScope.spaceId, activeScope.projectId ?? "", activeScope.actorId, activeScope.agentId, activeScope.runId, activeScope.sessionId];
     const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(owner))))].map(x => x.toString(16).padStart(2,"0")).join("");
     // Cancellation erases the live page; the revoked profile rejects any late save.
-    const canceled = await c.env.BROWSER_SESSION_DO.get(c.env.BROWSER_SESSION_DO.idFromName("browser:"+hash)).fetch(new Request("http://browser-session/cancel",{method:"POST",body:JSON.stringify({scope:{...activeScope,expiresAt:Date.now()+60000}})}));
+    const canceled = await traced(c.env.BROWSER_SESSION_DO.get(c.env.BROWSER_SESSION_DO.idFromName("browser:"+hash))).fetch(new Request("http://browser-session/cancel",{method:"POST",body:JSON.stringify({scope:{...activeScope,expiresAt:Date.now()+60000}})}));
     if (!canceled.ok && canceled.status !== 404) return c.json({ error_code: "browser_session_cancel_retry_required" }, 503);
   }
   return c.json({ok:true});
@@ -46,7 +47,7 @@ app.post("/v1/workspace-erasure/browser-session", async c => {
     return c.json({ error_code: "forbidden" }, 403);
   const sessionHash = await browserSessionId(scope);
   const session = c.env.BROWSER_SESSION_DO.get(c.env.BROWSER_SESSION_DO.idFromName("browser:" + sessionHash));
-  const closed = await session.fetch(new Request("http://browser-session/cancel", { method: "POST", body: JSON.stringify({ scope }) }));
+  const closed = await traced(session).fetch(new Request("http://browser-session/cancel", { method: "POST", body: JSON.stringify({ scope }) }));
   if (!closed.ok && closed.status !== 404) return closed;
 
   // Browser screenshots use a session-specific prefix rather than project path. Delete and
@@ -75,7 +76,7 @@ app.post("/v1/browser/:operation", async c => {
   if (!c.env.BROWSER_SESSION_DO) return c.json({ error_code: "browser_session_runtime_unavailable", message: "Browser sessions are not configured" }, 503);
   const digest = await browserSessionId(body.scope);
   const stub = c.env.BROWSER_SESSION_DO.get(c.env.BROWSER_SESSION_DO.idFromName("browser:" + digest));
-  return stub.fetch(new Request("http://browser-session/" + operation, {
+  return traced(stub).fetch(new Request("http://browser-session/" + operation, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   }));
 });
@@ -94,7 +95,7 @@ app.post("/v1/live/sessions", async c => {
   if (!who) return c.json({ error_code: "bad_request" }, 400);
   if (!c.env.BROWSER_LIVE_INDEX_DO) return c.json({ sessions: [], configured: false });
   const index = c.env.BROWSER_LIVE_INDEX_DO.get(c.env.BROWSER_LIVE_INDEX_DO.idFromName(liveIndexName(who)));
-  const listed = await index.fetch(new Request("http://browser-live/list", { method: "POST", body: "{}" }));
+  const listed = await traced(index).fetch(new Request("http://browser-live/list", { method: "POST", body: "{}" }));
   return c.json({ ...(await listed.json<{ sessions: unknown[] }>()), configured: true });
 });
 app.post("/v1/live/action", async c => {
@@ -102,7 +103,7 @@ app.post("/v1/live/action", async c => {
   if (!who?.id || !["watch", "control", "handback"].includes(who.action ?? "")) return c.json({ error_code: "bad_request" }, 400);
   if (!c.env.BROWSER_LIVE_INDEX_DO || !c.env.BROWSER_SESSION_DO) return c.json({ error_code: "browser_live_view_unavailable" }, 503);
   const index = c.env.BROWSER_LIVE_INDEX_DO.get(c.env.BROWSER_LIVE_INDEX_DO.idFromName(liveIndexName(who)));
-  const found = await index.fetch(new Request("http://browser-live/get", { method: "POST", body: JSON.stringify({ id: who.id }) }));
+  const found = await traced(index).fetch(new Request("http://browser-live/get", { method: "POST", body: JSON.stringify({ id: who.id }) }));
   if (!found.ok) return c.json({ error_code: "browser_session_not_found" }, 404);
   const { entry } = await found.json<{ entry: LiveSessionEntry }>();
   // The index is per person; check the stored scope too, so an entry can only act for its owner.
@@ -110,10 +111,10 @@ app.post("/v1/live/action", async c => {
     return c.json({ error_code: "forbidden" }, 403);
   const session = c.env.BROWSER_SESSION_DO.get(c.env.BROWSER_SESSION_DO.idFromName("browser:" + entry.id));
   const operation = who.action === "handback" ? "handback" : "live_view";
-  return session.fetch(new Request("http://browser-session/" + operation, { method: "POST", headers: { "content-type": "application/json" },
+  return traced(session).fetch(new Request("http://browser-session/" + operation, { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ scope: entry.scope, ...(operation === "live_view" ? { control: who.action === "control" } : {}) }) }));
 });
 app.get("/health", c => c.json({ ok: true, service: "browser",
   provider_configured: Boolean(c.env.BROWSER), sessions_configured: Boolean(c.env.BROWSER_SESSION_DO) }));
 app.onError((error, c) => errorResponse(error, c.get("requestId") ?? "unknown"));
-export default { fetch: app.fetch } satisfies ExportedHandler<BrowserEnv>;
+export default traceHandlers({ fetch: app.fetch }) satisfies ExportedHandler<BrowserEnv>;

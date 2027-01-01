@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { posix } from "node:path";
 import { mintInternalToken } from "@naelao/http";
 import { LocalTunnelDO } from "./LocalTunnelDO.js";
+import { createNamedTunnelGateway } from "../tunnels/host.js";
 
-async function fixture() {
+async function fixture(machineId = "machine") {
   const data = new Map<string, unknown>(), outbox: string[] = [];
-  const identity = { tenantId: "tenant", spaceId: "space", machineId: "machine" };
+  const identity = { tenantId: "tenant", spaceId: "space", machineId };
   data.set("machine_identity", identity); data.set("socket_generation", 1);
   const makeSocket = () => {
     // Attachments persist across calls, as they do in a hibernating Durable Object socket.
@@ -392,5 +393,71 @@ describe("LocalTunnelDO correlation and multiplexing", () => {
     await pending;
     expect(f.outbox.map(text => JSON.parse(text).type)).toContain("cancel");
     vi.useRealTimers();
+  });
+
+  describe("a command sent to a machine id (B18)", () => {
+    const machineId = "e808ba38-8f0a-4c8e-99c9-9f7c5cbbf3f0";
+    /** The real gateway and hub, with a stand-in registry that refuses a removed member as SpaceDO does. */
+    async function wired() {
+      const f = await fixture(machineId), registry = { member: true, spaceActive: true }, lookups: string[] = [];
+      f.env.SPACES_WORKER = { fetch: async (request: Request) => {
+        const body = await request.json() as { action: string; actorId?: string };
+        lookups.push(body.action);
+        if (!registry.spaceActive || body.actorId && !registry.member) return Response.json({ error_code: "refused" }, { status: 403 });
+        return Response.json({ machine: structuredClone(f.machine) });
+      } } as never;
+      const gateway = createNamedTunnelGateway({ PLATFORM_SECRET: "test-secret", SPACES_WORKER: f.env.SPACES_WORKER as never,
+        LOCAL_TUNNEL: { idFromName: (name: string) => name, get: () => ({ fetch: (request: Request) => f.tunnel.fetch(request) }) } as never },
+      { tenantId: "tenant", spaceId: "space", actorId: "owner", projectId: "project", runId: () => "run", authorize: async () => true });
+      const exec = () => gateway.exec({ machine: machineId, op: "exec", params: { command: "task1" } });
+      /** One command that completes, which also fills the hub's 60 s cache from the response frame. */
+      const succeed = async () => {
+        const sent = f.outbox.length, pending = exec();
+        await vi.waitFor(() => expect(f.outbox).toHaveLength(sent + 1));
+        const frame = JSON.parse(f.outbox[sent]!);
+        await f.tunnel.webSocketMessage(f.socket as never, JSON.stringify({ type: "response", request_id: frame.request_id, generation: 1, ok: true, result: {} }));
+        return pending;
+      };
+      return { ...f, registry, lookups, gateway, exec, succeed };
+    }
+
+    it("asks the registry once before sending", async () => {
+      const f = await wired();
+      expect(await f.succeed()).toMatchObject({ ok: true, status: "succeeded", machine_id: machineId });
+      f.lookups.length = 0;
+      await f.succeed();
+      expect(f.lookups).toEqual(["lookup"]);
+    });
+
+    it.each([
+      ["the machine is revoked", (f: Awaited<ReturnType<typeof wired>>) => { f.machine.status = "revoked"; }, "tunnel_named_machine_unavailable"],
+      ["the person leaves the space", (f: Awaited<ReturnType<typeof wired>>) => { f.registry.member = false; }, "tunnel_machine_revoked_or_unauthorized"],
+      ["the space or tenant is suspended", (f: Awaited<ReturnType<typeof wired>>) => { f.registry.spaceActive = false; }, "tunnel_machine_revoked_or_unauthorized"],
+      ["the grant is removed", (f: Awaited<ReturnType<typeof wired>>) => { f.machine.grants = []; }, "tunnel_machine_grant_denied"],
+    ])("sends nothing on the very next command after %s, without any push", async (_name, revoke, error) => {
+      const f = await wired();
+      await f.succeed();
+      revoke(f);
+      expect(await f.exec()).toMatchObject({ ok: false, error });
+      expect(f.outbox).toHaveLength(1);
+    });
+
+    it("closes the connection on a pushed revoke and sends nothing afterwards", async () => {
+      const f = await wired();
+      await f.succeed();
+      f.machine.status = "revoked";
+      await f.tunnel.fetch(new Request("https://tunnel/revoke", { method: "POST", headers: f.headers, body: "{}" }));
+      expect(f.socket.close).toHaveBeenCalledWith(1008, "machine revoked");
+      expect(await f.exec()).toMatchObject({ ok: false });
+      expect(f.outbox).toHaveLength(1);
+    });
+
+    it("still checks membership before answering status or cancel", async () => {
+      const f = await wired();
+      const done = await f.succeed();
+      f.registry.member = false;
+      await expect(f.gateway.requestStatus(machineId, done.request_id, "run")).rejects.toThrow("tunnel_named_machine_unavailable");
+      await expect(f.gateway.cancel(machineId, done.request_id)).rejects.toThrow("tunnel_named_machine_unavailable");
+    });
   });
 });

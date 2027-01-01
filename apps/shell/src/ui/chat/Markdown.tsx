@@ -1,6 +1,8 @@
 "use client";
 
+import { Button } from "../kit";
 import * as React from "react";
+import { t } from "@/lib/i18n/screens/chat";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { GeneratedWidget } from "./GeneratedWidget";
@@ -9,12 +11,12 @@ import { GenerativeUi } from "./GenerativeUi";
 import { Ring } from "../kit";
 
 function WorkflowReceiptCard({ card }: { card: WorkflowReceipt }): React.ReactElement {
-  const status = card.status === "succeeded" ? "finished" : card.status === "failed" ? "failed" : "was stopped";
+  const headline = card.status === "succeeded" ? "chat.receipt.finished" : card.status === "failed" ? "chat.receipt.failed" : "chat.receipt.stopped";
   const logUrl = safeReceiptUrl(card.logUrl);
   const seconds = Math.max(1, Math.round(card.durationMs / 1000));
   return <details className="n-details">
-    <summary><Ring state={card.status === "succeeded" ? "done" : "failed"} />{card.workflowName} {status} in {seconds < 90 ? `${seconds} s` : `${Math.round(seconds / 60)} min`}</summary>
-    <div className="n-stack"><p>{card.summary}</p>{logUrl ? <a href={logUrl} target="_blank" rel="noopener noreferrer">Open the full log</a> : card.logUrl ? <span className="n-grey n-small">Full log link unavailable</span> : null}</div>
+    <summary><Ring state={card.status === "succeeded" ? "done" : "failed"} />{t(headline, { name: card.workflowName, duration: seconds < 90 ? t("chat.receipt.seconds", { count: seconds }) : t("chat.receipt.minutes", { count: Math.round(seconds / 60) }) })}</summary>
+    <div className="n-stack"><p>{card.summary}</p>{logUrl ? <a href={logUrl} target="_blank" rel="noopener noreferrer">{t("chat.receipt.openLog")}</a> : card.logUrl ? <span className="n-grey n-small">{t("chat.receipt.noLog")}</span> : null}</div>
   </details>;
 }
 
@@ -56,7 +58,29 @@ function parseReceipt(text: string): WorkflowReceipt | null {
  * where the href is routinely chosen by a model rather than by us.
  */
 
+/** True when a picture would be fetched from somewhere other than Naelao itself. Its address can carry private
+ *  text, so loading it unasked would send that text to whoever runs the site (spec P29.01). */
+export function outsidePicture(src: string): boolean {
+  try {
+    const url = new URL(src, "https://naelao.invalid/");
+    return url.protocol !== "data:" && url.protocol !== "blob:" && url.origin !== "https://naelao.invalid";
+  } catch { return true; }
+}
+
+/** A picture in a bot's text. An outside one waits for a tap, and says which site it comes from. */
+function Picture({ src, alt }: { src?: string | undefined; alt?: string | undefined }): React.ReactElement | null {
+  const [shown, setShown] = React.useState<string>();
+  if (!src) return null;
+  if (shown === src || !outsidePicture(src)) return <img src={src} alt={alt ?? ""} referrerPolicy="no-referrer" style={{ maxWidth: "100%" }} />;
+  let site = "";
+  try { site = new URL(src, "https://naelao.invalid/").hostname; } catch { /* no name to show */ }
+  return <Button tone="line" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setShown(src); }}>
+    {t("chat.ui.outsidePicture", { site })}
+  </Button>;
+}
+
 const COMPONENTS = {
+  img: Picture,
   a: ({
     href,
     children,
@@ -103,7 +127,7 @@ function MarkdownText({ text, onAction }: { text: string; onAction?: (widgetId: 
   if (receipt) return <WorkflowReceiptCard card={receipt} />;
   const parts = text.split(/(<ui_widget\s+type="[^"]+">[\s\S]*?<\/ui_widget>)/g);
   return (
-    <>{parts.map((part, index) => { const match = part.match(/^<ui_widget\s+type="([^"]+)">([\s\S]*)<\/ui_widget>$/); if (!match) return <ReactMarkdown key={index} remarkPlugins={[remarkGfm]} components={COMPONENTS as never}>{part}</ReactMarkdown>; try { const json = JSON.parse(match[2]!); return <GeneratedWidget key={index} value={{ ...json, type: match[1] }} {...(onAction ? { onAction } : {})}/>; } catch { return <span key={index}>Invalid widget</span>; } })}</>
+    <>{parts.map((part, index) => { const match = part.match(/^<ui_widget\s+type="([^"]+)">([\s\S]*)<\/ui_widget>$/); if (!match) return <ReactMarkdown key={index} remarkPlugins={[remarkGfm]} components={COMPONENTS as never}>{part}</ReactMarkdown>; try { const json = JSON.parse(match[2]!); return <GeneratedWidget key={index} value={{ ...json, type: match[1] }} {...(onAction ? { onAction } : {})}/>; } catch { return <span key={index}>{t("chat.widget.invalid")}</span>; } })}</>
   );
 }
 

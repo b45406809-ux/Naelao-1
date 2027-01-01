@@ -85,6 +85,8 @@ export interface OwnerVoiceTicket {
   ticket: string;
   expires_at: number;
   session_id: string;
+  /** "realtime": the speech-to-speech call (spec Part 31). Absent: the older pipeline. */
+  mode?: "realtime";
 }
 
 export async function requestOwnerVoiceTicket(

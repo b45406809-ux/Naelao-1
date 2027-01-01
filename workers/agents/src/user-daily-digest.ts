@@ -7,6 +7,7 @@
 //
 // Scheduling rides the hourly agent-tick cron: enqueueUserDailyDigests adds one queue message per
 // due user, and handleUserDailyDigest re-checks, claims the local day in D1, then records the item.
+import { errorLabel } from "@naelao/http";
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import {
   alertKindForActivity,
@@ -15,7 +16,7 @@ import {
   type NotificationPreferencesRow,
   VERIFIED_MEMBER_EMAIL_SQL,
 } from "@naelao/types";
-import { traceparentFor, withTrace } from "@naelao/tracing";
+import { traced } from "@naelao/tracing";
 
 export interface DigestNotification {
   id: string;
@@ -54,7 +55,8 @@ function list(items: DigestNotification[], max = 3): string[] {
  *  "waits on you" counts every unread decision still open. Null when there is nothing to report. */
 export function composeUserDailyDigest(items: DigestNotification[], now: number): ComposedDigest | null {
   const since = now - 24 * 60 * 60 * 1000;
-  const real = items.filter((n) => n.kind !== USER_DIGEST_KIND);
+  // Status incidents are in-app only, and a digest can be mailed.
+  const real = items.filter((n) => n.kind !== USER_DIGEST_KIND && n.kind !== "status_incident");
   const recent = real.filter((n) => {
     const at = parseTime(n.created_at);
     return at !== undefined && at >= since && at <= now;
@@ -141,7 +143,7 @@ export async function handleUserDailyDigest(env: UserDigestEnv, msg: UserDigestM
     ...(msg.request_id ? { "x-request-id": msg.request_id } : {}),
   };
   const query = new URLSearchParams({ viewer_user_id: msg.userId, limit: "200" });
-  const listed = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
+  const listed = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
     `http://spaces-worker/internal/spaces/${encodeURIComponent(msg.spaceId)}/notifications?${query}`, { headers },
   ), env.PLATFORM_SECRET));
   // A failed read must not claim the day: the next hourly tick retries.
@@ -158,7 +160,7 @@ export async function handleUserDailyDigest(env: UserDigestEnv, msg: UserDigestM
   if (!claim.meta.changes) return "claimed_elsewhere";
   if (!digest) return "nothing_to_report";
 
-  const created = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request(
+  const created = await traced(env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(
     `http://spaces-worker/internal/spaces/${encodeURIComponent(msg.spaceId)}/notifications`,
     {
       method: "POST",
@@ -187,7 +189,7 @@ async function emailDigest(env: UserDigestEnv, msg: UserDigestMessage, headers: 
     const recipient = await env.PLATFORM_DB.prepare(VERIFIED_MEMBER_EMAIL_SQL)
       .bind(msg.spaceId, msg.tenantId, msg.userId).first<{ email: string }>();
     if (!recipient?.email || !env.NOTIFICATIONS_WORKER) return;
-    const sent = await withTrace(env.NOTIFICATIONS_WORKER, traceparentFor(new Headers(headers))).fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
+    const sent = await traced(env.NOTIFICATIONS_WORKER).fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -199,6 +201,6 @@ async function emailDigest(env: UserDigestEnv, msg: UserDigestMessage, headers: 
     }), env.PLATFORM_SECRET));
     if (!sent.ok) console.warn(JSON.stringify({ event: "digest_email_not_sent", space_id: msg.spaceId, status: sent.status }));
   } catch (error) {
-    console.warn(JSON.stringify({ event: "digest_email_not_sent", space_id: msg.spaceId, error: String((error as Error).message).slice(0, 120) }));
+    console.warn(JSON.stringify({ event: "digest_email_not_sent", space_id: msg.spaceId, error: errorLabel(error) }));
   }
 }

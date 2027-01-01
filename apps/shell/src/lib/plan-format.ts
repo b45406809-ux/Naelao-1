@@ -1,5 +1,8 @@
 // Pure helpers for the Plan page and plan-limit notices. No I/O.
 // Types are local: the API sends plain JSON and plan ids are arbitrary strings (not only A-D).
+import { t as st } from "@/lib/i18n/screens/words";
+import { currentLocale, dateLocale } from "@/lib/i18n/translator";
+
 
 export interface PlanCapacityDto {
   concurrentRuns: number; workersPerRun: number; projects: number; seats: number; sandboxProfile: string;
@@ -32,19 +35,22 @@ export interface PlanQuoteDto {
   effectiveAt: string;
 }
 
+// English stays as it was written for the US; other languages use their own way.
+export const locale = () => currentLocale() === "en" ? "en-US" : dateLocale();
+
 export function formatUsd(n: number): string {
   const v = Number.isFinite(n) ? n : 0;
-  return Number.isInteger(v) ? `$${v.toLocaleString("en-US")}` : `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return Number.isInteger(v) ? `$${v.toLocaleString(locale())}` : `$${v.toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function formatCount(n: number): string {
-  return (Number.isFinite(n) ? Math.round(n) : 0).toLocaleString("en-US");
+  return (Number.isFinite(n) ? Math.round(n) : 0).toLocaleString(locale());
 }
 
 export function formatDate(iso: string): string {
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "the end of this billing cycle";
-  return d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+  if (Number.isNaN(d.getTime())) return st("words.plan.cycleEnd");
+  return d.toLocaleDateString(locale(), { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 /** One sentence describing what confirming a plan change will do. */
@@ -63,7 +69,7 @@ export function sandboxLabel(profile: string): string { return PROFILE_LABEL[pro
 export function modelTierLabel(catalog: string): string { return CATALOG_LABEL[catalog] ?? catalog; }
 
 /** Display name for a plan id when only the id is known: short ids read "Plan C", longer ones are shown as-is. */
-export function planLetter(level: string): string { return level.length <= 2 ? `Plan ${level}` : level; }
+export function planLetter(level: string): string { return level.length <= 2 ? st("words.plan.letter", { level }) : level; }
 
 /** Key capacities as label/value rows, in display order. */
 export function capacityRows(offer: PlanOffer): Array<[string, string]> {
@@ -94,21 +100,17 @@ export function windowText(w: PlanOffer["windowCredits"]): string[] {
   ];
 }
 
-const VIOLATION_LABEL: Record<string, string> = {
-  concurrentRuns: "More concurrent runs", workersPerRun: "More workers per run", projects: "More projects", seats: "More seats",
-  sandboxProfile: "A larger sandbox", alwaysOnSandboxes: "Always-on sandboxes", computerAccounts: "More bots on the shared computer at once", dedicatedComputers: "More projects with their own computer", scheduledWorkflows: "More scheduled workflows",
-  phoneLines: "More phone lines", browser: "Browser access", voice: "Voice calling", storageGb: "More storage", effort: "This reasoning effort",
-};
+const VIOLATIONS = ["concurrentRuns", "workersPerRun", "projects", "seats", "sandboxProfile", "alwaysOnSandboxes", "computerAccounts", "dedicatedComputers", "scheduledWorkflows", "phoneLines", "browser", "voice", "storageGb", "effort"] as const;
 
 export interface PlanLimitInfo { violations: PlanViolation[]; upgradeTo?: string | null }
 
 /** "Voice calling needs Plan C" style lines, one per violation. */
 export function violationLines(info: PlanLimitInfo): string[] {
-  const needs = info.upgradeTo ? planLetter(info.upgradeTo) : "a higher plan";
+  const plan = info.upgradeTo ? planLetter(info.upgradeTo) : st("words.plan.higher");
   return info.violations.map((v) => {
-    const label = VIOLATION_LABEL[v.key] ?? String(v.key);
-    const detail = typeof v.allowed === "boolean" ? "" : ` (your plan allows ${String(v.allowed)})`;
-    return `${label} needs ${needs}${detail}`;
+    const known = VIOLATIONS.find((one) => one === v.key);
+    const label = known ? st(`words.viol.${known}`) : String(v.key);
+    return typeof v.allowed === "boolean" ? st("words.viol.needs", { label, plan }) : st("words.viol.needsAllows", { label, plan, allowed: String(v.allowed) });
   });
 }
 

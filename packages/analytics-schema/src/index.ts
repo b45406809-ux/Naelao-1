@@ -344,8 +344,7 @@ export type FailureKindName = (typeof FAILURE_KIND_NAMES)[number];
  *  - quota_exceeded, infra_quota_exceeded: "monthly usage (or infra usage) limit reached for your
  *    plan" (NaelaoAgentDO, index.ts). Ruling: a plan allowance, not a provider quota, so
  *    plan_quota_exhausted — cost if wrong: the agent waits for a reset instead of the owner being
- *    asked to change the plan. The text classifier maps infra_quota_exceeded to budget_ceiling;
- *    the two paths disagree until the packages/events owner decides.
+ *    asked to change the plan. The text classifier (packages/events) agrees.
  *  - plan_token_quota_reached: the plan token window refused inference before dispatch.
  *  - rate_limited: HTTP 429 from the agents worker.
  *  - context_length_exceeded: provider context-window refusal (NaelaoAgentDO, loop-budget).
@@ -371,6 +370,34 @@ export const FAILURE_ERROR_CODE_KINDS = {
   // not claimed; these rows are counted in the unknown rate.
   session_budget_status_unavailable: "unknown",
   daily_user_budget_unavailable: "unknown",
+  stt_quota_exceeded: "plan_quota_exhausted",
+  // Naelao-side caps the owner or a member set, or a daily platform cap.
+  budget_ceiling: "budget_ceiling",
+  budget_exceeded: "budget_ceiling",
+  user_window_budget_exhausted: "budget_ceiling",
+  email_daily_limit: "budget_ceiling",
+  widget_daily_limit: "budget_ceiling",
+  public_api_key_daily_limit: "budget_ceiling",
+  attachment_ocr_daily_limit_reached: "budget_ceiling",
+  attachment_visual_analysis_daily_limit_reached: "budget_ceiling",
+  payer_mandate_period_limit_exceeded: "budget_ceiling",
+  managed_service_entitlement_period_limit: "budget_ceiling",
+  step_exhaustion: "step_exhaustion",
+  tool_failed: "tool_error",
+  // Met on staging (2026-12-31): a helper's own turn cap, a connected computer without its sandbox, a
+  // refused email.
+  worker_session_budget_exhausted: "budget_ceiling",
+  bridge_bubblewrap_unavailable: "tool_error",
+  E_VALIDATION_ERROR: "tool_error",
+  too_many_attempts: "rate_limited",
+  model_not_in_plan: "model_unavailable",
+  model_not_eligible: "model_unavailable",
+  model_price_unavailable: "model_unavailable",
+  account_model_not_supported: "model_unavailable",
+  stt_model_not_in_plan: "model_unavailable",
+  unsupported_base_model: "model_unavailable",
+  voice_transcription_not_available_for_selected_model: "model_unavailable",
+  user_cancelled: "user_cancelled",
 } as const satisfies Record<string, FailureKindName>;
 
 export type FailureErrorCode = keyof typeof FAILURE_ERROR_CODE_KINDS;
@@ -388,10 +415,64 @@ export interface CodeFirstFailureResult {
   source: "error_code" | "fallback";
 }
 
+/**
+ * Codes that are not run causes of their own, grouped by shape. Ordered; the first match wins.
+ * These say what was refused, so they decide before any text.
+ */
+const ERROR_CODE_FAMILIES: ReadonlyArray<readonly [RegExp, FailureKindName]> = [
+  [/^invalid_|_invalid$/, "tool_error"],
+  [/_approval_required$|_approval_pending$|pending_approval/, "approval_pending"],
+  [/_rate_limit(ed)?$|^too_many_(requests|subscriptions)$/, "rate_limited"],
+  // A refused request: bad input, missing access, a changed or absent record, or a size or count cap.
+  [/(^|_)(invalid|required|conflict|mismatch|found|denied|forbidden|revoked|unsupported|supported|large|missing|disabled|stale|changed|request|declared|untrusted|scope|inactive|active|granted|allowed|expired|exists|retired|rejected|erased|incompatible|unverified|blocked|configured|unconfigured|enabled|authorized|limit|exceeded|reached|full|suspended|consumed|unresolved|cancellable)$/, "tool_error"],
+  [/_(required|invalid|mismatch|conflict|denied)_|^unsupported_|^unknown_|^too_many_/, "tool_error"],
+  [/(^|_)(not|no|already|cannot|must|requires|needs|only|too|exceeds|before|during)(_|$)|_(paused|manual|pinned|corrupt|violation|race|soon|unsafe|empty|full|limited|taken|duplicate|used|closed|gone|removed|locked|archived|deleted)$|^(unauthorized|unsafe|unexpected|bad|private|stale)(_|$)/, "tool_error"],
+];
+
+/** Codes that only say something did not work. The text speaks; with no clue the kind is unknown. */
+const INDETERMINATE_CODE = /(^|_)(unavailable|failed|failure|error|busy|timeout|timed_out|uncertain|incomplete|unknown|progress|pending|lost|cancelled|required_retry|unhandled|exception|not_ready|unreachable|interrupted|aborted|exhausted)$/;
+
+/** Refusals whose names fit none of the shapes above, listed one by one (all tool_error). */
+const REFUSED_CODES: ReadonlySet<string> = new Set(`agent37_image_digest_unconfirmed business_action_quantity_overflow price_below_wholesale_floor paused
+channel_extension_event_in_flight extension_resource_grant_operation_in_flight managed_service_model_entitlement_outlives_capability
+SLOT_ALREADY_BOOKED action_receipt_contention app_tool_call_resolved archive_contains_foreign_space_row
+archive_contains_foreign_tenant_row archive_schema_from_future archive_write_failed_retry_same_request_id artifact_output_changed_since_transfer
+bot_deletion_unscheduled browser_capacity_queued business_role_blueprint_stale_or_unsigned channel_artifact_version_is_immutable
+coordination_singleton_active_duplicates customer_test_authority_changed_after_delivery deleted department_outside_project_space
+destination_unverifiable duplicate_singleton_project egress_sensitive_payload email_delivery_indeterminate
+expired_or_used_challenge export_request_id_reused_with_different_input extension_object_result_exceeded_schema extension_package_publisher_key_revoked_at_destination
+extension_package_release_revoked_at_destination extension_release_artifact_immutable extension_release_publisher_source_immutable extension_update_review_stale_pin
+frozen_for_rfc gadget_schema_update_unsafe_migration group_board_bot_grant_insufficient group_board_preset_insufficient
+group_extension_preset_insufficient idempotency_key_reuse incomplete_activity_correlation key_reused
+legacy_sharing_candidates_remain license_product_provisioning micro_app_data_export_duplicate_snapshot newer_refresh_requested
+owned_bots_block_leave phone_simulation_speech_unsupported_for_provider product_user_erasure_started product_user_micro_app_erasure_started
+product_user_micro_app_uninstalled product_user_micro_app_user_erasure_in_progress_or_complete project_extension_unmanaged provisioning_dependency_cycle
+qa_seed_batch_contains_enabled_job qa_seed_product_write_refused qa_unseed_product_delete_refused replay_detected
+request_id_reused_for_different_archive required_extension_version_unpinned restore_transaction_rolled_back scheduled_job_run_reconciliation_raced
+shared_chat_history_kept space_bot_protected template_setup_update_schema_unchanged use_leave_route
+userport_connector_cleanup_requested verified_archive_integrity_failed_use_new_request_id verified_archive_object_missing_use_new_request_id verify_owner_email_first
+website_crawl_key_reused website_crawl_superseded website_crawl_total_bytes website_refresh_backoff
+website_upstream_status workflow_knowledge_resource_result_exceeded_schema workflow_object_resource_result_exceeded_schema workflow_structured_data_result_exceeded_schema
+connected_by_another_person connection_private
+sole_space_owner workspace_manual_resolution_stale_input workspace_manual_resolution_stale_target`.split(/\s+/));
+
+/** The kind a code alone implies, or null when the code has no mapping (a test fails on that). */
+export function errorCodeKind(code: string): FailureKindName | null {
+  if (Object.prototype.hasOwnProperty.call(FAILURE_ERROR_CODE_KINDS, code)) return FAILURE_ERROR_CODE_KINDS[code as FailureErrorCode];
+  const family = ERROR_CODE_FAMILIES.find(([pattern]) => pattern.test(code));
+  if (family) return family[1];
+  if (REFUSED_CODES.has(code)) return "tool_error";
+  return INDETERMINATE_CODE.test(code) ? "unknown" : null;
+}
+
 export function classifyFailureCodeFirst(input: CodeFirstFailureInput): CodeFirstFailureResult {
   const code = input.errorCode ?? "";
-  if (Object.prototype.hasOwnProperty.call(FAILURE_ERROR_CODE_KINDS, code)) {
-    return { kind: FAILURE_ERROR_CODE_KINDS[code as FailureErrorCode], source: "error_code" };
+  const kind = code ? errorCodeKind(code) : null;
+  // A mapped code that is explicitly unknown still wins; an outage-shaped family code does not.
+  if (kind !== null && (kind !== "unknown" || Object.prototype.hasOwnProperty.call(FAILURE_ERROR_CODE_KINDS, code))) {
+    return { kind, source: "error_code" };
   }
   return { kind: input.fallback(input.text ?? ""), source: "fallback" };
 }
+
+export * from "./run-timeline.js";

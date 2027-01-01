@@ -1,5 +1,6 @@
 import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 import type { CommunicationScope } from "../communications/core.js";
+import { traced } from "@naelao/tracing";
 /** Voice must not attach a Project tool scope to another Project's conversation. */
 export async function verifyVoiceSession(
   worker: Fetcher,
@@ -14,7 +15,7 @@ export async function verifyVoiceSession(
     "x-naelao-internal-token": await mintInternalToken(secret, scope.tenantId),
   };
   const base = `http://spaces/spaces/${encodeURIComponent(scope.spaceId)}`;
-  const response = await worker.fetch(
+  const response = await traced(worker).fetch(
     await upgradeInternalRequest(new Request(base + "/sessions/" + encodeURIComponent(sessionId), {
       headers,
     }), secret)
@@ -44,7 +45,7 @@ export async function verifyVoiceSession(
     throw new Error("heartbeat_is_not_a_conversation");
   let project = session.project_id ?? null;
   if (session.thread_id) {
-    const response = await worker.fetch(
+    const response = await traced(worker).fetch(
       await upgradeInternalRequest(new Request(base + "/threads/" + encodeURIComponent(session.thread_id), {
         headers,
       }), secret)
@@ -60,7 +61,7 @@ export async function verifyVoiceSession(
   }
   if (!session.thread_id && !project) {
     // A real session row names neither: the chat's thread points at the session, so ask for that link.
-    const response = await worker.fetch(
+    const response = await traced(worker).fetch(
       await upgradeInternalRequest(new Request(base + "/sessions/" + encodeURIComponent(sessionId) + "/compact-scope", {
         headers,
       }), secret)
@@ -70,4 +71,11 @@ export async function verifyVoiceSession(
   }
   if (project !== (scope.projectId ?? null))
     throw new Error("voice_session_project_mismatch");
+  if (!project) return;
+  // A bot made for a member answers its owner only, on a call as in chat.
+  const closed = await traced(worker).fetch(new Request(
+    `http://spaces/internal/spaces/${encodeURIComponent(scope.spaceId)}/projects/${encodeURIComponent(project)}/closed?user_id=${encodeURIComponent(scope.userId)}`,
+    { headers: { "x-naelao-platform-secret": secret, "x-naelao-tenant-id": scope.tenantId } }));
+  if (!closed.ok || (await readBoundedResponseJson<{ closed?: boolean }>(closed, 1024)).closed !== false)
+    throw new Error("voice_bot_closed");
 }

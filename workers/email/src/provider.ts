@@ -62,7 +62,8 @@ export interface EmailProviderSendResult {
 export interface EmailProvider {
   /** Stable backend label for logs and usage rows, for example "naelao_email". */
   readonly backend: string;
-  listMessages(input: { inboxId: string; limit?: number; cursor?: string | null }): Promise<EmailProviderPage<EmailProviderMessage>>;
+  /** `query` filters by subject or sender. */
+  listMessages(input: { inboxId: string; limit?: number; cursor?: string | null; query?: string }): Promise<EmailProviderPage<EmailProviderMessage>>;
   getMessage(messageId: string): Promise<EmailProviderMessage | null>;
   createDraft(inboxId: string, draft: EmailProviderDraftInput): Promise<{ draftId: string }>;
   /** Sends a stored draft once. A repeated call with the same key returns the first result. */

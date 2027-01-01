@@ -6,6 +6,9 @@ import {
   MAX_EMAIL_ATTACHMENT_BYTES,
   safeFilename,
 } from "../channels/cloudflare-email.js";
+import { EmailProviderError } from "../../../email/src/provider.js";
+import { createAssistantMailboxProvider } from "./providers/assistant-mailbox.js";
+import { settleSendLedger } from "./send-ledger.js";
 import { FindingsError, acknowledgeFinding, listFindings } from "./managed-reconciliation-findings.js";
 import { ManagedOfferingAdminError, approveCommercialAgreement, revokeCommercialAgreement, upsertCommercialAgreement, upsertManagedServiceOffering } from "./managed-offering-admin.js";
 import { disableManagedServiceCapability, verifyManagedServiceCapability } from "./managed-service-capabilities.js";
@@ -28,11 +31,11 @@ import {
   storeBody,
   readBody,
   readAttachmentBody,
-  sendDraft,
   validateAutonomy,
   type CommunicationScope,
   type CommunicationIdentity,
 } from "./core.js";
+import { traced } from "@naelao/tracing";
 type C = Context<{ Bindings: AgentsEnv }>;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/;
 function constantTimeSecretEqual(expected:string|undefined,provided:string){
@@ -51,7 +54,7 @@ export async function manageIdentity(
   identity: CommunicationIdentity
 ) {
   if (!scope.projectId) return identity.owner_user_id === scope.userId;
-  const response = await env.SPACES_WORKER.fetch(
+  const response = await traced(env.SPACES_WORKER).fetch(
     await signInternalRequest(new Request(
       `http://spaces/spaces/${encodeURIComponent(scope.spaceId)}/projects/${encodeURIComponent(scope.projectId)}/assistant-access?user_id=${encodeURIComponent(scope.userId)}`,
       {
@@ -109,7 +112,7 @@ export async function dispatchCommunicationCommand(
     ),
   };
   try {
-    const response = await env.AGENTS_WORKER.fetch(
+    const response = await traced(env.AGENTS_WORKER).fetch(
       await upgradeInternalRequest(new Request("http://agents/agents/naelao-agent/script/run", {
         method: "POST",
         headers,
@@ -228,7 +231,7 @@ async function handle(c: C, agent: boolean) {
     const targets=scope.projectId?[false]:[false,true];
     for(const projectDefaults of targets){
       const query=new URLSearchParams({...scope.projectId?{project_id:scope.projectId}:{},...projectDefaults?{project_defaults:"true"}:{}});
-      const response=await c.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces/spaces/${encodeURIComponent(space)}/assistant-channels?${query}`,{method:"PATCH",headers:{"content-type":"application/json","x-naelao-tenant-id":tenant,"x-naelao-user-id":user,"x-naelao-role":c.req.header("x-naelao-role")??"owner","x-naelao-internal-token":await mintInternalToken(c.env.PLATFORM_SECRET,tenant)},body:JSON.stringify({emailProvisioning})}), c.env.PLATFORM_SECRET));
+      const response=await traced(c.env.SPACES_WORKER).fetch(await signInternalRequest(new Request(`http://spaces/spaces/${encodeURIComponent(space)}/assistant-channels?${query}`,{method:"PATCH",headers:{"content-type":"application/json","x-naelao-tenant-id":tenant,"x-naelao-user-id":user,"x-naelao-role":c.req.header("x-naelao-role")??"owner","x-naelao-internal-token":await mintInternalToken(c.env.PLATFORM_SECRET,tenant)},body:JSON.stringify({emailProvisioning})}), c.env.PLATFORM_SECRET));
       if(!response.ok)return c.json({error_code:"assistant_email_override_save_failed"},503);
     }
   }
@@ -635,6 +638,7 @@ async function handle(c: C, agent: boolean) {
             /^[a-z][a-z0-9_]{1,100}$/.test(error.message)
               ? error.message
               : "assistant_phone_unavailable",
+          ...(error instanceof Error && "detail" in error ? { message: String(error.detail) } : {}),
         },
         409
       );
@@ -879,28 +883,10 @@ async function handle(c: C, agent: boolean) {
     );
     if (cursor && !ID.test(cursor))
       return c.json({ error_code: "invalid_cursor" }, 400);
-    const { results } = await c.env.PLATFORM_DB.prepare(
-      `SELECT id,direction,channel,sender,recipient,subject,status,created_at FROM assistant_communication_messages WHERE identity_id=? AND (?='' OR created_at<(SELECT created_at FROM assistant_communication_messages WHERE id=? AND identity_id=?) OR (created_at=(SELECT created_at FROM assistant_communication_messages WHERE id=? AND identity_id=?) AND id<?)) AND (?='' OR subject LIKE ? OR sender LIKE ?) ${action === "drafts" ? "AND direction='outbound' AND status IN ('draft','approved','indeterminate','sending')" : ""} ORDER BY created_at DESC,id DESC LIMIT ?`
-    )
-      .bind(
-        identity.id,
-        cursor,
-        cursor,
-        identity.id,
-        cursor,
-        identity.id,
-        cursor,
-        query,
-        "%" + query + "%",
-        "%" + query + "%",
-        limit + 1
-      )
-      .all<{ id: string }>();
-    const data = results.slice(0, limit);
-    return c.json({
-      data,
-      next_cursor: results.length > limit ? data[data.length - 1]?.id : null,
+    const page = await createAssistantMailboxProvider(c.env, scope, identity).listMessages({
+      inboxId: identity.id, limit, cursor, query, draftsOnly: action === "drafts",
     });
+    return c.json({ data: page.items.map(item => item.record), next_cursor: page.nextCursor });
   }
   if (action === "attachment") {
     if (agent || c.req.method !== "GET")
@@ -985,18 +971,10 @@ async function handle(c: C, agent: boolean) {
   }
   if (action === "message") {
     const id = String(agent ? (body.id ?? "") : (c.req.query("id") ?? ""));
-    const message = await c.env.PLATFORM_DB.prepare(
-      "SELECT * FROM assistant_communication_messages WHERE id=? AND identity_id=?"
-    )
-      .bind(id, identity.id)
-      .first<{ id: string; body_key: string }>();
-    if (!message) return c.json({ error_code: "not_found" }, 404);
-    const stored = await readBody(
-      c.env,
-      identity,
-      message.id,
-      message.body_key
-    );
+    const found = await createAssistantMailboxProvider(c.env, scope, identity).getMessage(id);
+    if (!found) return c.json({ error_code: "not_found" }, 404);
+    const stored = found.body,
+      message = found.record;
     const { private_text, private_subject, private_actor_id, ...safe } = stored;
     const { body_key, ...metadata } = message;
     return c.json({
@@ -1017,41 +995,19 @@ async function handle(c: C, agent: boolean) {
     });
   }
   if (action === "draft") {
-    if (!preferences.enabled.email)
-      return c.json({ error_code: "assistant_channel_disabled" }, 403);
-    const recipient = String(body.to ?? "")
-        .trim()
-        .toLowerCase(),
-      subject = String(body.subject ?? ""),
-      text = String(body.text ?? "");
-    if (
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient) ||
-      recipient.length > 320 ||
-      subject.length > 998 ||
-      /[\r\n\0]/.test(subject) ||
-      !text ||
-      text.length > 50000
-    )
-      return c.json({ error_code: "invalid_draft" }, 400);
-    const id =
-      Date.now().toString().padStart(13, "0") + "-" + crypto.randomUUID();
-    const key = await storeBody(c.env, identity, id, {
-      text,
-      untrusted: false,
-    });
-    await c.env.PLATFORM_DB.prepare(
-      "INSERT INTO assistant_communication_messages(id,identity_id,direction,sender,recipient,subject,status,body_key) VALUES(?,?,'outbound',?,?,?,'draft',?)"
-    )
-      .bind(
-        id,
-        identity.id,
-        identity.email_address ?? "",
-        recipient,
-        subject,
-        key
-      )
-      .run();
-    return c.json({ id, status: "draft" }, 201);
+    const replyTo = typeof body.reply_to === "string" ? body.reply_to : "";
+    try {
+      const { draftId } = await createAssistantMailboxProvider(c.env, scope, identity).createDraft(identity.id, {
+        to: [String(body.to ?? "")],
+        subject: String(body.subject ?? ""),
+        text: String(body.text ?? ""),
+        ...(replyTo ? { inReplyTo: replyTo } : {}),
+      });
+      return c.json({ id: draftId, status: "draft" }, 201);
+    } catch (error) {
+      if (!(error instanceof EmailProviderError)) throw error;
+      return c.json({ error_code: error.message }, (error.status ?? 409) as 400);
+    }
   }
   if (action === "approve") {
     if (agent || !manager)
@@ -1065,9 +1021,14 @@ async function handle(c: C, agent: boolean) {
   }
   if (action === "send") {
     try {
-      return c.json(
-        await sendDraft(c.env, scope, identity, String(body.id ?? ""))
-      );
+      // The draft id is the idempotency key: one stored draft is sent at most once.
+      const id = String(body.id ?? "");
+      const sent = await createAssistantMailboxProvider(c.env, scope, identity).sendDraft(id, id);
+      return c.json({
+        sent: true,
+        id: sent.messageId,
+        ...(sent.providerMessageId !== undefined ? { provider_message_id: sent.providerMessageId } : {}),
+      });
     } catch (error) {
       return c.json(
         { error_code: error instanceof Error ? error.message : "send_failed" },
@@ -1125,6 +1086,8 @@ async function handle(c: C, agent: boolean) {
         identity.id
       )
       .run();
+    if (changed.meta.changes === 1)
+      await settleSendLedger(c.env.PLATFORM_DB, identity.id, String(body.id), body.outcome === "sent" ? "sent" : "rejected").run();
     return c.json({ reconciled: changed.meta.changes === 1 });
   }
   if (action === "commands") {

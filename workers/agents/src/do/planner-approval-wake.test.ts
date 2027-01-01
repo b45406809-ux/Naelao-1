@@ -172,7 +172,7 @@ describe("planner approval wake", () => {
   });
 
   // D-086: the planner already ended its turn ("waiting on you"), so nothing waits on the receipt.
-  async function resumeWith(f: ReturnType<typeof buildFixture>, result: Record<string, unknown>) {
+  async function resumeWith(f: ReturnType<typeof buildFixture>, result: Record<string, unknown>, extra: Record<string, unknown> = {}) {
     const run = vi.fn(async (request: Request) => {
       const body = await request.clone().json() as Record<string, any>;
       const context = body.context;
@@ -182,7 +182,7 @@ describe("planner approval wake", () => {
         body: JSON.stringify({ ...f.scope, workerId, parentRunId: context.parent_run_id,
           attempt: context.worker_attempt, runId: body.runId, resumeAuthorized: context.worker_resume_authorized }),
       }));
-      return Response.json({ result, trace: [] });
+      return Response.json({ result, trace: [], ...extra });
     });
     (f.child as unknown as { handleScriptRun: typeof run }).handleScriptRun = run;
     await f.child.fetch(new Request("http://agent/script/resume", {
@@ -210,6 +210,14 @@ describe("planner approval wake", () => {
     await resumeWith(f, { ok: false, error: "browser crashed", tokens_used: 3 });
     expect(f.sendToSpaces).toHaveBeenCalledTimes(1);
     expect((await f.sendToSpaces.mock.calls[0]![0].json() as Record<string, any>).content).toContain("did not finish: browser crashed");
+  });
+
+  it("says so in the chat when the approved step ran and the worker now waits on a second approval", async () => {
+    const f = buildFixture("approved");
+    await seedWaitingWorker(f, true);
+    await resumeWith(f, { ok: false, tokens_used: 3 }, { pending_approval: { approval_id: "second" } });
+    expect(f.sendToSpaces).toHaveBeenCalledTimes(1);
+    expect((await f.sendToSpaces.mock.calls[0]![0].json() as Record<string, any>).content).toContain("waiting for you again");
   });
 
   it("does not publish while the planner run is still live (it answers itself)", async () => {

@@ -1,3 +1,4 @@
+import { safePath } from "./log-safe.js";
 // D14-07: each internal token nonce is taken once per receiving worker (spec D14.M5.1). The store is one
 // Durable Object class, hosted by the analytics worker and bound by every worker that verifies internal tokens
 // as INTERNAL_NONCES. A worker without the binding (production, local, tests) does not check.
@@ -7,6 +8,7 @@
 // would make this one object a single point of failure for all internal traffic.
 
 /** Longer than a token can stay valid: 60 s either side of the verifier's clock. */
+import { traceHeaders } from "./trace-headers.js";
 export const NONCE_KEEP_MS = 180_000;
 
 export class NonceStoreDO {
@@ -55,11 +57,11 @@ export async function takeNonce(request: Request, token: string, env?: ReplayEnv
   if (!bindings?.INTERNAL_NONCES || !nonce || taken.has(request)) return true;
   taken.add(request);
   const receiver = bindings.INTERNAL_RECEIVER ?? "unknown";
-  const path = new URL(request.url).pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}|[^/]{24,}/gi, ":id");
+  const path = safePath(new URL(request.url).pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}|[^/]{24,}/gi, ":id"));
   let answer: string;
   try {
     const shard = bindings.INTERNAL_NONCES.get(bindings.INTERNAL_NONCES.idFromName(nonce.slice(0, 2)));
-    const response = await shard.fetch("https://nonce/take", { method: "POST", body: `${receiver}:${nonce}` });
+    const response = await shard.fetch("https://nonce/take", { method: "POST", headers: traceHeaders(), body: `${receiver}:${nonce}` });
     answer = response.ok ? await response.text() : "unavailable";
   } catch {
     answer = "unavailable";

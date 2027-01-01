@@ -1,8 +1,10 @@
+import { errorLabel } from "@naelao/http";
 import { LemonSqueezyProvider } from "@naelao/billing-core";
 import type { NormalizedBillingEvent } from "@naelao/billing-core";
 import { requireInternalHmac } from "@naelao/http";
 import { verifyArtifactCertificate, type ConformanceCertificate } from "@naelao/security";
 import type { Hono } from "hono";
+import { recordTemplateMoneyEvent } from "./billing-audit.js";
 import { createLsProductVariant } from "./ls-products.js";
 import type { BillingEnv } from "./index.js";
 
@@ -76,6 +78,8 @@ async function recordMarketplaceOverpayment(
     .bind(event.providerEventId, purchaseId, tenantId, listingId, event.amountCents, event.provider,
       event.variantOrPriceId, event.currency.toUpperCase()).run();
   if ((result.meta?.changes ?? 0) !== 1) throw new Error("marketplace overpayment identity conflicts with its price snapshot");
+  await recordTemplateMoneyEvent(env.PLATFORM_DB, { eventType: "billing_template_charged_twice", ref: event.providerEventId!,
+    resourceType: "org", resourceId: tenantId });
 }
 
 /** Record a signed marketplace refund without choosing license access or author-clawback policy. */
@@ -137,6 +141,8 @@ export async function recordMarketplaceLicenseRefundEvent(
     FROM marketplace_license_refund_cases WHERE provider = 'lemon_squeezy' AND webhook_body_sha256 = ?`)
     .bind(webhookBodySha256).first<MarketplaceLicenseRefundCase>();
   if (!recorded) throw new Error("marketplace license refund case could not be recorded");
+  if (purchaseMatches) await recordTemplateMoneyEvent(env.PLATFORM_DB, { eventType: "billing_template_refunded", ref: webhookBodySha256,
+    resourceType: "org", resourceId: tenantId });
 
   if (overpayment && purchaseMatches && recorded.state === "review_required" && refundAmount === overpayment.amount_cents) {
     // An exact full refund of a separately recorded overpayment closes only that refund task.
@@ -288,7 +294,7 @@ export function registerMarketplaceLicenseRoutes(app: Hono<{ Bindings: BillingEn
         } catch (error) {
           await c.env.PLATFORM_DB.prepare("UPDATE marketplace_listings SET ls_license_provisioning_token = NULL, ls_license_provisioning_started_at = NULL WHERE id = ? AND ls_license_provisioning_token = ?")
             .bind(listing.id, token).run();
-          console.error("marketplace license product provisioning failed", (error as Error).message.slice(0, 300));
+          console.error("marketplace license product provisioning failed", errorLabel(error));
           return c.json({ error_code: "license_product_unavailable" }, 503);
         }
       } else {
@@ -334,6 +340,8 @@ export async function settleMarketplaceLicenseEvent(event: NormalizedBillingEven
       !await verifyArtifactCertificate(artifact, certificate, env.PLATFORM_SECRET, "state-delta")) {
     throw new Error("marketplace license listing is missing its certified artifact");
   }
+  const recordPurchase = () => recordTemplateMoneyEvent(env.PLATFORM_DB, { eventType: "billing_template_purchased",
+    ref: event.providerEventId!, resourceType: "org", resourceId: tenantId });
   const prior = await env.PLATFORM_DB.prepare(`SELECT id, provider_event_id, amount_cents, provider, provider_variant_id, currency
     FROM marketplace_license_purchases WHERE tenant_id = ? AND listing_id = ?`)
     .bind(tenantId, listing.id).first<{ id: string; provider_event_id: string; amount_cents: number; provider: string; provider_variant_id: string | null; currency: string }>();
@@ -344,6 +352,7 @@ export async function settleMarketplaceLicenseEvent(event: NormalizedBillingEven
         throw new Error("marketplace purchase event identity conflicts with its price snapshot");
       }
       await attachPendingRefundCases(env, event.providerEventId, tenantId, listing.id, prior.id);
+      await recordPurchase();
       return true;
     }
     // A second provider charge must not create another license or earning. Record a concrete
@@ -377,6 +386,7 @@ export async function settleMarketplaceLicenseEvent(event: NormalizedBillingEven
     if (!existing) throw new Error("marketplace license purchase could not be recorded");
     if (existing.provider_event_id === event.providerEventId) {
       await attachPendingRefundCases(env, event.providerEventId, tenantId, listing.id, existing.id);
+      await recordPurchase();
       return true;
     }
     await recordMarketplaceOverpayment(env, event, existing.id, tenantId, listing.id);
@@ -384,5 +394,6 @@ export async function settleMarketplaceLicenseEvent(event: NormalizedBillingEven
     return true;
   }
   await attachPendingRefundCases(env, event.providerEventId, tenantId, listing.id, settledPurchase.id);
+  await recordPurchase();
   return true;
 }

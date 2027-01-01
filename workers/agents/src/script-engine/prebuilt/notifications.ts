@@ -11,6 +11,7 @@
 
 import { mintInternalToken, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
+import { traced } from "@naelao/tracing";
 
 /**
  * The owner's own email, resolved server-side, for a notify.email that named no recipient.
@@ -31,7 +32,7 @@ async function resolveOwnerEmail(ctx: PrebuiltOpContext): Promise<string | undef
   if (!ctx.env.spacesWorker || !ctx.env.spaceId) return undefined;
   try {
     const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);
-    const resp = await ctx.env.spacesWorker.fetch(
+    const resp = await traced(ctx.env.spacesWorker).fetch(
       await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${ctx.env.spaceId}/owner-contact`, {
         headers: { "x-naelao-tenant-id": ctx.env.tenantId, "x-naelao-internal-token": token },
       }), ctx.env.platformSecret ?? "")
@@ -55,7 +56,7 @@ async function dispatch(
     return { delivered: false, reason: "notifications worker binding not configured", channel };
   }
   const notificationId = await stableNotificationId(ctx, operation, payload);
-  const resp = await ctx.env.notificationsWorker.fetch(
+  const resp = await traced(ctx.env.notificationsWorker).fetch(
     await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": ctx.env.tenantId },
@@ -91,7 +92,7 @@ export const notifications: PrebuiltScript = {
     "notify.owner":async(a,c)=>{
       if(!c.env.userId){
         if(!c.env.agentsWorker||c.env.airGappedOnly)throw new Error("notification_route_unavailable");
-        const response=await c.env.agentsWorker.fetch(await signInternalRequest(new Request("http://agents/internal/assistant-background-notification",{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":c.env.tenantId,"x-naelao-internal-token":await mintInternalToken(c.env.platformSecret??"",c.env.tenantId)},body:JSON.stringify({spaceId:c.env.spaceId,projectId:c.env.projectId,event_id:a["event_id"],message:a["message"],urgency:a["urgency"],source_session_id:c.env.currentSessionId})}), c.env.platformSecret??""));
+        const response=await traced(c.env.agentsWorker).fetch(await signInternalRequest(new Request("http://agents/internal/assistant-background-notification",{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":c.env.tenantId,"x-naelao-internal-token":await mintInternalToken(c.env.platformSecret??"",c.env.tenantId)},body:JSON.stringify({spaceId:c.env.spaceId,projectId:c.env.projectId,event_id:a["event_id"],message:a["message"],urgency:a["urgency"],source_session_id:c.env.currentSessionId})}), c.env.platformSecret??""));
         return response.json();
       }
       const {callAssistantCommunication}=await import("./assistant-mail.js");

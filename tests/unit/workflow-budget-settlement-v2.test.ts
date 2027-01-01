@@ -11,7 +11,7 @@ const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as Execut
 describe("workflow budget v2 settlement", () => {
   it("retains project, installation and tier scope through one plan quota settlement", async () => {
     const db = createFakeD1([
-      `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE,payer_id TEXT,originator_user_id TEXT);`,
+      `CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE,payer_id TEXT,originator_user_id TEXT);`,
       readFileSync(join(__dirname, "../../infra/migrations/0081_workflow_budget_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0325_usage_events_micro_usd.sql"), "utf8"),

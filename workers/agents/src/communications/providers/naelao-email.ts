@@ -15,6 +15,7 @@ import {
   type AuthorizedExecution, type CapabilityDescriptor, type Page, type DeprovisionReq, type ExecutionResult, type LookupReq, type OperationCtx,
   type ProviderAdapterV1, type ProviderResource, type ProvisionReq, type ProvisionResult,
 } from "./contract.js";
+import { traced } from "@naelao/tracing";
 
 export const NAELAO_EMAIL_PROVIDER = "naelao";
 export const NAELAO_EMAIL_SERVICE_ID = "email";
@@ -66,7 +67,7 @@ export function createNaelaoEmailAdapter(env: NaelaoEmailAdapterEnv, now: () => 
   async function raw(request: Request): Promise<Reply> {
     const service = enabled();
     let response: Response;
-    try { response = await service.fetch(request); } catch { throw new ProviderAdapterError("outcome_unknown"); }
+    try { response = await traced(service).fetch(request); } catch { throw new ProviderAdapterError("outcome_unknown"); }
     let body: Record<string, unknown> | null = null;
     try {
       const parsed = await readBoundedResponseJson<unknown>(response, 262_144);

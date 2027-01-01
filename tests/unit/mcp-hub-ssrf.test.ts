@@ -27,6 +27,9 @@ const MIGRATIONS = [
   readFileSync(join(__dirname, "../../infra/migrations/0179_managed_services_control_plane.sql"), "utf8"),
   readFileSync(join(__dirname, "../../infra/migrations/0181_managed_service_ownership_and_audit.sql"), "utf8"),
   readFileSync(join(__dirname, "../../infra/migrations/0212_userport_agentport_connector_sync.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0021_space_members.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0381_connection_owner.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0382_connection_app.sql"), "utf8"),
 ];
 
 function makeEnv(overrides: Record<string, unknown> = {}) {

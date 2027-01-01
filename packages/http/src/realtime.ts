@@ -12,6 +12,7 @@
  * (fireMatchingTriggers, notifyApprovalRequested).
  */
 
+import { traceHeaders } from "./trace-headers.js";
 import { mintInternalTokenV2 } from "./internal-token-v2.js";
 
 export interface RealtimeBroadcastEnv {
@@ -52,6 +53,7 @@ export async function broadcastSpaceEvent(
       new Request("http://ws-gateway/broadcast", {
         method: "POST",
         headers: {
+          ...traceHeaders(),
           "content-type": "application/json",
           "x-naelao-tenant-id": tenantId,
           "x-naelao-internal-token": token,

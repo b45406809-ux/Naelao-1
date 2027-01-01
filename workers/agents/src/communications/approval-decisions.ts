@@ -1,5 +1,6 @@
 import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest, upgradeInternalInit } from "@naelao/http";
 import type { AgentsEnv } from "../index.js";
+import { traced } from "@naelao/tracing";
 export async function coordinationHash(value: string): Promise<string> {
   return Array.from(
     new Uint8Array(
@@ -42,7 +43,7 @@ export async function issueApprovalDecisions(
   approvalId: string,
   contact: { user_id: string; channel: string; contact_id: string }
 ) {
-  const response = await hitl(env, space).fetch(
+  const response = await traced(hitl(env, space)).fetch(
     `http://hitl/requests/${encodeURIComponent(approvalId)}`
   );
   if (!response.ok) return { actions: [], summary: "" };
@@ -138,7 +139,7 @@ export async function applyApprovalDecision(
     .bind(input.spaceId, input.tenantId)
     .first();
   if (!active) return { handled: true, applied: false };
-  const verified = await env.SPACES_WORKER.fetch(
+  const verified = await traced(env.SPACES_WORKER).fetch(
     await upgradeInternalRequest(new Request(
       `http://spaces/internal/spaces/${encodeURIComponent(input.spaceId)}/executive/verify`,
       {
@@ -165,7 +166,7 @@ export async function applyApprovalDecision(
   )
     return { handled: true, applied: false };
   const stub = hitl(env, input.spaceId),
-    response = await stub.fetch(`http://hitl/requests/${row.approval_id}`);
+    response = await traced(stub).fetch(`http://hitl/requests/${row.approval_id}`);
   if (!response.ok) return { handled: true, applied: false };
   const approval = await readBoundedResponseJson<Approval>(response, 131072);
   if ((await fingerprint(approval)) !== row.request_hash)
@@ -179,7 +180,7 @@ export async function applyApprovalDecision(
     .run();
   if (claimed.meta.changes !== 1) return { handled: true, applied: false };
   try {
-    const result = await stub.fetch(
+    const result = await traced(stub).fetch(
       `http://hitl/requests/${row.approval_id}/${row.decision}`,
       await upgradeInternalInit(`http://hitl/requests/${row.approval_id}/${row.decision}`, {
         method: "PUT",
@@ -195,9 +196,9 @@ export async function applyApprovalDecision(
       .run();
     if (row.decision === "approve" && approval.resume_do_id)
       waitUntil(
-        env.NAELAO_AGENT_DO.get(
+        traced(env.NAELAO_AGENT_DO.get(
           env.NAELAO_AGENT_DO.idFromString(approval.resume_do_id)
-        )
+        ))
           .fetch(
             await upgradeInternalRequest(new Request("http://agent/script/resume", {
               method: "POST",

@@ -5,13 +5,14 @@
  * Gap IDs fulfilled: G-B01..G-B15 (KB System)
  */
 
+import { errorLabel, storageAllowsUpload, STORAGE_FULL_MESSAGE } from "@naelao/http";
 import { Hono } from "hono";
 import { HttpError, RequestBodyTooLargeError, requestId, errorResponse, notFound, badRequest, unauthorized, internalError, safeKvPut, requireInternalHmac, mintInternalToken, parseBoundedInteger, readBoundedRequestText, readBoundedResponseJson } from "@naelao/http";
 import { DEFAULT_EMBED_MODEL, chunkTextWithOffsets, chunkSourceCoordinates, chunkStructuredMarkdown, embedText, embedBatch, googleModeSearch, searchPermissionedKnowledge, wrapContextChunk, UNTRUSTED_CONTEXT_INSTRUCTION, verifyCitationSourceSpan, type GroundedSearchHit, type RetrievalScope, type StructuralChunk, type TextChunkWithOffsets } from "@naelao/rag";
 import { htmlToMarkdown } from "./html-to-markdown.js";
 import { qaSeedKnowledgeDocuments, qaUnseedKnowledgeDocuments } from "./qa-seed-documents.js";
 import type { EmbedClient } from "@naelao/rag";
-import { buildRetrievalPredicate, checkSsrf, isRetrievalRecordAllowed, isSpaceNetworkEgressDenied, KNOWLEDGE_ROLE_MASK, type KnowledgeRole } from "@naelao/security";
+import { recordAudit, buildRetrievalPredicate, checkSsrf, isRetrievalRecordAllowed, isSpaceNetworkEgressDenied, KNOWLEDGE_ROLE_MASK, type KnowledgeRole } from "@naelao/security";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
 import { moderateInput } from "@naelao/llm-gateway";
 import { createParseV5Request } from "./parse-v5.js";
@@ -31,9 +32,11 @@ import { revisionExternalPublicationsForDocument } from "./external-publication-
 import { createWebsitePreviewToken, sha256TextHex, verifyWebsitePreviewToken } from "./website-source-preview.js";
 import { boundedWebsiteCrawlFrontier, extractWebsiteCrawlLinks, WEBSITE_CRAWL_LIMITS, type WebsiteCrawlPageRef } from "./website-crawl.js";
 import { runScheduledWebsiteRefreshes } from "./website-refresh-scheduler.js";
+import { recordWebSearchCost, webSearchAllowed, TAVILY_EXTRACT_COST_MICROS, TAVILY_SEARCH_COST_MICROS, WEB_SEARCH_USED_UP } from "./web-search-usage.js";
 import { searchCloudflareWeb, webSearchSourceUrl, type CloudflareWebSearchConfig } from "./cloudflare-web-search.js";
 import { buildPrivacySafeRetrievalTelemetry, recordCitationMetric, recordKnowledgeFilePreviewParseMetric, recordProjectAccessMetric,
   recordPublishedCollectionSearchMetric, recordWebsitePreviewFailureMetric, recordWebsiteRefreshRecoveryMetric } from "./retrieval-telemetry.js";
+import { traced, traceHandlers, tracedQueue } from "../../../packages/tracing/src/index.js";
 
 // ── Environment ───────────────────────────────────────────────────────────────
 
@@ -1331,6 +1334,9 @@ app.post("/spaces/:spaceId/kb/projects/:projectId/sources/website/:docId/schedul
       updated_by_user_id=?,updated_at=? WHERE document_id=? AND tenant_id=? AND space_id=? AND project_id=?`)
       .bind(access.userId, now.toISOString(), docId, tenantId, spaceId, projectId).run();
   }
+  await recordAudit(c.env.PLATFORM_DB, { tenantId, eventType: "kb_source_refresh_schedule", actorId: access.userId,
+    resourceType: "kb_document", resourceId: docId, action: body.enabled ? "enable" : "pause",
+    metadata: { space_id: spaceId, project_id: projectId, interval_hours: body.interval_hours } });
   const schedule = await c.env.PLATFORM_DB.prepare(`SELECT enabled,interval_hours,next_run_at,last_run_at,last_result,last_error_code
     FROM kb_source_refresh_schedules WHERE document_id=? AND tenant_id=? AND space_id=? AND project_id=?`)
     .bind(docId, tenantId, spaceId, projectId).first<Record<string, unknown>>();
@@ -2492,7 +2498,7 @@ app.post("/spaces/:spaceId/kb/documents", async (c) => {
           .bind(tenantId, spaceId, existing.project_id, idempotencyKeyHash, existing.id, existing.id, existing.id).run();
         if (!dispatching.meta.changes) throw new HttpError(410, "document_deletion_in_progress", "Document is no longer available for ingestion");
         queueSubmissionAttempted = true;
-        await c.env.EVENTS_QUEUE.send({ type: "kb.ingest", docId: existing.id, spaceId, tenantId,
+        await tracedQueue(c.env.EVENTS_QUEUE).send({ type: "kb.ingest", docId: existing.id, spaceId, tenantId,
           projectId: existing.project_id, r2Key, title: existing.title, contentType: existing.content_type,
           requiredRoleRank, allowedUserIds });
       } catch (error) {
@@ -2549,6 +2555,9 @@ app.post("/spaces/:spaceId/kb/documents", async (c) => {
     );
   }
 
+  if (!await storageAllowsUpload(c.env.BILLING_WORKER ? traced(c.env.BILLING_WORKER) : undefined, c.env.PLATFORM_SECRET, tenantId, spaceId))
+    return c.json({ error_code: "storage_limit_reached", message: STORAGE_FULL_MESSAGE }, 402);
+
   if (originalBytes.byteLength > MAX_SYNC_CONTENT_BYTES) {
     if (!projectId) throw badRequest("Documents over 1 MiB currently require a project scope");
     const docId = crypto.randomUUID();
@@ -2590,7 +2599,7 @@ app.post("/spaces/:spaceId/kb/documents", async (c) => {
         .bind(tenantId, spaceId, projectId ?? "", idempotencyKeyHash, docId, docId, docId).run();
       if (!dispatching.meta.changes) throw new HttpError(410, "document_deletion_in_progress", "Document deletion has started");
       queueSubmissionAttempted = true;
-      await c.env.EVENTS_QUEUE.send({
+      await tracedQueue(c.env.EVENTS_QUEUE).send({
         type: "kb.ingest", docId, spaceId, tenantId, projectId, r2Key,
         title: body.title.trim(), contentType, requiredRoleRank, allowedUserIds,
       });
@@ -3635,10 +3644,11 @@ app.get("/spaces/:spaceId/kb/search", async (c) => {
       }
     }),
     web: async (q, scoped) => timed("web_grounding_ms", async () => {
-      if (!c.env.TAVILY_API_KEY) return [];
+      if (!c.env.TAVILY_API_KEY || !await webSearchAllowed(c.env, { tenantId: scoped.tenantId, spaceId: scoped.spaceId })) return [];
       const response = await fetch(TAVILY_SEARCH_URL, { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ api_key: c.env.TAVILY_API_KEY, query: q, max_results: Math.min(topK, 5), search_depth: "basic" }) });
       if (!response.ok) return [];
+      await recordWebSearchCost(c.env, { tenantId: scoped.tenantId, spaceId: scoped.spaceId }, TAVILY_SEARCH_COST_MICROS);
       // Web excerpts stay external/untrusted until separately ingested. They deliberately receive
       // no fake internal R2 coordinates or citation identity.
       const data = await readBoundedResponseJson<{ results?: TavilyResult[] }>(response, 4 * 1024 * 1024);
@@ -3800,7 +3810,7 @@ app.post("/internal/semantic-cache/lookup", async (c) => {
     return c.json({ hit: true, response: cachedResponse, cache_id: cacheId, similarity: top.score });
   } catch (err) {
     // Fail open on cache errors — never block the main request
-    console.warn(`[SemanticCache] Lookup error: ${err}`);
+    console.warn(`[SemanticCache] Lookup error: ${errorLabel(err)}`);
     return c.json({ hit: false });
   }
 });
@@ -3861,7 +3871,7 @@ app.post("/internal/semantic-cache/store", async (c) => {
     console.log(`[SemanticCache] STORED spaceId=${body.spaceId} cacheId=${cacheId}`);
     return c.json({ stored: true, cache_id: cacheId });
   } catch (err) {
-    console.warn(`[SemanticCache] Store error: ${err}`);
+    console.warn(`[SemanticCache] Store error: ${errorLabel(err)}`);
     return c.json({ stored: false, reason: String(err) });
   }
 });
@@ -3915,7 +3925,7 @@ app.delete("/internal/semantic-cache", async (c) => {
     return c.json({ invalidated: true, cleanup_pending: cleanupPending,
       cache_cleanup_status: receipt?.cache_cleanup_status ?? "pending", state: result.state });
   } catch (err) {
-    console.warn(`[SemanticCache] Invalidation error: ${err}`);
+    console.warn(`[SemanticCache] Invalidation error: ${errorLabel(err)}`);
     return c.json({ error: "cache_cleanup_unavailable" }, 503);
   }
 });
@@ -3968,6 +3978,10 @@ async function requireWebToolEgress(c: Parameters<typeof airGapResponse>[0] & {
   return null;
 }
 
+/** Both values were checked by requireWebToolEgress before any provider call. */
+const webSearchScope = (c: Parameters<typeof requireWebToolEgress>[0]) =>
+  ({ tenantId: requireTenant(c), spaceId: c.req.header("x-naelao-space-id")!.trim() });
+
 app.post("/internal/web-search/search", async (c) => {
   const denied = await requireWebToolEgress(c);
   if (denied) return denied;
@@ -3994,6 +4008,7 @@ app.post("/internal/web-search/search", async (c) => {
   if (!c.env.TAVILY_API_KEY) {
     return c.json({ configured: false, results: [], message: "platform web search is not configured" });
   }
+  if (!await webSearchAllowed(c.env, webSearchScope(c))) return c.json({ configured: true, results: [], error: WEB_SEARCH_USED_UP }, 402);
 
   try {
     const resp = await fetch(TAVILY_SEARCH_URL, {
@@ -4011,6 +4026,7 @@ app.post("/internal/web-search/search", async (c) => {
     if (!resp.ok) {
       return c.json({ configured: true, results: [], error: `search provider error (${resp.status})` }, 502);
     }
+    await recordWebSearchCost(c.env, webSearchScope(c), TAVILY_SEARCH_COST_MICROS);
     const data = await readBoundedResponseJson<{ answer?: string; results?: TavilyResult[] }>(resp, 4 * 1024 * 1024);
     const results = (data.results ?? []).slice(0, Number(maxResults)).flatMap((r) => {
       const sourceUrl = webSearchSourceUrl(r.url);
@@ -4188,7 +4204,8 @@ app.post("/internal/web-search/extract", async (c) => {
 
   // Prefer the provider's clean extraction; without a platform key fall back to a keyless
   // SSRF-guarded raw fetch so extract still returns *something* usable rather than nothing.
-  if (c.env.TAVILY_API_KEY) {
+  // Used up: the free raw fetch below still answers.
+  if (c.env.TAVILY_API_KEY && await webSearchAllowed(c.env, webSearchScope(c))) {
     try {
       const resp = await fetch(TAVILY_EXTRACT_URL, {
         method: "POST",
@@ -4200,6 +4217,7 @@ app.post("/internal/web-search/extract", async (c) => {
         const data = await readBoundedResponseJson<{ results?: Array<{ url?: string; raw_content?: string }> }>(resp, 4 * 1024 * 1024);
         const first = data.results?.[0];
         if (first) {
+          await recordWebSearchCost(c.env, webSearchScope(c), TAVILY_EXTRACT_COST_MICROS);
           return c.json({ configured: true, url: rawUrl, content: (first.raw_content ?? "").slice(0, WEB_SEARCH_CONTENT_CAP) });
         }
       }
@@ -4323,7 +4341,7 @@ app.notFound((c) =>
   c.json({ error_code: "not_found", message: "Route not found" }, 404)
 );
 
-export default {
+export default traceHandlers({
   fetch: app.fetch,
   scheduled(_controller: ScheduledController, env: KnowledgeEnv, ctx: ExecutionContext) {
     ctx.waitUntil(Promise.allSettled([
@@ -4334,4 +4352,4 @@ export default {
         await app.fetch(request, scheduleEnv as KnowledgeEnv, executionCtx), ctx),
     ]));
   },
-} satisfies ExportedHandler<KnowledgeEnv>;
+}) satisfies ExportedHandler<KnowledgeEnv>;

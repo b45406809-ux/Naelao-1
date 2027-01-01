@@ -58,6 +58,13 @@ export async function generatePublicApiKey(): Promise<GeneratedPublicApiKey> {
   return { plaintext, keyId, keyPrefix: plaintext.slice(0, 12), keyHash: await sha256Hex(secret) };
 }
 
+/** A new secret for an existing key id; the caller replaces the stored hash. */
+export async function rotatePublicApiKey(keyId: string): Promise<GeneratedPublicApiKey> {
+  const fresh = await generatePublicApiKey();
+  const plaintext = `nak_${keyId}.${fresh.plaintext.slice(fresh.plaintext.indexOf(".") + 1)}`;
+  return { plaintext, keyId, keyPrefix: plaintext.slice(0, 12), keyHash: fresh.keyHash };
+}
+
 export function parsePublicApiKey(value: string | undefined | null): { keyId: string; secret: string } | null {
   if (typeof value !== "string") return null;
   const match = KEY_PATTERN.exec(value);

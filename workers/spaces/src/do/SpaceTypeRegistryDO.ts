@@ -13,6 +13,7 @@ import { validateTemplateBilling, type TemplateBillingConfig } from "@naelao/bil
 import { loadOfferablePlanCatalog, type PlanCatalogEnv } from "../plan-catalog.js";
 import { computerSettingsError } from "../routes/space-plan.js";
 import { LAUNCHPAD_MANIFEST, WORKSPACE_MANIFEST } from "../workspace-manifest.js";
+import { traceClass } from "@naelao/tracing";
 
 // ── SpaceType Manifest v2 (spec §61) ─────────────────────────────────────────
 
@@ -581,6 +582,21 @@ export class SpaceTypeRegistryDO extends DurableObject {
       return Response.json({ ok: true, deduplicated: !recorded });
     }
 
+    // POST /remove-install — provisioning rollback (D21-06). Removing an absent record succeeds.
+    if (method === "POST" && url.pathname === "/remove-install") {
+      const body = await request.json<{ typeId: string; spaceId: string }>().catch(() => null);
+      if (!body || typeof body.typeId !== "string" || typeof body.spaceId !== "string") {
+        return Response.json({ error_code: "install_record_invalid" }, { status: 400 });
+      }
+      const removed = this.ctx.storage.transactionSync(() => {
+        const result = this.ctx.storage.sql.exec("DELETE FROM instances WHERE type_id=? AND space_id=?", body.typeId, body.spaceId);
+        if (result.rowsWritten) this.ctx.storage.sql.exec("UPDATE space_types SET install_count=MAX(install_count-1,0) WHERE id=?", body.typeId);
+        return result.rowsWritten > 0;
+      });
+      return Response.json({ ok: true, removed });
+    }
+
     return Response.json({ error: "not_found" }, { status: 404 });
   }
 }
+traceClass(SpaceTypeRegistryDO);

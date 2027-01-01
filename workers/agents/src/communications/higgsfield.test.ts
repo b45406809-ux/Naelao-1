@@ -23,7 +23,7 @@ function enabledFixture() {
   const f = fixture();
   (f.env as unknown as { HIGGSFIELD_BYO_ENABLED: string }).HIGGSFIELD_BYO_ENABLED = "true";
   f.db.db.prepare(`UPDATE managed_service_capability_versions SET status='verified',regions_json='["global"]',
-    valid_until='2026-12-31T00:00:00.000Z',verified_by='test-operator',verified_at='2026-11-11T00:00:00.000Z'
+    valid_until='2099-01-01T00:00:00.000Z',verified_by='test-operator',verified_at='2026-11-11T00:00:00.000Z'
     WHERE provider='higgsfield' AND service_id='kling-video-v4-text-to-video' AND version=1`).run();
   return f;
 }

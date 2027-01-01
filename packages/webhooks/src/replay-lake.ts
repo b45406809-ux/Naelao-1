@@ -1,4 +1,5 @@
 import type { WebhookIngressMessage, WebhookProvider } from "./ingress.js";
+import { withTraceId } from "./trace.js";
 
 export interface ReplayLakeEnv {
   WEBHOOK_REPLAY_LAKE?: R2Bucket;
@@ -59,7 +60,7 @@ export async function replayWebhookEvent(
     replayed: true,
     receivedAt: new Date().toISOString(),
   };
-  if (env.WEBHOOK_INGRESS_QUEUE) await env.WEBHOOK_INGRESS_QUEUE.send(replay);
+  if (env.WEBHOOK_INGRESS_QUEUE) await env.WEBHOOK_INGRESS_QUEUE.send(withTraceId(replay));
   else if (env.dispatchWebhook) await env.dispatchWebhook(replay);
   else throw new Error("webhook_dispatch_unavailable");
   return replay;

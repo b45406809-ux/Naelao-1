@@ -1,5 +1,6 @@
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import type { AudioReservation, OpenRouterAudioOptions } from "./openrouter-audio.js";
+import { traced } from "@naelao/tracing";
 
 export interface VoiceUsageJournal {
   get<T>(key: string): Promise<T | undefined>;
@@ -26,7 +27,7 @@ export function createVoiceAudioAdmission(scope: VoiceUsageScope): Pick<OpenRout
   // Serialize the budget check and reservation across concurrent audio requests in this DO.
   let admissionTail: Promise<void> = Promise.resolve();
   const send = async (path: string, body: Record<string, unknown>) => {
-    const response = await scope.billingWorker.fetch(await signInternalRequest(new Request(`http://billing-worker/internal/usage/llm-tokens/reservations/${path}`, {
+    const response = await traced(scope.billingWorker).fetch(await signInternalRequest(new Request(`http://billing-worker/internal/usage/llm-tokens/reservations/${path}`, {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId,
         "x-naelao-internal-token": await mintInternalToken(scope.secret, scope.tenantId) }, body: JSON.stringify(body),
     }), scope.secret));

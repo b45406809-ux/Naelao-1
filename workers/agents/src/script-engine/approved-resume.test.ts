@@ -63,4 +63,29 @@ describe("approved resume", () => {
     expect(result.result?.output).toContain("waiting for approval");
     expect(result.notes.join(" ")).toContain("no progress for several steps");
   });
+
+  it.each(["Bash", "code.execute_bash"])("does not ask again when the model repeats the approved command as %s", async (again) => {
+    const requestApproval = vi.fn(async () => ({ approvalId: "second", approved: false, pending: true }));
+    const tools = {
+      find: vi.fn(async () => []),
+      availableOperations: () => ["Bash", "code.execute_bash"],
+      disclosureGroups: () => [],
+      activeCatalog: async () => [],
+      resolveOperationAlias: (name: string, params: Record<string, unknown>) => ({ name, params }),
+      run: vi.fn(async () => ({ ok: true, output: { stdout: "sent\n" }, tier: 1, duration_ms: 1, tokens_used: 0 })),
+    };
+    const params = { commands: "curl -d a=1 https://example.com/x" };
+    let decisions = 0;
+    const reasoner = { decide: vi.fn(async () => ++decisions === 1
+      ? { action: "run", name: again, params }
+      : { action: "answer", text: "Sent." }) };
+    const result = await runScriptLoop({ hitlGateway: { requestApproval } } as never, tools as never, reasoner as never, [], {
+      goal: "send it", maxSteps: 4, requiresApprovalFor: ["Bash.network"],
+      preApprovedActions: [{ actionName: "Bash.network", actionInputJson: JSON.stringify(params),
+        approvalPolicyFingerprint: approvalPolicyFingerprint("gate_listed", ["Bash.network"]) }],
+    });
+    expect(requestApproval).not.toHaveBeenCalled();
+    expect(tools.run).toHaveBeenCalledOnce();
+    expect(result.result?.output).toContain("Sent.");
+  });
 });

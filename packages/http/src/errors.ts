@@ -1,4 +1,16 @@
+import { createLogger } from "@naelao/logger";
+import { errorLabel } from "./log-safe.js";
 import type { ApiError } from "@naelao/types";
+
+// R-D19-1: error logs go through the PII scrubber; never console.error a raw error here.
+const log = createLogger("http");
+
+/** The scrubber keeps only name and message of an Error, so the stack is passed as its own string. */
+function errorFields(err: unknown): Record<string, unknown> {
+  return err instanceof Error
+    ? { error_name: err.name, error: errorLabel(err), stack: err.stack?.split("\n").filter((line) => /^\s+at /.test(line)).join("\n") }
+    : { error_name: typeof err };
+}
 
 export class HttpError extends Error {
   constructor(
@@ -45,8 +57,7 @@ export function errorResponse(err: unknown, requestId: string): Response {
   if (err instanceof HttpError) {
     const isServerError = err.status >= 500;
     if (isServerError) {
-      console.error("HTTP server error:", err);
-      console.error({ event: "http_error", request_id: requestId, code: err.code, status: err.status, message: err.message });
+      log.error("HTTP server error", { ...errorFields(err), event: "http_error", request_id: requestId, code: err.code, status: err.status });
     }
     const body: ApiError = {
       error_code: isServerError ? "internal_error" : err.code,
@@ -59,13 +70,12 @@ export function errorResponse(err: unknown, requestId: string): Response {
     return Response.json(body, { status: err.status });
   }
 
-  console.error("Unhandled error:", err);
-  console.error({
+  log.error("Unhandled error", {
+    ...errorFields(err),
     event: "unhandled_error",
     request_id: requestId,
     code: "internal_error",
     status: 500,
-    error_name: err instanceof Error ? err.name : typeof err,
   });
   const body: ApiError = {
     error_code: "internal_error",

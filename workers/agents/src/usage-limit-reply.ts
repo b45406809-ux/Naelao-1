@@ -1,6 +1,7 @@
 // A run refused by a plan limit, or one that broke part way, leaves a reply in the chat, so the message does not look ignored.
+import { errorLabel } from "@naelao/http";
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
-import { traceparentFor, withTrace } from "@naelao/tracing";
+import { traced } from "@naelao/tracing";
 
 const USAGE_LIMIT_CODES: ReadonlySet<string> = new Set([
   "quota_exceeded", "infra_quota_exceeded", "insufficient_credits", "subscription_inactive", "daily_user_budget_exhausted", "spend_capped",
@@ -17,12 +18,14 @@ export async function saveUsageLimitReply(
   input: { tenantId: string; spaceId: string; sessionId: string; agentId?: string | undefined; runId?: string | undefined; body: unknown; status?: number | undefined },
 ): Promise<boolean> {
   const code = (input.body as { error_code?: unknown } | null)?.error_code;
-  const limit = typeof code === "string" && USAGE_LIMIT_CODES.has(code) ? code : undefined;
+  // A plan's own limit carries the words to show: which limit, and what lifts it.
+  const planWords = code === "plan_limit_reached" ? (input.body as { message?: unknown }).message : undefined;
+  const limit = typeof code === "string" && (USAGE_LIMIT_CODES.has(code) || typeof planWords === "string") ? code : undefined;
   // A delegated worker's session is internal, not a chat.
   if (!limit && !((input.status ?? 0) >= 500) || !env.SPACES_WORKER || !input.tenantId || !input.sessionId
     || input.sessionId.startsWith("subagent-")) return false;
   try {
-    const response = await withTrace(env.SPACES_WORKER, traceparentFor(new Headers())).fetch(await signInternalRequest(new Request(
+    const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
       `http://spaces-worker/spaces/${encodeURIComponent(input.spaceId)}/sessions/${encodeURIComponent(input.sessionId)}/messages`,
       {
         method: "POST",
@@ -31,7 +34,7 @@ export async function saveUsageLimitReply(
           "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId),
         },
         body: JSON.stringify({
-          role: "assistant", content: limit ? USAGE_LIMIT_REPLY : RUN_BROKE_REPLY, agent_id: input.agentId ?? "naelao-agent",
+          role: "assistant", content: typeof planWords === "string" ? planWords : limit ? USAGE_LIMIT_REPLY : RUN_BROKE_REPLY, agent_id: input.agentId ?? "naelao-agent",
           metadata: limit ? { usage_limit: limit } : { run_broke: true },
           ...(input.runId ? { client_message_id: `run:${input.runId}` } : {}),
         }),
@@ -40,7 +43,7 @@ export async function saveUsageLimitReply(
     if (!response.ok) console.warn(JSON.stringify({ event: "usage_limit_reply_not_saved", space_id: input.spaceId, status: response.status }));
     return response.ok;
   } catch (error) {
-    console.warn(JSON.stringify({ event: "usage_limit_reply_not_saved", space_id: input.spaceId, error: String((error as Error).message).slice(0, 120) }));
+    console.warn(JSON.stringify({ event: "usage_limit_reply_not_saved", space_id: input.spaceId, error: errorLabel(error) }));
     return false;
   }
 }

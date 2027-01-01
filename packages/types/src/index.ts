@@ -145,6 +145,8 @@ export type UserRole = "owner" | "admin" | "editor" | "viewer" | "product_end_us
 
 // ── Plan tiers ───────────────────────────────────────────────────────────────
 export type PlanTier = "free" | "growth" | "business" | "enterprise";
+/** Accounts of one app each person may connect (spec P28.11). */
+export const ACCOUNTS_PER_APP: Record<PlanTier, number> = { free: 1, growth: 3, business: 10, enterprise: 10 };
 
 // ── SpaceType / Template ──────────────────────────────────────────────────────
 export interface SpaceTypeManifest {
@@ -357,3 +359,4 @@ export interface ManagedServiceOperationReceipt {
 
 export * from "./bot-avatar.js";
 export * from "./space-roles.js";
+export * from "./connection-access.js";

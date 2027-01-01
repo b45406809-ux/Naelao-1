@@ -15,6 +15,8 @@ function harness(options: { enabled?: number; goal?: string | null; busy?: boole
   const db = createFakeD1([
     `CREATE TABLE spaces (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
        name TEXT NOT NULL DEFAULT '', config_json TEXT)`,
+    // Read before each run: a schedule stops once its maker has left the Space.
+    `CREATE TABLE audit_log (id TEXT, tenant_id TEXT, resource_type TEXT, resource_id TEXT, event_type TEXT)`,
     `CREATE TABLE orgs (id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'active', plan_tier TEXT)`,
     `CREATE TABLE scheduled_jobs (
        id TEXT PRIMARY KEY, space_id TEXT NOT NULL, tenant_id TEXT NOT NULL, project_id TEXT NOT NULL,
@@ -40,6 +42,7 @@ function harness(options: { enabled?: number; goal?: string | null; busy?: boole
     .run(spaceId, tenantId, projectId, options.enabled ?? 1, options.goal === undefined ? null : options.goal);
   const sent: Array<Record<string, unknown>> = [];
   const agentCalls: string[] = [];
+  const sessionBodies: Array<Record<string, unknown>> = [];
   const env = {
     PLATFORM_SECRET: secret,
     PLATFORM_DB: db,
@@ -54,7 +57,7 @@ function harness(options: { enabled?: number; goal?: string | null; busy?: boole
       const path = new URL(input.url).pathname;
       if (path === "/internal/project-lifecycle") return Response.json({ active: true });
       if (path.endsWith("/threads")) return Response.json({ id: "thread-1" });
-      if (path.endsWith("/sessions")) return Response.json({ id: "session-1" });
+      if (path.endsWith("/sessions")) { sessionBodies.push(await input.clone().json()); return Response.json({ id: "session-1" }); }
       return Response.json({});
     } },
     NAELAO_AGENT_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async (input: Request | string) => {
@@ -66,7 +69,7 @@ function harness(options: { enabled?: number; goal?: string | null; busy?: boole
       return Response.json({}, { status: 404 });
     } }) },
   };
-  return { env: env as never, db, sent, agentCalls };
+  return { env: env as never, db, sent, agentCalls, sessionBodies };
 }
 
 async function post(env: never, body: Record<string, unknown>, token?: string) {
@@ -148,6 +151,8 @@ describe("Run from here — manual scheduled job runs", () => {
     const message = h.sent[0] as never;
     await handleAgentTick(h.env, message);
     expect(h.agentCalls).toContain("POST /triggers/fire");
+    // The run's chat belongs to whoever set the schedule, or nobody can open it.
+    expect(h.sessionBodies).toEqual([expect.objectContaining({ end_user_id: "creator" })]);
     const run = h.db.db.prepare("SELECT outcome_status, ok, requested_by_user_id, run_id FROM scheduled_job_runs WHERE job_id = 'job-1'").get() as Record<string, unknown>;
     expect(run).toMatchObject({ outcome_status: "completed", ok: 1, requested_by_user_id: "creator" });
     const dispatch = h.db.db.prepare("SELECT status FROM scheduled_job_dispatches WHERE job_id = 'job-1'").get() as { status: string };

@@ -1,4 +1,5 @@
 import type { AgentRun, LiveRunStep } from "@/lib/api";
+import { currentLocale, t } from "@/lib/i18n/translator";
 import { userFacingErrorMessage } from "@/lib/user-facing-errors";
 import { BILLING_ERROR_CODES } from "@/lib/run-poll-progress";
 import { resolveFinalAnswer } from "./stream-render";
@@ -81,8 +82,8 @@ export function planDoneFrame(input: {
   if (status === "failed" || status === "cancelled") {
     if (!input.isUserStopped(data.error)) {
       plan.failure = data.error_code && BILLING_ERROR_CODES.has(data.error_code)
-        ? { kind: "billing", code: data.error_code, message: data.error ?? "Your usage limit has been reached. Check your Space plan or wait for the quota reset." }
-        : { kind: "error", message: userFacingErrorMessage(data.error, data.error_code, "The agent run failed") };
+        ? { kind: "billing", code: data.error_code, message: (currentLocale() === "en" ? data.error : null) ?? t("run.limit") }
+        : { kind: "error", message: userFacingErrorMessage(data.error, data.error_code, t("run.failed")) };
     }
     plan.handleLiveFailure = true;
     if (data.deferred_approvals?.length) plan.deferredApprovals = data.deferred_approvals;

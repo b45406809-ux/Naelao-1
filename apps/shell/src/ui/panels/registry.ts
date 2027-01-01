@@ -3,6 +3,7 @@
 // Every panel a canvas can hold. A panel is loaded only when a canvas shows it.
 
 import * as React from "react";
+import { t } from "@/lib/i18n/screens/bots";
 import type { Project, SessionCredentials, ThreadSummary } from "@/lib/api";
 import type { SharedProject } from "@/lib/api/shared-projects";
 import type { IconName } from "../icons";
@@ -26,71 +27,76 @@ type Section = "dashboard" | "work" | "everyday" | "automate" | "builders";
 type Home = "space" | "bot" | "project";
 
 interface PanelEntry { label: string; blurb: string; icon: IconName; section: Section | null; in: readonly Home[]; load: () => Promise<PanelModule> }
-const panel = (label: string, blurb: string, icon: IconName, section: Section | null, homes: readonly Home[], load: () => Promise<PanelModule>): PanelEntry => ({ label, blurb, icon, section, in: homes, load });
+// The words are getters, so they follow the page's language when a panel is drawn.
+const panel = (label: () => string, blurb: () => string, icon: IconName, section: Section | null, homes: readonly Home[], load: () => Promise<PanelModule>): PanelEntry => ({ get label() { return label(); }, get blurb() { return blurb(); }, icon, section, in: homes, load });
 const ALL: readonly Home[] = ["space", "bot", "project"];
 const BOTS: readonly Home[] = ["space", "bot"];
 const SPACE: readonly Home[] = ["space"];
 
 export const PANELS = {
   // Dashboard
-  week: panel("This week", "Runs, hours and credits", "chart", "dashboard", SPACE, () => import("./Week")),
-  crew: panel("Crew right now", "Who is working or waiting", "people", "dashboard", SPACE, () => import("./Crew")),
-  today: panel("Coming up today", "Runs planned for today", "calendar", "dashboard", SPACE, () => import("./Today")),
-  worked: panel("Who worked when", "A timeline of the crew", "clock", "dashboard", SPACE, () => import("./Worked")),
-  finished: panel("Finished recently", "Outcomes you can open", "check", "dashboard", BOTS, () => import("./Finished")),
+  apikeys: panel(() => t("bots.p.apikeys"), () => t("bots.p.apikeys.b"), "plug", null, SPACE, () => import("./ApiKeys")),
+  week: panel(() => t("bots.p.week"), () => t("bots.p.week.b"), "chart", "dashboard", SPACE, () => import("./Week")),
+  crew: panel(() => t("bots.p.crew"), () => t("bots.p.crew.b"), "people", "dashboard", SPACE, () => import("./Crew")),
+  today: panel(() => t("bots.p.today"), () => t("bots.p.today.b"), "calendar", "dashboard", SPACE, () => import("./Today")),
+  worked: panel(() => t("bots.p.worked"), () => t("bots.p.worked.b"), "clock", "dashboard", SPACE, () => import("./Worked")),
+  finished: panel(() => t("bots.p.finished"), () => t("bots.p.finished.b"), "check", "dashboard", BOTS, () => import("./Finished")),
   // Work
-  tickets: panel("Tickets", "What needs you, and what is under way", "tasks", "work", SPACE, () => import("./Tickets")),
-  approvals: panel("Approvals", "Waiting on you", "shield", "work", SPACE, () => import("./Approvals")),
-  rules: panel("Approval rules", "What bots may do alone", "sliders", "work", BOTS, () => import("./Rules")),
-  sessions: panel("Sessions", "Recent conversations", "chat", "work", BOTS, () => import("./Sessions")),
-  team: panel("Team", "Bots and what they do", "bot", "work", SPACE, () => import("./Team")),
-  hire: panel("Hire a bot", "Describe the job", "hire", "work", SPACE, () => import("./Hire")),
-  projects: panel("Projects", "Shared work and invites", "folder", "work", SPACE, () => import("./Projects")),
-  discover: panel("Discover", "Bots and add-ons to try", "compass", "work", SPACE, () => import("./Discover")),
+  tickets: panel(() => t("bots.p.tickets"), () => t("bots.p.tickets.b"), "tasks", "work", SPACE, () => import("./Tickets")),
+  approvals: panel(() => t("bots.p.approvals"), () => t("bots.p.approvals.b"), "shield", "work", SPACE, () => import("./Approvals")),
+  rules: panel(() => t("bots.p.rules"), () => t("bots.p.rules.b"), "sliders", "work", BOTS, () => import("./Rules")),
+  sessions: panel(() => t("bots.p.sessions"), () => t("bots.p.sessions.b"), "chat", "work", BOTS, () => import("./Sessions")),
+  team: panel(() => t("bots.p.team"), () => t("bots.p.team.b"), "bot", "work", SPACE, () => import("./Team")),
+  hire: panel(() => t("bots.p.hire"), () => t("bots.p.hire.b"), "hire", "work", SPACE, () => import("./Hire")),
+  projects: panel(() => t("bots.p.projects"), () => t("bots.p.projects.b"), "folder", "work", SPACE, () => import("./Projects")),
+  discover: panel(() => t("bots.p.discover"), () => t("bots.p.discover.b"), "compass", "work", SPACE, () => import("./Discover")),
   // Everyday
-  brief: panel("Brief", "The latest thing made here", "file", "everyday", ["bot", "project"], () => import("./Brief")),
-  files: panel("Files", "Briefs, quotes and uploads", "folder", "everyday", ALL, () => import("./Files")),
-  tasks: panel("Tasks", "What is being done next", "tasks", "everyday", BOTS, () => import("./Tasks")),
-  memory: panel("Memory", "What it remembers about you", "memory", "everyday", BOTS, () => import("./Memory")),
-  knowledge: panel("Knowledge", "Documents bots can search", "book", "everyday", ALL, () => import("./Knowledge")),
-  apps: panel("Apps", "Accounts bots can use", "plug", "everyday", ALL, () => import("./Apps")),
-  inbox: panel("Inbox", "Messages from clients", "inbox", "everyday", BOTS, () => import("./Inbox")),
-  activity: panel("Activity", "What happened, newest first", "bell", "everyday", BOTS, () => import("./Activity")),
-  people: panel("People", "Who is in this project", "people", "everyday", ["project"], () => import("./ProjectPeople")),
+  brief: panel(() => t("bots.p.brief"), () => t("bots.p.brief.b"), "file", "everyday", ["bot", "project"], () => import("./Brief")),
+  files: panel(() => t("bots.p.files"), () => t("bots.p.files.b"), "folder", "everyday", ALL, () => import("./Files")),
+  tasks: panel(() => t("bots.p.tasks"), () => t("bots.p.tasks.b"), "tasks", "everyday", BOTS, () => import("./Tasks")),
+  memory: panel(() => t("bots.p.memory"), () => t("bots.p.memory.b"), "memory", "everyday", BOTS, () => import("./Memory")),
+  knowledge: panel(() => t("bots.p.knowledge"), () => t("bots.p.knowledge.b"), "book", "everyday", ALL, () => import("./Knowledge")),
+  apps: panel(() => t("bots.p.apps"), () => t("bots.p.apps.b"), "plug", "everyday", ALL, () => import("./Apps")),
+  inbox: panel(() => t("bots.p.inbox"), () => t("bots.p.inbox.b"), "inbox", "everyday", BOTS, () => import("./Inbox")),
+  activity: panel(() => t("bots.p.activity"), () => t("bots.p.activity.b"), "bell", "everyday", BOTS, () => import("./Activity")),
+  people: panel(() => t("bots.p.people"), () => t("bots.p.people.b"), "people", "everyday", ["project"], () => import("./ProjectPeople")),
+  replay: panel(() => t("bots.p.replay"), () => t("bots.p.replay.b"), "clock", null, ALL, () => import("./Replay")),
   // Automate
-  sched: panel("Schedules", "Daily runs and check-ins", "clock", "automate", ALL, () => import("./Schedules")),
-  workflows: panel("Workflows", "Work that runs in steps", "flow", "automate", BOTS, () => import("./Workflows")),
-  helpers: panel("Helpers", "Small bots it hands work to", "helpers", "automate", BOTS, () => import("./Helpers")),
-  skills: panel("Skills", "Things it knows how to do", "spark", "automate", BOTS, () => import("./Skills")),
-  channels: panel("Channels", "Email, phone, voice, chat", "channels", "automate", BOTS, () => import("./Channels")),
+  sched: panel(() => t("bots.p.sched"), () => t("bots.p.sched.b"), "clock", "automate", ALL, () => import("./Schedules")),
+  workflows: panel(() => t("bots.p.workflows"), () => t("bots.p.workflows.b"), "flow", "automate", BOTS, () => import("./Workflows")),
+  deepsolve: panel(() => t("bots.p.deepsolve"), () => t("bots.p.deepsolve.b"), "helpers", "automate", BOTS, () => import("./DeepSolve")),
+  helpers: panel(() => t("bots.p.helpers"), () => t("bots.p.helpers.b"), "helpers", "automate", BOTS, () => import("./Helpers")),
+  skills: panel(() => t("bots.p.skills"), () => t("bots.p.skills.b"), "spark", "automate", BOTS, () => import("./Skills")),
+  channels: panel(() => t("bots.p.channels"), () => t("bots.p.channels.b"), "channels", "automate", BOTS, () => import("./Channels")),
   // Builders
-  terminal: panel("Terminal", "Commands as they run", "terminal", "builders", BOTS, () => import("./Terminal")),
-  code: panel("Code", "Changes and pull requests", "code", "builders", BOTS, () => import("./Code")),
-  computer: panel("Computer view", "Watch or take over the screen", "screen", "builders", BOTS, () => import("./ComputerView")),
-  local: panel("Local folders", "Folders on your computer", "laptop", "builders", BOTS, () => import("./LocalFolders")),
-  model: panel("Model & context", "What it thinks with", "sliders", "builders", BOTS, () => import("./Model")),
-  web: panel("Web preview", "Pages it made", "globe", "builders", BOTS, () => import("./WebPreview")),
+  terminal: panel(() => t("bots.p.terminal"), () => t("bots.p.terminal.b"), "terminal", "builders", BOTS, () => import("./Terminal")),
+  code: panel(() => t("bots.p.code"), () => t("bots.p.code.b"), "code", "builders", BOTS, () => import("./Code")),
+  computer: panel(() => t("bots.p.computer"), () => t("bots.p.computer.b"), "screen", "builders", BOTS, () => import("./ComputerView")),
+  local: panel(() => t("bots.p.local"), () => t("bots.p.local.b"), "laptop", "builders", BOTS, () => import("./LocalFolders")),
+  model: panel(() => t("bots.p.model"), () => t("bots.p.model.b"), "sliders", "builders", BOTS, () => import("./Model")),
+  web: panel(() => t("bots.p.web"), () => t("bots.p.web.b"), "globe", "builders", BOTS, () => import("./WebPreview")),
   // Main panels that only live in their own session
-  dashboard: panel("Dashboard", "How the Space is doing", "chart", null, SPACE, () => import("./Dashboard")),
-  analytics: panel("Analytics", "Results over time", "chart", null, SPACE, () => import("./Analytics")),
-  usage: panel("Usage", "Credits by bot and model", "gauge", null, SPACE, () => import("./Usage")),
-  plan: panel("Plan", "Your plan and bills", "card", null, SPACE, () => import("./Plan")),
-  settings: panel("Settings", "Account, look, alerts and keys", "gear", null, SPACE, () => import("./Settings")),
-  botset: panel("Bot settings", "Name, job, limits and access", "gear", "work", ["bot"], () => import("./BotSettings")),
-  whatsapp: panel("WhatsApp", "Conversations on WhatsApp", "phone", null, BOTS, () => import("./WhatsApp")),
-  telegram: panel("Telegram", "Conversations on Telegram", "send", null, BOTS, () => import("./Telegram")),
-  computers: panel("Computers", "Computers bots can use", "laptop", null, SPACE, () => import("./Computers")),
-  members: panel("Members", "People in this Space", "people", null, SPACE, () => import("./Members")),
-  spaces: panel("Spaces", "Your Spaces", "spaces", null, SPACE, () => import("./Spaces")),
-  help: panel("Help", "How things work", "help", null, SPACE, () => import("./Help")),
-  board: panel("Tasks", "Shared by everyone here", "tasks", "work", ["project"], () => import("./ProjectBoard")),
+  dashboard: panel(() => t("bots.p.dashboard"), () => t("bots.p.dashboard.b"), "chart", null, SPACE, () => import("./Dashboard")),
+  analytics: panel(() => t("bots.p.analytics"), () => t("bots.p.analytics.b"), "chart", null, SPACE, () => import("./Analytics")),
+  usage: panel(() => t("bots.p.usage"), () => t("bots.p.usage.b"), "gauge", null, SPACE, () => import("./Usage")),
+  plan: panel(() => t("bots.p.plan"), () => t("bots.p.plan.b"), "card", null, SPACE, () => import("./Plan")),
+  settings: panel(() => t("bots.p.settings"), () => t("bots.p.settings.b"), "gear", null, SPACE, () => import("./Settings")),
+  botset: panel(() => t("bots.p.botset"), () => t("bots.p.botset.b"), "gear", "work", ["bot"], () => import("./BotSettings")),
+  whatsapp: panel(() => "WhatsApp", () => t("bots.p.whatsapp.b"), "phone", null, BOTS, () => import("./WhatsApp")),
+  telegram: panel(() => "Telegram", () => t("bots.p.telegram.b"), "send", null, BOTS, () => import("./Telegram")),
+  computers: panel(() => t("bots.p.computers"), () => t("bots.p.computers.b"), "laptop", null, SPACE, () => import("./Computers")),
+  members: panel(() => t("bots.p.members"), () => t("bots.p.members.b"), "people", null, SPACE, () => import("./Members")),
+  spaces: panel(() => t("bots.p.spaces"), () => t("bots.p.spaces.b"), "spaces", null, SPACE, () => import("./Spaces")),
+  help: panel(() => t("bots.p.help"), () => t("bots.p.help.b"), "help", null, SPACE, () => import("./Help")),
+  board: panel(() => t("bots.p.tasks"), () => t("bots.p.board.b"), "tasks", "work", ["project"], () => import("./ProjectBoard")),
 } as const satisfies Record<string, PanelEntry>;
 
 export type PanelId = keyof typeof PANELS;
 export const isPanelId = (value: unknown): value is PanelId => typeof value === "string" && value in PANELS;
 
 export const PANEL_SECTIONS: ReadonlyArray<{ id: Section; label: string }> = [
-  { id: "dashboard", label: "Dashboard" }, { id: "work", label: "Work" }, { id: "everyday", label: "Everyday" }, { id: "automate", label: "Automate" }, { id: "builders", label: "For builders" },
+  { id: "dashboard", get label() { return t("bots.p.dashboard"); } }, { id: "work", get label() { return t("bots.sec.work"); } }, { id: "everyday", get label() { return t("bots.sec.everyday"); } },
+  { id: "automate", get label() { return t("bots.sec.automate"); } }, { id: "builders", get label() { return t("bots.sec.builders"); } },
 ];
 export const panelsFor = (home: Home): PanelId[] => (Object.keys(PANELS) as PanelId[]).filter((id) => PANELS[id].section !== null && (PANELS[id].in as readonly Home[]).includes(home));
 

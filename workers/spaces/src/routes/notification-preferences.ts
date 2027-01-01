@@ -12,7 +12,7 @@ import {
   type NotificationPreferences,
   type NotificationPreferencesRow,
 } from "@naelao/types";
-import { traceparentFor, withTrace } from "@naelao/tracing";
+import { traced } from "@naelao/tracing";
 import type { Context, Hono } from "hono";
 import { requireSpaceMembership } from "../space-auth.js";
 
@@ -23,7 +23,7 @@ export interface NotificationPreferenceRoutesEnv {
 }
 
 const PATH = "/spaces/:spaceId/notification-preferences";
-const SELECT_COLUMNS = `alert_decision, alert_failure, alert_sign_in, alert_credits, alert_routine,
+const SELECT_COLUMNS = `alert_decision, alert_failure, alert_sign_in, alert_credits, alert_routine, alert_mention,
   quiet_enabled, quiet_start, quiet_end, timezone, digest_enabled, digest_time, digest_channel`;
 
 export async function readNotificationPreferences(db: D1Database, spaceId: string, userId: string): Promise<{ preferences: NotificationPreferences; stored: boolean }> {
@@ -37,21 +37,21 @@ export async function writeNotificationPreferences(db: D1Database, scope: { tena
   await db.prepare(
     `INSERT INTO notification_preferences (space_id, user_id, tenant_id, alert_decision, alert_failure, alert_sign_in,
        alert_credits, alert_routine, quiet_enabled, quiet_start, quiet_end, timezone, digest_enabled, digest_time,
-       digest_channel, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       digest_channel, updated_at, alert_mention)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(space_id, user_id) DO UPDATE SET
        alert_decision = excluded.alert_decision, alert_failure = excluded.alert_failure,
        alert_sign_in = excluded.alert_sign_in, alert_credits = excluded.alert_credits,
        alert_routine = excluded.alert_routine, quiet_enabled = excluded.quiet_enabled,
        quiet_start = excluded.quiet_start, quiet_end = excluded.quiet_end, timezone = excluded.timezone,
        digest_enabled = excluded.digest_enabled, digest_time = excluded.digest_time,
-       digest_channel = excluded.digest_channel, updated_at = excluded.updated_at
+       digest_channel = excluded.digest_channel, updated_at = excluded.updated_at, alert_mention = excluded.alert_mention
      WHERE notification_preferences.tenant_id = excluded.tenant_id`,
   ).bind(
     scope.spaceId, scope.userId, scope.tenantId,
     b(prefs.alerts.decision), b(prefs.alerts.failure), b(prefs.alerts.sign_in), b(prefs.alerts.credits), b(prefs.alerts.routine),
     b(prefs.quiet_hours.enabled), prefs.quiet_hours.start, prefs.quiet_hours.end, prefs.timezone,
-    b(prefs.digest.enabled), prefs.digest.time, prefs.digest.channel, now,
+    b(prefs.digest.enabled), prefs.digest.time, prefs.digest.channel, now, b(prefs.alerts.mention !== false),
   ).run();
 }
 
@@ -137,7 +137,7 @@ export function registerNotificationKindRoutes<T extends NotificationPreferenceR
       const owner = encodeURIComponent(scope === "user" ? userId : spaceId);
       const url = `http://notifications-worker/internal/preferences/${scope}/${owner}${kind ? `/${encodeURIComponent(kind)}` : ""}`;
       try {
-        const res = await withTrace(c.env.NOTIFICATIONS_WORKER, traceparentFor(c.req.raw.headers)).fetch(await signInternalRequest(new Request(url, {
+        const res = await traced(c.env.NOTIFICATIONS_WORKER).fetch(await signInternalRequest(new Request(url, {
           method, headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId }, ...(body === undefined ? {} : { body }),
         }), c.env.PLATFORM_SECRET));
         return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });

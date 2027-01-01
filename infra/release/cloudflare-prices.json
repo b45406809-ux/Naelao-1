@@ -1,0 +1,156 @@
+{
+  "_source": {
+    "read_on": "2027-01-01",
+    "note": "Cloudflare Workers Paid list prices, not checked against an invoice. included_quantity is the account's monthly allowance and is subtracted only for account-wide usage. R2 storage is the new rate; subscriptions that predate it keep 0.015 until 2027-03-15. R2 allowances are the free tier's. Analytics Engine was not being billed.",
+    "urls": [
+      "https://developers.cloudflare.com/workers/platform/pricing/",
+      "https://developers.cloudflare.com/r2/pricing/",
+      "https://developers.cloudflare.com/analytics/analytics-engine/pricing/",
+      "https://developers.cloudflare.com/containers/platform/pricing/",
+      "https://developers.cloudflare.com/browser-run/pricing/"
+    ]
+  },
+  "workers_requests": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.3,
+    "included_quantity": 10000000
+  },
+  "workers_cpu_ms": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.02,
+    "included_quantity": 30000000
+  },
+  "do_requests": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.15,
+    "included_quantity": 1000000
+  },
+  "do_duration_gb_s": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 12.5,
+    "included_quantity": 400000
+  },
+  "d1_rows_read": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.001,
+    "included_quantity": 25000000000
+  },
+  "d1_rows_written": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 1.0,
+    "included_quantity": 50000000
+  },
+  "r2_class_a": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 4.5,
+    "included_quantity": 1000000
+  },
+  "r2_class_b": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.36,
+    "included_quantity": 10000000
+  },
+  "r2_storage_gb_month": {
+    "unit_quantity": 1,
+    "unit_price_usd": 0.0185,
+    "included_quantity": 10
+  },
+  "kv_reads": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.5,
+    "included_quantity": 10000000
+  },
+  "kv_writes": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 5.0,
+    "included_quantity": 1000000
+  },
+  "queue_operations": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.4,
+    "included_quantity": 1000000
+  },
+  "analytics_datapoints": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.25,
+    "included_quantity": 0
+  },
+  "_plan": {
+    "monthly_fee_usd": 5
+  },
+  "do_rows_read": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.001,
+    "included_quantity": 25000000000
+  },
+  "do_rows_written": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 1.0,
+    "included_quantity": 50000000
+  },
+  "do_sql_storage_gb_month": {
+    "unit_quantity": 1,
+    "unit_price_usd": 0.2,
+    "included_quantity": 5
+  },
+  "d1_storage_gb_month": {
+    "unit_quantity": 1,
+    "unit_price_usd": 0.75,
+    "included_quantity": 5
+  },
+  "kv_deletes": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 5.0,
+    "included_quantity": 1000000
+  },
+  "kv_lists": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 5.0,
+    "included_quantity": 1000000
+  },
+  "kv_storage_gb_month": {
+    "unit_quantity": 1,
+    "unit_price_usd": 0.5,
+    "included_quantity": 1
+  },
+  "container_cpu_vcpu_s": {
+    "unit_quantity": 1,
+    "unit_price_usd": 2e-05,
+    "included_quantity": 22500
+  },
+  "container_memory_gib_s": {
+    "unit_quantity": 1,
+    "unit_price_usd": 2.5e-06,
+    "included_quantity": 90000
+  },
+  "container_disk_gb_s": {
+    "unit_quantity": 1,
+    "unit_price_usd": 7e-08,
+    "included_quantity": 720000
+  },
+  "container_egress_gb": {
+    "unit_quantity": 1,
+    "unit_price_usd": 0.025,
+    "included_quantity": 1000
+  },
+  "browser_hours": {
+    "unit_quantity": 1,
+    "unit_price_usd": 0.09,
+    "included_quantity": 10
+  },
+  "browser_concurrent": {
+    "unit_quantity": 1,
+    "unit_price_usd": 2.0,
+    "included_quantity": 10
+  },
+  "vectorize_queried_dimensions": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.01,
+    "included_quantity": 50000000
+  },
+  "vectorize_stored_dimensions": {
+    "unit_quantity": 100000000,
+    "unit_price_usd": 0.05,
+    "included_quantity": 10000000
+  }
+}

@@ -3,6 +3,7 @@ import type { Env } from "../index.js";
 import { getDOName } from "@naelao/crypto";
 import { readBoundedRequestText, verifyInternalRequest } from "@naelao/http";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
+import { traced } from "@naelao/tracing";
 
 export function registerAssistantVoiceRoutes(app: Hono<{ Bindings: Env }>) {
   app.on(["GET", "PATCH"], "/spaces/:spaceId/assistant-voice", async c => {
@@ -15,7 +16,7 @@ export function registerAssistantVoiceRoutes(app: Hono<{ Bindings: Env }>) {
     const stub = c.env.SPACE_DO.get(c.env.SPACE_DO.idFromName(await getDOName("space", space, tenant, c.env.PLATFORM_SECRET)));
     let projectRole: string | undefined;
     if (project) {
-      const access = await stub.fetch(new Request(`http://space/projects/${encodeURIComponent(project)}/assistant-access?user_id=${encodeURIComponent(user)}`));
+      const access = await traced(stub).fetch(new Request(`http://space/projects/${encodeURIComponent(project)}/assistant-access?user_id=${encodeURIComponent(user)}`));
       projectRole = access.ok ? (await access.json<{ effective_role?: string }>()).effective_role : undefined;
       if (!projectRole) return c.json({ error_code: "forbidden" }, 403);
     }
@@ -27,7 +28,7 @@ export function registerAssistantVoiceRoutes(app: Hono<{ Bindings: Env }>) {
       catch { return c.json({ error_code: "invalid_voice_preferences" }, 400); }
     }
     const query = new URLSearchParams({ space_id: space, ...(project ? { project_id: project } : {}) });
-    const response = await stub.fetch(new Request(`http://space/assistant-voice?${query}`, { method: c.req.method, ...(body !== undefined ? { body, headers: { "content-type": "application/json" } } : {}) }));
+    const response = await traced(stub).fetch(new Request(`http://space/assistant-voice?${query}`, { method: c.req.method, ...(body !== undefined ? { body, headers: { "content-type": "application/json" } } : {}) }));
     return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
   });
 }

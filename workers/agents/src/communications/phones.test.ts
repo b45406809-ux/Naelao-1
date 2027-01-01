@@ -18,6 +18,7 @@ import {
 } from "./phones.js";
 import { phoneProvider, PhoneProviderError } from "./phone-provider.js";
 import { registerPhoneWebhooks } from "./phone-webhooks.js";
+import { replayIngress, type ChannelIngressQueueMessage } from "../channels/ingress-queue.js";
 import { registerCommunicationRoutes } from "./routes.js";
 import { detachAssistantPhonesForErasure } from "./phone-lifecycle.js";
 import { telnyxCallControlIdHash } from "./telnyx-voice-cost.js";
@@ -1376,4 +1377,62 @@ describe("assistant telephone safety and lifecycle", () => {
   await expect(f.act("phone-twilio-cost", { ...request, confirm: false })).rejects.toThrow("twilio_cost_owner_confirmation_required");
  });
 
+});
+
+describe("queued Twilio SMS (D12.M1.2)", () => {
+  async function queuedFixture() {
+    const f = await phoneFixture(), app = new Hono<{ Bindings: AgentsEnv }>();
+    registerPhoneWebhooks(app);
+    const objects = new Map<string, string>(), sent: ChannelIngressQueueMessage[] = [];
+    const bucket = f.env.SCRIPTS_R2!;
+    f.env.SCRIPTS_R2 = {
+      put: async (key: string, value: string, options?: R2PutOptions) => key.includes("/channel-ingress/") ? void objects.set(key, value) : bucket.put(key, value, options),
+      get: async (key: string) => !key.includes("/channel-ingress/") ? bucket.get(key) : objects.has(key) ? { text: async () => objects.get(key)! } : null,
+      delete: async (key: string) => { objects.delete(key); },
+    } as unknown as R2Bucket;
+    f.env.CHANNEL_SESSIONS = { send: async (message: ChannelIngressQueueMessage) => { sent.push(message); } } as never;
+    f.env.CHANNEL_INGRESS_QUEUE_ENABLED = "true";
+    const path = `/assistant-phone/twilio/${f.binding.id}/sms`;
+    const post = (key = token, extra: Record<string, string> = {}) => {
+      const params = { AccountSid: account, MessageSid: "SM" + "9".repeat(32), From: other, To: number, Body: "queued text", NumMedia: "0" };
+      return app.request(path, { method: "POST", headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "x-twilio-signature": getExpectedTwilioSignature(key, "https://phone.example.com" + path, params), ...extra,
+      }, body: new URLSearchParams(params).toString() }, f.env);
+    };
+    const deliver = async (request: Request) => app.fetch(request, f.env);
+    const count = async (table = "assistant_phone_events") => (await f.db.prepare(`SELECT COUNT(*) n FROM ${table}`).first<{ n: number }>())!.n;
+    return { ...f, objects, sent, post, deliver, count };
+  }
+
+  it("acknowledges a signed SMS before doing anything, then handles it once from the queue", async () => {
+    const f = await queuedFixture();
+    expect((await f.post("wrong-token")).status).toBe(403);
+    expect(f.sent).toHaveLength(0);
+    expect((await f.post(token, { "x-naelao-ingress-replay": "forged" })).status).toBe(200);
+    expect((await f.post()).status).toBe(200);
+    expect(await f.count()).toBe(0);
+    expect(f.sent).toHaveLength(2);
+    expect(f.objects.size).toBe(1);
+    for (const message of f.sent) await replayIngress(f.env as never, message, f.deliver);
+    expect(await f.count()).toBe(1);
+    expect(await f.count("assistant_phone_ingress_usage")).toBe(1);
+    expect(f.objects.size).toBe(0);
+  });
+
+  it("tries a failed extension dispatch again from the queue", async () => {
+    const f = await queuedFixture();
+    let up = true;
+    f.env.AGENTS_WORKER = { fetch: vi.fn(async () => up ? Response.json({ valid: true }) : new Response("down", { status: 503 })) } as unknown as Fetcher;
+    await f.act("phone-handler", { installation_id: "extension", handler_sha256: "a".repeat(64), confirm: true });
+    await f.post();
+    up = false;
+    await expect(replayIngress(f.env as never, f.sent[0]!, f.deliver)).rejects.toThrow("channel_ingress_replay_503");
+    expect(f.objects.size).toBe(1);
+    expect(await f.db.prepare("SELECT status FROM assistant_phone_events").first()).toEqual({ status: "received" });
+    up = true;
+    await replayIngress(f.env as never, f.sent[0]!, f.deliver);
+    expect(await f.db.prepare("SELECT status FROM assistant_phone_events").first()).toEqual({ status: "extension_no_reply" });
+    expect(f.objects.size).toBe(0);
+  });
 });

@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 /** D12.M9.2: one Telegram bot per Naelao bot. The owner or an admin connects it with a BotFather token and links their
  *  own chat with a one-time code; only linked chats reach the bot. */
 export interface BotTelegramScope { tenantId: string; spaceId: string; projectId: string; userId: string }
@@ -132,7 +133,7 @@ export async function receiveBotTelegram(
   const chatId = String(message.chat.id), external = `${botId}:${chatId}`;
   const reply = async (text: string) => {
     const token = await ports.readToken(row.tenant_id, row.space_id, row.credential_name);
-    if (token) await telegram(ports, token, "sendMessage", { chat_id: chatId, text }).catch(() => {});
+    if (token) await telegram(ports, token, "sendMessage", { chat_id: chatId, text, link_preview_options: { is_disabled: true } }).catch(() => {});
   };
   const code = /^\/start link_([a-f0-9]{48})$/.exec(String(message.text ?? "").trim())?.[1];
   if (code) {
@@ -160,7 +161,7 @@ export async function receiveBotTelegram(
   if (ports.storeMedia && ["photo", "document", "voice", "audio", "video", "video_note", "animation"].some((kind) => media[kind])) {
     const token = await ports.readToken(row.tenant_id, row.space_id, row.credential_name);
     // A file that cannot be kept must not cost the person their message.
-    if (token) await ports.storeMedia(row.tenant_id, row.space_id, raw, token).catch((error) => console.warn("[channels] bot media not stored:", error instanceof Error ? error.message : String(error)));
+    if (token) await ports.storeMedia(row.tenant_id, row.space_id, raw, token).catch((error) => console.warn("[channels] bot media not stored:", errorLabel(error)));
   }
   await ports.forward(row.tenant_id, row.space_id, { raw, spaceId: row.space_id, tenantId: row.tenant_id, projectId: row.project_id, telegramBotId: botId, allowExecutiveRouting: true, apiKey: "" });
   return { status: 200, body: { ok: true } };

@@ -21,7 +21,7 @@ function makeEnv(taskResult: { status: string; result: Record<string, unknown> |
   };
   const taskDoStub = {
     async fetch() {
-      return new Response(JSON.stringify({ task_id: "task-1", ...taskResult }), { status: 200 });
+      return new Response(JSON.stringify({ task_id: "task-1", session_id: "session-1", ...taskResult }), { status: 200 });
     },
   };
   return {

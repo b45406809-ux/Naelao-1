@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import type { Transcriber, TranscriberSession, TranscriberSessionOptions } from "agents/voice";
 
 const SAMPLE_RATE = 16_000;
@@ -35,7 +36,7 @@ export interface LiveTranscriberOptions {
   endSilenceMs?: number;
 }
 
-function wav(pcm: Uint8Array): Uint8Array {
+export function wav(pcm: Uint8Array): Uint8Array {
   const header = new Uint8Array(44);
   const view = new DataView(header.buffer);
   const text = (at: number, value: string) => { for (let i = 0; i < value.length; i++) header[at + i] = value.charCodeAt(i); };
@@ -45,7 +46,7 @@ function wav(pcm: Uint8Array): Uint8Array {
   view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, "data"); view.setUint32(40, pcm.byteLength, true);
   const result = new Uint8Array(header.byteLength + pcm.byteLength); result.set(header); result.set(pcm, header.byteLength); return result;
 }
-function base64(bytes: Uint8Array): string {
+export function base64(bytes: Uint8Array): string {
   let binary = "";
   for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
   return btoa(binary);
@@ -106,7 +107,7 @@ export class OpenRouterLiveTranscriber implements Transcriber {
         if (!closed && text.trim()) sessionOptions.onUtterance?.(text.slice(0, 2_000));
       } catch (error) {
         // The caller only hears that recognition dropped; the operator needs the refusal itself.
-        console.warn("voice transcription failed:", String((error as Error).message).slice(0, 300));
+        console.warn("voice transcription failed:", errorLabel(error));
         if (!closed) fail("openrouter_transcription_unavailable");
       }
       finally { clearTimeout(deadline); requests.delete(controller); }

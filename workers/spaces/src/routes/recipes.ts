@@ -1,6 +1,7 @@
 import { RECIPE_CATALOG, getRecipe } from "@naelao/agent-sdk";
 import { getDOName } from "@naelao/crypto";
 import type { Hono } from "hono";
+import { traced } from "@naelao/tracing";
 
 interface RecipeEnv {
   PLATFORM_DB: D1Database;
@@ -63,7 +64,7 @@ export function registerRecipeRoutes<T extends RecipeEnv>(
         );
 
       const stub = await projectStub(c.env, spaceId, tenantId);
-      const access = await stub.fetch(
+      const access = await traced(stub).fetch(
         new Request(
           `http://space-do/projects/${encodeURIComponent(projectId)}/automation-access?space_id=${encodeURIComponent(spaceId)}&user_id=${encodeURIComponent(userId)}`
         )
@@ -89,7 +90,7 @@ export function registerRecipeRoutes<T extends RecipeEnv>(
             }
           : {}),
       };
-      const configured = await stub.fetch(
+      const configured = await traced(stub).fetch(
         new Request(
           `http://space-do/projects/${encodeURIComponent(projectId)}?tenant_id=${encodeURIComponent(tenantId)}`,
           {

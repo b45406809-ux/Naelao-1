@@ -2,10 +2,11 @@
   "name": "@naelao/client-sdk",
   "version": "0.1.0",
   "private": true,
+  "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": { ".": { "import": "./dist/index.js", "types": "./dist/index.d.ts" } },
-  "scripts": { "build": "tsc", "typecheck": "tsc --noEmit" },
+  "scripts": { "build": "tsc", "typecheck": "tsc --noEmit && tsc -p tsconfig.type-tests.json" },
   "dependencies": { "@naelao/types": "workspace:*" },
   "devDependencies": { "typescript": "*" }
 }

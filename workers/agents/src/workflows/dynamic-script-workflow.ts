@@ -4,6 +4,7 @@ import type { Env } from "../env.js";
 import type { WorkflowControl, WorkflowControlProps } from "./workflow-control.js";
 import { workflowHash, workflowRunStub } from "./workflow-host.js";
 import { validateDurableWorkflowIdentity } from "@naelao/agent-sdk";
+import { traceClass } from "@naelao/tracing";
 
 export interface ScriptRunWorkflowParams { runId: string }
 export interface ScriptRunWorkflowResult { schema: 1; r2_key: string; sha256: string; bytes: number }
@@ -32,3 +33,4 @@ export class ScriptRunWorkflow extends WorkflowEntrypoint<Env, unknown> {
     });
   }
 }
+traceClass(ScriptRunWorkflow);

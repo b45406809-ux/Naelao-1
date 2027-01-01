@@ -1,4 +1,99 @@
+**Token use, 2026-12-31 (app action lists).** In the user's Gmail run the bot's steps grew from 10k to 22k tokens
+each. Cause found in code and measured on the public Gmail catalogue: `mcp.list_tools` returned the provider's raw
+entries (75,000 characters, about 25,000 tokens, past the 1,500-token result limit) under display titles instead of
+the names a call needs. A catalogue app now answers with names only (about 200 tokens) or, with a search, the best
+matches' parameters (about 500). A server's own tool list is unchanged. Unit tests pass; the staging run on a Gmail
+task and the table task is still to do.
+
+**Token use, 2026-12-31 (Gmail on a test account).** Staging bab3b62: three searches (ids only, at most 3 results each)
+took 141,118 tokens and 2.04 credits over 202 s; all three worked. The helper first parsed the answers as 0 results
+and ran the searches again. A catalogue action's search result now says where the data sits (`returns`); not yet on
+staging. Still open: after a click that changes something, the bot should check the result or ask before clicking
+again (table task, 2293a4c: clicked Charlie's Delete twice); rerun that task once after the fix.
+
+**Token use, 2026-12-31 (measured on the test account, c1f9401).** The same three Gmail searches: 141,118 to 74,457
+tokens, 2.04 to 1.39 credits, 202 to 116 s (one run each). 100 searches: 100 of 100 worked, but the shell loop ran past
+the command's time and was split, so the helper made 27 model calls (416,396 input tokens, 26 approvals or commands).
+Fix: `mcp.call` takes `params_list` (read-only tools only, up to 100, 8 at a time). Unit tests pass; not yet on staging.
+
+**Token use, 2026-12-31 (100 searches again, 9c83e60).** 100 of 100 worked: 285,134 tokens, 2.40 credits, 517 s, 17
+approvals. The helper still split the work because a shell command stops after 30 s. A command that calls a connected app
+now gets 120 s.
+
+**Token use, 2026-12-31 (100 searches, df5aebe).** 100 of 100: 157,424 tokens, 1.88 credits, 425 s, 7 approvals. The
+long answer was cut in the bot's view, so it ran the 100 twice; the coder's tips now say how to keep only the counts
+(tested locally, not measured on staging). Left: each shell command with an app call still asks approval; the
+repeated-click fix and one table-task rerun.
+
+**Token use, 2026-12-31 (why 100 searches took 8 minutes; r8 on 2b2ab93).** 276,364 tokens, 515 s, 14 approved
+commands, 100 of 100. Cause, reproduced in a test: inside a shell command, `naelao op` handed a long answer back as a
+1,500-token preview, so `jq` or a script found nothing and the bot ran the searches again, in pieces, with a model call
+and an approval each. A shell command now gets the whole answer; what it prints is still cut before the model sees it.
+On the session branch with the repeated-click fix, not on staging. Next: deploy after the wave 6 slot, rerun the 100
+searches and the table task once.
+
+**Token use, 2026-12-31 (de89f51 on staging).** Table task: one refused run (the write guard denied the delegate that
+said to click Delete twice, and the bot asked the owner; nothing clicked), then a pass with one click on Charlie's row,
+96,185 tokens, 112 s. 100 searches, two runs: the helper wrote its own loops and did not use `params_list`, so each ran
+about 10 minutes or more in chunks of 10. The first finished 100 of 100; the second did not finish and was stopped.
+Next: make the batched call take without relying on tips, for example by saying so in the shell's output when one
+command or run repeats the same lookup more than a few times.
+
+**Token use, 2026-12-31 (plain loops).** Hub timings for the last runs: about 1.6 s per search (the app call 0.87 s,
+three lookups before it), so a loop of 100 overran the 120 s limit and was split; the model's pauses between the parts
+made up much of the 10 minutes. A shell command that calls apps now gets 300 s, the app and account lookups are kept
+briefly, and after 8 single calls the shell's output names `params_list`. 20 searches before deploying: one run 127 s
+and 81,230 tokens, one not finished at 3 minutes.
+
+**Token use, 2026-12-31 (4a5c989, 20 searches, 3-minute stop).** Before: one run 127 s and 81,230 tokens, one not done.
+After: neither done (two runs), and a third to read the steps was also not done, so the 100 searches were not run. The
+app calls and shell commands themselves are fast (1 to 20 s); the time goes into many model turns: the bot prints raw
+Gmail answers, gets a preview, reads and greps the saved file, and makes `jq` mistakes. Open: give a repeated lookup a
+short answer by default, so there is nothing to dig through.
+
+**Token use, 2026-12-31 (short answers for repeated lookups).** For any connected app: `params_list`, and `mcp.call` from a
+shell loop or from the third call of one command, answer with long text and lists cut and nested detail left out; the
+answer names what went and says that `"full": true` gives all of it. Tested on Gmail-shaped answers built from the
+declared schema, not on saved real ones. Not on staging. Next: a staging turn, 20 searches twice (3-minute stop), the
+table task, and 100 only if both finish; drop 4a5c989's additions if they prove idle.
+
+**Token use, 2026-12-31, staging result (2b66949).** Short repeat answers are live. One real Gmail search kept subject,
+sender, recipient, ids, date and labels. 20 searches: 20/20 in 172 s (85,766 tokens) and 132 s (68,755). 100 searches:
+100/100 in 177 s (118,545 tokens, one run; earlier 425 s to over 10 min). Table task: passed on the second try; the
+first stopped to ask before clicking (seen before this change). Still open: commands that call apps ask for approval
+(2 to 6 per run).
+
+**Approvals, 2026-12-31 (69df38c, staging).** Listing connected apps and actions no longer asks (`UNASKED_READS`,
+held shell). 20 searches: 20/20, 173 s, 86,863 tokens, 1 approval (was 2 to 6). Sending an email still asks. Left: a
+loop with `$( )` inside quotes cannot be read by the word scan, so it asks; the held shell would still refuse anything
+but reads, so letting it run is possible but loosens a safety rule. Not changed. Wave 6's cut-off reply fix went in too.
+
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
+
+**Canvas refresh, 2026-12-31** (owner: canvas tabs only updated after a page reload). Every `useLoad` under a canvas
+now reads again during a reply, when it ends, every 30 s and on return to the page (`apps/shell/src/ui/live.ts`).
+Passed: shell tests and `tsc`, a phone-sized browser run against a fake server. Next: owner check on staging.
+
+**Token use, 2026-12-31** (owner: the OpenRouter key drains too fast). Cause, measured on the real request builder:
+the `append_only` transcript repeated the whole operation list and every earlier result on every step, and planner
+runs sent their protocol twice. Both fixed. Six-step run: worker 250k to 140k characters, planner 403k to 209k.
+Passed: agents tests and `tsc`, D06 tool-choice unit tests. Staging (893b9ae, one try each): table task 176,641 to
+137,371 tokens and 1.97 to 1.68 credits; chat reply 11,590 to 10,546 tokens. Not run: live tool-choice bench. Not yet
+done, needs a live A/B first: trimming operation hints and `DECISION_INSTRUCTIONS`, lower reasoning effort.
+
+**Shorter prompts put back, 2026-12-31** (9d9b95c). A 40-task A/B picked the same tools (35 of 40 both ways, 26%
+cheaper), but on staging the D16 table task then failed 3 of 3: the write guard refused the first `Delegate` (its
+text says to click Delete) with `destructive_mutation_denied`; it had passed twice before. Cause not proven: the
+guard asks Jev about the delegate's wording. Next: rerun the table task on the old prompts; before shortening them
+again, compare the `Delegate` text and test this task, not only the first tool choice.
+
+**W6 checkpoint 2026-12-31 00:30 UTC (c4509fc):** mail tools through `EmailProvider` with a send ledger, SMS queue, one
+permission lookup per computer command, widget failure advice. Passed: typecheck, unit and workspace tests except two
+`BrowserSessionDO` admission tests (this session's network blocks the address they resolve), quality checks. Owner: "Why
+not just deploy to staging", so deploys do not wait for their Gmail run. Next: staging deploy, then the live-checks thread
+runs B19, B8 and the sharded-chat check; then re-measure B18 with a temporary route. No PR.
+Ruling: the send ledger is one row per message and idempotency key in `assistant_email_send_ledger` — the spec names no
+shape — cost if wrong: an additive table to rework.
 
 **Handoff, 2026-12-30 18:15 UTC:** the exact next actions for W6 are under *Current task* in `CLAUDE.md`.
 
@@ -51,7 +146,7 @@ Earlier notes on the same items:
 - `Ruling: the live call's access check runs alongside speech synthesis, not before it — the provider call is still checked at billing admission and nothing is heard until the check passes — cost if wrong: a revocation during that half second is noticed one sentence later.`
 - `Blocked: D13.8.8, D12.8.7/8/9 live phone, SMS and WhatsApp checks and template send — resume when a calling provider and a test number exist (parked by the owner).`
 - `Blocked: D12b.8.7 B13 (sends real email) — resume on the owner's approval.`
-- `Blocked: D11.8.12 100-call staging run — needs an app connected on a test account (a real sign-in).`
+- D11.8.12 100-call staging run: done 2026-12-31, 100 searches and 100 usage rows (leaf ledger).
 - D11.8.15 and D11.8.9 are done (2026-12-30, staging, stand-in app). Before this, no bot could use an app connected
   through the own sign-in form: the assistant lacked the connector and no helper had its tools.
   `Ruling: an owner or admin may allow a custom app's three addresses for their space with a tick-box on the connect
@@ -4709,3 +4804,54 @@ Ruling: 2FA recovery is by single-use backup codes, with no email bypass — the
 - D15-12, D01.W10 (2026-12-22): closed. D15-03 (needs a separately owned preview domain, a purchase) and D15-04 (needs a connected phone channel) blocked. W2 now 39 of 49. `STAGING_SEED_TOKEN` was generated and set on naelao-auth-staging and naelao-spaces-staging only; rotate it and add it to GitHub secrets when CI needs to seed.
 Ruling: product personas are written directly to D1, including one `staging-persona` business Space per run — the accept text asks for personas, not for the signup flows — a persona may lack side rows the real flows create.
 
+
+## W8 rulings (2026-12-31, D21-08 and D21-09)
+
+- Ruling (2027-01-01): with account-wide Cloudflare usage in the report, `infra_credits` rows are left out — they are what Naelao charged for that compute, not money paid — any non-Cloudflare compute billed only that way would be missed.
+- Ruling (2027-01-01): an event with no price takes the month's average rate for the same type and model — the rows have only a total quantity — the estimate is off by the input/output mix.
+- For D10.M11.10: reuse `infra/scripts/cloudflare_usage_collect.py`, `cloudflare_cost_receipts.py` and `infra/release/cloudflare-prices.json`. Product web searches record `web_search` usage rows (Tavily list price, free credits not subtracted, from 2027-01-01). Still untracked: direct OpenRouter test calls, Email Sending, Images, Calls, Workflows steps, Workers Logs, and matching against provider bills.
+
+- Ruling: `naelao-admin` stays undeployed and its HTTP API unrouted until R-D21-2 (staff auth, MFA, audit tests) is met — an unreviewed admin surface is one route away.
+- Ruling: do not add `naelao-sweeper` to the deploy yet; keep its staging cron off until someone has looked at what it would delete — it deletes user data — nothing is swept until then.
+- Finding: the active pipeline (`deploy.yml` with `deploy-all-workers.sh`) does not deploy `admin`, `sweeper`, `assistant` or the connector shims; `deploy-staging.yml` lists them but only runs on `main`. So unless one was deployed by hand, `naelao-dlq` has no consumer. Resume: deploy `admin` once R-D21-2 is met, or move the consumer into a deployed worker.
+- Ruling: deploy `naelao-synthetics` (D19.8.6).
+- Ruling: keep `modal-host` undeployed with its gates off — no cost receipt or acceptance work yet.
+- Ruling: keep the `connector-gumroad` shim; do not count the connector as working until its catalogue route (`mcp.naelao.com/connectors/gumroad`) is routed and checked.
+- Owner, 2026-12-31: deleted `workers/assistant` and `workers/connector-whop` (neither was deployed; payments call Whop from billing, not through the connector). D1 tables and the erasure steps for the assistant stay. Restore from git if wanted.
+- Owner, 2026-12-31: no production deploys until staging is done, so `deploy-prod.yml` runs only by hand with a typed confirmation; a version tag starts nothing.
+- Ruling R-D21-9: cost tooling bundles no price table and no budget; the owner supplies both — list prices are not verified in the repo — estimates are off by the price error.
+
+### 2026-12-31 — W7 checkpoint
+
+17 of 27 W7 leaves closed, 8 partial, 2 blocked (row notes in the leaf ledger). Deployed to staging in 75cd8da.
+Ruling: D24-08 is met without `OPENROUTER_CHEAPEST_PROVIDER_ROUTING` in the decisions body — that field is for chat completions — cost if wrong: decisions may use a dearer endpoint.
+Ruling: the SDK keeps `spaces` (not an alias of `bots`) — cost if wrong: one deprecation tag.
+Ruling: the bundle check accepts the unbound `VOICE_CALLS` service in env.production (intended, see workers/agents/wrangler.toml) — cost if wrong: a missing binding named VOICE_CALLS goes unnoticed.
+Needs the owner: D22.W4 keyboard pass; D22.W5 screen-reader check; D23-02 reviewers on the `sites-production` environment; D23-05 contact form (Turnstile hostname and production bot); D23-06 privacy and terms text.
+Next without the owner: D22.W2 staging actions, W8 J3.2 journey, W10/W12 browser tests, W13 signed-in Lighthouse.
+- Ruling R-D21-9 (updated 2026-12-31): no budget is bundled; the owner supplies it. Cloudflare list prices read from the public pricing pages on 2026-12-31 are in `infra/release/cloudflare-prices.json`, passed with `--prices` — prices change — estimates are off by the price error.
+- Ruling (2026-12-31): on staging `naelao-workflows` drains `naelao-dlq-staging` (the queue had no consumer) — `admin` stays undeployed until R-D21-2 — to undo, remove the consumer block and run `wrangler queues consumer remove naelao-dlq-staging naelao-workflows-staging`. Production is unchanged.
+
+### 2026-12-31 — W7 final
+
+19 of 27 closed, 6 partial (D22.W2, W4, W5, W10, W13, D23-02), 2 blocked (D23-05, D23-06). Browser plan and page sweep green on all four viewports (run 52920950875).
+
+### 2026-12-31 — W7 follow-ups
+
+"Try again" now asks first. Screen and sign-in text moved to `apps/shell/src/lib/i18n/screens/` (ten languages, machine-made, unreviewed). Local: 716 shell tests, tsc and budgets pass (main route 189,933 B gz of 204,800).
+
+Ruling: screen strings load with their screens (one table per area, `screen()` in `lib/i18n/screen.ts`) — a single table would break the first-load budget — cost if wrong: merge the tables back into `system.ts`.
+
+Ruling: the server words its HTML in the request's language through a render-time variable set by `Messages` — client pages are server-rendered without a `document` — cost if wrong: two requests streaming at once could mix languages in the first paint; the browser then corrects it.
+
+Not done: D22.W10 (help articles and shared-helper words stay English), D22.W2. From the staging run: J1.3 steps need updating to the new screens; J3.5 upload refusals are wrong (a `.exe` is accepted; a too-large file gets a generic message). Passwords: after repeated wrong tries the right one is refused with "Incorrect email or password" (deliberate generic text).
+
+Owner, 2026-12-31: approves the privacy and terms wording; D23-06 done (W7 20 of 27). No production until everything is done on staging.
+
+### 2027-01-01 — W7: translation and journeys
+
+Help articles and shared-helper words translated; J1.3, J1.6, J3.1, J3.5 steps updated and passed locally. Local: 4,336 unit tests and 735 shell tests pass, main route 194,153 B gz of 204,800. Next: push on a staging turn, then run J1/J3 on staging. Adversarial note: D22.W10 stays partial (server messages and id-built names are English).
+
+### 2027-01-01 — W7: the eight missing J1/J3 journeys
+
+Steps added (scripts/qa). J1 mail cases need NAELAO_MAIL_LINK_CMD; none exists for staging, since bot output redacts links. Found: the model panel shows no catalog search or plan-gated reason (part of J3.3 unreachable), no DEFAULT badge; resend now says when it was rate limited. Next: push, then J3.2, J3.3, J3.4, J3.6 on staging.

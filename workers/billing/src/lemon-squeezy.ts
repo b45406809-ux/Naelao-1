@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { withReceipt } from "@naelao/idempotency";
 /**
  * Lemon Squeezy webhook handler (spec Appendix H / CLAUDE.md #9).
@@ -17,6 +18,7 @@ import { withReceipt } from "@naelao/idempotency";
  *     → fire "payment_failed" goal (dunning workflow)
  */
 
+import { recordBillingEvent, recordTemplateMoneyEvent } from "./billing-audit.js";
 import { LemonSqueezyProvider } from "@naelao/billing-core";
 import type { NormalizedBillingEvent } from "@naelao/billing-core";
 import { readBoundedRequestText } from "@naelao/http";
@@ -222,7 +224,7 @@ export async function recordPlatformPlanSubscription(
        ls_subscription_id   = COALESCE(excluded.ls_subscription_id, subscriptions.ls_subscription_id),
        whop_customer_id     = COALESCE(excluded.whop_customer_id, subscriptions.whop_customer_id),
        whop_subscription_id = COALESCE(excluded.whop_subscription_id, subscriptions.whop_subscription_id),
-       current_period_end = excluded.current_period_end,
+       current_period_end = COALESCE(excluded.current_period_end, subscriptions.current_period_end),
        billing_provider   = excluded.billing_provider,
        provider_event_at  = excluded.provider_event_at,
        updated_at         = datetime('now')
@@ -335,15 +337,17 @@ export async function recordProductUserPlanSubscription(event: NormalizedBilling
        plan_tier=excluded.plan_tier,status=excluded.status,provider=excluded.provider,
        provider_customer_id=COALESCE(excluded.provider_customer_id,product_user_subscriptions.provider_customer_id),
        provider_subscription_id=COALESCE(excluded.provider_subscription_id,product_user_subscriptions.provider_subscription_id),
-       current_period_end=excluded.current_period_end,provider_event_at=excluded.provider_event_at,updated_at=datetime('now')
+       current_period_end=COALESCE(excluded.current_period_end,product_user_subscriptions.current_period_end),
+       provider_event_at=excluded.provider_event_at,updated_at=datetime('now')
      WHERE (product_user_subscriptions.provider=excluded.provider OR product_user_subscriptions.provider IS NULL)
        AND (product_user_subscriptions.provider_subscription_id=excluded.provider_subscription_id
-            OR (excluded.provider_event_at IS NOT NULL AND (product_user_subscriptions.provider_event_at IS NULL OR excluded.provider_event_at>product_user_subscriptions.provider_event_at)))
+            OR (? = 'subscription.created' AND excluded.provider_event_at IS NOT NULL
+                AND (product_user_subscriptions.provider_event_at IS NULL OR excluded.provider_event_at>product_user_subscriptions.provider_event_at)))
        AND ((excluded.provider_event_at IS NULL AND product_user_subscriptions.provider_event_at IS NULL)
             OR (excluded.provider_event_at IS NOT NULL AND (product_user_subscriptions.provider_event_at IS NULL
                 OR excluded.provider_event_at>product_user_subscriptions.provider_event_at)))`
   ).bind(productId, endUserId, planTier, status, provider, event.customerId ?? null, providerSubscriptionId,
-    event.currentPeriodEnd ?? null, event.providerUpdatedAt ?? null).run();
+    event.currentPeriodEnd ?? null, event.providerUpdatedAt ?? null, event.type).run();
   if (!result.meta.changes) console.warn(`[billing/${provider}] Ignored stale Product user plan event product=${productId} user=${endUserId}`);
   return true;
 }
@@ -364,6 +368,8 @@ async function settleNativeTemplateRoyalty(event: NormalizedBillingEvent, env: L
     .bind(subscriptionId, event.spaceId).first<{ id: string }>();
   if (!subscription) throw new Error("captured template payment has no active matching subscription");
   await settleTemplateSubscriptionPayment(env.PLATFORM_DB, event.spaceId, event.amountCents, event.providerEventId, event.subscriptionId, subscriptionId);
+  await recordTemplateMoneyEvent(env.PLATFORM_DB, { eventType: "billing_template_payment", ref: event.providerEventId,
+    resourceType: "space", resourceId: event.spaceId });
   return true;
 }
 
@@ -458,6 +464,8 @@ async function recordNativeTemplateSubscriptionRefund(
       .bind(webhookBodySha256).first<{ id: string }>();
     if (!existing) throw new Error("template subscription refund receipt was not persisted");
   }
+  if (linked) await recordTemplateMoneyEvent(env.PLATFORM_DB, { eventType: "billing_template_payment_refunded", ref: webhookBodySha256,
+    resourceType: "space", resourceId: linked.space_id });
 }
 
 async function syncNativeTemplateSubscriptionStatus(event: NormalizedBillingEvent, env: LemonSqueezyEnv): Promise<boolean> {
@@ -562,7 +570,7 @@ export async function handleLemonSqueezyWebhook(
   try {
     event = provider.parseWebhookEvent(rawBody);
   } catch (err) {
-    console.warn("[billing/ls] Unrecognised event:", (err as Error).message);
+    console.warn("[billing/ls] Unrecognised event:", errorLabel(err));
     // Return 200 so Lemon Squeezy doesn't retry unknown events
     return Response.json({ ok: true, skipped: true });
   }
@@ -589,6 +597,7 @@ export async function handleLemonSqueezyWebhook(
       const run = await withReceipt(webhookReceipt("lemon_squeezy", planEventId, event.type, env.PLATFORM_DB), async () => {
         if (topCustom["kind"] === "platform_plan") await recordPlatformPlanSubscription(event, env);
         else await recordProductUserPlanSubscription(event, env);
+        await recordBillingEvent(env.PLATFORM_DB, event);
         return { value: null };
       });
       if (run.duplicate) {
@@ -596,7 +605,7 @@ export async function handleLemonSqueezyWebhook(
         return Response.json({ ok: true, duplicate: true });
       }
     } catch (err) {
-      console.error("[billing/ls] platform plan recording failed:", (err as Error).message);
+      console.error("[billing/ls] platform plan recording failed:", errorLabel(err));
       return Response.json({ error: "processing_failed", failed: ["platform plan recording"] }, { status: 500 });
     }
       return Response.json({ ok: true, kind: topCustom["kind"] });
@@ -617,7 +626,7 @@ export async function handleLemonSqueezyWebhook(
         return Response.json({ ok: true, duplicate: true, kind: "marketplace_license" });
       }
     } catch (err) {
-      console.error("[billing/ls] marketplace license event failed:", (err as Error).message);
+      console.error("[billing/ls] marketplace license event failed:", errorLabel(err));
       return Response.json({ error: "processing_failed", failed: ["marketplace license event"] }, { status: 500 });
     }
     return Response.json({ ok: true, kind: "marketplace_license" });
@@ -644,7 +653,7 @@ export async function handleLemonSqueezyWebhook(
         return Response.json({ ok: true, duplicate: true, kind: "template_subscription" });
       }
     } catch (err) {
-      console.error("[billing/ls] template royalty/status failed:", (err as Error).message);
+      console.error("[billing/ls] template royalty/status failed:", errorLabel(err));
       return Response.json({ error: "processing_failed", failed: ["template subscription settlement"] }, { status: 500 });
     }
     return Response.json({ ok: true, kind: "template_subscription" });

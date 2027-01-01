@@ -1,6 +1,7 @@
 // Plan classes, server side (records and gating only, no money). A Space's plan lives in its config_json at
-// `productConfig.planSubscription`; B9 checkout will move it to a table. Everything here is pure data plus three
-// Space-scoped routes (GET /plan, POST /plan/quote, POST /plan/change) and the shared settings gate.
+// `productConfig.planSubscription`; B9 checkout will move it to a table. Everything here is pure data plus four
+// Space-scoped routes (GET /plan, POST /plan/quote, POST /plan/change, PUT /plan/alerts) and the shared settings gate.
+import { planChangeAuditStatement } from "./audit.js";
 import {
   ACCOUNTS_PER_PROFILE, DEFAULT_PLAN_CATALOG, SANDBOX_PROFILE_ORDER, classPlan, classPlanIds, evaluateSpaceUsage, planClass, quotePlanChange, retailMonthlyUsd,
   templatePlanOffers, validateTemplateBilling, windowCredits,
@@ -21,6 +22,13 @@ export interface PlanSubscription {
   pendingDowngradeTo?: PlanLevel;
   /** Snapshot of the template's shown plans, so upgrade suggestions only name plans the customer can buy. */
   shownPlans?: PlanLevel[];
+}
+
+const ALERT_THRESHOLDS = [50, 80, 100];
+/** Percent-of-credits notices the Space's admins chose; 80 and 100 until they choose. An empty list is off. */
+export function usageAlertThresholds(config: Record<string, unknown>): number[] {
+  const saved = obj(obj(config.productConfig).usageAlerts).thresholds;
+  return Array.isArray(saved) ? ALERT_THRESHOLDS.filter((value) => saved.includes(value)) : [80, 100];
 }
 
 export interface SpacePlanEnv {
@@ -187,6 +195,7 @@ export function registerSpacePlanRoutes<T extends SpacePlanEnv>(app: Hono<{ Bind
   app.use(path, requireSpaceMembership({ GET: "member" }));
   app.use(`${path}/quote`, requireSpaceMembership({ POST: "admin" }));
   app.use(`${path}/change`, requireSpaceMembership({ POST: "admin" }));
+  app.use(`${path}/alerts`, requireSpaceMembership({ PUT: "admin" }));
 
   app.get(path, async (c) => {
     const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
@@ -197,13 +206,14 @@ export function registerSpacePlanRoutes<T extends SpacePlanEnv>(app: Hono<{ Bind
     const config = parseConfig(row.config_json);
     const catalog = await loadPlanCatalog(c.env);
     const sub = readPlanSubscription(config, catalog);
-    if (!sub) return c.json({ plan: null, offers: [], usage: null, gating: "none" });
+    if (!sub) return c.json({ plan: null, offers: [], usage: null, gating: "none", alert_thresholds: usageAlertThresholds(config) });
     const members = await c.env.PLATFORM_DB.prepare("SELECT COUNT(*) AS n FROM space_members WHERE space_id = ? AND tenant_id = ? AND suspended_at IS NULL")
       .bind(spaceId, tenantId).first<{ n: number }>();
     const described = describePlan(sub, catalog);
     const seats = members?.n ?? 0;
     return c.json({
       ...described,
+      alert_thresholds: usageAlertThresholds(config),
       usage: { seats: { used: seats, allowed: described.plan.capacity.seats } },
       settings_evaluation: evaluateSpaceUsage(sub.classId, sub.level, planUsageFromConfig(config), sub.shownPlans, catalog),
       gating: c.env.PLAN_GATING_ENFORCED === "true" ? "enforced" : "shadow",
@@ -217,6 +227,23 @@ export function registerSpacePlanRoutes<T extends SpacePlanEnv>(app: Hono<{ Bind
     if (sub.shownPlans && !sub.shownPlans.includes(to)) return null;
     return to;
   };
+
+  app.put(`${path}/alerts`, async (c) => {
+    const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+    if (!tenantId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+    // Product users were checked against the Space above; a team sign-in must be an owner or admin of the team.
+    if (!["owner", "admin", "product_end_user"].includes(c.req.header("x-naelao-role") ?? "")) return c.json({ error_code: "forbidden", message: "Only an owner or admin can change the alerts" }, 403);
+    const spaceId = c.req.param("spaceId");
+    const row = await loadSpace(c.env, spaceId, tenantId);
+    if (!row) return c.json({ error_code: "not_found", message: "Space not found" }, 404);
+    const input = obj(await c.req.json().catch(() => ({}))).thresholds;
+    if (!Array.isArray(input) || input.some((value) => !ALERT_THRESHOLDS.includes(value as number))) return c.json({ error_code: "bad_request", message: "thresholds must be a list from 50, 80 and 100" }, 400);
+    const config = parseConfig(row.config_json);
+    const updated = { ...config, productConfig: { ...obj(config.productConfig), usageAlerts: { thresholds: input } } };
+    await c.env.PLATFORM_DB.prepare("UPDATE spaces SET config_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?")
+      .bind(JSON.stringify(updated), new Date().toISOString(), spaceId, tenantId).run();
+    return c.json({ alert_thresholds: usageAlertThresholds(updated) });
+  });
 
   app.post(`${path}/quote`, async (c) => {
     const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
@@ -244,7 +271,8 @@ export function registerSpacePlanRoutes<T extends SpacePlanEnv>(app: Hono<{ Bind
     const to = await readTarget(c, sub, catalog);
     if (!to) return c.json({ error_code: "bad_request", message: "to must be one of the plans offered to this Space" }, 400);
     const quote = quoteFor(sub, to, new Date(), catalog);
-    if (c.env.PLAN_CHANGE_SELF_SERVE_ENABLED !== "true") {
+    // A paid upgrade only ever follows a payment. No Space-plan checkout exists yet, so the flag cannot allow one.
+    if (c.env.PLAN_CHANGE_SELF_SERVE_ENABLED !== "true" || (quote.kind === "upgrade" && quote.nextRenewalUsd > 0)) {
       return c.json({ error_code: "plan_change_requires_checkout", message: "Plan changes go through checkout", from: sub.level, to, quote }, 409);
     }
     if (quote.kind === "none") return c.json({ from: sub.level, to, quote, applied: false, plan: sub });
@@ -256,8 +284,11 @@ export function registerSpacePlanRoutes<T extends SpacePlanEnv>(app: Hono<{ Bind
     const next: PlanSubscription = quote.kind === "upgrade" ? { ...rest, level: to } : { ...sub, pendingDowngradeTo: to };
     const pc = obj(config.productConfig);
     const updated = { ...config, productConfig: { ...pc, planSubscription: next } };
-    await c.env.PLATFORM_DB.prepare("UPDATE spaces SET config_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?")
-      .bind(JSON.stringify(updated), new Date().toISOString(), spaceId, tenantId).run();
+    await c.env.PLATFORM_DB.batch([
+      c.env.PLATFORM_DB.prepare("UPDATE spaces SET config_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?")
+        .bind(JSON.stringify(updated), new Date().toISOString(), spaceId, tenantId),
+      planChangeAuditStatement(c.env.PLATFORM_DB, { tenantId, spaceId, actorId: c.req.header("x-naelao-user-id") ?? "builder", from: sub.level, to }),
+    ]);
     return c.json({ from: sub.level, to, quote, applied: quote.kind === "upgrade", scheduled: quote.kind === "downgrade", plan: next });
   });
 }

@@ -39,7 +39,9 @@ describe("D22.W12 PWA manifest", () => {
 describe("D22.W12 offline shell", () => {
   it("ships the offline page the service worker falls back to", () => {
     expect(existsSync(join(SHELL, "public/offline.html"))).toBe(true);
-    expect(read("public/offline.html")).not.toMatch(/<script/i);
+    // The one script is a same-origin file that lists saved chats; nothing inline.
+    expect(read("public/offline.html")).not.toMatch(/<script(?![^>]*\ssrc="\/offline\.js")/i);
+    expect(read("public/offline.js")).not.toContain("innerHTML");
   });
 
   it("never caches API responses or build assets", () => {
@@ -49,7 +51,7 @@ describe("D22.W12 offline shell", () => {
     expect(sw).toContain('request.mode !== "navigate"');
     // The only cache write is the precache of the offline assets at install time.
     expect(sw.match(/\.put\(/g)).toBeNull();
-    expect(sw).toContain("caches.match(\"/offline.html\"");
+    expect(sw).toContain("caches.match(asset ?? \"/offline.html\"");
   });
 
   it("keeps the push receiver intact", () => {

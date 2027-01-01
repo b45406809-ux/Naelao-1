@@ -1,11 +1,18 @@
 import type { WorkflowStep } from "cloudflare:workers";
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { TENANT_ERASURE_TABLES } from "./erasure-table-policy.js";
+import { traced } from "../../../../packages/tracing/src/index.js";
 
 const MAX_DOCUMENT_CHUNKS = 12_000;
 const R2_DELETE_BATCH_SIZE = 100;
 const KV_DELETE_BATCH_SIZE = 100;
 export const SPACE_ERASURE_TABLES = [
+  "bot_models",
+  "space_credit_alerts",
+  "space_default_languages",
+  "space_incident_subscriptions",
+  "public_api_chats",
+  "public_api_keys",
   "active_sessions", "run_timeline_steps", "space_ownership_transfers", "thread_sessions", "threads", "kb_document_mutation_leases",
   // Knowledge operational state; refresh schedules reference documents and are removed first.
   "kb_source_refresh_schedules", "kb_source_refresh_operations", "kb_document_idempotency_requests",
@@ -73,7 +80,7 @@ export async function eraseWorkspaceCoordinatorsForSpace(input: {
   const headers = { "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": token };
   const query = new URLSearchParams({ limit: "100" });
   if (input.after) query.set("after", input.after);
-  const listed = await input.spacesWorker.fetch(await upgradeInternalRequest(new Request(`http://spaces/internal/spaces/${encodeURIComponent(input.spaceId)}/workspace-projects?${query}`, { headers }), input.platformSecret));
+  const listed = await traced(input.spacesWorker).fetch(await upgradeInternalRequest(new Request(`http://spaces/internal/spaces/${encodeURIComponent(input.spaceId)}/workspace-projects?${query}`, { headers }), input.platformSecret));
   if (!listed.ok) throw new Error(`Workspace project enumeration failed (${listed.status})`);
   const listBody = await listed.json<{ projectIds?: unknown; nextCursor?: unknown; hasMore?: unknown }>().catch(() => ({} as { projectIds?: unknown; nextCursor?: unknown; hasMore?: unknown }));
   if (!Array.isArray(listBody.projectIds) || listBody.projectIds.length > 100 || typeof listBody.hasMore !== "boolean" ||
@@ -87,7 +94,7 @@ export async function eraseWorkspaceCoordinatorsForSpace(input: {
     let cursor: string | undefined;
     let cleanupPage = 0;
     do {
-      const erased = await input.agentsWorker.fetch(await upgradeInternalRequest(new Request("http://agents/internal/workspaces/delete-project", {
+      const erased = await traced(input.agentsWorker).fetch(await upgradeInternalRequest(new Request("http://agents/internal/workspaces/delete-project", {
         method: "POST", headers: { ...headers, "content-type": "application/json" },
         body: JSON.stringify({ scope, confirm: true, ...(cursor ? { cursor } : {}) }),
       }), input.platformSecret));
@@ -292,6 +299,10 @@ export async function eraseSpaceD1Records(db: D1Database, spaceId: string, bucke
     db.prepare("DELETE FROM assistant_agentmail_sends WHERE connection_id IN (SELECT id FROM assistant_agentmail_accounts WHERE space_id = ?)").bind(spaceId),
     db.prepare("DELETE FROM assistant_agentport_event_receipts WHERE account_id IN (SELECT agentport_account_id FROM assistant_agentmail_accounts WHERE space_id = ?)").bind(spaceId),
   ]);
+  // 11.G2: export zips live in a bucket only the Spaces worker has, so its sweep deletes them: expire them now.
+  await db.prepare("UPDATE data_export_jobs SET status = 'ready', expires_at = '1970-01-01T00:00:00.000Z' WHERE space_id = ? AND r2_key IS NOT NULL")
+    .bind(spaceId).run();
+  await db.prepare("DELETE FROM data_export_jobs WHERE space_id = ? AND r2_key IS NULL").bind(spaceId).run();
   await db.batch(SPACE_ERASURE_TABLES.map((table) =>
     db.prepare(`DELETE FROM ${table} WHERE space_id = ?`).bind(spaceId)
   ));
@@ -312,6 +323,7 @@ export async function eraseOrgOperationalRecords(db: D1Database, orgId: string, 
   await db.batch([
     db.prepare("DELETE FROM org_members WHERE org_id = ?").bind(orgId),
     db.prepare("DELETE FROM api_keys WHERE org_id = ?").bind(orgId),
+    db.prepare("DELETE FROM account_deletions WHERE tenant_id = ?").bind(orgId),
     // Remove tenant-keyed request material and records that are not reliably space-cascaded.
     db.prepare("DELETE FROM idempotency_keys WHERE tenant_id = ?").bind(orgId),
     db.prepare("DELETE FROM eval_results WHERE tenant_id = ?").bind(orgId),
@@ -404,6 +416,10 @@ export async function eraseOrgOperationalRecords(db: D1Database, orgId: string, 
     db.prepare("DELETE FROM web_push_subscriptions WHERE tenant_id = ?").bind(orgId),
     db.prepare("DELETE FROM notification_preferences WHERE tenant_id = ?").bind(orgId),
     db.prepare("DELETE FROM do_registry WHERE tenant_id = ?").bind(orgId),
+    db.prepare("DELETE FROM account_usage_windows WHERE org_id = ?").bind(orgId),
+    db.prepare("DELETE FROM credit_settings WHERE org_id = ?").bind(orgId),
+    db.prepare("DELETE FROM credit_account_settings WHERE org_id = ?").bind(orgId),
+    db.prepare("DELETE FROM published_pages WHERE tenant_id = ?").bind(orgId),
     // Tenant-keyed outboxes and delivery receipts (erasure-table-policy.ts).
     ...TENANT_ERASURE_TABLES.map((table) => db.prepare(`DELETE FROM ${table} WHERE tenant_id = ?`).bind(orgId)),
     db.prepare("DELETE FROM space_type_tools WHERE tenant_id = ?").bind(orgId),
@@ -439,7 +455,7 @@ export async function eraseNaelaoEmailForOrg(input: {
   }
   let objectsDeleted = 0;
   for (let round = 1; round <= (input.maxRounds ?? 200); round++) {
-    const response = await input.emailWorker.fetch(await signInternalRequest(new Request("https://email.internal/internal/v1/erasure/org", {
+    const response = await traced(input.emailWorker).fetch(await signInternalRequest(new Request("https://email.internal/internal/v1/erasure/org", {
       method: "POST", headers: { "x-naelao-tenant-id": input.orgId,
         "x-naelao-internal-token": await mintInternalToken(input.platformSecret, input.orgId) },
     }), input.platformSecret));
@@ -548,7 +564,7 @@ export async function eraseSpaceDurableState(input: {
     throw new Error("Invalid SpaceDO erasure scope");
   }
   const token = await mintInternalToken(input.platformSecret, input.tenantId);
-  const response = await input.spacesWorker.fetch(await signInternalRequest(new Request(
+  const response = await traced(input.spacesWorker).fetch(await signInternalRequest(new Request(
     `http://spaces/internal/tenant/${encodeURIComponent(input.tenantId)}/spaces/${encodeURIComponent(input.spaceId)}/data-erasure`,
     { method: "DELETE", headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": token },
       body: JSON.stringify({ request_id: input.requestId }) },
@@ -639,7 +655,7 @@ export async function invalidateSpaceKnowledgeCaches(input: {
   knowledgeWorker: Fetcher;
 }): Promise<{ cleanupPending: boolean; status: "not_started" | "pending" | "complete" }> {
   const token = await mintInternalToken(input.platformSecret, input.tenantId);
-  const response = await input.knowledgeWorker.fetch(await signInternalRequest(new Request(
+  const response = await traced(input.knowledgeWorker).fetch(await signInternalRequest(new Request(
     `http://knowledge-worker/internal/semantic-cache?spaceId=${encodeURIComponent(input.spaceId)}&requestId=${encodeURIComponent(input.requestId)}`,
     { method: "DELETE", headers: { "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": token } },
   ), input.platformSecret));

@@ -3,6 +3,8 @@ import { validateWorkerModelRequirements, type WorkerModelRequirements } from ".
 import { normalizeWorkspacePath } from "./workspace-paths.js";
 
 /** Host-signed execution identity. No conversational history is part of this contract. */
+/** Which schedule a run answers to, with the scope its rules are stored under. */
+export interface ScheduleRules { jobId: string; revision: string; projectId: string; agentId: string }
 export interface DelegationContract {
   tenantId: string; spaceId: string; projectId?: string; actorId: string; agentId: string;
   rootRunId: string; parentRunId: string; parentDoId: string; workerId: string;
@@ -15,6 +17,12 @@ export interface DelegationContract {
   runtimeCapability?: string;
   modelRequirements?: WorkerModelRequirements;
   model: string; role: string; callerRole?: string; workspaceBranch?: string;
+  /** The work began with a stranger's email or message (spec P29.03); a resumed helper keeps that. */
+  strangerOrigin?: boolean;
+  /** The work began with a task the voice model wrote; a resumed helper keeps that. */
+  voiceBrief?: boolean;
+  /** The work began with a schedule: the helper is held to that schedule's rules, as its parent is. */
+  schedule?: ScheduleRules;
   /** Exact project files a task worker may access through the host VFS. [] means none. */
   filePaths?: string[];
   /** Host-selected subset of the worker agent's configured tools and learned skills. */
@@ -68,7 +76,8 @@ function resource(contract: DelegationContract): string {
     contract.workerCapabilities === undefined ? null : [ [...contract.workerCapabilities.enabledPrebuilts].sort(), [...contract.workerCapabilities.selectedSkills].sort() ],
     ...(requirements ? [[...requirements.inputModalities].sort(), requirements.minContextTokens] : []),
     // Signed only when present, so contracts issued before this field keep their signature.
-    ...(contract.knowledgeScopes === undefined ? [] : [[...contract.knowledgeScopes].sort()])]);
+    ...(contract.knowledgeScopes === undefined ? [] : [[...contract.knowledgeScopes].sort()]),
+    ...(contract.schedule ? [{ schedule: [contract.schedule.jobId, contract.schedule.revision, contract.schedule.projectId, contract.schedule.agentId] }] : [])]);
 }
 const context = (contract: DelegationContract) => ({ tenantId: contract.tenantId, spaceId: contract.spaceId,
   ...(contract.projectId ? { projectId: contract.projectId } : {}), actorId: contract.actorId,

@@ -4,111 +4,103 @@
   "source_files": [
     {
       "path": "workers/admin/wrangler.toml",
-      "sha256": "420f6fdd9ca3bc4f8e38dfe7e2a2fc3e0597cdbb52ce9611856a1b1d0f742b46"
+      "sha256": "5d95d9f85181fd483f143be840ab3d096f620b5961d86564e402d70225d22ec3"
     },
     {
       "path": "workers/agentport/wrangler.toml",
-      "sha256": "31cfa6bfd7e32ea198d4052bb28e6866b1dd4bd53ee1c611253f5fcacd6541b3"
+      "sha256": "6e01d0cba6f9b82d154e7257ceb455a071694a10b4b71b239524ef913155bc51"
     },
     {
       "path": "workers/agents/wrangler.toml",
-      "sha256": "0e51541351a272d193f4e13ce6b2ade3f5e1fa5bfae3869921eef94056dd76e0"
+      "sha256": "f106f8f354a81ed33b234a00819a93d8046ee92671673bd0b48a7f03ca92a557"
     },
     {
       "path": "workers/analytics/wrangler.toml",
-      "sha256": "d50d0a9d745710152c35add5e79dfbf78e1da06297b4c73f0bb3a5a40f2d676b"
+      "sha256": "811cb255dcf5326517b1be177291e00080a45614a22b8982ff8e77b386234971"
     },
     {
       "path": "workers/artifact/wrangler.toml",
-      "sha256": "caff771c8b0772c19746c12673d4580f14483f7bf688be67f2e0233b420bc79e"
-    },
-    {
-      "path": "workers/assistant/wrangler.toml",
-      "sha256": "a2da655558997798a928611f57df13a8b7c1a6e59ee5d7d0401b1e66f417b0ee"
+      "sha256": "c59a1bdab3b86274358cc2c1153eb29ea1950de1189934800abeb863627359ce"
     },
     {
       "path": "workers/auth/wrangler.toml",
-      "sha256": "67e09293db8826fd8e56175dc3383ec4fcee94528fce4fefcca9d19c2756117f"
+      "sha256": "9b7eed4f9897cacc416ff116fdef08b357d24ad6a7132d1a5ec37abbb0059501"
     },
     {
       "path": "workers/billing/wrangler.toml",
-      "sha256": "7a4f3721cc5abe3462b5017e4df4da9f1eb04b1ae415a909f8c5547c8364d768"
+      "sha256": "3e681aa453db106180ac80f79d265c6ff19395e13fd44bc9afc59e8129cbac9e"
     },
     {
       "path": "workers/browser/wrangler.toml",
-      "sha256": "fe558f607bd8516091be41fbbf8baea78fe5f3baf7c7ae2b8d48b72f81e2ae79"
+      "sha256": "870517d3f719b4a3430ca2515304f4c0d9b0e272f6b8d3405634b8e76be0fdf9"
     },
     {
       "path": "workers/connector-gumroad/wrangler.toml",
-      "sha256": "b583f1ca9699a835c867f536208b809154afb7e5a01f29b39fc41daab698d257"
-    },
-    {
-      "path": "workers/connector-whop/wrangler.toml",
-      "sha256": "a9803af7ba1ea589670193088779399095c928bfb19d353ed88b82362fa19a67"
+      "sha256": "b72d4bb933d31c459ab0538b8e475674c60428c97d405bcda8ded8029b9877cf"
     },
     {
       "path": "workers/credentials/wrangler.toml",
-      "sha256": "b0a58feeb073b5990ef3cb10f9d89bd3cce67e71d2170d5c0e3682f77549772b"
+      "sha256": "7c790b4fccf0a1a082d6a570228e31086fd9d144ba14fc2955bc70efdbe0362e"
     },
     {
       "path": "workers/email/wrangler.toml",
-      "sha256": "e7342bc79c0f1246b0fc471f31ee860c9c30954d648ab89f0590e20ac78f7881"
+      "sha256": "6737e880ae772ae7c57b942924e2fe29900ee6e706ee11770483cf3119ff2d6a"
     },
     {
       "path": "workers/eval/wrangler.toml",
-      "sha256": "c15febbc3ba15082d325fa405f8859bbc254ba271e8c4af1c52770ff9384334c"
+      "sha256": "a3284880ab16c96d5a691ffe490ca69f20150b8825968eb62e5243eb55044113"
     },
     {
       "path": "workers/knowledge/wrangler.toml",
-      "sha256": "691f4d99713064767948d1ee51cb8e1dcb6241928f8ed165f947b96e968a5be0"
+      "sha256": "7d79e9095ca162f79763ae3bcdf3a2082f84c921d186640057b7231b22c4f21f"
     },
     {
       "path": "workers/marketplace/wrangler.toml",
-      "sha256": "45c6b35a25432668ec8a7b2c03c6e08936329e832709da293bb4fe2dac366de6"
+      "sha256": "d38a7bb0ca328916450077b9429a3c1de389ca964b041579b123c71f79a511a8"
     },
     {
       "path": "workers/mcp-hub/wrangler.toml",
-      "sha256": "1028e133ce97a9728c8368be2e141588f80aee5c99bb97f908de565521067406"
+      "sha256": "d1ba14ca1294b52d6c3a3b3f80d2332e4102b248f0544333f584cb42334f0c04"
     },
     {
       "path": "workers/notifications/wrangler.toml",
-      "sha256": "76edb850523ee83aef3b05a50e04fb470489ff0fd01a362d5dcea9b8fc9d47bf"
+      "sha256": "066c928da150a946480f0f90d9679d56d4d4121f410c2749a123059ff8de8456"
     },
     {
       "path": "workers/portal-router/wrangler.toml",
-      "sha256": "7f51a654fbaf5c94e2523ec566444b63d4c78b02ab4568cf6e6e904b550cfc33"
+      "sha256": "5de3e994bb7702122d963740ea6c6bd4e7343e955912fd6583976067d144251a"
     },
     {
       "path": "workers/provisioner/wrangler.toml",
-      "sha256": "cdfa465651b0277df204ba75b2e47f1968c3ae90a42e63d9be3a196865268107"
+      "sha256": "21989c6e0fd56d4a10702f5038da6088f8090bfb6e7d2cc335542f16e88f6ee8"
     },
     {
       "path": "workers/router/wrangler.toml",
-      "sha256": "4b3f48ccf526496f615d75f3662c3b4550b20a8d16199bc0b26399d4b25053e8"
+      "sha256": "10dee4cb212df45dbd18ff1f6ac9dd9848bbe4f62b9d7d9d48e12b354a6eab35"
     },
     {
       "path": "workers/sandboxes/wrangler.toml",
-      "sha256": "c7bd42bc4df00b21f1bd809e3b767cbfeab936088293d6608e0d8d4e7293e905"
+      "sha256": "c89a29c5e2bf51e510fc03add1b972535c6809154c21300a1a682db8a6cedb72"
     },
     {
       "path": "workers/spaces/wrangler.toml",
-      "sha256": "adeeb47114d4cc60529a5cd3eac1ffdd1ae27106b31810e5d0451e001b8f4087"
+      "sha256": "f86d50f7de6da81245d40d93ce867090c0fa8b5f59319c9ce2d2b67c635dddd9"
     },
     {
       "path": "workers/sweeper/wrangler.toml",
-      "sha256": "8cd0df0fdf57c072f685111d9a4911f41d03e816aea86596585496378edf3a31"
+      "sha256": "436809b4777122d1b3a425e568180cc6e2d00dfd63038117052076263adbc927"
     },
     {
       "path": "workers/synthetics/wrangler.toml",
-      "sha256": "8cb7d8b950ee06d7e8548d0ae05c0b20f90e058fb5bc36b5b34b31d4fb5e3d61"
+      "sha256": "e469f5501c816f372fcd0a0cf86228c3d62debbaaed82fa8fd46c2aaf029c926"
     },
     {
       "path": "workers/workflows/wrangler.toml",
-      "sha256": "66bd3da2412985392f117c5c71c8dc2f849cb3799903ea39035b561d17858fce"
+      "sha256": "6aef55e690ceadc94e6ab45edc7dc2895e23227f10efbae379dd29a15f38a7ef"
     },
     {
       "path": "workers/ws-gateway/wrangler.toml",
-      "sha256": "377a25732f2f3668ab689f8a98a2893f5de9ca6aec5b8d98d7bd5de2506bea21"
+      "sha256": "85e5082f472c2ebf97d799433dfdd9b8998931867c91d2d0c5e7b0dda3bd97c8"
     }
   ],
   "bindings": [
@@ -125,7 +117,6 @@
               "workers/agents/wrangler.toml",
               "workers/analytics/wrangler.toml",
               "workers/artifact/wrangler.toml",
-              "workers/assistant/wrangler.toml",
               "workers/auth/wrangler.toml",
               "workers/billing/wrangler.toml",
               "workers/browser/wrangler.toml",
@@ -156,7 +147,6 @@
               "workers/agents/wrangler.toml",
               "workers/analytics/wrangler.toml",
               "workers/artifact/wrangler.toml",
-              "workers/assistant/wrangler.toml",
               "workers/auth/wrangler.toml",
               "workers/billing/wrangler.toml",
               "workers/browser/wrangler.toml",
@@ -404,6 +394,40 @@
     },
     {
       "kind": "durable_object",
+      "binding": "INTERNAL_NONCES",
+      "environments": {
+        "staging": [
+          {
+            "id_or_name": "NonceStoreDO",
+            "workers": [
+              "workers/agentport/wrangler.toml",
+              "workers/agents/wrangler.toml",
+              "workers/analytics/wrangler.toml",
+              "workers/artifact/wrangler.toml",
+              "workers/auth/wrangler.toml",
+              "workers/billing/wrangler.toml",
+              "workers/browser/wrangler.toml",
+              "workers/connector-gumroad/wrangler.toml",
+              "workers/credentials/wrangler.toml",
+              "workers/email/wrangler.toml",
+              "workers/eval/wrangler.toml",
+              "workers/knowledge/wrangler.toml",
+              "workers/marketplace/wrangler.toml",
+              "workers/mcp-hub/wrangler.toml",
+              "workers/notifications/wrangler.toml",
+              "workers/portal-router/wrangler.toml",
+              "workers/router/wrangler.toml",
+              "workers/sandboxes/wrangler.toml",
+              "workers/spaces/wrangler.toml",
+              "workers/ws-gateway/wrangler.toml"
+            ]
+          }
+        ],
+        "production": []
+      }
+    },
+    {
+      "kind": "durable_object",
       "binding": "LIVE_RUNTIME_CONTROL_DO",
       "environments": {
         "staging": [
@@ -595,6 +619,28 @@
             "id_or_name": "RateLimitDO",
             "workers": [
               "workers/router/wrangler.toml"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "durable_object",
+      "binding": "REALTIME_VOICE_CALL",
+      "environments": {
+        "staging": [
+          {
+            "id_or_name": "RealtimeVoiceCall",
+            "workers": [
+              "workers/agents/wrangler.toml"
+            ]
+          }
+        ],
+        "production": [
+          {
+            "id_or_name": "RealtimeVoiceCall",
+            "workers": [
+              "workers/agents/wrangler.toml"
             ]
           }
         ]
@@ -864,6 +910,39 @@
             ]
           }
         ]
+      }
+    },
+    {
+      "kind": "durable_object_script",
+      "binding": "INTERNAL_NONCES",
+      "environments": {
+        "staging": [
+          {
+            "id_or_name": "naelao-analytics-staging",
+            "workers": [
+              "workers/agentport/wrangler.toml",
+              "workers/agents/wrangler.toml",
+              "workers/artifact/wrangler.toml",
+              "workers/auth/wrangler.toml",
+              "workers/billing/wrangler.toml",
+              "workers/browser/wrangler.toml",
+              "workers/connector-gumroad/wrangler.toml",
+              "workers/credentials/wrangler.toml",
+              "workers/email/wrangler.toml",
+              "workers/eval/wrangler.toml",
+              "workers/knowledge/wrangler.toml",
+              "workers/marketplace/wrangler.toml",
+              "workers/mcp-hub/wrangler.toml",
+              "workers/notifications/wrangler.toml",
+              "workers/portal-router/wrangler.toml",
+              "workers/router/wrangler.toml",
+              "workers/sandboxes/wrangler.toml",
+              "workers/spaces/wrangler.toml",
+              "workers/ws-gateway/wrangler.toml"
+            ]
+          }
+        ],
+        "production": []
       }
     },
     {
@@ -1278,6 +1357,7 @@
           {
             "id_or_name": "naelao-notifications-queue-staging",
             "workers": [
+              "workers/notifications/wrangler.toml",
               "workers/workflows/wrangler.toml"
             ]
           }
@@ -1286,6 +1366,7 @@
           {
             "id_or_name": "naelao-notifications-queue-production",
             "workers": [
+              "workers/notifications/wrangler.toml",
               "workers/workflows/wrangler.toml"
             ]
           }
@@ -1388,7 +1469,7 @@
           {
             "id_or_name": "naelao-dlq-staging",
             "workers": [
-              "workers/admin/wrangler.toml"
+              "workers/workflows/wrangler.toml"
             ]
           },
           {
@@ -1482,7 +1563,8 @@
           {
             "id_or_name": "naelao-artifacts-staging",
             "workers": [
-              "workers/artifact/wrangler.toml"
+              "workers/artifact/wrangler.toml",
+              "workers/billing/wrangler.toml"
             ]
           }
         ],
@@ -1516,6 +1598,21 @@
             ]
           }
         ]
+      }
+    },
+    {
+      "kind": "r2",
+      "binding": "AUDIT_CHAIN_R2",
+      "environments": {
+        "staging": [
+          {
+            "id_or_name": "naelao-audit-chain-staging",
+            "workers": [
+              "workers/spaces/wrangler.toml"
+            ]
+          }
+        ],
+        "production": []
       }
     },
     {
@@ -1570,6 +1667,7 @@
           {
             "id_or_name": "naelao-kb-staging",
             "workers": [
+              "workers/billing/wrangler.toml",
               "workers/knowledge/wrangler.toml",
               "workers/spaces/wrangler.toml",
               "workers/sweeper/wrangler.toml",
@@ -1668,13 +1766,29 @@
     },
     {
       "kind": "r2",
+      "binding": "WORKSPACE_ERASURE_BACKUP_R2",
+      "environments": {
+        "staging": [
+          {
+            "id_or_name": "naelao-workspace-erasure-backup-staging",
+            "workers": [
+              "workers/agents/wrangler.toml"
+            ]
+          }
+        ],
+        "production": []
+      }
+    },
+    {
+      "kind": "r2",
       "binding": "WORKSPACE_R2",
       "environments": {
         "staging": [
           {
             "id_or_name": "naelao-agent-scripts-staging",
             "workers": [
-              "workers/artifact/wrangler.toml"
+              "workers/artifact/wrangler.toml",
+              "workers/billing/wrangler.toml"
             ]
           }
         ],
@@ -1732,6 +1846,7 @@
               "workers/router/wrangler.toml",
               "workers/sandboxes/wrangler.toml",
               "workers/spaces/wrangler.toml",
+              "workers/synthetics/wrangler.toml",
               "workers/workflows/wrangler.toml"
             ]
           }
@@ -1829,6 +1944,10 @@
             "id_or_name": "naelao-billing-staging",
             "workers": [
               "workers/agents/wrangler.toml",
+              "workers/artifact/wrangler.toml",
+              "workers/auth/wrangler.toml",
+              "workers/browser/wrangler.toml",
+              "workers/email/wrangler.toml",
               "workers/knowledge/wrangler.toml",
               "workers/marketplace/wrangler.toml",
               "workers/mcp-hub/wrangler.toml",
@@ -2168,6 +2287,21 @@
     },
     {
       "kind": "service",
+      "binding": "ROUTER",
+      "environments": {
+        "staging": [
+          {
+            "id_or_name": "naelao-router-staging",
+            "workers": [
+              "workers/synthetics/wrangler.toml"
+            ]
+          }
+        ],
+        "production": []
+      }
+    },
+    {
+      "kind": "service",
       "binding": "SANDBOXES_WORKER",
       "environments": {
         "staging": [
@@ -2235,6 +2369,7 @@
             "id_or_name": "naelao-ws-gateway-staging",
             "workers": [
               "workers/agents/wrangler.toml",
+              "workers/router/wrangler.toml",
               "workers/spaces/wrangler.toml"
             ]
           }
@@ -2244,6 +2379,7 @@
             "id_or_name": "naelao-ws-gateway-production",
             "workers": [
               "workers/agents/wrangler.toml",
+              "workers/router/wrangler.toml",
               "workers/spaces/wrangler.toml"
             ]
           }
@@ -2303,28 +2439,6 @@
             "id_or_name": "naelao-agent-memory-production",
             "workers": [
               "workers/agents/wrangler.toml"
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "kind": "vectorize",
-      "binding": "PLATFORM_DOCS_INDEX",
-      "environments": {
-        "staging": [
-          {
-            "id_or_name": "naelao-platform-docs-staging",
-            "workers": [
-              "workers/assistant/wrangler.toml"
-            ]
-          }
-        ],
-        "production": [
-          {
-            "id_or_name": "naelao-platform-docs-production",
-            "workers": [
-              "workers/assistant/wrangler.toml"
             ]
           }
         ]
@@ -2690,6 +2804,9 @@
         "AGENTPORT_ORG_LINK_ENABLED",
         "EMAIL_PROVISIONING_ENABLED",
         "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1",
         "PLATFORM_APEX"
       ],
       "endpoint_variables": [
@@ -2771,6 +2888,8 @@
         "ENVIRONMENT",
         "EXTENSION_RESOURCE_PRICING_ENABLED",
         "GOAL_CREDIT_CEILING_ENABLED",
+        "GOAL_PLAN_REVIEW_ENABLED",
+        "DEEP_SOLVE_ENABLED",
         "HIGGSFIELD_BYO_ENABLED",
         "JUST_BASH_ENABLED",
         "KNOWLEDGE_RESPONSE_CACHE_ENABLED",
@@ -2826,6 +2945,9 @@
       "variable_names": [
         "AUDIT_SPEND_CONFIG",
         "AUDIT_SPEND_ENABLED",
+        "CHANNEL_INGRESS_QUEUE_ENABLED",
+        "CREDIT_LIMITS_ENABLED",
+        "CUSTOMER_CHAT_SHARDS",
         "DYNAMIC_CONTAINER_BASE_PROFILE",
         "DYNAMIC_CONTAINER_MAX_INSTANCES",
         "DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED",
@@ -2839,7 +2961,12 @@
         "ENVIRONMENT",
         "EXTENSION_RESOURCE_PRICING_ENABLED",
         "GOAL_CREDIT_CEILING_ENABLED",
+        "GOAL_PLAN_REVIEW_ENABLED",
+        "DEEP_SOLVE_ENABLED",
         "HIGGSFIELD_BYO_ENABLED",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1",
         "JUST_BASH_ENABLED",
         "KNOWLEDGE_RESPONSE_CACHE_ENABLED",
         "LIVE_WORKSPACE_ENABLED",
@@ -2849,18 +2976,25 @@
         "MANAGED_RECONCILIATION_ENABLED",
         "MANAGED_RESOURCES_PANEL_ENABLED",
         "MANAGED_SUBSCRIPTIONS_ENABLED",
+        "MEMORY_EXTRACTION_ENABLED",
         "PLAN_PROVIDER_POLICY_ENABLED",
         "PLATFORM_APEX",
         "PORTAL_APEX",
+        "PRODUCT_SHELL_URL",
         "PROVIDER_EVENT_MODULE_ENABLED",
+        "PUBLIC_AGENTS_URL",
         "QA_SEED_ENABLED",
         "REASONER_MESSAGE_LAYOUT",
         "RUN_LOG_RETENTION_ENABLED",
+        "SCHEDULE_MINUTE_SWEEP",
+        "SHARED_PROJECT_RUN_ENABLED",
         "TELNYX_EXTENSION_AUDIO_MAX_COST_USD",
         "TELNYX_EXTENSION_STREAMING_ACCEPTED",
         "TELNYX_EXTENSION_STREAMING_ENABLED",
         "TELNYX_MANAGED_ENABLED",
+        "TOOL_RESULT_CLASSIFIER_ENABLED",
         "UNIFIED_WORKSPACE_ENABLED",
+        "VOICE_REALTIME",
         "WORKER_BRANCH_RETENTION_ENABLED",
         "WORKER_PREFERENCES_ENABLED",
         "WORKSPACE_DUAL_READ_ENABLED"
@@ -2868,11 +3002,27 @@
       "endpoint_variables": [
         {
           "name": "EMAIL_INGRESS_DOMAIN",
-          "hostnames": []
+          "hostnames": [
+            "naelao.com"
+          ]
         },
         {
           "name": "EMAIL_SENDING_DOMAIN",
-          "hostnames": []
+          "hostnames": [
+            "naelao.com"
+          ]
+        },
+        {
+          "name": "PRODUCT_SHELL_URL",
+          "hostnames": [
+            "naelao-shell-staging.pages.dev"
+          ]
+        },
+        {
+          "name": "PUBLIC_AGENTS_URL",
+          "hostnames": [
+            "naelao-router-staging.crzzphillip.workers.dev"
+          ]
         }
       ],
       "jurisdiction": null,
@@ -2914,7 +3064,10 @@
       "routes": [],
       "variable_names": [
         "CF_ACCOUNT_ID",
-        "ENVIRONMENT"
+        "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
@@ -2958,67 +3111,14 @@
       "routes": [],
       "variable_names": [
         "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1",
         "QA_SEED_ENABLED",
         "UNIFIED_WORKSPACE_ENABLED",
         "WORKSPACE_DUAL_READ_ENABLED"
       ],
       "endpoint_variables": [],
-      "jurisdiction": null,
-      "d1_jurisdictions": [
-        {
-          "binding": "PLATFORM_DB",
-          "jurisdiction": null
-        }
-      ],
-      "external_secret_values_included": false,
-      "provider_callbacks_verified": false
-    },
-    {
-      "worker": "naelao-assistant",
-      "environment": "production",
-      "worker_target": "naelao-assistant-production",
-      "source": "workers/assistant/wrangler.toml",
-      "routes": [],
-      "variable_names": [
-        "ENVIRONMENT",
-        "LLM_GATEWAY_URL"
-      ],
-      "endpoint_variables": [
-        {
-          "name": "LLM_GATEWAY_URL",
-          "hostnames": [
-            "llm.naelao.com"
-          ]
-        }
-      ],
-      "jurisdiction": null,
-      "d1_jurisdictions": [
-        {
-          "binding": "PLATFORM_DB",
-          "jurisdiction": null
-        }
-      ],
-      "external_secret_values_included": false,
-      "provider_callbacks_verified": false
-    },
-    {
-      "worker": "naelao-assistant",
-      "environment": "staging",
-      "worker_target": "naelao-assistant-staging",
-      "source": "workers/assistant/wrangler.toml",
-      "routes": [],
-      "variable_names": [
-        "ENVIRONMENT",
-        "LLM_GATEWAY_URL"
-      ],
-      "endpoint_variables": [
-        {
-          "name": "LLM_GATEWAY_URL",
-          "hostnames": [
-            "llm.naelao.com"
-          ]
-        }
-      ],
       "jurisdiction": null,
       "d1_jurisdictions": [
         {
@@ -3068,6 +3168,9 @@
       "variable_names": [
         "BUILDER_DASHBOARD_URL",
         "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1",
         "JWT_EXPIRY_SECONDS",
         "QA_SEED_ENABLED"
       ],
@@ -3075,7 +3178,7 @@
         {
           "name": "BUILDER_DASHBOARD_URL",
           "hostnames": [
-            "staging-dash.naelao.com"
+            "naelao-dashboard-staging.pages.dev"
           ]
         }
       ],
@@ -3123,12 +3226,19 @@
       "routes": [],
       "variable_names": [
         "ALLOW_DEV_CHECKOUTS",
+        "CREDIT_LIMITS_ENABLED",
         "CREDIT_WALLET_ENABLED",
         "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1",
         "MANAGED_LIMITS_COMPOSED_ENABLED",
         "MANAGED_OFFERINGS_ENABLED",
+        "NEW_PRICING_ENABLED",
         "PLATFORM_APEX",
-        "QA_SEED_ENABLED"
+        "QA_SEED_ENABLED",
+        "QUOTA_OVERAGE_PEOPLE",
+        "WHOP_API_BASE"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
@@ -3168,7 +3278,10 @@
       "source": "workers/browser/wrangler.toml",
       "routes": [],
       "variable_names": [
-        "ENVIRONMENT"
+        "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
@@ -3203,37 +3316,10 @@
       "source": "workers/connector-gumroad/wrangler.toml",
       "routes": [],
       "variable_names": [
-        "ENVIRONMENT"
-      ],
-      "endpoint_variables": [],
-      "jurisdiction": null,
-      "d1_jurisdictions": [],
-      "external_secret_values_included": false,
-      "provider_callbacks_verified": false
-    },
-    {
-      "worker": "naelao-connector-whop",
-      "environment": "production",
-      "worker_target": "naelao-connector-whop-production",
-      "source": "workers/connector-whop/wrangler.toml",
-      "routes": [],
-      "variable_names": [
-        "ENVIRONMENT"
-      ],
-      "endpoint_variables": [],
-      "jurisdiction": null,
-      "d1_jurisdictions": [],
-      "external_secret_values_included": false,
-      "provider_callbacks_verified": false
-    },
-    {
-      "worker": "naelao-connector-whop",
-      "environment": "staging",
-      "worker_target": "naelao-connector-whop-staging",
-      "source": "workers/connector-whop/wrangler.toml",
-      "routes": [],
-      "variable_names": [
-        "ENVIRONMENT"
+        "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
@@ -3268,7 +3354,10 @@
       "source": "workers/credentials/wrangler.toml",
       "routes": [],
       "variable_names": [
-        "ENVIRONMENT"
+        "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
@@ -3312,6 +3401,9 @@
       "routes": [],
       "variable_names": [
         "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1",
         "NAELAO_EMAIL_BOUNCE_ADDRESS",
         "NAELAO_EMAIL_DOMAINS",
         "NAELAO_EMAIL_ENABLED"
@@ -3354,7 +3446,10 @@
       "source": "workers/eval/wrangler.toml",
       "routes": [],
       "variable_names": [
-        "ENVIRONMENT"
+        "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
@@ -3402,6 +3497,9 @@
       "routes": [],
       "variable_names": [
         "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1",
         "KNOWLEDGE_IMAGE_PARSE_ENABLED",
         "KNOWLEDGE_RESPONSE_CACHE_ENABLED",
         "KNOWLEDGE_WEBSITE_CRAWL_ENABLED",
@@ -3457,7 +3555,11 @@
       "routes": [],
       "variable_names": [
         "ENVIRONMENT",
-        "MARKETPLACE_WEB_URL"
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1",
+        "MARKETPLACE_WEB_URL",
+        "REFERENCE_TEMPLATES_ENABLED"
       ],
       "endpoint_variables": [
         {
@@ -3504,7 +3606,10 @@
       "source": "workers/mcp-hub/wrangler.toml",
       "routes": [],
       "variable_names": [
-        "ENVIRONMENT"
+        "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
@@ -3557,9 +3662,19 @@
         "EMAIL_FROM",
         "EMAIL_REPLY_TO",
         "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1",
+        "PUBLIC_API_URL",
         "RESEND_API_URL"
       ],
       "endpoint_variables": [
+        {
+          "name": "PUBLIC_API_URL",
+          "hostnames": [
+            "naelao-router-staging.crzzphillip.workers.dev"
+          ]
+        },
         {
           "name": "RESEND_API_URL",
           "hostnames": [
@@ -3614,6 +3729,9 @@
       "routes": [],
       "variable_names": [
         "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1",
         "PORTAL_APEX",
         "PORTAL_ORIGIN"
       ],
@@ -3719,10 +3837,18 @@
       "environment": "staging",
       "worker_target": "naelao-router-staging",
       "source": "workers/router/wrangler.toml",
-      "routes": [],
+      "routes": [
+        {
+          "pattern": "api.staging.naelao.com"
+        }
+      ],
       "variable_names": [
         "CORS_ALLOWLIST",
         "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1",
+        "MEMBER_BOT_SPACES",
         "PLATFORM_APEX",
         "PRODUCT_SHELL_URL"
       ],
@@ -3784,7 +3910,10 @@
       "routes": [],
       "variable_names": [
         "DATA_JURISDICTION",
-        "ENVIRONMENT"
+        "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
@@ -3812,6 +3941,7 @@
         "PRODUCT_SHELL_URL",
         "PROJECT_MEMORY_RETENTION_ENABLED",
         "QA_SEED_ENABLED",
+        "REFERENCE_TEMPLATES_ENABLED",
         "SUBSPACE_RESOURCE_LINKS_ENABLED",
         "TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED",
         "TEMPLATE_RUNTIME_PROFILE_ENABLED",
@@ -3845,6 +3975,12 @@
       "routes": [],
       "variable_names": [
         "ENVIRONMENT",
+        "GOOGLE_OAUTH_REDIRECT_URI",
+        "GROUP_CONVERSION_ENABLED",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
+        "INTERNAL_TOKEN_V1",
+        "MEMBER_BOT_SPACES",
         "PLAN_CHANGE_SELF_SERVE_ENABLED",
         "PLAN_GATING_ENFORCED",
         "PLATFORM_APEX",
@@ -3852,6 +3988,9 @@
         "PRODUCT_SHELL_URL",
         "PROJECT_MEMORY_RETENTION_ENABLED",
         "QA_SEED_ENABLED",
+        "REFERENCE_TEMPLATES_ENABLED",
+        "RETIRE_PUBLIC_BOTS",
+        "SHARED_PROJECT_CREATE_ENABLED",
         "SUBSPACE_RESOURCE_LINKS_ENABLED",
         "TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED",
         "TEMPLATE_RUNTIME_PROFILE_ENABLED",
@@ -3863,7 +4002,7 @@
         {
           "name": "PRODUCT_SHELL_URL",
           "hostnames": [
-            "staging-app.naelao.com"
+            "naelao-shell-staging.pages.dev"
           ]
         }
       ],
@@ -3953,13 +4092,22 @@
       "routes": [],
       "variable_names": [
         "ENVIRONMENT",
-        "PLATFORM_API_URL"
+        "PLATFORM_API_URL",
+        "SCHEDULER_PROBE",
+        "SHELL_URL",
+        "SIGN_IN_PROBE"
       ],
       "endpoint_variables": [
         {
           "name": "PLATFORM_API_URL",
           "hostnames": [
-            "api.staging.naelao.com"
+            "naelao-router-staging.crzzphillip.workers.dev"
+          ]
+        },
+        {
+          "name": "SHELL_URL",
+          "hostnames": [
+            "naelao-shell-staging.pages.dev"
           ]
         }
       ],
@@ -4038,7 +4186,10 @@
       "source": "workers/ws-gateway/wrangler.toml",
       "routes": [],
       "variable_names": [
+        "ALLOWED_ORIGINS",
         "ENVIRONMENT",
+        "INTERNAL_RECEIVER",
+        "INTERNAL_TOKEN_REPLAY",
         "PLATFORM_APEX"
       ],
       "endpoint_variables": [],
@@ -4181,6 +4332,12 @@
       "kind": "durable_object",
       "environment": "production",
       "id_or_name": "RateLimitDO",
+      "status": "unverified"
+    },
+    {
+      "kind": "durable_object",
+      "environment": "production",
+      "id_or_name": "RealtimeVoiceCall",
       "status": "unverified"
     },
     {
@@ -4348,6 +4505,12 @@
     {
       "kind": "durable_object",
       "environment": "staging",
+      "id_or_name": "NonceStoreDO",
+      "status": "unverified"
+    },
+    {
+      "kind": "durable_object",
+      "environment": "staging",
       "id_or_name": "OwnerVoiceAgent",
       "status": "unverified"
     },
@@ -4361,6 +4524,12 @@
       "kind": "durable_object",
       "environment": "staging",
       "id_or_name": "RateLimitDO",
+      "status": "unverified"
+    },
+    {
+      "kind": "durable_object",
+      "environment": "staging",
+      "id_or_name": "RealtimeVoiceCall",
       "status": "unverified"
     },
     {
@@ -4726,6 +4895,12 @@
     {
       "kind": "r2",
       "environment": "staging",
+      "id_or_name": "naelao-audit-chain-staging",
+      "status": "unverified"
+    },
+    {
+      "kind": "r2",
+      "environment": "staging",
       "id_or_name": "naelao-browser-artifacts-staging",
       "status": "unverified"
     },
@@ -4754,6 +4929,12 @@
       "status": "unverified"
     },
     {
+      "kind": "r2",
+      "environment": "staging",
+      "id_or_name": "naelao-workspace-erasure-backup-staging",
+      "status": "unverified"
+    },
+    {
       "kind": "vectorize",
       "environment": "production",
       "id_or_name": "naelao-agent-memory-production",
@@ -4775,12 +4956,6 @@
       "kind": "vectorize",
       "environment": "production",
       "id_or_name": "naelao-kb-vectors-production",
-      "status": "unverified"
-    },
-    {
-      "kind": "vectorize",
-      "environment": "production",
-      "id_or_name": "naelao-platform-docs-production",
       "status": "unverified"
     },
     {
@@ -4817,12 +4992,6 @@
       "kind": "vectorize",
       "environment": "staging",
       "id_or_name": "naelao-kb-vectors-staging",
-      "status": "unverified"
-    },
-    {
-      "kind": "vectorize",
-      "environment": "staging",
-      "id_or_name": "naelao-platform-docs-staging",
       "status": "unverified"
     },
     {

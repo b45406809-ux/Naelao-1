@@ -308,6 +308,16 @@ export interface TraceStep {
   output_tokens?: number | undefined;
   cached_input_tokens?: number | undefined;
   usage_source?: "provider" | undefined;
+  /** For a "reason" step: the model asked, the upstream provider that served it, the provider-reported
+   *  charge and the time to the first streamed token. Each is absent when not reported. */
+  model?: string | undefined;
+  provider?: string | undefined;
+  cost_usd?: number | undefined;
+  ttft_ms?: number | undefined;
+  /** The code a failed step carried, when it carried one. */
+  error_code?: string | undefined;
+  /** What the step read: "outside" (someone else can write it), "private", or both (P30.01, 29.1). */
+  marks?: string | undefined;
   ok?: boolean | undefined;
   detail?: string | undefined;
   /** A reasoning-capable model's own chain-of-thought for this "reason" step, when the model
@@ -1030,6 +1040,15 @@ export interface ScriptEngineEnv {
   loadEgressPolicy?: () => Promise<import("@naelao/security").SpaceEgressPolicy>;
   /** Hosts covered by the `Bash.network` answer for the invocation that is about to run; cleared at every gate. */
   approvedEgressHosts?: string[];
+  /** Set for a schedule's own run and its helpers: nobody is there, but lookups run unasked as the owner's would. */
+  scheduleRules?: import("./delegation-contract.js").ScheduleRules;
+  /** Who started this run, for the made-up-address rule (spec P29.02). Set by the host. */
+  runOrigin?: import("./web-addresses.js").RunOrigin;
+  /** Where this run stands: what it has read and which addresses it saw. Created by the loop. */
+  webAddresses?: import("./web-addresses.js").AddressState;
+  /** Shell commands the loop let run unasked because they only read connected apps. The shell holds each to
+   *  that: no other platform command, no network, no container. */
+  readsOnlyShellCommands?: Set<string>;
   /** `JUST_BASH_ENABLED === "true"`, resolved by the host. Tier 1 `Bash` then runs in the real just-bash interpreter
    * (heredocs, `mkdir -p`, full redirection, coreutils); anything it cannot run still escalates as before. */
   justBashEnabled?: boolean;
@@ -1055,6 +1074,8 @@ export interface ScriptEngineEnv {
   /** Optional OpenRouter decision sentry. Callers must retain deterministic fail-closed policy
    * when it is absent, unavailable, or returns a low-confidence answer. */
   fastDecision?: import("@naelao/agent-sdk").FastDecisionGateway;
+  /** D07.P16.b: one billed, tool-free planner call over finished worker results. */
+  completePlanReview?: (input: { system: string; prompt: string; maxTokens: number }) => Promise<string>;
   /** D12.M6.1: the billed picture call, set by the host when pictures can be made. */
   generateImage?: (prompt: string) => Promise<import("./image-generate.js").GeneratedImage>;
   askModel?: (prompt: string, picture?: { base64: string; mimeType: string }) => Promise<string>;
@@ -1389,6 +1410,12 @@ export interface ScriptEngineEnv {
   /** The run answers in a group chat: connectors use the shared business account only, never the
    *  asker's own personal account (that stays for their private chat). */
   sharedChat?: boolean;
+  /** P30.04: writes one audit entry about an action. Throws if it could not be written. */
+  auditAction?: (entry: import("./action-audit.js").ActionAuditEntry, from: ScriptEngineEnv) => Promise<unknown>;
+  /** P30.04: connected accounts this run has already been logged as using. */
+  auditedAccounts?: Set<string>;
+  /** The person this run acts for in private; their own app accounts answer only then. */
+  privateConnectionUser?: string;
   /** Tools the person's app declared for this run (AG-UI client or canvas micro-app). Shown to the
    *  bot as `app.<name>`; calling one pauses the run until the app answers. */
   appTools?: Array<{ name: string; description: string; parameters?: Record<string, unknown> }>;

@@ -9,6 +9,7 @@ import { requireInternalHmac } from "@naelao/http";
 import type { Env } from "../index.js";
 import { requireSpaceMembership } from "../space-auth.js";
 import { gadgetActorId } from "../do/MicroAppDO.js";
+import { traced } from "@naelao/tracing";
 
 export interface PublicSubmission {
   submissionId: string;
@@ -52,7 +53,7 @@ export function registerPublicSubmissionRoutes(app: Hono<{ Bindings: Env }>): vo
     const slug = c.req.query("slug") ?? "";
     if (!slug) return c.json({ error_code: "invalid_public_page_slug" }, 400);
     const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "SPACE_SHARED", spaceId, appId });
-    const response = await c.env.MICRO_APP_DO.get(actor).fetch(
+    const response = await traced(c.env.MICRO_APP_DO.get(actor)).fetch(
       new Request(`http://micro-app/page/submissions?slug=${encodeURIComponent(slug)}`));
     if (!response.ok) return new Response(response.body, { status: response.status, headers: { "content-type": "application/json" } });
     const body = await response.json() as { submissions: PublicSubmission[] };

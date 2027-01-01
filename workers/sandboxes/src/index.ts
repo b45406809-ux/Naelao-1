@@ -1,4 +1,5 @@
 import { mintInternalToken, readBoundedRequestText, RequestBodyTooLargeError, verifyInternalRequest, signInternalRequest } from "@naelao/http";
+import { recordAudit } from "../../../packages/security/src/audit.js";
 import {
   type ComputerConfig,
   type ComputerScope,
@@ -39,6 +40,7 @@ import {
   type Agent37AgentPortCapability,
   type Agent37AgentPortComputer,
 } from "./agent37-agentport.js";
+import { traced, traceHandlers } from "../../../packages/tracing/src/index.js";
 
 interface Env {
   ENVIRONMENT: string;
@@ -73,7 +75,7 @@ async function projectErased(env: Env, tenantId: string, spaceId: string | undef
   if (row) return true;
   if (!env.AGENTS_WORKER) throw new Error("workspace_erasure_check_unavailable");
   const scope = { tenantId, spaceId, projectId, jurisdiction: env.DATA_JURISDICTION === "eu" ? "eu" : "global" };
-  const response = await env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/workspaces/erasure-check", {
+  const response = await traced(env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents/internal/workspaces/erasure-check", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) }, body: JSON.stringify({ scope }),
   }), env.PLATFORM_SECRET));
@@ -911,8 +913,20 @@ app.post("/computers/:id/executions", c => handleAgent37Execution(c));
 app.post("/computers/:id/executions/:executionId/reconcile", c => reconcileAgent37Execution(c));
 app.post("/computers/:id/artifacts", c => handleAgent37ArtifactTransfer(c));
 app.get("/computers/:id/artifact-transfers/:transferId", c => getAgent37ArtifactTransfer(c));
-app.post("/computers/:id/artifact-transfers/:transferId/reconcile", c => reconcileAgent37ArtifactTransfer(c));
-app.post("/computers/:id/artifact-transfers/:transferId/publish", c => publishAgent37ArtifactTransfer(c));
+app.post("/computers/:id/artifact-transfers/:transferId/reconcile", async c => {
+  const response = await reconcileAgent37ArtifactTransfer(c);
+  if (response.ok) await recordAudit(c.env.PLATFORM_DB, { tenantId: c.get("tenantId"), eventType: "sandbox_artifact_transfer",
+    actorId: c.get("userId"), resourceType: "artifact_transfer", resourceId: c.req.param("transferId"), action: "reconcile",
+    metadata: { computer_id: c.req.param("id"), status: response.status } });
+  return response;
+});
+app.post("/computers/:id/artifact-transfers/:transferId/publish", async c => {
+  const response = await publishAgent37ArtifactTransfer(c);
+  if (response.ok) await recordAudit(c.env.PLATFORM_DB, { tenantId: c.get("tenantId"), eventType: "sandbox_artifact_transfer",
+    actorId: c.get("userId"), resourceType: "artifact_transfer", resourceId: c.req.param("transferId"), action: "publish",
+    metadata: { computer_id: c.req.param("id"), status: response.status } });
+  return response;
+});
 app.get("/operations/:id", async c => {
   const row = await c.env.PLATFORM_DB.prepare(`SELECT o.id,o.operation,o.status,o.error_code,o.result_json,o.updated_at
     FROM sandbox_operations o JOIN sandbox_computers c ON c.id=o.computer_id
@@ -949,7 +963,7 @@ app.post("/computers/:id/sync", async (c) => {
     ...(operation === "stageBlob" ? { snapshotId: input.snapshotId, sha256: input.sha256, contentBase64: input.contentBase64 } : {}),
     ...(operation === "publish" ? { snapshotId: input.snapshotId, changes: input.changes, idempotencyKey: input.idempotencyKey } : {}),
   };
-  const responseFromAgents = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(`http://agents-worker/internal/sandbox-workspaces/${route}`, {
+  const responseFromAgents = await traced(c.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request(`http://agents-worker/internal/sandbox-workspaces/${route}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -963,7 +977,7 @@ app.post("/computers/:id/sync", async (c) => {
 });
 app.get("/sandbox-workspace-blobs/:blobId", async (c) => {
   if (!c.env.AGENTS_WORKER) return fail("filesystem_bridge_unavailable", 503);
-  const responseFromAgents = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(`http://agents-worker/internal/sandbox-workspaces/blobs/${encodeURIComponent(c.req.param("blobId"))}`, {
+  const responseFromAgents = await traced(c.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request(`http://agents-worker/internal/sandbox-workspaces/blobs/${encodeURIComponent(c.req.param("blobId"))}`, {
     headers: {
       "x-naelao-tenant-id": c.get("tenantId"),
       "x-naelao-user-id": c.get("userId"),
@@ -2000,7 +2014,7 @@ function formatComputer(
     agentportCapabilities: row.agentport_capabilities_json ? JSON.parse(String(row.agentport_capabilities_json)) : [],
   };
 }
-export default {
+export default traceHandlers({
   fetch: app.fetch,
   scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(import("./agent37-agentport-reconciliation.js").then(module=>module.sweepAgent37AgentPortRevocations(env))
@@ -2023,4 +2037,4 @@ export default {
       console.error("sandbox_provider_deletion_reconciliation_failed");
     }));
   },
-};
+});

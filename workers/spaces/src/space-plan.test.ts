@@ -6,6 +6,7 @@ import { SpaceTypeRegistryDO } from "./do/SpaceTypeRegistryDO.js";
 import { computerSettingsError, gateSettingsChange, initialPlanSubscription, planUsageFromConfig, readPlanSubscription, type PlanSubscription } from "./routes/space-plan.js";
 
 const secret = "plan-class-test-secret";
+const TEMPLATE_PLANS = { TEMPLATE_PLANS_ENABLED: "true" };
 const billing = { classId: "personal_assistant", shownPlans: ["A", "B", "C"], markupPct: 20, defaultPlan: "A" };
 const sub = (over: Partial<PlanSubscription> = {}): PlanSubscription => ({
   classId: "personal_assistant", level: "A", markupPct: 20, status: "trial", shownPlans: ["A", "B", "C"],
@@ -36,12 +37,15 @@ function harness(opts: { config?: Record<string, unknown>; manifest?: unknown; e
       } };
     },
     async batch(stmts: Array<{ query: string; args: unknown[] }>) {
-      for (const s of stmts) if (s.query.startsWith("INSERT INTO spaces")) state.inserts.push(s.args);
+      for (const s of stmts) {
+        if (s.query.startsWith("INSERT INTO spaces")) state.inserts.push(s.args);
+        if (s.query.startsWith("UPDATE spaces SET config_json")) { state.config = s.args[0] as string; state.updates.push(s.args); }
+      }
       return stmts.map(() => ({ meta: { changes: 1 } }));
     },
   } as unknown as D1Database;
   const kv = { async get(key: string) { return key.startsWith("space-type-manifest") ? opts.manifest ?? null : null; }, async put() {} };
-  return { state, env: { PLATFORM_DB: db, PLATFORM_SECRET: secret, NAELAO_CONFIG_KV: kv, ENVIRONMENT: "test", ...(opts.env ?? {}) } };
+  return { state, env: { PLATFORM_DB: db, PLATFORM_SECRET: secret, NAELAO_CONFIG_KV: kv, ENVIRONMENT: "test", ...TEMPLATE_PLANS, ...(opts.env ?? {}) } };
 }
 
 async function call(h: ReturnType<typeof harness>, method: string, path: string, body?: unknown, role = "owner") {
@@ -138,10 +142,8 @@ describe("GET /plan, quote, change", () => {
     expect(await res.json()).toMatchObject({ error_code: "plan_change_requires_checkout", quote: { kind: "upgrade" } });
     expect(h.state.updates).toHaveLength(0);
   });
-  it("change applies upgrades now and schedules downgrades when the flag is on", async () => {
-    const h = harness({ config: withPlan({}, sub({ level: "B" })), env: { PLAN_CHANGE_SELF_SERVE_ENABLED: "true" } });
-    await call(h, "POST", "/spaces/space-1/plan/change", { to: "C" });
-    expect(readPlanSubscription(JSON.parse(h.state.config))!.level).toBe("C");
+  it("change schedules downgrades when the flag is on", async () => {
+    const h = harness({ config: withPlan({}, sub({ level: "C" })), env: { PLAN_CHANGE_SELF_SERVE_ENABLED: "true" } });
     const res = await call(h, "POST", "/spaces/space-1/plan/change", { to: "A" });
     expect(res.status).toBe(200);
     const after = readPlanSubscription(JSON.parse(h.state.config))!;

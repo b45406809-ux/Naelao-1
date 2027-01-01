@@ -3,7 +3,7 @@ import { mergePreferences, preferenceErrorText, timeZoneOptions } from "./notifi
 import type { NotificationPreferences } from "./api";
 
 const base: NotificationPreferences = {
-  alerts: { decision: true, failure: true, sign_in: true, credits: true, routine: true },
+  alerts: { decision: true, failure: true, sign_in: true, credits: true, routine: true, mention: true },
   quiet_hours: { enabled: false, start: "22:00", end: "07:00" },
   digest: { enabled: false, time: "08:00", channel: "in_app" },
   timezone: "UTC",

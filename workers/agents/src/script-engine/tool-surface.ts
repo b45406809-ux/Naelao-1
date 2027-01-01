@@ -1,5 +1,6 @@
 import { offloadToolOutput, toolOutputKey, toolOutputReadBucket } from "./tool-output.js";
 import { unquotedShellText } from "./shell-quote.js";
+import { heldBack, noteResult, refusalFor } from "./web-addresses.js";
 export { unquotedShellText };
 import { normalizeAvosPath } from "./workspace-paths.js";
 /**
@@ -34,6 +35,7 @@ import { markdownSection, markdownTableOfContents, parseSkillReadOptions, skillL
 import { classifyExecutionRouteWithSentry, EXECUTION_ENGINES, runStoredScript } from "./execution-ladder.js";
 import { buildOperationMap, type PrebuiltOp, type PrebuiltScript } from "./prebuilt/index.js";
 import { isReadSafeOperation } from "./assistant-access.js";
+import { auditedRun } from "./action-audit.js";
 import { enforceWriteGuardWithSentry } from "@naelao/agent-sdk";
 import { directGoalPlanCommand, interceptPlatformCli } from "./virtual-cli.js";
 import { isLegacyShellSyntaxError } from "./shell-parser.js";
@@ -670,6 +672,8 @@ export class ScriptToolSurface {
     if (this.env.effectiveRole === "viewer" && !this.isViewerOperationDiscoverable(name)) return undefined;
     const entry = this.ops.get(name);
     if (!entry || this.isPlannerVisible(name)) return undefined;
+    // The coder can script connected apps too, but the helper for app work is the apps one.
+    if (entry.prebuilt.name === "mcp-connector") return WORKER_ROSTER.find((worker) => worker.id === "apps");
     return WORKER_ROSTER.find((worker) => worker.tools.includes(name))
       ?? WORKER_ROSTER.find((worker) => worker.prebuilts.includes(entry.prebuilt.name));
   }
@@ -1170,6 +1174,14 @@ export class ScriptToolSurface {
       return { name: candidate, params: rest };
     }
 
+    // A helper without web search can still ask for it this way. It is a lookup, so it must be judged as one
+    // (and then told it has no such operation), not put in front of a person as an unknown action.
+    const webRead = params["operation"];
+    if (name === "web-search" && (webRead === "search" || webRead === "fetch_page" || webRead === "extract_content")) {
+      const { operation: _moved, ...rest } = params;
+      return { name: webRead, params: rest };
+    }
+
     // The bare script name, with the operation used as a KEY whose value is the real argument
     // object: `workspace-admin` + `{"project.create": {name: "..."}}`. Seen live, and the most
     // expensive of the three spellings — the model had assembled correct arguments, lost them
@@ -1185,12 +1197,30 @@ export class ScriptToolSurface {
     return { name, params };
   }
 
-  async run(
+  /** Every operation a run performs, from any caller, passes here (P30.04). */
+  run(
     name: string,
     params: Record<string, unknown> = {},
     invocation: { delegatedByCabinet?: boolean; codeResult?: boolean; plannerInternal?: boolean } = {},
   ): Promise<ScriptRunResult> {
+    return auditedRun(this.env, name, params, () => this.dispatch(name, params, invocation));
+  }
+
+  private async dispatch(
+    name: string,
+    params: Record<string, unknown>,
+    invocation: { delegatedByCabinet?: boolean; codeResult?: boolean; plannerInternal?: boolean },
+  ): Promise<ScriptRunResult> {
     const started = Date.now();
+    // "web-search.search" is how it is often written in a script; without this the script could not search at all.
+    name = name.replace(/^web-search[.:](?=(?:search|fetch_page|extract_content|download_file)$)/, "");
+
+    // Spec P29.02, for web operations called from inside a script, which the loop's gate does not see one by one.
+    const addresses = this.env.webAddresses;
+    if (addresses?.outside && addresses.holdsPrivate && !/^(?:Bash|Naelao)/.test(name) && (typeof params["url"] === "string" || name === "search" || name === "mcp.call" || name.startsWith("browser."))) {
+      const held = heldBack(addresses, name, params, (await this.env.loadEgressPolicy?.())?.allowedHosts ?? []);
+      if (held.length) return { ok: false, error: refusalFor(held), tier: 1, duration_ms: 0, tokens_used: 0 };
+    }
 
     // A planner tool may read through a read-safe operation on the planner's behalf (Read of a
     // spilled tool result); nothing that changes state crosses the planner boundary this way.
@@ -1330,7 +1360,10 @@ export class ScriptToolSurface {
               // Executive Cabinet receives a closure for exactly one allowlisted operation. Its
               // nested call is therefore capability delegation, not a planner bypass.
               delegatedByCabinet: prebuilt.prebuilt.name === "executive-cabinet",
-              ...(invocation.codeResult ? { codeResult: true } : {}),
+              // A shell command pipes what an op returns into jq or a script, so it gets the whole answer: a
+              // preview in its place read as no results, and the bot ran every search again. What the command
+              // prints is still cut down before the model sees it.
+              ...(invocation.codeResult || prebuilt.prebuilt.name === "code-exec" ? { codeResult: true } : {}),
             });
             if (!r.ok) throw new Error(r.error ?? `nested script ${n} failed`);
             return r.output;
@@ -1344,6 +1377,8 @@ export class ScriptToolSurface {
         // paginated view may replace the primary list), then hand the model the size-limited view.
         // Code consumes bounded intermediate JSON through the RPC payload cap, without
         // turning it into model-context previews. Final model delivery still offloads.
+        // Addresses are noted from the whole answer, before a large one is cut to a preview.
+        if (this.env.webAddresses) noteResult(this.env.webAddresses, name, params, output);
         const limited = invocation.codeResult || name === "browser.see" || name === "image.view" ? output : await offloadToolOutput(this.env, pageArg(params, "limit", "_limit", "offset", "_offset") !== undefined ? applyToolResultLimit(output, params) : output);
         const reportedEngine = executionEngine((output as { engine?: unknown } | null)?.engine)
           ?? route?.engine

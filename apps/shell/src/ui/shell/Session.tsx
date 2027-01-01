@@ -2,7 +2,11 @@
 
 // One session: its bar, its canvas and its chat. Everything in the app that has a chat is drawn by this.
 
+import { t } from "@/lib/i18n/translator";
+import { t as st } from "@/lib/i18n/screens/shell";
 import * as React from "react";
+import { useLiveTick } from "../live";
+import { notifyBotListChanged } from "@/lib/bot-list-events";
 import { createThread, listAgentDefinitions, listProjects, listThreads, setBotPaused, getThread, type Message, type Project, type ThreadSummary } from "@/lib/api";
 import { listSharedMembers, type SharedMember, type SharedProject } from "@/lib/api/shared-projects";
 import { botColor } from "@/lib/bot-color";
@@ -13,33 +17,21 @@ import { ChatPanel, type Speaker } from "../chat/ChatPanel";
 import type { MentionTarget } from "../chat/mentions";
 import { useChatEngine } from "../chat/useChatEngine";
 import { Icon } from "../icons";
-import { Button, Empty, IconButton, Loading, Note, plainError, useFeedback, useIsPhone } from "../kit";
+import { Button, IconButton, Note, plainError, useFeedback, useIsPhone } from "../kit";
 import { InviteBots } from "../panels/bots/InviteBots";
 import type { PanelId, PanelProps } from "../panels/registry";
 import { hashSession } from "../sessions";
 import { Canvas, CanvasControls, PhoneBar, useCanvas, type Accent } from "./Canvas";
 import { SessionProviders, type SessionTools } from "./SessionContext";
-import { useShell } from "./ShellData";
+import { useShell, useThreadStates } from "./ShellData";
+import { SessionSkeleton, Shut, TODAY, isHash, opening, sessionName, threadPath } from "./session-common";
 
-/** The everyday chat with the Space bot, kept as one session. */
-export const TODAY = "Today";
-export const isHash = (thread: ThreadSummary) => /^#[a-z]+$/.test(thread.title ?? "");
-export const sessionName = (thread: ThreadSummary) => thread.title?.trim() || "New session";
-export const threadPath = (thread: ThreadSummary, spaceBotId?: string | null) => {
-  if (thread.project_id && thread.project_id === spaceBotId) {
-    const hash = isHash(thread) ? hashSession(thread.title!.slice(1)) : undefined;
-    return hash ? hash.path : thread.title === TODAY ? "tickets" : `tickets/${thread.id}`;
-  }
-  return thread.project_id ? `bots/${thread.project_id}/chats/${thread.id}` : `threads/${thread.id}`;
-};
 const titleFrom = (words: string) => { const line = words.replace(/\s+/g, " ").trim(); return line.length > 44 ? `${line.slice(0, 43).trimEnd()}…` : line || "New session"; };
 
 /** A fresh session keeps its place on screen when its thread is made, so its first reply is not cut off. */
 const mountedAs = new Map<string, string>();
 const freshKeys = new Map<string, string>();
 const freshKeyFor = (botId: string) => { let key = freshKeys.get(botId); if (!key) { key = `${botId}:new:${crypto.randomUUID()}`; freshKeys.set(botId, key); } return key; };
-/** Words typed on the new session page, sent once the session is open. */
-export const opening = new Map<string, { text: string; files?: File[] }>();
 
 interface Group { members: Array<{ agentId: string; botName: string; projectId: string; projectName: string }>; names: Record<string, string>; rootProjectId?: string }
 
@@ -80,7 +72,7 @@ function OpenBotSession({ mountKey, bot, threadId, hash, today, rest }: { mountK
     }
     return next.id;
   }, [spaceId, session, bot.id, fixedTitle, mountKey, href, shell.spaceBot?.id]);
-  if (missing) return <Shut title="This session is gone">It may have been deleted, or it belongs to someone else.</Shut>;
+  if (missing) return <Shut title={t("gone.title")}>{t("gone.body")}</Shut>;
   if ((wanted.current && !thread) || group === "loading") return <SessionSkeleton />;
   return <SessionView bot={bot} thread={thread ?? undefined} createThread={wanted.current ? undefined : made} hash={hash} today={today} rest={rest} group={group} initial={initial} chatKey={wanted.current ?? mountKey} />;
 }
@@ -128,7 +120,7 @@ function SessionView({ bot, thread, createThread: make, hash, today, rest, group
   const { say } = useFeedback();
   const isSpace = bot.role === "space";
   const info = hash ? hashSession(hash) : undefined;
-  const name = isSpace ? "Space bot" : bot.name;
+  const name = isSpace ? st("shell.spaceBot") : bot.name;
   // Fixed for as long as this session is open: a thread made mid-chat must not reload it.
   const [ids] = React.useState({ sessionKey: chatKey, sessionId: thread?.session_id ?? undefined, threadId: thread?.id || undefined });
   const engine = useChatEngine({
@@ -161,24 +153,26 @@ function SessionView({ bot, thread, createThread: make, hash, today, rest, group
   const siblings = threads.filter((item) => item.project_id === bot.id && !(isSpace && item.title === TODAY)).slice(0, 8);
   const shown = thread && !siblings.some((item) => item.id === thread.id) && !hash && !today ? [thread, ...siblings.slice(0, 7)] : siblings;
   const strip: Strip[] = [
-    ...(isSpace ? [{ key: "today", label: TODAY, path: "tickets", on: Boolean(today) }] : []),
+    ...(isSpace ? [{ key: "today", label: st("shell.today"), path: "tickets", on: Boolean(today) }] : []),
     ...(hash && !shown.some((item) => item.title === `#${hash}`) ? [{ key: hash, label: `#${hash}`, path: info?.path ?? hash, on: true }] : []),
-    ...(!thread && !hash && !today ? [{ key: "new", label: "New session", path: "", on: true }] : []),
+    ...(!thread && !hash && !today ? [{ key: "new", label: st("shell.newSession"), path: "", on: true }] : []),
     ...shown.map((item) => ({ key: item.id, label: sessionName(item), path: threadPath(item, shell.spaceBot?.id), on: hash ? item.title === `#${hash}` : item.id === thread?.id && !today })),
   ];
   const paused = !isSpace && Boolean(bot.bot_paused);
-  const unpause = () => setBotPaused(spaceId, bot.id, false, session).then(() => { window.dispatchEvent(new CustomEvent("naelao:session-created", { detail: { spaceId } })); say(`${name} is back at work`); }).catch((cause) => say(plainError(cause)));
+  const unpause = () => setBotPaused(spaceId, bot.id, false, session).then(() => { window.dispatchEvent(new CustomEvent("naelao:session-created", { detail: { spaceId } })); say(t("t.backAtWork", { name })); }).catch((cause) => say(plainError(cause)));
   const waiting = shell.approvals.filter((item) => threads.find((other) => other.session_id === item.session_id)?.project_id === bot.id).length;
-  const status = paused ? "Paused" : engine.isLoading ? "Working on it" : isSpace ? (shell.approvals.length ? `${shell.approvals.length} waiting on you` : "Nothing waiting on you") : waiting ? `${waiting} waiting on you` : "Ready";
+  // A run that stopped is not "nothing waiting": say so on its own chat.
+  const stateOf = useThreadStates(React.useMemo(() => thread ? [thread] : [], [thread]));
+  const status = paused ? st("shell.session.paused") : engine.isLoading ? st("shell.session.working") : thread && stateOf(thread) === "failed" ? st("shell.session.failed") : isSpace ? (shell.approvals.length ? st("shell.session.waiting", { count: shell.approvals.length }) : st("shell.session.nothingWaiting")) : waiting ? st("shell.session.waiting", { count: waiting }) : st("shell.ready");
   return (<>
     <SessionFrame engine={engine} canvas={canvas} title={name} status={status} icon={face(28)} strip={strip} newPath={isSpace ? "tickets/new" : `bots/${bot.id}/new`} startOn={hash || today ? "canvas" : "chat"}
       panelProps={{ bot, thread, rest }}
-      chat={(open) => <ChatPanel engine={engine} spaceId={spaceId} session={session} projectId={bot.id} lead={lead} speakerFor={speakerFor} mentions={mentions} myName={shell.me?.display_name?.trim() || "You"} shared={Boolean(group)} supportContact={shell.manifest?.legal?.support_contact} onPlan={() => go("plan")}
-        hello={info ? info.ask : today ? "Pick what I should do on the canvas, or tell me an idea and we work it out here first." : `Tell me what you need. I'll check with you before anything risky.`}
-        placeholder={today ? "Ask, or tell me an idea" : info ? `Ask about ${info.name}` : `Message ${name}`}
-        menu={[{ label: "Model and effort", icon: "sliders", onSelect: () => open("model") }, Boolean(leads) && { label: "Invite another bot", icon: "hire", onSelect: () => setInviting(true) }]} />}
-      note={paused ? <Note tone="warn"><span className="n-line">{thread ? pauseNotice({ paused: true, kind: chatKind(thread), botName: name }) : `${name} is paused.`}{bot.viewer_can_pause !== false && <Button size="small" tone="line" onClick={() => void unpause()}>Unpause</Button>}</span></Note> : null}
-      extra={!isSpace ? <IconButton icon="gear" label={`${name} settings`} className="n-desk" onClick={() => canvas.open("botset")} /> : null} href={href} />
+      chat={(open) => <ChatPanel engine={engine} spaceId={spaceId} session={session} projectId={bot.id} lead={lead} speakerFor={speakerFor} mentions={mentions} myName={shell.me?.display_name?.trim() || st("shell.you")} shared={Boolean(group)} supportContact={shell.manifest?.legal?.support_contact} onPlan={() => go("plan")}
+        hello={st(info ? info.ask : today ? "shell.session.helloToday" : "shell.session.hello")}
+        placeholder={today ? st("shell.session.askIdea") : info ? st("shell.session.askAbout", { name: info.name }) : st("shell.session.message", { name })}
+        menu={[{ label: st("shell.session.model"), icon: "sliders", onSelect: () => open("model") }, Boolean(leads) && { label: st("shell.session.inviteBot"), icon: "hire", onSelect: () => setInviting(true) }]} />}
+      note={paused ? <Note tone="warn"><span className="n-line">{thread ? pauseNotice({ paused: true, kind: chatKind(thread), botName: name }) : st("shell.session.isPaused", { name })}{bot.viewer_can_pause !== false && <Button size="small" tone="line" onClick={() => void unpause()}>{st("shell.session.unpause")}</Button>}</span></Note> : null}
+      extra={!isSpace ? <IconButton icon="gear" label={st("shell.session.settings", { name })} className="n-desk" onClick={() => canvas.open("botset")} /> : null} href={href} />
     {inviting && thread && <InviteBots spaceId={spaceId} session={session} thread={thread} onClose={() => setInviting(false)} />}
   </>);
 }
@@ -187,7 +181,7 @@ export function ProjectSession({ project, rest = [] }: { project: SharedProject;
   const { spaceId, session } = useShell();
   const [members, setMembers] = React.useState<SharedMember[] | null>(null);
   React.useEffect(() => { let stale = false; listSharedMembers(spaceId, session, project.id).then((next) => { if (!stale) setMembers(next.data); }).catch(() => { if (!stale) setMembers([]); }); return () => { stale = true; }; }, [spaceId, session, project.id, project.bot_ids?.length]);
-  if (!project.thread_id) return <Shut title="This project isn't open to you">Ask its owner to add you.</Shut>;
+  if (!project.thread_id) return <Shut title={t("closed.title")}>{t("closed.body")}</Shut>;
   if (!members) return <SessionSkeleton />;
   return <OpenProjectSession project={project} members={members} rest={rest} />;
 }
@@ -196,7 +190,7 @@ function OpenProjectSession({ project, members, rest }: { project: SharedProject
   const { spaceId, session, go } = shell;
   const active = members.filter((item) => item.status === "active");
   const bots = active.filter((item) => item.principal_type === "bot");
-  const botName = (id: string) => shell.botById(id)?.name ?? "Bot";
+  const botName = (id: string) => shell.botById(id)?.name ?? st("shell.bot");
   const leadId = bots.find((item) => item.role === "lead")?.principal_id ?? bots[0]?.principal_id;
   const engine = useChatEngine({ spaceId, session, sessionKey: project.thread_id!, sessionId: project.session_id ?? undefined, threadId: project.thread_id!, sharedProject: { id: project.id, hasBots: bots.length > 0 } });
   const canvas = useCanvas(`project:${project.id}`, "project", ["brief", "board"], botColor(project.id).name as Accent);
@@ -205,13 +199,13 @@ function OpenProjectSession({ project, members, rest }: { project: SharedProject
   const lead: Speaker = leadId ? speaker(leadId, botName(leadId)) : { name: project.title, face: <ProjectTile id={project.id} size={30} /> };
   const people = active.length - bots.length;
   return (
-    <SessionFrame engine={engine} canvas={canvas} title={project.title} status={`${people === 1 ? "Only you" : `${people} people`}${bots.length ? `, ${bots.map((item) => botName(item.principal_id)).join(", ")}` : ""}`} icon={<ProjectTile id={project.id} size={28} />} startOn="chat" href={shell.href}
-      strip={[{ key: "main", label: "Main", path: `shared-projects/${project.id}`, on: true }]} panelProps={{ project, rest }}
-      extra={<><span className="n-line n-desk" style={{ gap: 0, flexWrap: "nowrap" }} aria-hidden="true">{active.slice(0, 4).map((item, index) => <span key={item.id} style={{ marginLeft: index ? -6 : 0 }}>{item.principal_type === "bot" ? <LetterAvatar name={botName(item.principal_id)} color={botAccent(item.principal_id, shell.botById(item.principal_id)?.avatar_key).hex} size={26} /> : <LetterAvatar name={item.principal_id === session.endUserId ? shell.firstName : "Member"} size={26} />}</span>)}</span>
-        <Button tone="card" className="n-desk" icon="hire" onClick={() => canvas.open("people")}>Invite</Button></>}
-      chat={(open) => <ChatPanel engine={engine} spaceId={spaceId} session={session} lead={lead} mentions={mentions} shared myName={shell.me?.display_name?.trim() || "You"} supportContact={shell.manifest?.legal?.support_contact} onPlan={() => go("plan")}
+    <SessionFrame engine={engine} canvas={canvas} title={project.title} status={`${st("shell.session.people", { count: people })}${bots.length ? `, ${bots.map((item) => botName(item.principal_id)).join(", ")}` : ""}`} icon={<ProjectTile id={project.id} size={28} />} startOn="chat" href={shell.href}
+      strip={[{ key: "main", label: st("shell.session.main"), path: `shared-projects/${project.id}`, on: true }]} panelProps={{ project, rest }}
+      extra={<><span className="n-line n-desk" style={{ gap: 0, flexWrap: "nowrap" }} aria-hidden="true">{active.slice(0, 4).map((item, index) => <span key={item.id} style={{ marginInlineStart: index ? -6 : 0 }}>{item.principal_type === "bot" ? <LetterAvatar name={botName(item.principal_id)} color={botAccent(item.principal_id, shell.botById(item.principal_id)?.avatar_key).hex} size={26} /> : <LetterAvatar name={item.principal_id === session.endUserId ? shell.firstName : st("shell.member")} size={26} />}</span>)}</span>
+        <Button tone="card" className="n-desk" icon="hire" onClick={() => canvas.open("people")}>{st("shell.invite")}</Button></>}
+      chat={(open) => <ChatPanel engine={engine} spaceId={spaceId} session={session} lead={lead} mentions={mentions} shared myName={shell.me?.display_name?.trim() || st("shell.you")} supportContact={shell.manifest?.legal?.support_contact} onPlan={() => go("plan")}
         speakerFor={(message) => { const name = (message.metadata as { bot_name?: string } | undefined)?.bot_name; const id = name && project.bot_ids?.find((item) => botName(item) === name); return name ? speaker(id || name, name) : undefined; }}
-        hello={bots.length ? `Everyone in this project reads this chat. Mention a bot with @ to ask it directly.` : "Add a bot from the People tab and it can answer here."} placeholder={bots.length ? "Message, or @mention a bot" : "Message the project"} menu={[{ label: "Invite someone", icon: "people", onSelect: () => open("people") }]} />} />
+        hello={st(bots.length ? "shell.session.helloProject" : "shell.session.helloNoBots")} placeholder={st(bots.length ? "shell.session.messageMention" : "shell.session.messageProject")} menu={[{ label: st("shell.invitePerson"), icon: "people", onSelect: () => open("people") }]} />} />
   );
 }
 
@@ -219,7 +213,18 @@ interface Strip { key: string; label: string; path: string; on: boolean }
 function SessionFrame({ engine, canvas, title, status, icon, strip, newPath, extra, chat, note, panelProps, startOn, href }: { engine: ReturnType<typeof useChatEngine>; canvas: ReturnType<typeof useCanvas>; title: string; status: string; icon: React.ReactNode; strip: Strip[]; newPath?: string; extra?: React.ReactNode; chat: (open: (id: PanelId) => void) => React.ReactNode; note?: React.ReactNode; panelProps: Pick<PanelProps, "bot" | "project" | "thread" | "rest">; startOn: "chat" | "canvas"; href: (path: string) => string }) {
   const { spaceId, session, go } = useShell();
   const phone = useIsPhone();
+  const { me, reloadThreads, reloadProjects, reloadApprovals } = useShell();
   const [view, setView] = React.useState(startOn);
+  // Whether the reply now running did anything besides talk.
+  const did = React.useRef(false);
+  if (engine.isLoading && engine.planSteps.length > 0) did.current = true;
+  const [worked, setWorked] = React.useState(0);
+  const live = useLiveTick({ replying: engine.isLoading, shown: !phone || view === "canvas", onReplyEnd: () => {
+    reloadThreads(); reloadProjects(); reloadApprovals();
+    if (me) notifyBotListChanged({ spaceId, viewerId: session.endUserId });
+    if (did.current) setWorked((n) => n + 1);
+    did.current = false;
+  } });
   const now = React.useRef({ engine, canvas });
   now.current = { engine, canvas };
   const tools = React.useMemo<SessionTools>(() => ({
@@ -238,25 +243,17 @@ function SessionFrame({ engine, canvas, title, status, icon, strip, newPath, ext
   return (
     <SessionProviders tools={tools} engine={engine}>
       <header className="n-top">
-        {phone && <IconButton icon="back" label="All bots" onClick={() => go("")} />}
+        {phone && <IconButton icon="back" label={st("shell.session.allBots")} onClick={() => go("")} />}
         {icon}<div className="n-top-title"><strong>{title}</strong><span className="n-phone n-small n-grey" style={{ display: "block" }}>{status}</span></div>
         {phone && <span id="n-chat-head-slot" className="n-top-chat" />}
-        <nav className="n-strip" aria-label="Sessions"><div className="n-seg" ref={row}>{strip.map((item) => <a key={item.key} href={item.path ? href(item.path) : "#"} aria-current={item.on ? "page" : undefined} onClick={(event) => { if (event.metaKey || event.ctrlKey) return; event.preventDefault(); if (item.path) go(item.path); }}>{item.label}</a>)}</div>{newPath && <IconButton icon="plus" label="New session" onClick={() => go(newPath)} />}</nav>
+        <nav className="n-strip" aria-label={st("shell.palette.sessions")}><div className="n-seg" ref={row}>{strip.map((item) => <a key={item.key} href={item.path ? href(item.path) : "#"} aria-current={item.on ? "page" : undefined} onClick={(event) => { if (event.metaKey || event.ctrlKey) return; event.preventDefault(); if (item.path) go(item.path); }}>{item.label}</a>)}</div>{newPath && <IconButton icon="plus" label={st("shell.newSession")} onClick={() => go(newPath)} />}</nav>
         {extra}<CanvasControls canvas={canvas} />
       </header>
       {note && <div style={{ padding: "0 8px" }}>{note}</div>}
-      <Canvas canvas={canvas} chat={chat(tools.openPanel)} panelProps={props} view={view} />
+      <Canvas canvas={canvas} chat={chat(tools.openPanel)} panelProps={props} view={view} live={live} worked={worked} />
       <PhoneBar canvas={canvas} view={view} setView={setView} waiting={engine.unattachedApprovals.length > 0} />
     </SessionProviders>
   );
-}
-
-export function SessionSkeleton() {
-  return <><div className="n-top" /><div className="n-canvas show-canvas" style={{ gridTemplateColumns: "minmax(0,1fr) minmax(0,392px)" }}><div className="n-panel"><div className="n-panel-body"><Loading rows={4} /></div></div><div className="n-panel chat"><div className="n-panel-body"><Loading rows={2} /></div></div></div></>;
-}
-export function Shut({ title, children }: { title: string; children?: React.ReactNode }) {
-  const { go } = useShell();
-  return <div className="n-page" style={{ minHeight: "100%" }}><div className="n-page-card"><Empty title={title}>{children}<Button tone="dark" onClick={() => go("")}>Go home</Button></Empty></div></div>;
 }
 
 /** A thread or an old conversation opened by its own address: find where it lives and open it there. */
@@ -273,11 +270,11 @@ export function ThreadByAddress({ threadId, sessionId }: { threadId?: string; se
   const bot = botById(home) ?? spaceBot;
   React.useEffect(() => { if (found && found !== "gone" && !found.viewer_group_bot_ids?.length && found.project_id && spaceBot) go(threadPath(found, spaceBot.id)); }, [found, spaceBot, go]);
   if (!found || !threadsReady || !bot) return <SessionSkeleton />;
-  if (found === "gone") return sessionId ? <LooseSession sessionId={sessionId} bot={bot} /> : <Shut title="This session is gone">It may have been deleted, or it belongs to someone else.</Shut>;
+  if (found === "gone") return sessionId ? <LooseSession sessionId={sessionId} bot={bot} /> : <Shut title={t("gone.title")}>{t("gone.body")}</Shut>;
   return <BotSession bot={bot} threadId={found.id} />;
 }
 /** Work that ran on its own before sessions had threads. */
 function LooseSession({ sessionId, bot }: { sessionId: string; bot: Project }) {
-  const thread = React.useMemo(() => ({ id: "", project_id: bot.id, session_id: sessionId, title: "Earlier run", status: "active", thread_kind: "assistant", parent_thread_id: null, space_id: "", created_at: "", updated_at: "" }) as ThreadSummary, [bot.id, sessionId]);
+  const thread = React.useMemo(() => ({ id: "", project_id: bot.id, session_id: sessionId, title: st("shell.session.earlier"), status: "active", thread_kind: "assistant", parent_thread_id: null, space_id: "", created_at: "", updated_at: "" }) as ThreadSummary, [bot.id, sessionId]);
   return <SessionView bot={bot} thread={thread} rest={[]} chatKey={sessionId} />;
 }

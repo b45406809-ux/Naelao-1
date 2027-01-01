@@ -1,3 +1,4 @@
+import { tracedQueue } from "@naelao/tracing";
 export interface ErasureQueueMessage {
   type: "data.erasure";
   orgId: string;
@@ -81,7 +82,7 @@ async function deliverErasureOutboxEntry(
     if (message.type !== "data.erasure" || message.requestId !== requestId) {
       throw new Error("invalid_outbox_payload");
     }
-    await queue.send(message);
+    await tracedQueue(queue).send(message);
     await db.prepare(
       `UPDATE gdpr_erasure_outbox SET status = 'sent', sent_at = datetime('now'),
        updated_at = datetime('now'), last_error = NULL WHERE request_id = ? AND status = 'pending'`,

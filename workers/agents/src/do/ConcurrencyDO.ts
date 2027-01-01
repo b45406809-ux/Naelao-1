@@ -30,6 +30,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError, verifyInternalRequest } from "@naelao/http";
 import { deleteBytesCas, putBytesCas } from "../script-engine/r2-cas.js";
+import { traceClass } from "@naelao/tracing";
 
 const SWEEP_INTERVAL_MS = 5 * 60 * 1000; // spec: "auto-release abandoned slots" via DO Alarms
 const DEFAULT_TTL_MS = 30 * 60 * 1000; // a slot no one explicitly releases within 30m is stale
@@ -876,3 +877,4 @@ export class ConcurrencyDO extends DurableObject<ConcurrencyDOEnv> {
     await this.scheduleNextAlarm();
   }
 }
+traceClass(ConcurrencyDO);

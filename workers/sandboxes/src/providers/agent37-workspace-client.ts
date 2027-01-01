@@ -3,6 +3,7 @@ import { inferWorkspaceContentType } from "@naelao/types";
 import { assertWorkspacePath, type ComputerConfig } from "@naelao/sandboxes-core";
 import type { Agent37Provider, Agent37WorkspaceHandoff } from "./agent37.js";
 import type { RuntimeRequest } from "@naelao/sandboxes-core";
+import { traced } from "../../../../packages/tracing/src/index.js";
 
 export interface Agent37WorkspaceClientEnv {
   AGENTS_WORKER?: Fetcher;
@@ -22,7 +23,7 @@ export function agent37WorkspaceHandoff(env: Agent37WorkspaceClientEnv, computer
   const tenantId = computer.scope.tenantId;
   const userId = computer.scope.ownerId;
   const branch = computer.scope.branch ?? "main";
-  const request = async (body: Record<string, unknown>): Promise<Response> => env.AGENTS_WORKER!.fetch(await signInternalRequest(new Request("http://agents-worker/internal/sandbox-agent37-workspaces", {
+  const request = async (body: Record<string, unknown>): Promise<Response> => traced(env.AGENTS_WORKER!).fetch(await signInternalRequest(new Request("http://agents-worker/internal/sandbox-agent37-workspaces", {
     method: "POST",
     headers: {
       "content-type": "application/json",

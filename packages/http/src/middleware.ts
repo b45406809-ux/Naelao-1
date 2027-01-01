@@ -1,3 +1,4 @@
+import { safePath } from "./log-safe.js";
 import { takeNonce } from "./nonce-store.js";
 import { AuthError, verifyJwt } from "@naelao/auth";
 import { signHmac, verifyHmac } from "@naelao/crypto";
@@ -51,7 +52,7 @@ export const requestId = createMiddleware(async (c, next) => {
     } catch { /* leave the original body untouched */ }
   }
   if (status >= 500) {
-    console.error({ event: "http_5xx", request_id: id, status, method: c.req.method, path: new URL(c.req.url).pathname });
+    console.error({ event: "http_5xx", request_id: id, status, method: c.req.method, path: safePath(new URL(c.req.url).pathname) });
   }
   c.res = new Response(body, {
     status,
@@ -135,7 +136,7 @@ export async function verifyInternalRequest(
     // D14-07: which senders still use v1. Path only, no query, ids replaced, never the token.
     if (accepted) {
       const path = new URL(request.url).pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}|[^/]{24,}/gi, ":id");
-      console.log(JSON.stringify({ event: rejectV1 ? "internal_token_v1_rejected" : "internal_token_v1_accepted", method: request.method, path }));
+      console.log(JSON.stringify({ event: rejectV1 ? "internal_token_v1_rejected" : "internal_token_v1_accepted", method: request.method, path: safePath(path) }));
     }
     return accepted && !rejectV1;
   }

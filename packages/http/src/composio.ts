@@ -64,6 +64,8 @@ export async function executeComposioAction(env: ComposioEnv, input: {
 export interface ComposioToolCallResult {
   result?: unknown;
   error?: string;
+  /** Composio's status and error slug. Fixed identifiers only, so it is safe to log. */
+  code?: string;
 }
 
 /** Runs one tool on a connected account. Never throws: failures come back as `error`. */
@@ -73,15 +75,19 @@ export async function composioToolCall(
   input: Record<string, unknown>,
   apiKey: string,
 ): Promise<ComposioToolCallResult> {
+  // The connection's own user id, as Composio holds it: never a value from the request. Some projects refuse
+  // a call without it. Looked up before the call, so a tool is only ever sent once.
+  const userId = await holderOf(connectionId, apiKey);
   const resp = await fetch(`${API_BASE}/tools/execute/${encodeURIComponent(toolName)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-api-key": apiKey },
-    body: JSON.stringify({ connected_account_id: connectionId, arguments: input }),
+    body: JSON.stringify({ connected_account_id: connectionId, arguments: input, ...(userId ? { user_id: userId } : {}) }),
     signal: AbortSignal.timeout(30_000),
   });
   if (!resp.ok) {
     const text = await readBoundedResponseText(resp, 8 * 1024).catch(() => "");
-    return { error: `Composio returned ${resp.status}: ${text.slice(0, 200)}` };
+    const slug = /"(?:slug|error_code)"\s*:\s*"([A-Za-z][A-Za-z0-9_]{2,80})"/.exec(text)?.[1];
+    return { error: `Composio returned ${resp.status}: ${text.slice(0, 200)}`, code: `${resp.status}${slug ? ` ${slug}` : ""}` };
   }
   let data: { data?: unknown; error?: string | null; successful?: boolean };
   try {
@@ -95,13 +101,38 @@ export async function composioToolCall(
   return { result: data.data };
 }
 
+/** Who holds a connection does not change, and asking before every call added a round trip to each of 100 searches.
+ *  Only an answer is kept; a failed lookup is asked again next time. */
+const holders = new Map<string, { userId: string; until: number }>();
+const HOLDER_KEPT_MS = 5 * 60_000, MOST_HOLDERS = 500;
+
+async function holderOf(connectionId: string, apiKey: string): Promise<string> {
+  const key = `${apiKey}\n${connectionId}`;
+  const kept = holders.get(key);
+  if (kept && kept.until > Date.now()) return kept.userId;
+  const held = (await composioAccount(connectionId, apiKey))?.user_id;
+  if (typeof held !== "string" || !held) return "";
+  if (holders.size >= MOST_HOLDERS) holders.delete(holders.keys().next().value!);
+  holders.set(key, { userId: held, until: Date.now() + HOLDER_KEPT_MS });
+  return held;
+}
+
+/** A connected account as Composio holds it, or null when it cannot be read. */
+async function composioAccount(connectionId: string, apiKey: string): Promise<{ user_id?: unknown; toolkit?: { slug?: string } } | null> {
+  try {
+    const resp = await fetch(`${API_BASE}/connected_accounts/${encodeURIComponent(connectionId)}`, {
+      headers: { "x-api-key": apiKey }, signal: AbortSignal.timeout(15_000),
+    });
+    return resp.ok ? await readBoundedResponseJson(resp, MAX_PROVIDER_JSON_BYTES) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Lists the tools of a connected account's toolkit. v3 lists by toolkit, so the account is resolved first. */
 export async function composioListTools(connectionId: string, apiKey: string): Promise<{ tools: unknown[] }> {
-  const acctResp = await fetch(`${API_BASE}/connected_accounts/${encodeURIComponent(connectionId)}`, {
-    headers: { "x-api-key": apiKey }, signal: AbortSignal.timeout(15_000),
-  });
-  if (!acctResp.ok) return { tools: [] };
-  const acct = await readBoundedResponseJson<{ toolkit?: { slug?: string } }>(acctResp, MAX_PROVIDER_JSON_BYTES);
+  const acct = await composioAccount(connectionId, apiKey);
+  if (!acct) return { tools: [] };
   const toolkitSlug = acct.toolkit?.slug;
   if (!toolkitSlug) return { tools: [] };
   const resp = await fetch(`${API_BASE}/tools?toolkit_slug=${encodeURIComponent(toolkitSlug)}&limit=100`, {
@@ -182,6 +213,8 @@ export interface ComposioLinkResult {
  *  builder rather than redirecting them into a broken flow. */
 export async function startComposioLink(params: {
   apiKey: string;
+  /** Another account of an app this user already has one of. */
+  another?: boolean;
   spaceId: string;
   authConfigId: string;
   callbackUrl: string;
@@ -195,6 +228,7 @@ export async function startComposioLink(params: {
       user_id: params.projectId ? `naelao-project:${params.spaceId}:${params.projectId}` : `naelao-space:${params.spaceId}`,
       auth_config_id: params.authConfigId,
       callback_url: params.callbackUrl,
+      ...(params.another ? { allow_multiple: true } : {}),
     }),
     signal: AbortSignal.timeout(15_000),
   });
@@ -228,6 +262,14 @@ export type ComposioConnectionStatus = "ACTIVE" | "INITIATED" | "FAILED" | "EXPI
 /** Polls the connection's real status rather than trusting the callback redirect alone — the
  *  return redirect proves the browser came back, not that the connection actually activated
  *  (same principle CLAUDE.md item 49 applied to Stripe Connect's charges_enabled poll). */
+/** Removes a connected account at Composio, which drops its tokens there. */
+export async function deleteComposioConnection(apiKey: string, connectionId: string): Promise<boolean> {
+  const resp = await fetch(`${COMPOSIO_API_BASE}/connected_accounts/${encodeURIComponent(connectionId)}`, {
+    method: "DELETE", headers: { "x-api-key": apiKey }, signal: AbortSignal.timeout(15_000),
+  });
+  return resp.ok || resp.status === 404;
+}
+
 export async function getComposioConnectionStatus(apiKey: string, connectionId: string): Promise<ComposioConnectionStatus> {
   const resp = await fetch(`${COMPOSIO_API_BASE}/connected_accounts/${encodeURIComponent(connectionId)}`, {
     headers: { "x-api-key": apiKey },

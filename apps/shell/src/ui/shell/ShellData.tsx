@@ -3,6 +3,9 @@
 // What the frame knows: the person, their Spaces, the active Space's bots, projects and sessions,
 // and what is waiting on them. Panels read it with useShell().
 
+import { getSpaceDefaultLanguage } from "@/lib/space-language";
+import { currentLocale, resolveLocale } from "@/lib/i18n/translator";
+import { defaultLocaleCookie } from "@/lib/user-locale";
 import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -54,7 +57,8 @@ export interface ShellData {
   go: (path: string) => void;
 }
 
-const Context = React.createContext<ShellData | null>(null);
+/** Exported so a hook that reads it can be driven in a test. */
+export const Context = React.createContext<ShellData | null>(null);
 export function useShell(): ShellData {
   const value = React.useContext(Context);
   if (!value) throw new Error("useShell needs ShellData");
@@ -117,6 +121,18 @@ export function ShellDataProvider({ children }: { children: (gate: ShellGate) =>
   }, [spaceHydrated, spaces, failure, space, setActiveSpace, onSpacePicker, router, href]);
 
   const spaceId = space?.id ?? null;
+  // D22.M6.1: someone who has not chosen a language starts in the Space's default.
+  React.useEffect(() => {
+    if (!spaceId || !session) return;
+    let stale = false;
+    getSpaceDefaultLanguage(spaceId, session).then(({ default_language }) => {
+      const cookie = stale ? null : defaultLocaleCookie(default_language, document.cookie, window.location.protocol === "https:");
+      if (!cookie) return;
+      document.cookie = cookie;
+      if (resolveLocale(default_language) !== currentLocale()) window.location.reload();
+    }).catch(() => {});
+    return () => { stale = true; };
+  }, [spaceId, session]);
   const [manifest, setManifest] = React.useState<ShellManifest | null>(null);
   const [plan, setPlan] = React.useState<SpacePlanResponse | null>(null);
   const [allBots, setAllBots] = React.useState<Project[]>([]);
@@ -202,7 +218,8 @@ export function ShellDataProvider({ children }: { children: (gate: ShellGate) =>
 
   const value = React.useMemo<ShellData | null>(() => {
     if (!session || !spaces) return null;
-    const bots = allBots.filter((bot) => bot.role !== "space").sort((a, b) => (b.last_activity_at ?? b.created_at).localeCompare(a.last_activity_at ?? a.created_at));
+    // A member of a shared Space has their own bot in the Space bot's place.
+    const bots = allBots.filter((bot) => bot.role !== "space" && bot.id !== spaceBot?.id).sort((a, b) => (b.last_activity_at ?? b.created_at).localeCompare(a.last_activity_at ?? a.created_at));
     const name = (me?.display_name ?? "").trim();
     return {
       slug: product.slug, rootId: product.space_id, spaceId: spaceId ?? "", session, me, firstName: name.split(/\s+/)[0] || "there", manifest, spaces, space, switchSpace, reloadSpaces, plan,
@@ -222,6 +239,7 @@ export function ShellDataProvider({ children }: { children: (gate: ShellGate) =>
 
 export type ThreadState = "running" | "done" | "failed" | "you" | "empty";
 const known = new Map<string, { at: number; state: ThreadState }>();
+const RUNNING_RECHECK_MS = 5_000;
 
 /** The ring beside each listed session. Asks the server only for the ones on screen, at most once a minute each. */
 export function useThreadStates(threads: ThreadSummary[]): (thread: ThreadSummary) => ThreadState {
@@ -229,6 +247,14 @@ export function useThreadStates(threads: ThreadSummary[]): (thread: ThreadSummar
   const [, redraw] = React.useReducer((n: number) => n + 1, 0);
   const running = Object.values(liveRuns).filter((run) => run.running).length;
   const ids = threads.map((thread) => thread.session_id).filter(Boolean).join(",");
+  // A run can end with no chat open to say so, so a session shown as running is asked again until it is not.
+  const busy = threads.some((thread) => known.get(thread.session_id ?? "")?.state === "running");
+  const [turn, again] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => {
+    if (!busy) return;
+    const timer = window.setInterval(again, RUNNING_RECHECK_MS);
+    return () => window.clearInterval(timer);
+  }, [busy]);
   React.useEffect(() => {
     let stale = false;
     for (const id of ids ? ids.split(",") : []) {
@@ -241,10 +267,12 @@ export function useThreadStates(threads: ThreadSummary[]): (thread: ThreadSummar
       }).catch(() => {});
     }
     return () => { stale = true; };
-  }, [ids, spaceId, session, running]);
+  }, [ids, spaceId, session, running, turn]);
   return React.useCallback((thread) => {
     if (!thread.session_id) return "empty";
     if (approvals.some((item) => item.session_id === thread.session_id)) return "you";
+    // The open chat knows its own run at once; the cached answer may be from before it started.
+    if (Object.values(liveRuns).some((run) => run.running && run.threadId === thread.id)) return "running";
     return known.get(thread.session_id)?.state ?? "done";
-  }, [approvals]);
+  }, [approvals, liveRuns]);
 }

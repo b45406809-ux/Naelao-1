@@ -182,7 +182,7 @@ export async function removeBrowserPushSubscription(spaceId: string, endpoint: s
 
 // Per-user notification preferences in one Space (Activity page): which browser alerts are pushed,
 // quiet hours, and the in-app daily digest. Defaults (nothing saved) push every alert.
-export type NotificationAlertKind = "decision" | "failure" | "sign_in" | "credits" | "routine";
+export type NotificationAlertKind = "decision" | "failure" | "sign_in" | "credits" | "routine" | "mention";
 export interface NotificationPreferences {
   alerts: Record<NotificationAlertKind, boolean>;
   quiet_hours: { enabled: boolean; start: string; end: string };

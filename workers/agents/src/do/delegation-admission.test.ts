@@ -203,7 +203,8 @@ describe("host delegation admission", () => {
     expect(f.active.size).toBe(0);
   });
   it("signs each child's actor, billing identity and local-only placement without the parent's thread", async () => {
-    const f = fixture(), run = f.spawn(f.host(), [{ goal: "isolated task", agent_id: "own-worker", role: "custom-reviewer", workspace_branch: "task/isolated" }]);
+    const spaces = { fetch: async () => Response.json({ allowed: true }) };
+    const f = fixture(), run = f.spawn(f.host(true, { SPACES_WORKER: spaces }), [{ goal: "isolated task", agent_id: "own-worker", role: "custom-reviewer", workspace_branch: "task/isolated" }]);
     await vi.waitFor(() => expect(f.requests).toHaveLength(1));
     const body = f.requests[0]!;
     expect(body).toMatchObject({ agentId: "own-worker", userId: "person", airGappedOnly: true, localMachineId: "authorized-machine" });
@@ -215,6 +216,14 @@ describe("host delegation admission", () => {
       model: body.model, role: "custom-reviewer", callerRole: "product_end_user", workspaceBranch: "task/isolated",
       maxTier: 6, localOnly: true, localModelMachine: "authorized-machine" }, body.context.delegation_token, "test-signing-key");
     f.finishes.forEach(finish => finish()); await run;
+  });
+  it("does not run a worker as an agent this person may not use", async () => {
+    const f = fixture(), asked: string[] = [];
+    const spaces = { fetch: async (request: Request) => { asked.push(new URL(request.url).search); return Response.json({ allowed: false }); } };
+    const result = await f.spawn(f.host(true, { SPACES_WORKER: spaces }), [{ goal: "isolated task", agent_id: "someone-elses-bot" }]);
+    expect(result.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("agent_id_not_allowed") });
+    expect(asked).toEqual(["?agent_id=someone-elses-bot&user_id=person&project_id=project"]);
+    expect(f.requests).toHaveLength(0);
   });
   it("inherits the assigned task budget as a delegated planner's child budget ceiling", async () => {
     const f = fixture();

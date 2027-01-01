@@ -1,5 +1,6 @@
 // Outbound webhook signing (HMAC-SHA256), delivery queue publishing, retry state
 import { checkSsrf } from "@naelao/security";
+import { withTraceId } from "./trace.js";
 
 export interface WebhookSubscription {
   id: string;
@@ -134,7 +135,7 @@ export async function enqueueWebhook(
     .bind(deliveryId, subscription.id, eventType, payloadStr, now, now)
     .run();
 
-  await queue.send({
+  await queue.send(withTraceId({
     type: "webhook_delivery",
     delivery_id: deliveryId,
     subscription_id: subscription.id,
@@ -142,7 +143,7 @@ export async function enqueueWebhook(
     event_type: eventType,
     payload: payloadStr,
     attempt: 1,
-  });
+  }));
 
   return deliveryId;
 }

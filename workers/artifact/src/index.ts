@@ -19,8 +19,7 @@ import {
   readBoundedRequestText,
   requireInternalHmac,
   verifyQaSeedRequest,
-  isQaLabTenant,
-} from "@naelao/http";
+  isQaLabTenant, storageAllowsUpload, STORAGE_FULL_MESSAGE } from "@naelao/http";
 import { Hono, type Context } from "hono";
 import { applyDurableObjectJurisdiction } from "@naelao/security";
 import { inferWorkspaceContentType, resolveFileContentType } from "@naelao/types";
@@ -30,6 +29,7 @@ import {
   createRepositoryToken,
   verifyRepositoryToken,
 } from "./repository-token.js";
+import { traced, traceHandlers } from "../../../packages/tracing/src/index.js";
 
 // ── Env ───────────────────────────────────────────────────────────────────────
 
@@ -39,6 +39,7 @@ export interface ArtifactEnv {
   QA_SEED_SECRET?: string;
   DATA_JURISDICTION?: "eu";
   PLATFORM_SECRET: string;
+  BILLING_WORKER?: Fetcher;
   PLATFORM_DB: D1Database;
   ARTIFACT_BUCKET: R2Bucket;
   REPOSITORY_OBJECTS: R2Bucket;
@@ -193,7 +194,7 @@ app.all(
     target.search = source.search;
     const headers = new Headers(c.req.raw.headers);
     headers.set("x-repository-scope", JSON.stringify(scope));
-    return stub.fetch(
+    return traced(stub).fetch(
       new Request(target, {
         method: c.req.method,
         headers,
@@ -228,7 +229,7 @@ app.get("/repos/:id/tree", async (c) => {
   const headers = new Headers({
     "x-repository-scope": JSON.stringify(mounted.claims),
   });
-  return mounted.stub.fetch(new Request(target, { headers }));
+  return traced(mounted.stub).fetch(new Request(target, { headers }));
 });
 
 app.get("/repos/:id/objects/:oid", async (c) => {
@@ -242,7 +243,7 @@ app.get("/repos/:id/objects/:oid", async (c) => {
   const headers = new Headers({
     "x-repository-scope": JSON.stringify(mounted.claims),
   });
-  return mounted.stub.fetch(new Request(target, { headers }));
+  return traced(mounted.stub).fetch(new Request(target, { headers }));
 });
 
 // POST /spaces/:spaceId/artifacts — create an artifact. Accepts multipart/form-data (a 'file'
@@ -310,6 +311,8 @@ app.post("/spaces/:spaceId/artifacts", async (c) => {
     throw badRequest(`Artifact exceeds the maximum size of 5MB`);
   }
 
+  if (!await storageAllowsUpload(c.env.BILLING_WORKER ? traced(c.env.BILLING_WORKER) : undefined, c.env.PLATFORM_SECRET, tenantId, spaceId))
+    return c.json({ error_code: "storage_limit_reached", message: STORAGE_FULL_MESSAGE }, 402);
   await writeArtifactObject(c.env, tenantId, spaceId, artifactId, filename, mimeType, fileBytes);
 
   return c.json(
@@ -488,6 +491,6 @@ app.post("/internal/qa/unseed/artifacts", async c => {
 app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));
 
 // ── Export ────────────────────────────────────────────────────────────────────
-export default {
+export default traceHandlers({
   fetch: app.fetch,
-} satisfies ExportedHandler<ArtifactEnv>;
+}) satisfies ExportedHandler<ArtifactEnv>;
