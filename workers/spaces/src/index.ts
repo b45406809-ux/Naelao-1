@@ -237,6 +237,8 @@ export interface Env {
   TWILIO_AUTH_TOKEN?: string;
   TWILIO_WHATSAPP_NUMBER?: string;
   OPENROUTER_API_KEY?: string;
+  /** "true" adds search by meaning to search across chats. Off unless the owner turns it on. */
+  CHAT_MEANING_SEARCH?: string;
   SYSTEM_ONE_MODEL?: string;
   SYSTEM_ONE_PROVIDER?: "jev" | "laya" | "clef" | "openrouter";
   ANALYTICS?: AnalyticsEngineDataset;

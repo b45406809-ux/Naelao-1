@@ -3,6 +3,7 @@ import { changeSchedule, claimDueSchedules, createSchedule, listSchedules, nextS
 import { setArchived, changePreset, suspendBotGrants, extensionAuthority, isSharedProjectThread, projectBots, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, setFunding, memberOnly, type SharedResult } from "./shared-project-members.js";
 import { listApps, removeApp, saveApp } from "./shared-project-apps.js";
 import { searchMessages } from "./message-search.js";
+import { MESSAGE_VECTORS_MIGRATION_SQL, searchByMeaning } from "./message-meaning.js";
 import { addNote, findNotes, removeNote } from "./project-notes.js";
 import { convertGroup, previewGroupConversion } from "./group-conversion.js";
 import { CHAT_IMPORT_MIGRATION_SQL, eraseImportData, handleChatImport } from "../import-store.js";
@@ -4307,6 +4308,8 @@ const MIGRATIONS: Migration[] = [
   { version: 209, description: "11.G13 import ledger and private memory review queue", up: CHAT_IMPORT_MIGRATION_SQL },
   { version: 210, description: "Part 28: a bot made for a member is open to that member only, Space admins included",
     up: `ALTER TABLE projects ADD COLUMN private_to_owner INTEGER NOT NULL DEFAULT 0;` },
+  // The triggers drop a saved embedding with its message, whichever path deletes or rewrites it.
+  { version: 211, description: "D05.M4.5: saved message embeddings for search by meaning", up: MESSAGE_VECTORS_MIGRATION_SQL },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -4346,6 +4349,9 @@ export async function provenanceHmac(secret: string, fields: readonly string[]):
 
 export interface SpaceDOEnv {
   PLATFORM_SECRET: string;
+  OPENROUTER_API_KEY?: string;
+  /** "true" adds search by meaning to search across chats. Off unless the owner turns it on. */
+  CHAT_MEANING_SEARCH?: string;
   UNIFIED_WORKSPACE_ENABLED?: string;
   DATA_JURISDICTION?: "eu";
   /** D9: delete memory of Projects deleted 30+ days ago. Only the exact string "true" enables it. */
@@ -8137,8 +8143,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // D05.M4.6: search across the chats this conversation may reach (internal callers only).
       if (method === "GET" && /^\/projects\/[^/]+\/memory\/messages$/.test(url.pathname)) {
         const limit = Math.max(1, Math.min(20, Number.parseInt(url.searchParams.get("limit") ?? "5", 10) || 5));
-        return Response.json({ data: searchMessages(this.ctx.storage.sql as never, url.searchParams.get("session_id") ?? "",
-          url.searchParams.get("user_id") ?? "", (url.searchParams.get("q") ?? "").slice(0, 2_000), limit) });
+        const sql = this.ctx.storage.sql as never;
+        const session = url.searchParams.get("session_id") ?? "", user = url.searchParams.get("user_id") ?? "", query = (url.searchParams.get("q") ?? "").slice(0, 2_000);
+        // `meaning=1` comes only from a run that may send text to OpenRouter; the switch is off unless set.
+        const key = this.env.CHAT_MEANING_SEARCH === "true" && this.env.DATA_JURISDICTION !== "eu" && url.searchParams.get("meaning") === "1" ? this.env.OPENROUTER_API_KEY : undefined;
+        return Response.json({ data: key ? await searchByMeaning(sql, key, session, user, query, limit) : searchMessages(sql, session, user, query, limit) });
       }
       if (url.pathname.startsWith("/data-export/")) return handleDataExport(this.ctx.storage.sql as never, request, this.env.PLATFORM_SECRET);
       if (url.pathname.startsWith("/imports/")) return handleChatImport(this.ctx.storage as never, request,
