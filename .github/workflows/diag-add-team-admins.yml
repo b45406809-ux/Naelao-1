@@ -1,0 +1,56 @@
+name: One-off add two staging team admins
+# Approved by the owner 2027-01-01. Staging only. The two addresses never appear in the repository or this public log:
+# the job makes a throwaway key, receives the addresses encrypted to it, and prints counts only.
+on:
+  push:
+    branches: [claude/project-thread-44bv8i]
+    paths: [.github/workflows/diag-add-team-admins.yml]
+permissions:
+  contents: read
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make a throwaway key
+        run: openssl req -x509 -newkey rsa:3072 -nodes -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" -days 1 -subj /CN=once 2>/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: once-cert
+          path: ${{ runner.temp }}/cert.pem
+          retention-days: 1
+      - name: Wait for the encrypted addresses, then add them
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+        run: |
+          set -euo pipefail
+          found=""
+          for i in $(seq 1 60); do
+            git fetch -q --depth=1 origin claude/project-thread-44bv8i
+            if git show FETCH_HEAD:.github/once.b64 2>/dev/null > "$RUNNER_TEMP/enc.b64"; then found=1; break; fi
+            sleep 10
+          done
+          [ -n "$found" ] || { echo "nothing arrived"; exit 1; }
+          base64 -d "$RUNNER_TEMP/enc.b64" | openssl cms -decrypt -inform DER -recip "$RUNNER_TEMP/cert.pem" -inkey "$RUNNER_TEMP/key.pem" > "$RUNNER_TEMP/emails"
+          mapfile -t emails < "$RUNNER_TEMP/emails"
+          [ "${#emails[@]}" = 2 ] || { echo "expected two addresses"; exit 1; }
+          for e in "${emails[@]}"; do echo "::add-mask::$e"; [[ "$e" =~ ^[a-z0-9._-]+@[a-z0-9.-]+\.[a-z]+$ ]] || { echo "bad address"; exit 1; }; done
+          printf 'name="diag"\nmain="x.js"\ncompatibility_date="2026-09-29"\n[[d1_databases]]\nbinding="DB"\ndatabase_name="naelao-platform-staging"\ndatabase_id="739edf99-bbd5-4038-9e75-20f04c6fa9cd"\n' > wrangler.toml
+          d1() { npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --remote --json --command "$1" 2>/dev/null; }
+          team="(SELECT tenant_id FROM products WHERE product_slug='naelao' AND tenant_id IN (SELECT org_id FROM users WHERE email='owner@naelao-staging.test'))"
+          count() { d1 "$1" | jq -r '.[0].results[0].n'; }
+          echo "team orgs found: $(count "SELECT COUNT(*) AS n FROM orgs WHERE id IN $team")"
+          i=0
+          for e in "${emails[@]}"; do
+            i=$((i+1))
+            echo "address $i already had an account: $(count "SELECT COUNT(*) AS n FROM users WHERE lower(email)='$e'")"
+            id="$(cat /proc/sys/kernel/random/uuid)"
+            d1 "INSERT INTO users (id,email,password_hash,org_id,status,created_at) SELECT '$id','$e',NULL,t.tenant_id,'active',datetime('now') FROM $team t WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(email)='$e')" > /dev/null || { echo "user insert failed"; exit 1; }
+            d1 "INSERT INTO org_members (org_id,user_id,role,joined_at) SELECT u.org_id,u.id,'admin',datetime('now') FROM users u WHERE lower(u.email)='$e' AND u.org_id IN $team AND NOT EXISTS (SELECT 1 FROM org_members m WHERE m.org_id=u.org_id AND m.user_id=u.id)" > /dev/null || { echo "member insert failed"; exit 1; }
+            echo "address $i is now an active team admin: $(count "SELECT COUNT(*) AS n FROM users u JOIN org_members m ON m.user_id=u.id AND m.org_id=u.org_id WHERE lower(u.email)='$e' AND u.status='active' AND m.role='admin' AND u.org_id IN $team")"
+          done
+          echo "team accounts: $(count "SELECT COUNT(*) AS n FROM users WHERE org_id IN $team")"
+          echo "team members by role: $(d1 "SELECT role, COUNT(*) AS n FROM org_members WHERE org_id IN $team GROUP BY role" | jq -c '.[0].results')"
