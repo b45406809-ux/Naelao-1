@@ -6002,6 +6002,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                 // Spec P29.02/P29.03: a helper keeps a stranger's mark, and only addresses this run could open itself.
                 ...(runtimeEnv?.runOrigin?.stranger ? { stranger_origin: true } : {}),
                 ...(runtimeEnv?.webAddresses && !runtimeEnv.webAddresses.holdsPrivate ? { private_context: false } : {}),
+                ...(runtimeEnv?.webAddresses ? { person_text: runtimeEnv.webAddresses.typedText.slice(-4000) } : {}),
                 ...(runtimeEnv?.webAddresses ? { vouched_addresses: vouchedAddresses(runtimeEnv.webAddresses, goal) } : {}),
                 ...((runtimeEnv?.approvalSessionId ?? parentThreadId) ? { approval_session_id: runtimeEnv?.approvalSessionId ?? parentThreadId } : {}),
                 sub_agent_id: subId,
@@ -9009,6 +9010,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       helper: isSubAgent, stranger,
       ...(body.context?.["private_context"] === false ? { parentPrivate: false } : {}),
       unattended: stranger || !callerRole || ["scheduled_job", "connector_poll", "space_trigger", "blackboard_wake"].includes(trigger),
+      ...(typeof body.context?.["person_text"] === "string" ? { personText: body.context["person_text"].slice(-4000) } : {}),
       ...(Array.isArray(vouched) ? { vouched: vouched.filter((item): item is string => typeof item === "string").slice(0, 100) } : {}),
     };
     // An explicit file list bounds the worker exactly. An empty list is what a plain Delegate sends
