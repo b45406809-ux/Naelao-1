@@ -41,6 +41,8 @@ export interface UnifiedAuditQueryInput {
   spaceId?: string;
   /** Who is reading. A bot action marked as one person's own is returned to that person only. */
   viewerId?: string;
+  /** Only what this person did, or what a bot did for them (P30.07, a member's own log). */
+  onlyPerson?: string;
 }
 
 export interface UnifiedAuditQuery {
@@ -79,6 +81,11 @@ export function buildUnifiedAuditQuery(input: UnifiedAuditQueryInput): UnifiedAu
     AND NOT (json_extract(event_data, '$.outcome') = 'started' AND EXISTS (SELECT 1 FROM audit_log AS later
       WHERE later.resource_type = 'bot_action' AND later.resource_id = audit_log.resource_id AND later.id != audit_log.id))))`;
   params.push(input.viewerId ?? "");
+  let ownClause = "";
+  if (input.onlyPerson !== undefined) {
+    ownClause = "AND (CASE WHEN event_type = 'bot_action' THEN json_extract(event_data, '$.for_user') ELSE actor_id END) = ?";
+    params.push(input.onlyPerson);
+  }
   let cursorClause = "";
   if (input.cursor) {
     cursorClause = "(created_at < ? OR (created_at = ? AND id < ?))";
@@ -89,7 +96,7 @@ export function buildUnifiedAuditQuery(input: UnifiedAuditQueryInput): UnifiedAu
   if (input.spaceId === undefined) {
     const sql = `SELECT ${columns}, created_at
     FROM audit_log
-    WHERE tenant_id = ? AND (${typeFilter}) ${botClause} ${cursorClause ? `AND ${cursorClause}` : ""}
+    WHERE tenant_id = ? AND (${typeFilter}) ${botClause} ${ownClause} ${cursorClause ? `AND ${cursorClause}` : ""}
     ORDER BY created_at DESC, id DESC
     LIMIT ?`;
     return { sql, params };
@@ -97,7 +104,7 @@ export function buildUnifiedAuditQuery(input: UnifiedAuditQueryInput): UnifiedAu
   const sql = `SELECT * FROM (
       SELECT ${columns}, strftime('%Y-%m-%dT%H:%M:%fZ', created_at) AS created_at
       FROM audit_log
-      WHERE tenant_id = ? AND (${typeFilter}) ${spaceClause} ${botClause}
+      WHERE tenant_id = ? AND (${typeFilter}) ${spaceClause} ${botClause} ${ownClause}
     )
     ${cursorClause ? `WHERE ${cursorClause}` : ""}
     ORDER BY created_at DESC, id DESC
