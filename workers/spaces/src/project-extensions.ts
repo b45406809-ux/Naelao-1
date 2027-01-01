@@ -16,19 +16,19 @@ export async function projectExtensions(env: Env, tenantId: string, spaceId: str
   };
   const listed = await ask<{ installations: Array<{ instance_id: string; project_id: string | null; status: string; scope: string }> }>(
     "extension-installations", { extension_id: "__all__", tenant_id: tenantId, space_id: spaceId });
-  const found: ProjectExtension[] = [];
-  for (const row of listed?.installations ?? []) {
-    if (row.project_id !== projectId || row.status !== "active" || row.scope !== "PROJECT_BOUND") continue;
+  const rows = (listed?.installations ?? []).filter(row => row.project_id === projectId && row.status === "active" && row.scope === "PROJECT_BOUND");
+  // Checked at the same time, kept in the order they were listed.
+  const found = await Promise.all(rows.map(async (row): Promise<ProjectExtension | null> => {
     const value = await ask<{ instance?: { instance_key?: string | null };
       manifest?: { id?: string; capabilityRequirements?: string[]; bundle?: { primitives?: Array<{ kind: string }> } };
       release?: { signatureValid?: boolean; dependenciesResolved?: boolean; publisher?: { keyId?: string; revoked?: boolean } } | null }>(
       "workflow-installation", { instance_id: row.instance_id, tenant_id: tenantId, space_id: spaceId });
-    if (!value?.manifest?.id || value.release?.signatureValid !== true || value.release.dependenciesResolved !== true || value.release.publisher?.revoked) continue;
+    if (!value?.manifest?.id || value.release?.signatureValid !== true || value.release.dependenciesResolved !== true || value.release.publisher?.revoked) return null;
     if (value.release.publisher?.keyId && !await env.PLATFORM_DB.prepare(`SELECT 1 AS active FROM extension_publisher_keys
-      WHERE tenant_id=? AND space_id=? AND key_id=? AND status='active'`).bind(tenantId, spaceId, value.release.publisher.keyId).first()) continue;
-    found.push({ installationId: row.instance_id, extensionId: value.manifest.id, instanceKey: value.instance?.instance_key || "default",
+      WHERE tenant_id=? AND space_id=? AND key_id=? AND status='active'`).bind(tenantId, spaceId, value.release.publisher.keyId).first()) return null;
+    return { installationId: row.instance_id, extensionId: value.manifest.id, instanceKey: value.instance?.instance_key || "default",
       capabilities: value.manifest.capabilityRequirements ?? [],
-      gadgets: (value.manifest.bundle?.primitives ?? []).filter(part => part.kind === "gadget") as GadgetContract[] });
-  }
-  return found;
+      gadgets: (value.manifest.bundle?.primitives ?? []).filter(part => part.kind === "gadget") as GadgetContract[] };
+  }));
+  return found.filter(item => item !== null);
 }
