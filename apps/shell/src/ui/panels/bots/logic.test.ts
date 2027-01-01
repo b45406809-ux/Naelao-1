@@ -136,3 +136,11 @@ describe("the tree of who is working", () => {
     expect(tree!.nodes.map((node) => [node.title, node.after, node.helper !== null])).toEqual([["Read", [], true], ["Write", ["Read"], false]]);
   });
 });
+
+it("draws a finished worker as finished, in icon and words alike", () => {
+  expect(workState("done")).toMatchObject({ ring: "done", label: workState("completed").label });
+  expect(workState("terminated").ring).toBe("failed");
+  const [tree] = workTrees([{ id: "w", parent_run_id: "run", goal: "Researcher: prices", role: "Researcher", status: "done", progress_note: "done", created_at: "a" } as never],
+    [{ id: "g", tasks: [{ id: "t", workerId: "w", title: "Find prices", status: "completed", dependencies: [] }], fixers: {}, escalations: [], messages: [] } as never]);
+  expect(tree!.nodes[0]).toMatchObject({ title: "Researcher: Find prices", note: "" });
+});

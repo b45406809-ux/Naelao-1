@@ -43,6 +43,19 @@ export function actionAnswer(ok: boolean, value: unknown): { ok: true; result: u
 }
 
 export interface TableGrant { gadgetId: string; tables: string[] }
+export interface TableWriteGrant extends TableGrant { operations: string[] }
+export interface TableSave { id: string; gadgetId: string; body: { operation: "insert" | "update" | "delete"; table: string; id?: string | number; record?: Rec } }
+/** A row an app wants to keep in its own add-on's table. Only what the add-on declared gets through. */
+export function readTableSave(data: Rec, grants: readonly TableWriteGrant[]): TableSave | null {
+  const { id, gadgetId, table, operation, recordId, record } = data;
+  if (!isId(id) || typeof gadgetId !== "string" || typeof table !== "string") return null;
+  if (operation !== "insert" && operation !== "update" && operation !== "delete") return null;
+  if (!grants.some((grant) => grant.gadgetId === gadgetId && grant.tables.includes(table) && grant.operations.includes(operation))) return null;
+  const hasId = typeof recordId === "string" && recordId.length > 0 && recordId.length <= 256 || Number.isSafeInteger(recordId);
+  if ((operation === "insert") ? recordId !== undefined : !hasId) return null;
+  if (operation === "delete" ? record !== undefined : !isRecord(record) || bytes(record) > 30_000) return null;
+  return { id, gadgetId, body: { operation, table, ...(hasId ? { id: recordId as string | number } : {}), ...(isRecord(record) ? { record } : {}) } };
+}
 export interface TableAsk { id: string; gadgetId: string; query: { operation: "list" | "get"; table: string; id?: string; limit?: number } }
 export function readTableAsk(data: Rec, grants: readonly TableGrant[]): TableAsk | null {
   const { id, gadgetId, table, operation, recordId, limit } = data;

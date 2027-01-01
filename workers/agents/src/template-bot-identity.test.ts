@@ -29,13 +29,15 @@ async function runAgentId(project: { default_agent_id: string | null } | null, b
     } }) },
     ANALYTICS: { writeDataPoint() {} },
     SPACES_WORKER: { fetch: async (request: Request) => {
-      const path = new URL(request.url).pathname;
+      const url = new URL(request.url), path = url.pathname;
+      if (path.endsWith("/agent-use")) return Response.json({ allowed: url.searchParams.get("agent_id") !== "someone-elses" });
       if (path.endsWith("/compact-scope")) return Response.json({ project_id: "bot-1", owned_by_caller: true, private_scratchpad: false });
       if (path.endsWith("/projects/bot-1") && project) return Response.json(project);
       return new Response("not found", { status: 404 });
     } },
     KNOWLEDGE_WORKER: { fetch: async () => new Response("not found", { status: 404 }) },
   } as never, { waitUntil() {}, passThroughOnException() {} } as never);
+  if (response.status === 403) return { refused: await response.json(), dispatched };
   expect(response.status).toBe(200);
   return dispatched?.agentId;
 }
@@ -49,6 +51,10 @@ describe("a run with no named agent uses the bot's own", () => {
     expect(await runAgentId({ default_agent_id: "agent-receptionist" }, { agent_definition_id: "space-1:other" })).toBe("other");
     expect(await runAgentId({ default_agent_id: null })).toBe("naelao-agent");
     expect(await runAgentId(null)).toBe("naelao-agent");
+  });
+  it("refuses another bot's agent before anything is started", async () => {
+    expect(await runAgentId({ default_agent_id: "agent-receptionist" }, { agent_definition_id: "someone-elses" }))
+      .toEqual({ refused: expect.objectContaining({ error_code: "agent_not_allowed" }), dispatched: undefined });
   });
 });
 

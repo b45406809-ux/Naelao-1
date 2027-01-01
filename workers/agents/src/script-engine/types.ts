@@ -215,6 +215,8 @@ export interface ScriptRunResult {
   channel_answers?: Array<{ question: string; attachmentIds?: string[] }>;
   /** A guest's bounded update is persisted only after confirmed outbound delivery. */
   channel_session_update?: unknown;
+  /** One row the handler asked to save, for a channel that declares `saves`. Unchecked until the host filters it. */
+  channel_save?: Record<string, unknown>;
   /** Named opaque session records are persisted only after confirmed outbound delivery. */
   channel_session_updates?: Array<{ sessionId: string; value: unknown }>;
   /** Milliseconds of wall-clock execution. */
@@ -559,7 +561,7 @@ export interface TieredCodeRunner {
   runChannel?(params: {
     name: string; code: string; args: Record<string, unknown>; tenantId: string; spaceId: string; agentId: string;
     installationId: string; maxConcurrency: number;
-    channel: { provider: string; event: { id: string; type: string; occurredAt: string; payload: Readonly<Record<string, unknown>> }; conversation: { id: string }; settings?: { schemaVersion: 1 | 2; revision: number; values: Readonly<Record<string, string | number | boolean>> }; session?: { state: unknown; maxBytes: number }; sessions?: { states: Readonly<Record<string, unknown>>; maxBytes: number } };
+    channel: { provider: string; event: { id: string; type: string; occurredAt: string; payload: Readonly<Record<string, unknown>> }; conversation: { id: string }; settings?: { schemaVersion: 1 | 2; revision: number; values: Readonly<Record<string, string | number | boolean>> }; session?: { state: unknown; maxBytes: number }; sessions?: { states: Readonly<Record<string, unknown>>; maxBytes: number }; saves?: { fields: readonly string[] } };
     signal?: AbortSignal; limits?: { cpuMs?: number; wallMs?: number; inputBytes?: number; outputBytes?: number };
   }): Promise<ScriptRunResult>;
 }
@@ -1346,6 +1348,8 @@ export interface ScriptEngineEnv {
   sharedProjectWorkflows?: boolean;
   /** Set only for a shared Project reply: that Project's task board, as the member who asked. */
   /** A full-access Project reply may use the accounts connected for that Project. */
+  /** The host lets this bot draft an extension for a person to review. */
+  extensionDrafts?: boolean;
   projectApps?: (request: import("../communications/project-app-request.js").ProjectAppRequest) => Promise<unknown>;
   /** A Project reply may run shell commands over the Project's files. */
   projectShell?: boolean;
@@ -1418,6 +1422,8 @@ export interface ScriptEngineEnv {
   auditedAccounts?: Set<string>;
   /** The person this run acts for in private; their own app accounts answer only then. */
   privateConnectionUser?: string;
+  /** With no asking person: whose view of other chats the run has (a schedule's creator). See chat-reader.ts. */
+  chatReaderUserId?: string;
   /** Tools the person's app declared for this run (AG-UI client or canvas micro-app). Shown to the
    *  bot as `app.<name>`; calling one pauses the run until the app answers. */
   appTools?: Array<{ name: string; description: string; parameters?: Record<string, unknown> }>;

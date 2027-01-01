@@ -83,6 +83,20 @@ export interface PartnerAlert { title: string; body: string; related_id: string
   event?: { project_id?: string; client_id: string; client: string; kind: ProblemKind; at: string };
 }
 
+/** Where the partner's own alert email goes: the person who applied, if the address is proven and they still run the
+ *  Space. People who signed up in the app are not platform users, so the general owner lookup finds none of them. */
+export async function partnerAlertAddress(db: D1Database, tenantId: string, spaceId: string,
+  role: (userId: string) => Promise<string | null>): Promise<string | null> {
+  const row = await db.prepare(`SELECT p.end_user_id, p.email FROM partner_accounts a
+    JOIN product_end_users p ON p.end_user_id=a.applied_by AND p.email IS NOT NULL AND p.email_verified_at IS NOT NULL
+      AND p.deleted_at IS NULL AND p.suspended_at IS NULL
+    JOIN spaces s ON s.id=p.product_space_id AND s.tenant_id=a.tenant_id
+    WHERE a.space_id=? AND a.tenant_id=? LIMIT 1`).bind(spaceId, tenantId).first<{ end_user_id: string; email: string }>();
+  if (!row) return null;
+  const held = await role(row.end_user_id);
+  return held === "owner" || held === "admin" ? row.email : null;
+}
+
 /** Tells each approved partner once about each new problem. `deliver` returns false to have it tried again. */
 export async function runPartnerClientAlerts(db: D1Database, now: number,
   deliver: (partner: { tenantId: string; spaceId: string }, alert: PartnerAlert) => Promise<boolean>): Promise<{ checked: number; sent: number }> {

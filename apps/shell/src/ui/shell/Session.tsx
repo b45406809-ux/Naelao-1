@@ -7,7 +7,7 @@ import { t as st } from "@/lib/i18n/screens/shell";
 import * as React from "react";
 import { useLiveTick } from "../live";
 import { notifyBotListChanged } from "@/lib/bot-list-events";
-import { createThread, listAgentDefinitions, listProjects, listThreads, setBotPaused, getThread, type Message, type Project, type ThreadSummary } from "@/lib/api";
+import { createThread, listAgentDefinitions, listProjects, listThreads, setBotPaused, getThread, getSession, ApiError, type Message, type Project, type ThreadSummary } from "@/lib/api";
 import { listSharedMembers, type SharedMember, type SharedProject } from "@/lib/api/shared-projects";
 import { botColor } from "@/lib/bot-color";
 import { chatKind, mentionNamesFor } from "@/lib/chat-kinds";
@@ -262,17 +262,20 @@ function SessionFrame({ engine, canvas, title, status, icon, strip, newPath, ext
 /** A thread or an old conversation opened by its own address: find where it lives and open it there. */
 export function ThreadByAddress({ threadId, sessionId }: { threadId?: string; sessionId?: string }) {
   const { spaceId, session, spaceBot, botById, go, threadsReady } = useShell();
-  const [found, setFound] = React.useState<ThreadSummary | null | "gone">(null);
+  const [found, setFound] = React.useState<ThreadSummary | null | "gone" | "lost">(null);
   React.useEffect(() => {
     let stale = false;
     const look = threadId ? getThread(spaceId, threadId, session) : listThreads(spaceId, session, { sessionId: sessionId! }).then((items) => items.find((item) => item.project_id) ?? null);
-    look.then((next) => { if (!stale) setFound(next ?? "gone"); }).catch(() => { if (!stale) setFound("gone"); });
+    // An address whose session was deleted (or never was one) says so, not an empty chat with an error in it.
+    const lost = () => getSession(spaceId, sessionId!, session).then(() => false, (error: unknown) => error instanceof ApiError && error.status === 404);
+    look.catch(() => null).then(async (next) => { const answer = next ?? (sessionId && await lost() ? "lost" as const : "gone" as const); if (!stale) setFound(answer); });
     return () => { stale = true; };
   }, [spaceId, session, threadId, sessionId]);
-  const home = found && found !== "gone" ? found.viewer_group_bot_ids?.[0] ?? found.project_id : null;
+  const home = typeof found === "object" && found ? found.viewer_group_bot_ids?.[0] ?? found.project_id : null;
   const bot = botById(home) ?? spaceBot;
-  React.useEffect(() => { if (found && found !== "gone" && !found.viewer_group_bot_ids?.length && found.project_id && spaceBot) go(threadPath(found, spaceBot.id)); }, [found, spaceBot, go]);
+  React.useEffect(() => { if (typeof found === "object" && found && !found.viewer_group_bot_ids?.length && found.project_id && spaceBot) go(threadPath(found, spaceBot.id)); }, [found, spaceBot, go]);
   if (!found || !threadsReady || !bot) return <SessionSkeleton />;
+  if (found === "lost") return <Shut title={t("gone.title")}>{t("gone.body")}</Shut>;
   if (found === "gone") return sessionId ? <LooseSession sessionId={sessionId} bot={bot} /> : <Shut title={t("gone.title")}>{t("gone.body")}</Shut>;
   return <BotSession bot={bot} threadId={found.id} />;
 }
