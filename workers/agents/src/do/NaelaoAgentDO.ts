@@ -20,6 +20,7 @@ import { hasLeftSpace, isPrivateChatOf, onlyTheyCanSee, scheduledAccountAccess, 
 import { sharedAccountOwner, usesBusinessAccount } from "../connectors/connection-owner.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
+import { workerName } from "../script-engine/worker-name.js";
 import type { SharedRunScope } from "../communications/shared-reply.js";
 import { chatReader } from "../script-engine/chat-reader.js";
 import { sharedProjectMemory } from "../script-engine/memory/shared-project-memory.js";
@@ -6279,7 +6280,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if(!await (await import("../communications/core.js")).scopeAccess(this.env as unknown as import("../index.js").AgentsEnv,{tenantId:tenant,spaceId:body.spaceId,userId:body.actorId,role:"product_end_user",...body.projectId?{projectId:body.projectId}:{}},false))return Response.json({error_code:"worker_access_revoked"},{status:403});
     const rows=this.ctx.storage.sql.exec("SELECT id,goal,status,workspace_branch,progress_note FROM sub_agents WHERE json_extract(configuration_json,'$.tenantId')=? AND json_extract(configuration_json,'$.spaceId')=? AND json_extract(configuration_json,'$.actorId')=? AND json_extract(configuration_json,'$.projectId') IS ? ORDER BY updated_at DESC LIMIT 50",tenant,body.spaceId,body.actorId,body.projectId??null).toArray() as Array<{id:string;goal:string;status:string;workspace_branch:string|null;progress_note:string|null}>;
     if(body.workerId){if(!rows.some(r=>r.id===body.workerId))return Response.json({error_code:"worker_not_found"},{status:404});return Response.json(await this.receiveFromSubAgentImpl(body.workerId));}
-    return Response.json({workers:rows.map(r=>({...r,goal:r.goal.slice(0,1000),progress_note:r.progress_note?.slice(0,500)??null}))});
+    return Response.json({workers:rows.map(r=>({...r,goal:workerName(r.goal).name,progress_note:r.progress_note?.slice(0,500)??null}))});
   }
 
   private async handleSubAgentConflictResolution(request: Request): Promise<Response> {
@@ -8164,7 +8165,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       : this.ctx.storage.sql
           .exec(`SELECT ${cols} FROM sub_agents ORDER BY created_at DESC LIMIT 50`)
           .toArray();
-    return Response.json({ data: rows, count: rows.length });
+    // The stored goal is the brief written for the model; people get the worker's plain name.
+    const data = (rows as unknown as Array<{ goal: string }>).map((row) => {
+      const { name, role } = workerName(row.goal);
+      return { ...row, goal: name, ...(role ? { role } : {}) };
+    });
+    return Response.json({ data, count: data.length });
   }
 
   /**
@@ -13080,7 +13086,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           } catch { /* a helper that cannot be read is listed with no steps */ }
         }
       }
-      return { id: row.id, goal: forRecord(this.env, row.goal), trace };
+      return { id: row.id, goal: forRecord(this.env, workerName(row.goal).name), trace };
     }));
   }
 
