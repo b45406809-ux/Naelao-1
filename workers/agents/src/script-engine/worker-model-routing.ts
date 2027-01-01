@@ -292,8 +292,10 @@ export async function selectWorkerModel(
       : isCompatProviderModel(model)
         ? model.split("/")[0]
         : "platform";
+  // A cloud OpenRouter planner's own model is a worker only when the pool holds it: planners are often expensive.
+  const planner = input.plannerModel.startsWith("openrouter/") ? [] : [input.plannerModel];
   const candidates = [
-    ...new Set([fallback.model, input.plannerModel, ...configured]),
+    ...new Set([fallback.model, ...planner, ...configured]),
   ].filter((model) => {
     if (cardByModel.has(model))
       return (

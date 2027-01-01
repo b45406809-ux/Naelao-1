@@ -156,7 +156,7 @@ import { createActionLimitCheck } from "../script-engine/action-limit-host.js";
 import { renderExtensionVoiceResponse } from "../communications/voice-response.js";
 import { moderateInput } from "@naelao/llm-gateway";
 import { moderateOutboundText } from "@naelao/moderation";
-import { isPlatformPaidModel, evaluatePlanModelAccess, normalizeCatalogPlan, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, tokenChargeMicrosAtPrice, tokenChargeMicros, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
+import { isPlatformPaidModel, planWorkerPool, evaluatePlanModelAccess, normalizeCatalogPlan, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, tokenChargeMicrosAtPrice, tokenChargeMicros, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
 import { channelConnectorCallUsageEvent, chargeMicrosFromCredits, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage.js";
@@ -5898,13 +5898,19 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (t["planner"] !== true) {
           // MS-25: the goal's snapshotted tier policy narrows (never widens) the host's routing.
           const goalPolicy = await this.goalPreferencesForWorker(subId);
-          if (goalPolicy) modelResolution = applyWorkerModelTierPolicy({
-            resolution: modelResolution, plannerModel, effort: effortLevel, privateRoute,
-            policy: { allowedModelTiers: goalPolicy.allowedModelTiers, preferredModelTier: goalPolicy.preferredModelTier,
-              fallbackTiers: goalPolicy.fallbackTiers, preferredSource: goalPolicy.sources.preferredModelTier },
-          });
+          if (goalPolicy) {
+            const tiered = applyWorkerModelTierPolicy({
+              resolution: modelResolution, plannerModel, effort: effortLevel, privateRoute,
+              policy: { allowedModelTiers: goalPolicy.allowedModelTiers, preferredModelTier: goalPolicy.preferredModelTier,
+                fallbackTiers: goalPolicy.fallbackTiers, preferredSource: goalPolicy.sources.preferredModelTier },
+            });
+            // A tier preference never takes a worker outside the plan's pool.
+            if (!runtimeEnv?.workerModelPool || privateRoute || runtimeEnv.workerModelPool.modelIds.includes(tiered.model)) modelResolution = tiered;
+          }
         }
-        if (existing && typeof savedConfiguration?.model === "string") {
+        // A session saved before pools existed may name a model outside today's pool; it gets a pool model.
+        if (existing && typeof savedConfiguration?.model === "string" && (t["planner"] === true || privateRoute
+          || !runtimeEnv?.workerModelPool || runtimeEnv.workerModelPool.modelIds.includes(savedConfiguration.model))) {
           modelResolution = { model: savedConfiguration.model, downgraded: false, reason: "resumed_worker_session_policy" };
         }
         assertWorkerAttemptActive();
@@ -5912,12 +5918,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (localOnlyWorkerRoute && !modelResolution.model.startsWith("local/"))
           throw new Error("private_worker_model_route_changed_on_resume");
         const plannerByokProvider = byokProviderForModel(plannerModel);
-        if (plannerByokProvider && modelResolution.model !== plannerModel) {
-          // OpenRouter planners keep their payer route by running the worker on the planner's own model
-          // (plan-included or BYOK alike); other BYOK providers must never leave their placement.
-          if (!plannerModel.startsWith("openrouter/") || savedConfiguration?.model) throw new Error("byok_worker_model_route_changed_on_resume");
-          modelResolution = { ...modelResolution, model: plannerModel, downgraded: false, reason: "openrouter_worker_pinned_to_planner_route" };
-        }
+        // An OpenRouter worker on another model keeps the same payer and key; other BYOK providers never leave theirs.
+        if (plannerByokProvider && !plannerModel.startsWith("openrouter/") && modelResolution.model !== plannerModel)
+          throw new Error("byok_worker_model_route_changed_on_resume");
         if (plannerModel.startsWith("custom/") && modelResolution.model !== plannerModel)
           throw new Error("custom_worker_model_route_changed_on_resume");
         if (modelRequirements && modelResolution.model.startsWith("custom/"))
@@ -9128,11 +9131,22 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (isCloudModelForbiddenOnPrivateRoute(requestedModel, privateExecutionRoute)) {
       return this.finishScriptFailure(runId, "This space requires a local model for private execution", 403, "compliance_violation");
     }
-    if (modelPolicy?.workerModelIds?.length) engineEnv.workerModelPool = {
-      modelIds: modelPolicy.workerModelIds.slice(0, 100),
-      selectionMode: modelPolicy.workerSelectionMode ?? "automatic",
-      ...(modelPolicy.workerModelPriceCeiling?.inputUsdPerMillion !== undefined ? { inputUsdPerMillion: modelPolicy.workerModelPriceCeiling.inputUsdPerMillion } : {}),
-      ...(modelPolicy.workerModelPriceCeiling?.outputUsdPerMillion !== undefined ? { outputUsdPerMillion: modelPolicy.workerModelPriceCeiling.outputUsdPerMillion } : {}),
+    // Workers come from the plan's pool (owner 2027-01-01), narrowed by the owner's own pool when one is set.
+    // A private or local route keeps its authorized model instead, so the pool does not apply there.
+    const ownPool = modelPolicy?.workerModelIds?.slice(0, 100) ?? [];
+    let workerPlanPool: string[] | undefined;
+    if (requestedModel.startsWith("openrouter/") && !privateExecutionRoute) {
+      const plan = body.openRouterCapabilityEvidence?.payerPlan
+        ?? (await this.env.PLATFORM_DB?.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>().catch(() => null))?.plan_tier;
+      workerPlanPool = planWorkerPool(plan);
+    }
+    const narrowed = workerPlanPool ? ownPool.filter(model => workerPlanPool!.includes(model)) : ownPool;
+    const poolIds = narrowed.length ? narrowed : workerPlanPool ?? [];
+    if (poolIds.length) engineEnv.workerModelPool = {
+      modelIds: poolIds,
+      selectionMode: narrowed.length ? modelPolicy?.workerSelectionMode ?? "automatic" : "automatic",
+      ...(modelPolicy?.workerModelPriceCeiling?.inputUsdPerMillion !== undefined ? { inputUsdPerMillion: modelPolicy.workerModelPriceCeiling.inputUsdPerMillion } : {}),
+      ...(modelPolicy?.workerModelPriceCeiling?.outputUsdPerMillion !== undefined ? { outputUsdPerMillion: modelPolicy.workerModelPriceCeiling.outputUsdPerMillion } : {}),
     };
     const requestedWorkerBudget = body.context?.["worker_token_budget"];
     engineEnv.workerTokenBudget = typeof requestedWorkerBudget === "number" && Number.isSafeInteger(requestedWorkerBudget) && requestedWorkerBudget > 0
@@ -9551,9 +9565,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       && !this.openRouterCredentials(byokOverride).openRouterApiKey) {
       return this.finishScriptFailure(runId, OPENROUTER_KEY_MISSING_MESSAGE, 503, OPENROUTER_KEY_MISSING_CODE);
     }
-    const workerOpenRouterKey = byokOverride.openRouterApiKey ?? (engineEnv.workerModelPool
-      ? (await this.resolveBusinessLlmOverride(spaceId, tenantId, "openrouter/worker-pool" )).openRouterApiKey
-      : undefined);
+    // The key only reads the catalog here: a platform-paid run reads it with the platform key.
+    const workerOpenRouterKey = byokOverride.openRouterApiKey ?? (!engineEnv.workerModelPool ? undefined
+      : openRouterRoute?.payer === "platform" ? this.env.OPENROUTER_API_KEY
+      : (await this.resolveBusinessLlmOverride(spaceId, tenantId, "openrouter/worker-pool" )).openRouterApiKey);
     if (engineEnv.workerModelPool && workerOpenRouterKey && mayDiscoverWorkerModelCatalog({
       privateRoute: engineEnv.airGappedOnly === true || Boolean(engineEnv.localModelMachine),
       hasPool: true,

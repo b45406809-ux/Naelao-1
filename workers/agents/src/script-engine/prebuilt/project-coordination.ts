@@ -36,8 +36,6 @@ import {
   capabilityForModel,
   contextWindowForModel,
   benchmarkForModel,
-  isAllowedModel,
-  suggestModels,
 } from "@naelao/billing-core";
 import { traced } from "@naelao/tracing";
 
@@ -151,20 +149,6 @@ async function validateAgentId(ctx: PrebuiltOpContext, agentId: string): Promise
       ` Call thread.list_project_agents to see who you can address ("${GENERAL_AGENT_ID}" is always available).`,
     did_you_mean: suggestions,
     available_agents: agents.map((a) => a.id),
-  };
-}
-
-/** Returns a structured error result when `model` is a non-empty, non-allowed id, else null. */
-function validateModel(model: string | undefined): Record<string, unknown> | null {
-  if (!model || isAllowedModel(model)) return null;
-  const suggestions = suggestModels(model);
-  return {
-    ok: false,
-    error:
-      `model "${model}" is not available.` +
-      (suggestions.length ? ` Did you mean: ${suggestions.join(", ")}?` : "") +
-      ` Call thread.list_project_models to see every model you can name (omit "model" to use the agent's default).`,
-    did_you_mean: suggestions,
   };
 }
 
@@ -342,11 +326,9 @@ export const projectCoordination: PrebuiltScript = {
       if (!threadId || !message) throw new Error("thread.send_message requires thread_id and message");
       const agentId = a["agent_id"] ? String(a["agent_id"]) : undefined;
       const respond = a["respond"] !== false;
-      const model = a["model"] ? String(a["model"]) : undefined;
-      // Validate the model and (when a reply is wanted) the target agent up front, so a wrong id
-      // returns a real did-you-mean rather than a bare 404 from the dispatch.
-      const modelErr = validateModel(model);
-      if (modelErr) return modelErr;
+      // No model argument: a planner may not choose what another run costs (owner 2027-01-01).
+      // Validate the target agent up front (when a reply is wanted), so a wrong id returns a real
+      // did-you-mean rather than a bare 404 from the dispatch.
       if (respond && agentId) {
         const agentErr = await validateAgentId(c, agentId);
         if (agentErr) return agentErr;
@@ -356,7 +338,6 @@ export const projectCoordination: PrebuiltScript = {
         message,
         spaceId: c.env.spaceId,
         ...(agentId ? { agentId } : {}),
-        ...(model ? { model } : {}),
         respond,
       });
     },
@@ -498,9 +479,7 @@ export const projectCoordination: PrebuiltScript = {
       "NOT the project id). message (string, REQUIRED — the real text to post, e.g. \"hello\"). " +
       "agent_id (string, optional but needed to get a reply — without it the message posts with " +
       "nobody addressed to answer it; use agent.list to see which agents exist). respond " +
-      "(boolean, optional, default true — set false to post without dispatching a reply). model " +
-      "(string, optional — run the replying agent on a specific model for this one dispatch; ids " +
-      "come from agent.list_models, and omitting it uses that agent's own configured default).",
+      "(boolean, optional, default true — set false to post without dispatching a reply). The platform picks the model.",
     "thread.consult": "agent_id (string, REQUIRED — who to consult). message (string, REQUIRED). " +
       "project_id/thread_id (string, optional — defaults to this run's own project/a fresh " +
       "subthread). This is PRIVATE (hidden from the visible thread) — use thread.send_message " +
@@ -512,9 +491,8 @@ export const projectCoordination: PrebuiltScript = {
     "thread.delete": "thread_id (string, REQUIRED) — archives it; there is no hard delete.",
     "thread.search": "query (string, REQUIRED — matched against thread TITLES only, not message " +
       "content). project_id (string, optional).",
-    "thread.list_project_models": "no parameters. Returns every model you may name in a spawn, " +
-      "consult, or send_message (with context window, thinking support, cost tier) — call this " +
-      "before guessing a model id.",
+    "thread.list_project_models": "no parameters. Lists the built-in models, for answering questions about them. " +
+      "Workers and replies get their model from the platform.",
     "thread.list_project_agents": "optional query (string). Returns every agent you may address in this " +
       "project (id + name + configured capability names); with a query, ranks by literal name/description/capability overlap. " +
       "Capability names are descriptive, not grants. The general Space Assistant is always included and addressable.",
