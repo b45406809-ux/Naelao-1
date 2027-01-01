@@ -1490,6 +1490,29 @@ export async function importSkill(spaceId: string, markdown: string, session: Se
   return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/assistant/skills/import`, { method: "POST", body: JSON.stringify({ markdown }), session });
 }
 
-export async function exportSkill(spaceId: string, name: string, session: SessionCredentials): Promise<{ name: string; markdown: string }> {
+export interface SkillFile { name: string; markdown: string; version: number; editable: boolean; history: Array<{ version: number; updated_at: number; description: string; body: string }> }
+
+export async function editSkill(spaceId: string, name: string, markdown: string, version: number, session: SessionCredentials): Promise<{ version: number }> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/assistant/skills/${encodeURIComponent(name)}/edit`, { method: "POST", body: JSON.stringify({ markdown, version }), session });
+}
+
+/** Part 34: a bot's instructions and notes. */
+export interface BotFileState { text: string; hash: string; max: number; history: Array<{ id: string; replaced_at: string; text: string }> }
+export interface BotFiles { instructions: BotFileState; notes: BotFileState; log: string | null; role: string | null }
+const botFilesPath = (spaceId: string, projectId: string) => `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/assistant/bot-files`;
+
+export async function getBotFiles(spaceId: string, projectId: string, session: SessionCredentials): Promise<BotFiles> {
+  return apiFetch(botFilesPath(spaceId, projectId), { session });
+}
+
+export async function saveBotFile(spaceId: string, projectId: string, file: "instructions" | "notes", text: string, baseHash: string, session: SessionCredentials): Promise<{ text: string; hash: string }> {
+  return apiFetch(`${botFilesPath(spaceId, projectId)}/${file}`, { method: "POST", body: JSON.stringify({ text, base_hash: baseHash }), session });
+}
+
+export async function previewBotFile(spaceId: string, projectId: string, file: "instructions" | "notes", text: string, session: SessionCredentials): Promise<{ text: string }> {
+  return apiFetch(`${botFilesPath(spaceId, projectId)}/${file}`, { method: "POST", body: JSON.stringify({ text, preview: true }), session });
+}
+
+export async function exportSkill(spaceId: string, name: string, session: SessionCredentials): Promise<SkillFile> {
   return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/assistant/skills/${encodeURIComponent(name)}/export`, { session });
 }
