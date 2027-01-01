@@ -4,6 +4,7 @@ import {
 } from "@naelao/agent-sdk";
 import { requireInternalHmac } from "@naelao/http";
 import type { Context, Hono } from "hono";
+import { registerPartnerAccountRoutes } from "./partner-accounts.js";
 import { partnerReleaseProblems } from "./partner-release-policy.js";
 import { canEditPlanClasses } from "./routes/plan-classes.js";
 
@@ -81,17 +82,24 @@ export function registerPartnerReleaseRoutes<T extends PartnerReleaseEnv>(app: H
   const catalog = "/spaces/:spaceId/partner-catalog";
   const install = "/spaces/:spaceId/partner-catalog/:releaseId/import";
   const review = "/platform/partner-releases";
-  for (const path of [submissions, catalog, install, review, `${review}/:releaseId`]) {
+  const account = "/spaces/:spaceId/partner-account";
+  for (const path of [submissions, catalog, install, review, `${review}/:releaseId`, account, `${account}/leave`,
+    "/platform/partners", "/platform/partners/:partnerSpaceId"]) {
     app.use(path, requireInternalHmac(c => (c as unknown as { env: T }).env.PLATFORM_SECRET ?? ""));
     app.use(path, async (c, next) => (c.env as T).PARTNER_RELEASES_ENABLED === "true" ? next() : c.json({ error_code: "not_found" }, 404));
   }
   const operator = (c: Context<{ Bindings: T }>) => canEditPlanClasses(c.env, c.req.header("x-naelao-tenant-id") ?? "",
     c.req.header("x-naelao-role") ?? "");
 
+  registerPartnerAccountRoutes<T>(app, { adminSpace: (c, spaceId) => host.adminSpace(c, spaceId), operator });
+
   app.post(submissions, async c => {
     const spaceId = c.req.param("spaceId")!;
     const space = await host.adminSpace(c, spaceId);
     if (!space) return c.json({ error_code: "space_admin_required" }, 403);
+    const approved = await c.env.PLATFORM_DB.prepare("SELECT 1 AS ok FROM partner_accounts WHERE space_id=? AND tenant_id=? AND status='approved'")
+      .bind(spaceId, space.tenantId).first();
+    if (!approved) return c.json({ error_code: "partner_not_approved" }, 403);
     const body = await c.req.json<{ extension_id?: unknown; version?: unknown }>().catch(() => ({} as { extension_id?: unknown; version?: unknown }));
     const extensionId = typeof body.extension_id === "string" ? body.extension_id : "";
     const version = typeof body.version === "string" ? body.version : "";
@@ -165,6 +173,7 @@ export function registerPartnerReleaseRoutes<T extends PartnerReleaseEnv>(app: H
     if (!await host.adminSpace(c, c.req.param("spaceId")!)) return c.json({ error_code: "space_admin_required" }, 403);
     const rows = await c.env.PLATFORM_DB.prepare(`SELECT p.id, p.extension_id, p.version, p.manifest_json FROM partner_releases p
       JOIN spaces s ON s.id=p.publisher_space_id AND s.tenant_id=p.publisher_tenant_id AND s.status!='deleted'
+      JOIN partner_accounts a ON a.space_id=p.publisher_space_id AND a.tenant_id=p.publisher_tenant_id AND a.status='approved'
       WHERE p.status='listed' ORDER BY p.extension_id, p.created_at DESC LIMIT 100`)
       .all<{ id: string; extension_id: string; version: string; manifest_json: string }>();
     return c.json({ releases: (rows.results ?? []).map(row => {
@@ -180,6 +189,7 @@ export function registerPartnerReleaseRoutes<T extends PartnerReleaseEnv>(app: H
     if (!space) return c.json({ error_code: "space_admin_required" }, 403);
     const row = await c.env.PLATFORM_DB.prepare(`SELECT p.* FROM partner_releases p
       JOIN spaces s ON s.id=p.publisher_space_id AND s.tenant_id=p.publisher_tenant_id AND s.status!='deleted'
+      JOIN partner_accounts a ON a.space_id=p.publisher_space_id AND a.tenant_id=p.publisher_tenant_id AND a.status='approved'
       WHERE p.id=? AND p.status='listed'`).bind(c.req.param("releaseId")).first<Row>();
     if (!row) return c.json({ error_code: "not_found" }, 404);
     if (!c.env.SCRIPTS_R2) return c.json({ error_code: "partner_release_storage_unavailable" }, 503);

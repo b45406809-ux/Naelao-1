@@ -289,6 +289,7 @@ async function erasePartnerReleases(db: D1Database, bucket: R2Bucket | undefined
     for (let start = 0; start < keys.length; start += R2_DELETE_BATCH_SIZE) await bucket.delete(keys.slice(start, start + R2_DELETE_BATCH_SIZE));
   }
   await db.prepare(`DELETE FROM partner_releases WHERE ${column} = ?`).bind(id).run();
+  await db.prepare(`DELETE FROM partner_accounts WHERE ${column === "publisher_space_id" ? "space_id" : "tenant_id"} = ?`).bind(id).run();
 }
 
 export async function eraseSpaceD1Records(db: D1Database, spaceId: string, bucket?: R2Bucket, tenantId?: string): Promise<void> {
