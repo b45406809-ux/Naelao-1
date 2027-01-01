@@ -175,6 +175,7 @@ export class RealtimeCall {
         case "conversation.item.input_audio_transcription.completed": {
           const text = String(event.transcript ?? "").trim();
           const seconds = count(event.usage?.seconds);
+          if (seconds) this.deps.client({ type: "usage", cost_usd: seconds * 0.000075, transcribed_seconds: seconds });
           if (seconds && !(await this.deps.spend(seconds * 0.000075, 0))) await this.end("credits");
           if (!text) return;
           this.remember(event.item_id, `Owner: ${text}`);
@@ -207,6 +208,8 @@ export class RealtimeCall {
           const used = replyCost(event.response?.usage);
           this.responding = false;
           this.telling = undefined;
+          // What this reply cost, for the app and for measuring a call.
+          this.deps.client({ type: "usage", cost_usd: used.costUsd, tokens: used.tokens, usage: event.response?.usage ?? null });
           if (!(await this.deps.spend(used.costUsd, used.tokens))) return this.end("credits");
           if (this.toolWork.length) {
             // Not awaited: the caller can go on talking while a lookup runs.
