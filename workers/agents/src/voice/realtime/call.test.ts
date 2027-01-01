@@ -17,6 +17,7 @@ function harness(overrides: Partial<CallDeps> = {}, saved: Job[] = []) {
     },
     store: { load: async () => structuredClone(jobs), save: async (next) => { jobs = structuredClone(next); } },
     saveLine: async (role, text) => { lines.push([role, text]); },
+    transcribe: async (chunks) => chunks.join(" "),
     spend: async () => true,
     now: () => time,
     sleep: async (ms) => { time += ms; },
@@ -93,6 +94,20 @@ describe("realtime call", () => {
     await h.settle();
     await h.call.provider({ type: "response.output_audio.delta", item_id: "bye", delta: "AAAA" });
     expect(h.sent.concat(h.heard)).toContainEqual({ type: "audio", item_id: "bye", data: "AAAA" });
+  });
+
+  it("saves the owner's words, even a sentence cut off by hanging up", async () => {
+    const h = harness();
+    await h.call.start(setup);
+    h.call.audio("lead");
+    await h.call.provider({ type: "input_audio_buffer.speech_started", item_id: "u1" });
+    h.call.audio("one");
+    await h.call.provider({ type: "input_audio_buffer.speech_stopped", item_id: "u1" });
+    await h.settle();
+    await h.call.provider({ type: "input_audio_buffer.speech_started", item_id: "u2" });
+    h.call.audio("two");
+    await h.call.hangup();
+    expect(h.lines).toEqual([["user", "lead one"], ["user", "two"]]);
   });
 
   it("keeps what was heard of a reply when the owner hangs up on it", async () => {
@@ -180,7 +195,10 @@ describe("realtime call", () => {
   it("replaces old items with a text summary after three minutes", async () => {
     const h = harness();
     await h.call.start(setup);
-    await h.call.provider({ type: "conversation.item.input_audio_transcription.completed", item_id: "u1", transcript: "my name is Tari" });
+    await h.call.provider({ type: "input_audio_buffer.speech_started", item_id: "u1" });
+    h.call.audio("my name is Tari");
+    await h.call.provider({ type: "input_audio_buffer.speech_stopped", item_id: "u1" });
+    await h.settle();
     h.later(3 * 60_000);
     await h.call.tick();
     expect(h.sent).toContainEqual({ type: "conversation.item.delete", item_id: "u1" });
