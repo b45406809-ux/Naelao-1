@@ -13548,12 +13548,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             { headers: await this.internalHeaders(tenantId) }
           ), this.env.PLATFORM_SECRET));
           if (quotaRes.ok) {
-            const { allowed, current, limit } = await readBoundedResponseJson<{ allowed: boolean; current: number; limit: number }>(quotaRes, 2 * 1024 * 1024);
+            const { allowed, current, limit, message, resets_at } = await readBoundedResponseJson<{ allowed: boolean; current: number; limit: number; message?: string; resets_at?: string }>(quotaRes, 2 * 1024 * 1024);
             if (!allowed) {
               return {
                 ok: false,
                 response: Response.json(
-                  { error: "monthly usage limit reached for your plan — upgrade to keep chatting", error_code: "quota_exceeded", current, limit },
+                  { error: message ?? "monthly usage limit reached for your plan — upgrade to keep chatting", error_code: "quota_exceeded", current, limit, ...(resets_at ? { resets_at } : {}) },
                   { status: 402 }
                 ),
               };
@@ -13572,12 +13572,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             { headers: await this.internalHeaders(tenantId) }
           ), this.env.PLATFORM_SECRET));
           if (infraQuotaRes.ok) {
-            const { allowed, current, limit } = await readBoundedResponseJson<{ allowed: boolean; current: number; limit: number }>(infraQuotaRes, 2 * 1024 * 1024);
+            const { allowed, current, limit, message } = await readBoundedResponseJson<{ allowed: boolean; current: number; limit: number; message?: string }>(infraQuotaRes, 2 * 1024 * 1024);
             if (!allowed) {
               return {
                 ok: false,
                 response: Response.json(
-                  { error: "monthly infra usage limit reached for your plan — upgrade to keep chatting", error_code: "infra_quota_exceeded", current, limit },
+                  { error: message ?? "monthly infra usage limit reached for your plan — upgrade to keep chatting", error_code: "infra_quota_exceeded", current, limit },
                   { status: 402 }
                 ),
               };

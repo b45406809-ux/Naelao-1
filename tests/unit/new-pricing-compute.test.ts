@@ -11,7 +11,8 @@ const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as Execut
 
 async function setup(newPricing = true, extra: Record<string, unknown> = {}) {
   const db = createFakeD1([readFileSync(join(__dirname, "../../infra/release/staging-baseline-schema.sql"), "utf8"),
-    readFileSync(join(__dirname, "../../infra/migrations/0380_credit_topups.sql"), "utf8")]);
+    readFileSync(join(__dirname, "../../infra/migrations/0380_credit_topups.sql"), "utf8"),
+    readFileSync(join(__dirname, "../../infra/migrations/0385_account_usage_windows.sql"), "utf8")]);
   db.db.exec("PRAGMA foreign_keys=OFF");
   const env = { ENVIRONMENT: "test", PLATFORM_SECRET: SECRET, PLATFORM_DB: db, CREDIT_LIMITS_ENABLED: "true",
     ...(newPricing ? { NEW_PRICING_ENABLED: "true" } : {}),
@@ -23,17 +24,44 @@ async function setup(newPricing = true, extra: Record<string, unknown> = {}) {
   const hold = (id: string, credits: number, spaceId = "space-a") => call("/internal/workflows/budget/reserve",
     { reservation_id: id, workflow_id: id, space_id: spaceId, budget_key: "container:x", credits, expires_at: new Date(Date.now() + 60_000).toISOString() });
   const spend = (micros: number, person: string | null = null) => db.db.prepare(`INSERT INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,payer_kind,charge_micros,originator_user_id,schema_version)
-    VALUES(?,'org-a','space-a','llm_tokens',1,datetime('now'),'plan_quota',?,?,2)`).run(crypto.randomUUID(), micros, person);
+    VALUES(?,'org-a','space-a','llm_tokens',1,?,'plan_quota',?,?,2)`).run(crypto.randomUUID(), new Date().toISOString(), micros, person);
   return { db, call, hold, spend };
 }
 
 describe("new pricing: one pool of credits", () => {
-  it("refuses cloud computer time once AI use has taken the plan's credits", async () => {
+  it("refuses cloud computer time once AI use has taken the 5-hour window, and says when it refills", async () => {
     const { hold, spend, call } = await setup();
-    spend(2_900_000); // 290 of Free's 300 credits
-    expect((await hold("a", 10)).status).toBe(201);
+    expect((await hold("open", 1)).status).toBe(201); // first use opens the window
+    spend(100_000); // 10 of Free's 15 credits per 5 hours
+    expect((await hold("a", 4)).status).toBe(201);
     expect((await hold("b", 1)).status).toBe(402);
-    await expect((await call("/internal/usage/infra-credits/check")).json()).resolves.toMatchObject({ allowed: false, current: 300, limit: 300 });
+    await expect((await call("/internal/usage/infra-credits/check")).json()).resolves.toMatchObject({ allowed: false, current: 15, limit: 15, window: "5h" });
+    await expect((await call("/internal/usage/llm-tokens/check")).json()).resolves.toMatchObject({ allowed: false, message: "The 5-hour usage is used up" });
+  });
+
+  it("opens a new 5-hour window after the last one ended, while the week keeps counting", async () => {
+    const { db, hold, spend } = await setup();
+    expect((await hold("open", 1)).status).toBe(201);
+    const earlier = (hours: number) => {
+      db.db.prepare("UPDATE account_usage_windows SET anchor_at=?,five_started_at=?").run(
+        new Date(Date.now() - 3 * 86_400_000).toISOString(), new Date(Date.now() - hours * 3_600_000).toISOString());
+      db.db.prepare("UPDATE usage_events SET recorded_at=?").run(new Date(Date.now() - hours * 3_600_000 + 1_000).toISOString());
+      db.db.exec("DELETE FROM workflow_budget_reservations");
+    };
+    spend(590_000); // 59 of the week's 60
+    earlier(6);
+    expect((await hold("a", 2)).status).toBe(402);
+    expect((await hold("b", 1)).status).toBe(201);
+  });
+
+  it("keeps a fifth of each window for scheduled runs while a schedule is active", async () => {
+    const { db, hold, spend, call } = await setup();
+    db.db.exec("INSERT INTO scheduled_jobs(id,space_id,tenant_id,project_id,name,cron_expression,script_name) VALUES('j','space-a','org-a','p','n','* * * * *','s')");
+    expect((await hold("open", 1)).status).toBe(201);
+    spend(110_000); // 11 of 15; chats may use 12
+    expect((await hold("a", 1)).status).toBe(402);
+    expect((await hold("scheduled-job:1", 3)).status).toBe(201);
+    await expect((await call("/internal/usage/llm-tokens/check")).json()).resolves.toMatchObject({ limit: 12 });
   });
 
   it("keeps the separate allowance while the switch is off", async () => {
@@ -52,11 +80,11 @@ describe("new pricing: one pool of credits", () => {
     expect(search.status).toBeLessThan(300);
     expect(db.db.prepare("SELECT charge_micros,provider_cost_micros,payer_kind,decision,originator_user_id FROM usage_events WHERE event_type='web_search'").get())
       .toEqual({ charge_micros: 10_400, provider_cost_micros: 8_000, payer_kind: "plan_quota", decision: "charged", originator_user_id: "sam" });
-    expect((await hold("c", 298, "sams")).status).toBe(201); // 1.04 searched + 298 held
+    expect((await hold("c", 13, "sams")).status).toBe(201); // 1.04 searched + 13 held
     expect((await hold("d", 1, "sams")).status).toBe(402);
-    await expect((await call("/internal/usage/infra-credits/check?space_id=sams")).json()).resolves.toMatchObject({ current: 300, limit: 300 });
+    await expect((await call("/internal/usage/infra-credits/check?space_id=sams")).json()).resolves.toMatchObject({ current: 15, limit: 15 });
     // The organisation's own use is not touched by Sam's.
-    expect((await hold("e", 100)).status).toBe(201);
+    expect((await hold("e", 15)).status).toBe(201);
   });
 });
 

@@ -9,7 +9,8 @@ import { buildModelCatalogPreview } from "./model-cost-preview.js";
 // checkout/portal (previously the last Stripe-backed path) now runs through the same LS store as
 // every other money path. stripe.ts is deleted; /webhooks/stripe removed.
 import { Hono } from "hono";
-import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, creditLimitsFor, getPlanCreditUse, llmReservationAdmission, sttReservationAdmission, quotaScope, overageFor, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE, personPlanTier } from "./quota.js";
+import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, creditLimitsFor, getPlanCreditUse, llmReservationAdmission, sttReservationAdmission, quotaScope, overageFor, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE, personPlanTier, getWindowUse, fullWindow, windowUsedUpMessage } from "./quota.js";
+import { usageWindows } from "./usage-windows.js";
 import { PLAN_STORAGE_BYTES, storedBytes } from "./storage-limit.js";
 import { recordCreditTopup, TOPUP_PLAN_ENV } from "./credit-topups.js";
 import { handleLemonSqueezyWebhook, recordPlatformPlanSubscription, recordProductUserPlanSubscription, webhookReceipt } from "./lemon-squeezy.js";
@@ -873,6 +874,9 @@ app.post("/billing/usage", async (c) => {
   await attributeScheduledRun(c.env.PLATFORM_DB, orgId, body);
   if (newPricing(c.env) && (body.event_type === "infra_credits" || body.event_type === "web_search")) {
     await attributeSpaceOwner(c.env.PLATFORM_DB, orgId, body.space_id, body);
+    // Use with no hold before it still starts the 5-hour window it is counted in.
+    const scope = await quotaScope(c.env.PLATFORM_DB, orgId, body.originator_user_id ?? body.user_id);
+    await usageWindows(c.env.PLATFORM_DB, orgId, scope && "person" in scope ? scope.person : "", "free", true);
     // A search is recorded at what it costs us; the new pricing charges it at cost plus the margin.
     if (body.event_type === "web_search" && body.provider_cost_micros) {
       body.charge_micros = chargeMicrosFromProviderCost(body.provider_cost_micros / 1_000_000);
@@ -1124,7 +1128,8 @@ app.post("/internal/decisions/reservations/reserve", async (c) => {
   }
   const tier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const decisionScope = await quotaScope(c.env.PLATFORM_DB, orgId, body.originator_user_id);
-  const limits = await creditLimitsFor(c.env.PLATFORM_DB, orgId, tier, c.env.CREDIT_LIMITS_ENABLED === "true", decisionScope, newPricing(c.env));
+  const limits = await creditLimitsFor(c.env.PLATFORM_DB, orgId, tier, c.env.CREDIT_LIMITS_ENABLED === "true", decisionScope,
+    newPricing(c.env) ? { open: true, runId: body.run_id } : undefined);
   const decisionOverage = overageFor(await resolveAllowOverage(c.env.PLATFORM_DB, orgId), decisionScope, c.env.CREDIT_LIMITS_ENABLED === "true", c.env.QUOTA_OVERAGE_PEOPLE);
   const admission = llmReservationAdmission(orgId, body.max_tokens!, limits, decisionOverage, true,
     decisionScope, body.max_credits! * 100);
@@ -1289,7 +1294,8 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const allowOverage = await resolveAllowOverage(c.env.PLATFORM_DB, orgId);
   const scope = await quotaScope(c.env.PLATFORM_DB, orgId, body?.originator_user_id);
-  const limits = await creditLimitsFor(c.env.PLATFORM_DB, orgId, planTier, c.env.CREDIT_LIMITS_ENABLED === "true", scope, newPricing(c.env));
+  const limits = await creditLimitsFor(c.env.PLATFORM_DB, orgId, planTier, c.env.CREDIT_LIMITS_ENABLED === "true", scope,
+    newPricing(c.env) ? { open: true, runId } : undefined);
   const admission = llmReservationAdmission(orgId, tokens, limits, overageFor(allowOverage, scope, c.env.CREDIT_LIMITS_ENABLED === "true", c.env.QUOTA_OVERAGE_PEOPLE), true, scope, body?.max_charge_micros);
   const binds: unknown[] = [id, orgId, spaceId, runId, tokens, body?.max_charge_micros ?? null, body?.project_id ?? null, body?.chat_id ?? null, new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
     body?.service_identity_id ?? null, body?.service_authorization_revision ?? null,
@@ -1313,8 +1319,15 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
         && raced.chain_id === (body?.chain_id ?? null);
       return same ? c.json({ reserved: true, deduplicated: true, reservation_id: id }) : c.json({ error_code: "reservation_id_conflict" }, 409);
     }
+    if (limits.windows) {
+      const windows = await getWindowUse(c.env.PLATFORM_DB, orgId, limits, scope);
+      const full = fullWindow(windows, body?.max_charge_micros ?? tokens) ?? windows[0]!;
+      return c.json({ error_code: "quota_exceeded", message: windowUsedUpMessage(full.kind),
+        window: full.kind, unit: "credits", used: Math.ceil(full.usedMicros / 10_000), limit: full.openMicros / 10_000,
+        resets_at: full.resetsAt, price_estimate: body?.max_charge_micros ?? null }, 402);
+    }
     if (limits.monthlyCreditMicros !== undefined) {
-      const use = await getPlanCreditUse(c.env.PLATFORM_DB, orgId, scope, newPricing(c.env));
+      const use = await getPlanCreditUse(c.env.PLATFORM_DB, orgId, scope);
       return c.json({ error_code: "quota_exceeded", message: "This month's plan credits are used up",
         window: "month", unit: "credits", used: Math.ceil((use.usedMicros + use.heldMicros) / 10_000), limit: limits.monthlyCreditMicros / 10_000,
         resets_at: nextUtcMonthReset(), price_estimate: body?.max_charge_micros ?? null }, 402);
@@ -1658,7 +1671,7 @@ app.post("/internal/workflows/budget/reserve", async (c) => {
   const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const quota = await checkQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "infra_credits", planTier);
   // The separate monthly computer-time allowance, or (new pricing) the same credits everything else draws on.
-  const admission = newPricing(c.env) ? await computeAdmission(c.env, orgId, planTier, body.originator_user_id, credits! * 10_000) : null;
+  const admission = newPricing(c.env) ? await computeAdmission(c.env, orgId, planTier, body.originator_user_id, credits! * 10_000, workflowId) : null;
   const planGate: { sql: string; bindings: Array<string | number> } = admission ? { sql: admission.predicate, bindings: admission.bindings } : {
     sql: `? +
       (SELECT COALESCE(SUM(quantity),0) FROM usage_events WHERE org_id = ? AND event_type = 'infra_credits' AND recorded_at >= datetime('now','start of month') AND (schema_version<2 OR payer_kind IN ('plan_quota','platform','unknown'))) +
@@ -2456,11 +2469,24 @@ export async function attributeSpaceOwner(db: D1Database, orgId: string, spaceId
   if (row?.id) body.originator_user_id = row.id;
 }
 
-/** The plan-usage condition cloud computer time and paid provider calls are admitted by, under the new pricing. */
-async function computeAdmission(env: BillingEnv, orgId: string, planTier: string, originatorUserId: string | null | undefined, requestMicros: number) {
+/** May more be used now? Whole credits of the fullest window, and when it refills. Opens no window. */
+async function windowCheck(env: BillingEnv, orgId: string, planTier: string, originatorUserId: string | null) {
   const db = env.PLATFORM_DB;
   const scope = await quotaScope(db, orgId, originatorUserId);
-  const limits = await creditLimitsFor(db, orgId, planTier, true, scope, true);
+  const limits = await creditLimitsFor(db, orgId, planTier, true, scope, { open: false });
+  const overage = overageFor(await resolveAllowOverage(db, orgId), scope, true, env.QUOTA_OVERAGE_PEOPLE);
+  const windows = await getWindowUse(db, orgId, limits, scope);
+  const full = fullWindow(windows, 0);
+  const shown = full ?? windows.reduce((a, b) => b.usedMicros / b.openMicros > a.usedMicros / a.openMicros ? b : a);
+  return { allowed: overage || !full, current: Math.ceil(shown.usedMicros / 10_000), limit: shown.openMicros / 10_000,
+    window: shown.kind, resets_at: shown.resetsAt, ...(full && !overage ? { message: windowUsedUpMessage(full.kind) } : {}) };
+}
+
+/** The plan-usage condition cloud computer time and paid provider calls are admitted by, under the new pricing. */
+async function computeAdmission(env: BillingEnv, orgId: string, planTier: string, originatorUserId: string | null | undefined, requestMicros: number, runId?: string) {
+  const db = env.PLATFORM_DB;
+  const scope = await quotaScope(db, orgId, originatorUserId);
+  const limits = await creditLimitsFor(db, orgId, planTier, true, scope, { open: true, runId });
   const overage = overageFor(await resolveAllowOverage(db, orgId), scope, true, env.QUOTA_OVERAGE_PEOPLE);
   return { ...llmReservationAdmission(orgId, 0, limits, overage, false, scope, requestMicros), scope, limits, overage };
 }
@@ -2495,7 +2521,9 @@ app.get("/internal/usage/llm-tokens/check", async (c) => {
     resolveAllowOverage(c.env.PLATFORM_DB, orgId),
   ]);
 
-  const quota = await checkWindowedQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "llm_tokens", planTier, allowOverage, c.env.CREDIT_LIMITS_ENABLED === "true", newPricing(c.env));
+  // No caller is named here, so it is the organisation's own use.
+  if (newPricing(c.env)) return c.json({ ...await windowCheck(c.env, orgId, planTier, null), plan_tier: planTier });
+  const quota = await checkWindowedQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "llm_tokens", planTier, allowOverage, c.env.CREDIT_LIMITS_ENABLED === "true");
   return c.json({ ...quota, plan_tier: planTier });
 });
 
@@ -2511,14 +2539,10 @@ app.get("/internal/usage/infra-credits/check", async (c) => {
   const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
 
   if (newPricing(c.env)) {
-    // Whole credits for the month, for the person whose Space asks (`space_id`), else the organisation.
+    // For the person whose Space asks (`space_id`), else the organisation.
     const who: { originator_user_id?: string } = {};
     await attributeSpaceOwner(c.env.PLATFORM_DB, orgId, c.req.query("space_id"), who);
-    const { scope, limits, overage } = await computeAdmission(c.env, orgId, planTier, who.originator_user_id, 0);
-    const use = await getPlanCreditUse(c.env.PLATFORM_DB, orgId, scope, true);
-    const current = Math.ceil((use.usedMicros + use.heldMicros) / 10_000);
-    const limit = Math.floor(limits.monthlyCreditMicros! / 10_000);
-    return c.json({ allowed: overage || current < limit, current, limit, plan_tier: planTier, new_pricing: true });
+    return c.json({ ...await windowCheck(c.env, orgId, planTier, who.originator_user_id ?? null), plan_tier: planTier, new_pricing: true });
   }
 
   const quota = await checkQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "infra_credits", planTier);

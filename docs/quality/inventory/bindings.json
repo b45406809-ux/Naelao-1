@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 655,
+    "rows": 660,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -51,6 +51,7 @@
     {"from":"agents","scope":"top-level","binding":"SPACES_WORKER","to":"naelao-spaces"},
     {"from":"agents","scope":"top-level","binding":"VOICE_CALLS","to":"naelao-calls"},
     {"from":"agents","scope":"top-level","binding":"WS_GATEWAY","to":"naelao-ws-gateway"},
+    {"from":"artifact","scope":"staging","binding":"BILLING_WORKER","to":"naelao-billing-staging"},
     {"from":"auth","scope":"production","binding":"AGENTPORT_WORKER","to":"agentport-api-production"},
     {"from":"auth","scope":"production","binding":"NOTIFICATIONS_WORKER","to":"naelao-notifications-production"},
     {"from":"auth","scope":"staging","binding":"AGENTPORT_WORKER","to":"agentport-api-staging"},
@@ -64,6 +65,7 @@
     {"from":"billing","scope":"top-level","binding":"AGENTS_WORKER","to":"naelao-agents"},
     {"from":"billing","scope":"top-level","binding":"SPACES_WORKER","to":"naelao-spaces"},
     {"from":"browser","scope":"production","binding":"SPACES_WORKER","to":"naelao-spaces-production"},
+    {"from":"browser","scope":"staging","binding":"BILLING_WORKER","to":"naelao-billing-staging"},
     {"from":"browser","scope":"staging","binding":"SPACES_WORKER","to":"naelao-spaces-staging"},
     {"from":"browser","scope":"top-level","binding":"SPACES_WORKER","to":"naelao-spaces"},
     {"from":"credentials","scope":"production","binding":"SPACES_WORKER","to":"naelao-spaces-production"},
@@ -388,6 +390,7 @@
     {"worker":"artifact","scope":"staging","kind":"r2","binding":"ARTIFACT_BUCKET","target":"naelao-artifacts-staging"},
     {"worker":"artifact","scope":"staging","kind":"r2","binding":"REPOSITORY_OBJECTS","target":"naelao-repository-objects-staging"},
     {"worker":"artifact","scope":"staging","kind":"r2","binding":"WORKSPACE_R2","target":"naelao-agent-scripts-staging"},
+    {"worker":"artifact","scope":"staging","kind":"service","binding":"BILLING_WORKER","target":"naelao-billing-staging"},
     {"worker":"artifact","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
     {"worker":"artifact","scope":"top-level","kind":"do_migration","binding":"v1","target":null,"detail":{"new_sqlite_classes":["RepositoryDO"]}},
     {"worker":"artifact","scope":"top-level","kind":"durable_object","binding":"CONCURRENCY_DO","target":"ConcurrencyDO","detail":{"script_name":"naelao-agents"}},
@@ -419,6 +422,9 @@
     {"worker":"billing","scope":"staging","kind":"queue_consumer","binding":null,"target":"naelao-billing-events-staging","detail":{"dead_letter_queue":"naelao-dlq-staging","max_batch_size":100,"max_batch_timeout":5,"max_retries":3,"max_concurrency":50}},
     {"worker":"billing","scope":"staging","kind":"queue_producer","binding":"BILLING_EVENTS","target":"naelao-billing-events-staging"},
     {"worker":"billing","scope":"staging","kind":"queue_producer","binding":"DUNNING_EVENTS","target":"naelao-events-staging"},
+    {"worker":"billing","scope":"staging","kind":"r2","binding":"ARTIFACT_BUCKET","target":"naelao-artifacts-staging"},
+    {"worker":"billing","scope":"staging","kind":"r2","binding":"KB_BUCKET","target":"naelao-kb-staging"},
+    {"worker":"billing","scope":"staging","kind":"r2","binding":"WORKSPACE_R2","target":"naelao-agent-scripts-staging"},
     {"worker":"billing","scope":"staging","kind":"service","binding":"AGENTS_WORKER","target":"naelao-agents-staging"},
     {"worker":"billing","scope":"staging","kind":"service","binding":"SPACES_WORKER","target":"naelao-spaces-staging"},
     {"worker":"billing","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"database_id_set":true}},
@@ -444,6 +450,7 @@
     {"worker":"browser","scope":"staging","kind":"durable_object","binding":"INTERNAL_NONCES","target":"NonceStoreDO","detail":{"script_name":"naelao-analytics-staging"}},
     {"worker":"browser","scope":"staging","kind":"durable_object","binding":"WEBSITE_PROFILE_DO","target":"WebsiteProfileDO"},
     {"worker":"browser","scope":"staging","kind":"r2","binding":"BROWSER_ARTIFACTS","target":"naelao-browser-artifacts-staging"},
+    {"worker":"browser","scope":"staging","kind":"service","binding":"BILLING_WORKER","target":"naelao-billing-staging"},
     {"worker":"browser","scope":"staging","kind":"service","binding":"SPACES_WORKER","target":"naelao-spaces-staging"},
     {"worker":"browser","scope":"top-level","kind":"browser","binding":"BROWSER","target":null},
     {"worker":"browser","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
