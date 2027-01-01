@@ -2617,8 +2617,8 @@ app.get("/internal/usage/plan-limit", async (c) => {
   if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
   const spaceId = c.req.query("space_id") ?? "";
   const what = c.req.query("what") ?? "";
-  // Mail belongs to the organization, not to a Space.
-  const orgWide = what === "mail_daily" || what === "mail_inboxes";
+  // Mail, and an API key with no Space, belong to the organization.
+  const orgWide = what === "mail_daily" || what === "mail_inboxes" || (what === "api_calls" && !spaceId);
   if ((!spaceId && !orgWide) || spaceId.length > 160 || !isPlanLimitKind(what)) return c.json({ error_code: "bad_request" }, 400);
   if (!newPricing(c.env)) return c.json({ applies: false });
   const db = c.env.PLATFORM_DB;

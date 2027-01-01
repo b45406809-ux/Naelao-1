@@ -1,3 +1,4 @@
+import { planLimitCheck } from "@naelao/http";
 import { Hono, type Context } from "hono";
 import { cors, requestId, errorResponse, badRequest, unauthorized, HttpError, readBoundedRequestText, RequestBodyTooLargeError, mintInternalToken, verifyInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { signJwt, verifyJwt, AuthError, hashPassword as hashPasswordHash, verifyPassword } from "@naelao/auth";
@@ -20,6 +21,7 @@ export interface AuthEnv {
   PLATFORM_DB: D1Database;
   NOTIFICATIONS_WORKER?: Fetcher;
   AGENTPORT_WORKER?: Fetcher;
+  BILLING_WORKER?: Fetcher;
   /** Public base URL of apps/dashboard, used to build a clickable password-reset link. Left
    *  unset rather than guessing a production domain — when unset, the email still carries a raw
    *  token the dashboard's reset page accepts pasted in by hand. */
@@ -776,6 +778,9 @@ app.post("/api-keys/authorize", async (c) => {
     return c.json({ ok: false, reason: "minute_limit", error_code: "public_api_key_minute_limit" }, 429);
   }
   await c.env.PLATFORM_DB.prepare("DELETE FROM public_api_key_minute WHERE key_id = ?1 AND minute < ?2").bind(result.keyId, minute).run();
+  // D10.M11.9: the plan's calls a day, across all of the account's keys.
+  const plan = await planLimitCheck(c.env.BILLING_WORKER, c.env.PLATFORM_SECRET, key.tenant_id, key.space_id ?? "", "api_calls");
+  if (plan && !plan.allowed) return c.json({ ok: false, reason: "daily_limit", error_code: "plan_limit_reached", message: plan.message }, 429);
   const counted = await c.env.PLATFORM_DB.prepare(`INSERT INTO public_api_key_usage (key_id, tenant_id, usage_date, request_count) VALUES (?1, ?2, ?3, 1)
       ON CONFLICT(key_id, usage_date) DO UPDATE SET request_count = request_count + 1 WHERE request_count < ?4`)
     .bind(result.keyId, result.tenantId, now.slice(0, 10), key.daily_request_limit).run();

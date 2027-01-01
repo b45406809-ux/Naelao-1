@@ -2,7 +2,7 @@
  *  is ever refused: what an account already has over a limit stays, and keeps working. */
 import { PRODUCT_PEOPLE_SQL } from "./quota.js";
 
-export type PlanLimitKind = "schedules" | "people" | "phone_numbers" | "browsers" | "mail_daily" | "mail_inboxes";
+export type PlanLimitKind = "schedules" | "people" | "phone_numbers" | "browsers" | "mail_daily" | "mail_inboxes" | "api_calls";
 
 const LIMITS: Record<PlanLimitKind, { free: number; growth: number; business: number; one: string; many: string }> = {
   schedules: { free: 2, growth: 20, business: 100, one: "active schedule", many: "active schedules" },
@@ -10,6 +10,7 @@ const LIMITS: Record<PlanLimitKind, { free: number; growth: number; business: nu
   phone_numbers: { free: 0, growth: 1, business: 3, one: "phone number", many: "phone numbers" },
   browsers: { free: 1, growth: 2, business: 5, one: "cloud browser at once", many: "cloud browsers at once" },
   mail_daily: { free: 50, growth: 500, business: 2_000, one: "email a day", many: "emails a day" },
+  api_calls: { free: 1_000, growth: 10_000, business: 100_000, one: "public API call a day", many: "public API calls a day" },
   mail_inboxes: { free: 1, growth: 3, business: 10, one: "mail inbox", many: "mail inboxes" },
 };
 
@@ -45,6 +46,12 @@ export async function planLimitUsed(db: D1Database, kind: PlanLimitKind, orgId: 
     const owner = mine("s.created_by");
     sql = `SELECT COUNT(*) AS n FROM assistant_phone_bindings b JOIN assistant_communication_identities i ON i.id=b.identity_id
       JOIN spaces s ON s.id=i.space_id AND s.tenant_id=i.tenant_id WHERE i.tenant_id=? AND b.status NOT IN ('released','detached') AND ${owner.sql}`;
+    bindings = [orgId, ...owner.bindings];
+  } else if (kind === "api_calls") {
+    // A key counts against the account that owns its Space; a key with no Space counts against the organization.
+    const owner = mine("s.created_by");
+    sql = `SELECT COALESCE(SUM(u.request_count),0) AS n FROM public_api_key_usage u JOIN public_api_keys k ON k.id=u.key_id
+      LEFT JOIN spaces s ON s.id=k.space_id AND s.tenant_id=k.tenant_id WHERE u.tenant_id=? AND u.usage_date=date('now') AND ${owner.sql}`;
     bindings = [orgId, ...owner.bindings];
   } else if (kind === "mail_inboxes") {
     sql = `SELECT COUNT(*) AS n FROM nemail_inboxes i JOIN nemail_tenants t ON t.id=i.nemail_tenant_id WHERE t.org_id=? AND i.status!='deleted'`;

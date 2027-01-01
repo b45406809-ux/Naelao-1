@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 661,
+    "rows": 662,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -55,6 +55,7 @@
     {"from":"auth","scope":"production","binding":"AGENTPORT_WORKER","to":"agentport-api-production"},
     {"from":"auth","scope":"production","binding":"NOTIFICATIONS_WORKER","to":"naelao-notifications-production"},
     {"from":"auth","scope":"staging","binding":"AGENTPORT_WORKER","to":"agentport-api-staging"},
+    {"from":"auth","scope":"staging","binding":"BILLING_WORKER","to":"naelao-billing-staging"},
     {"from":"auth","scope":"staging","binding":"NOTIFICATIONS_WORKER","to":"naelao-notifications-staging"},
     {"from":"auth","scope":"top-level","binding":"AGENTPORT_WORKER","to":"agentport-api"},
     {"from":"auth","scope":"top-level","binding":"NOTIFICATIONS_WORKER","to":"naelao-notifications"},
@@ -406,6 +407,7 @@
     {"worker":"auth","scope":"staging","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-staging","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
     {"worker":"auth","scope":"staging","kind":"durable_object","binding":"INTERNAL_NONCES","target":"NonceStoreDO","detail":{"script_name":"naelao-analytics-staging"}},
     {"worker":"auth","scope":"staging","kind":"service","binding":"AGENTPORT_WORKER","target":"agentport-api-staging"},
+    {"worker":"auth","scope":"staging","kind":"service","binding":"BILLING_WORKER","target":"naelao-billing-staging"},
     {"worker":"auth","scope":"staging","kind":"service","binding":"NOTIFICATIONS_WORKER","target":"naelao-notifications-staging"},
     {"worker":"auth","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
     {"worker":"auth","scope":"top-level","kind":"service","binding":"AGENTPORT_WORKER","target":"agentport-api"},

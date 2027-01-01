@@ -67,6 +67,11 @@ migrations_dir = "../../infra/migrations"
 binding = "NOTIFICATIONS_WORKER"
 service = "naelao-notifications-staging"
 
+# D10.M11.9: the plan's public API calls a day.
+[[env.staging.services]]
+binding = "BILLING_WORKER"
+service = "naelao-billing-staging"
+
 [[env.staging.services]]
 binding = "AGENTPORT_WORKER"
 service = "agentport-api-staging"
