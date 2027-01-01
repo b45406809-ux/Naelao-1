@@ -1,0 +1,62 @@
+name: Benchmarks that need a model
+
+on:
+  push:
+    branches: [claude/project-thread-7ne95r]
+    paths: [scripts/bench/run.txt]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: What to run
+        run: echo "JOBS=$(tr '\n' ' ' < scripts/bench/run.txt)" >> "$GITHUB_ENV"
+      - name: Key usage before
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: node scripts/bench/key-usage.mjs
+      - name: BFCL data
+        if: contains(env.JOBS, 'bfcl')
+        run: |
+          git clone -q --filter=blob:none --sparse https://github.com/ShishirPatil/gorilla "$RUNNER_TEMP/gorilla"
+          git -C "$RUNNER_TEMP/gorilla" sparse-checkout set berkeley-function-call-leaderboard
+          git -C "$RUNNER_TEMP/gorilla" checkout -q 6ea57973c7a6097fd7c5915698c54c17c5b1b6c8
+      - name: BFCL answers
+        if: contains(env.JOBS, 'bfcl')
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          node scripts/bench/bfcl-generate.mjs "$RUNNER_TEMP/gorilla/berkeley-function-call-leaderboard/bfcl_eval/data" "$RUNNER_TEMP/out/bfcl.json"
+      - name: BFCL score
+        if: contains(env.JOBS, 'bfcl')
+        run: python3 -I scripts/bench/bfcl-score.py "$RUNNER_TEMP/gorilla/berkeley-function-call-leaderboard" "$RUNNER_TEMP/out/bfcl.json"
+      - name: Meaning rankings for the memory benchmarks
+        if: contains(env.JOBS, 'embed')
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/data"
+          curl -sSfL -o "$RUNNER_TEMP/data/locomo10.json" https://raw.githubusercontent.com/snap-research/locomo/main/data/locomo10.json
+          curl -sSfL -o "$RUNNER_TEMP/data/longmemeval_s.json" https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/main/longmemeval_s_cleaned.json
+          node --max-old-space-size=6000 scripts/bench/memory-embed.mjs "$RUNNER_TEMP/data/locomo10.json" "$RUNNER_TEMP/data/longmemeval_s.json" "$RUNNER_TEMP/out"
+      - name: Key usage after
+        if: always()
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: node scripts/bench/key-usage.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-out
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
