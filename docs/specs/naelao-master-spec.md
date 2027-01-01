@@ -12450,11 +12450,11 @@ Scripted voices do not prove real speech, especially Shona or a phone line; say 
 
 ## Part 32 — Deep Solve: a budgeted tree of workers (draft)
 
-**Owner idea · 2027-01-01 · draft design, not approved to build.** The owner asked for a mode like the security
+**Owner idea · 2027-01-01 · choices confirmed the same day (32.10); being built.** The owner asked for a mode like the security
 tool ARTEX, but for solving problems in general: the person turns it on for a Bot, sets a budget, the planner
 starts workers, which start their own workers, and the canvas shows it live. Higher plans only. This part adds no
-leaf to the wave counts, does not change the Part 12 wave order and authorizes no build, deploy, flag or spend.
-"Deep Solve" is a working name. Every number here is a **draft**; the choices in 32.10 are the owner's.
+leaf to the wave counts, does not change the Part 12 wave order and authorizes no production deploy or flag.
+Numbers marked *draft* may change after measurement.
 
 ### 32.1 What is borrowed, and what exists
 
@@ -12563,11 +12563,10 @@ budget; no worker or planner can.
   clearly better for its extra cost, say so and do not ship it.**
 - *Metrics:* spend above budget (0), actions without approval (0), stalled trees (0).
 
-### 32.10 Owner choices (open)
+### 32.10 Owner choices (confirmed 2027-01-01)
 
-1. Plans: Growth and Business (proposed), or Business only.
-2. Sizes in 32.3.
-3. Money: the budget is a cap on the normal usage, then extra credits if switched on (proposed), or Deep Solve
-   spends only extra credits. With the draft Growth window of 75 credits per 5 hours, a 100-credit run would
-   pause partway under the first option.
-4. Name: Deep Solve (proposed). Not "Artex", which is another product's name and a hacking tool.
+1. Plans: Growth and Business. Enterprise gets the Business sizes (ruling).
+2. Sizes: the table in 32.3.
+3. Money: the budget is a cap on the normal usage, then extra credits if switched on. With the draft Growth
+   window of 75 credits per 5 hours, a 100-credit run pauses partway unless extra credits are on.
+4. Name: Deep Solve.
