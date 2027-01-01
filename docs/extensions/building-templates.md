@@ -1,0 +1,73 @@
+# Building an extension
+
+An extension adds screens, data tables, workflows and chat channels to one Project. A business template is built from
+these. A tested example is in [`packages/sdk/examples/support-desk`](../../packages/sdk/examples/support-desk).
+
+## A package
+
+A folder with `manifest.json` and the files it names.
+
+| Part (`kind`) | What it is | Manifest capability it needs |
+|---|---|---|
+| `gadget` | SQL tables kept for the Project (`schemaSql`) | `extension.project_canvas` |
+| `canvas` | One HTML screen | `extension.project_canvas` |
+| `canvas` with `gadgetReads` | A screen that reads tables | also `extension.gadget.read`, on the screen and the manifest |
+| `gadget` with `businessActions` | Approved stock actions | `extension.gadget.business_action` |
+| `workflow` | A script with `export async function execute(step, ctx)` | `extension.workflow` |
+| `channel` | Replies on a chat provider | `channel.invoke` |
+| `widgetSubscriptions` | A widget fed by events | `events.subscribe` |
+
+`capabilityRequirements` lists exactly what the parts need, no more and no less.
+
+## Check, test, sign
+
+Build the packages once (`pnpm -r --filter './packages/*' build`), then:
+
+```sh
+node packages/sdk/bin/naelao-extension.mjs keygen publisher-key.json   # once; keep it private
+node packages/sdk/bin/naelao-extension.mjs check my-extension
+node packages/sdk/bin/naelao-extension.mjs pack my-extension --key publisher-key.json --out install.json
+```
+
+`check` applies the host's own install rules. It does not compile your code or look at your plan.
+
+Test a workflow without an account:
+
+```ts
+import { runWorkflowOffline } from "@naelao/sdk";
+const run = await runWorkflowOffline({ manifest, workflowId: "chase", execute,
+  tables: { desk: { tickets: [{ id: 1, title: "Refund", status: "open", hours_open: 30 }] } },
+  tools: { "notify.owner": () => "sent" } });
+// run.result, run.calls, run.tables
+```
+
+It enforces `toolNames` and `gadgetActions`. It does not model plan limits, approvals, or what real tools answer.
+`ctx.group` and `ctx.resources` are not supported offline.
+
+## Install
+
+1. Once per Space, as an owner or admin: `POST /v1/spaces/:spaceId/extension-publishers` with
+   `{"publisher_id": "pub_yourname", "public_key_b64url": "<printed by keygen>"}`.
+2. `POST /v1/spaces/:spaceId/projects/:projectId/extensions` with the contents of `install.json`.
+
+A refusal has an `error_code` and, where we can tell what to change, a `hint`.
+
+## Writing workflows
+
+- A workflow may only call the tools in its `toolNames`. Table operations also need a `gadgetActions` grant on a
+  `project_member` worker role.
+- Each call takes a step key. The same key returns the first answer, so use a new key per distinct call.
+- Table calls answer with a JSON-RPC envelope: rows are in `answer.result.structuredContent`.
+- `ctx.tools.call` answers `{ ok, output }`. `ctx.search.web` answers the output itself.
+- Calls that need approval are refused inside a workflow.
+
+## Writing screens
+
+A screen is sandboxed and asks the app by `postMessage`. To read a declared table, send
+`{ type: "naelao.extension.gadget.read", id, gadgetId, table, operation: "list" }` and wait for
+`naelao.extension.rpc.result` with the same `id`. Rows are in `result.result.structuredContent`.
+
+## Not possible yet
+
+Screens saving their own data (only stock actions), running a workflow on a timer, connecting Gmail, calendar or
+accounting apps at install, saving records from a customer chat, public forms, and installing from the phone.

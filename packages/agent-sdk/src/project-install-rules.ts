@@ -1,0 +1,122 @@
+import type { ExtensionManifest } from "./extensions.js";
+import { validateExtensionManifest } from "./extensions.js";
+
+/** The rules a Naelao host applies when it installs an extension into one Project. The host and the SDK both call
+ * these, so a package that passes on your machine is not refused for its shape when you install it. */
+const PROJECT_WORKFLOW_CAPABILITIES = ["group.read", "group.post", "group.members", "group.write_file"];
+export const PROJECT_INSTALL_CAPABILITIES = Object.freeze(["extension.project_canvas", "extension.gadget.read",
+  "extension.gadget.business_action", "extension.workflow", "channel.invoke", "events.subscribe", ...PROJECT_WORKFLOW_CAPABILITIES]);
+
+/** Throws `Error(code)` for the first rule the manifest breaks. */
+export function checkProjectInstallRules(manifest: ExtensionManifest): void {
+  const requiredCapabilities = new Set<string>();
+  const bundle = manifest.bundle;
+  const primitives = bundle?.primitives ?? [];
+  if (!bundle || !primitives.length || primitives.some(item => !["canvas", "gadget", "channel", "workflow"].includes(item.kind))
+    || manifest.containers?.length || manifest.daemons.length || manifest.commands.length
+    || manifest.declaredPermissions.some(permission => permission !== "events.subscribe"))
+    throw new Error("project_bundle_primitive_not_supported");
+  if (bundle.primitives.some(item => item.kind === "canvas" || item.kind === "gadget")) requiredCapabilities.add("extension.project_canvas");
+  if (bundle.primitives.some(item => item.kind === "canvas" && (item.gadgetReads?.length ?? 0) > 0)) requiredCapabilities.add("extension.gadget.read");
+  if (bundle.primitives.some(item => item.kind === "gadget" && (item.businessActions?.length ?? 0) > 0)) requiredCapabilities.add("extension.gadget.business_action");
+  if (bundle.primitives.some(item => item.kind === "workflow")) requiredCapabilities.add("extension.workflow");
+  // What a workflow may do in a shared Project is declared by name, so the installer approves each one.
+  for (const item of bundle.primitives) if (item.kind === "workflow")
+    for (const name of item.toolNames) if (PROJECT_WORKFLOW_CAPABILITIES.includes(name)) requiredCapabilities.add(name);
+  if (bundle.primitives.some(item => item.kind === "channel")) requiredCapabilities.add("channel.invoke");
+  if (manifest.widgetSubscriptions?.length) requiredCapabilities.add("events.subscribe");
+  if (manifest.capabilityRequirements.length !== requiredCapabilities.size || manifest.capabilityRequirements.some(item => !requiredCapabilities.has(item)))
+    throw new Error("project_bundle_capability_declaration_mismatch");
+  if (manifest.widgetSubscriptions?.length ? !manifest.declaredPermissions.includes("events.subscribe") : manifest.declaredPermissions.length > 0)
+    throw new Error("widget_event_permission_declaration_mismatch");
+  const workflowIds = new Set(bundle.primitives.filter(item => item.kind === "workflow").map(item => item.id));
+  if ((bundle.workerRoles ?? []).some(role => role.principal !== "project_member" || role.execution !== "worker" || !["workflow_step", "tool"].includes(role.invocation)
+    || role.primitiveIds.some(id => !workflowIds.has(id)))) throw new Error("extension_worker_role_runtime_not_supported");
+  const providerAllowlist = new Set(["whatsapp", "telegram", "slack", "discord", "email", "phone"]);
+  const channels = bundle.primitives.filter(item => item.kind === "channel");
+  const requirements = bundle.connections ?? [];
+  if (channels.some(item => !providerAllowlist.has(item.provider) || !item.connectionId || !requirements.some(connection => connection.id === item.connectionId && connection.provider === item.provider && connection.required))
+    || requirements.some(connection => !providerAllowlist.has(connection.provider) || !channels.some(channel => channel.kind === "channel" && channel.connectionId === connection.id)))
+    throw new Error("channel_connections_must_be_declared_host_managed_and_used");
+  for (const primitive of primitives) {
+    if (primitive.kind === "canvas" && (primitive.layout !== "CanvasMount" || primitive.dynamicPage || primitive.permissions.length
+        // A screen that declares table reads must also name that capability, and no other.
+        || primitive.capabilityRequirements.some(item => item !== "extension.gadget.read" || !primitive.gadgetReads?.length)))
+      throw new Error("canvas_requires_project_mount_and_no_unreviewed_capabilities");
+    if (primitive.kind === "gadget") {
+      const hasBusinessActions = (primitive.businessActions?.length ?? 0) > 0;
+      if (primitive.scope !== "PROJECT_BOUND" || (!hasBusinessActions && (primitive.permissions.length || primitive.capabilityRequirements.length))
+        || (hasBusinessActions && (primitive.capabilityRequirements.length !== 1 || primitive.capabilityRequirements[0] !== "extension.gadget.business_action"
+          || primitive.permissions.length !== primitive.businessActions!.length)))
+        throw new Error("gadget_requires_project_bound_scope_and_reviewed_business_action_capability");
+    }
+    if (primitive.kind === "workflow") {
+      if (primitive.steps.length) throw new Error("workflow_multi_entry_steps_not_supported_use_execute_entry");
+      if (primitive.permissions.length || primitive.capabilityRequirements.length
+        || primitive.toolNames.some(name => !/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(name)))
+        throw new Error("workflow_requires_owner_reviewed_installed_tool_names");
+      const gadgetOperations = primitive.toolNames.filter(name => name.startsWith("extension.gadget."));
+      if (gadgetOperations.some(name => !["extension.gadget.list", "extension.gadget.get", "extension.gadget.insert", "extension.gadget.update", "extension.gadget.delete"].includes(name))
+        || (gadgetOperations.length > 0 && !primitives.some(item => item.kind === "gadget")))
+        throw new Error("workflow_gadget_operation_requires_declared_gadget");
+    }
+  }
+}
+
+export function validateProjectInstallManifest(value: unknown): ExtensionManifest {
+  return validateExtensionManifest(value, { gatekeeperCapabilities: [...PROJECT_INSTALL_CAPABILITIES] });
+}
+
+const HTML = /^\.\/[A-Za-z0-9._-]{1,128}\.html$/;
+const SCRIPT = /^\.\/[A-Za-z0-9._-]{1,128}\.(?:ts|js)$/;
+
+/** Which files an install must send: exactly these, no more. */
+export function projectInstallFiles(manifest: ExtensionManifest): Set<string> {
+  const primitives = manifest.bundle?.primitives ?? [];
+  return new Set([
+    ...primitives.flatMap(item => item.kind === "canvas" ? [item.component] : item.kind === "channel" ? [item.handlerScript]
+      : item.kind === "workflow" ? [item.entry] : []),
+    ...(manifest.widgetSubscriptions ?? []).map(item => item.component),
+  ]);
+}
+
+/** The first problem with the files sent alongside a manifest, as the host's error code, or null. */
+export function checkProjectInstallArtifacts(manifest: ExtensionManifest, value: unknown): string | null {
+  const primitives = manifest.bundle?.primitives ?? [];
+  if (primitives.some(item => item.kind === "canvas" && !HTML.test(item.component))
+    || !primitives.some(item => ["canvas", "gadget", "channel", "workflow"].includes(item.kind))) return "extension_artifact_declaration_invalid";
+  if (primitives.some(item => item.kind === "gadget" && (item.businessActions?.length ?? 0) > 0) && !primitives.some(item => item.kind === "canvas"))
+    return "extension_business_action_canvas_required";
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "extension_artifacts_required";
+  if (primitives.some(item => item.kind === "channel" && !SCRIPT.test(item.handlerScript))) return "extension_channel_artifact_invalid";
+  const required = projectInstallFiles(manifest), sent = Object.keys(value);
+  if (sent.length !== required.size || sent.some(path => !required.has(path))) return "extension_artifacts_must_match_manifest";
+  return null;
+}
+
+/** Plain explanations for the codes above and the commonest manifest refusals. */
+const HINTS: Readonly<Record<string, string>> = {
+  project_bundle_primitive_not_supported: "A Project install takes canvas, gadget, channel and workflow parts only. Remove containers, daemons, commands and any declaredPermissions other than events.subscribe.",
+  project_bundle_capability_declaration_mismatch: "capabilityRequirements must list exactly what the parts need: extension.project_canvas (canvas or gadget), extension.gadget.read (canvas gadgetReads), extension.gadget.business_action, extension.workflow, channel.invoke, events.subscribe, and each group.* tool a workflow names.",
+  widget_event_permission_declaration_mismatch: "declaredPermissions is [\"events.subscribe\"] when you subscribe to widget events, and empty otherwise.",
+  extension_worker_role_runtime_not_supported: "Every worker role must be principal project_member, execution worker, invocation workflow_step or tool, and point only at workflow parts.",
+  channel_connections_must_be_declared_host_managed_and_used: "A connection can only be a chat provider (whatsapp, telegram, slack, discord, email, phone) and must be used by a channel part. Workflows cannot declare other apps yet: name the tool in toolNames instead, and the person connects the app in Naelao.",
+  canvas_requires_project_mount_and_no_unreviewed_capabilities: "A canvas must use layout CanvasMount with dynamicPage false and empty permissions and capabilityRequirements. Extensions cannot publish public pages yet.",
+  gadget_requires_project_bound_scope_and_reviewed_business_action_capability: "A gadget must have scope PROJECT_BOUND. Without business actions its permissions and capabilityRequirements are empty.",
+  workflow_multi_entry_steps_not_supported_use_execute_entry: "Leave steps empty and export execute(step, ctx) from the entry file.",
+  workflow_requires_owner_reviewed_installed_tool_names: "A workflow part has empty permissions and capabilityRequirements. What it may call goes in toolNames.",
+  workflow_gadget_operation_requires_declared_gadget: "extension.gadget.* tools need a gadget part and only list, get, insert, update and delete exist.",
+  extension_artifact_declaration_invalid: "Each canvas component must be a .html file in the package root, such as ./board.html.",
+  extension_business_action_canvas_required: "Business actions are started from a canvas, so add one.",
+  extension_artifacts_required: "Send the file contents as artifacts, keyed by the paths in the manifest.",
+  extension_channel_artifact_invalid: "A channel handlerScript must be a .ts or .js file in the package root.",
+  extension_artifacts_must_match_manifest: "Send exactly the files the manifest names (canvas component, channel handlerScript, workflow entry, widget component): no more and no fewer.",
+  "invalid_extension_contract:invalid_business_action": "Only three actions exist today: inventory.receiveStock.v1, inventory.adjustStock.v1 and inventory.listLowStock.v1, on the table inventory with columns id, quantity and version.",
+  "invalid_extension_contract:invalid_channel_connection_reference": "A channel's connectionId must name a connection in bundle.connections with the same provider.",
+  "invalid_extension_contract:workflow_worker_role_binding_required": "Add a workerRoles entry with the workflow's entry path, its id in primitiveIds, and invocation workflow_step.",
+};
+export function explainExtensionError(code: string): string | undefined {
+  if (Object.hasOwn(HINTS, code)) return HINTS[code];
+  const field = /unknown_field:([A-Za-z0-9_.-]{1,64})$/.exec(code)?.[1];
+  return field ? `The field "${field}" is not part of the extension contract. Check the spelling, or remove it.` : undefined;
+}

@@ -34,6 +34,7 @@ import { encodeWorkspaceFileContent } from "./workspace-file-response.js";
 import { compileWorkflowPlan } from "@naelao/sdk/workflow";
 import type { ExtensionBusinessAction, SpaceModelPolicy } from "@naelao/agent-sdk";
 import { EXTENSION_RESOURCE_CAPABILITIES } from "@naelao/agent-sdk";
+import { checkProjectInstallArtifacts, checkProjectInstallRules, explainExtensionError, projectInstallFiles, validateProjectInstallManifest } from "@naelao/agent-sdk";
 import type { SpaceDO } from "./do/SpaceDO.js";
 import type { SpaceTypeRegistryDO, SpaceTypeProductConfig, NaelaoSpaceTypeManifestV2 } from "./do/SpaceTypeRegistryDO.js";
 import { LAUNCHPAD_MANIFEST, WORKSPACE_MANIFEST } from "./workspace-manifest.js";
@@ -6633,7 +6634,6 @@ app.use("/spaces/:spaceId/extension-resource-capabilities", requireSpaceMembersh
 app.get("/spaces/:spaceId/extension-resource-capabilities", c => c.json({ schemaVersion: "1.0", capabilities: EXTENSION_RESOURCE_CAPABILITIES }, 200,
   { "cache-control": "private, no-store" }));
 
-const PROJECT_WORKFLOW_CAPABILITIES = ["group.read", "group.post", "group.members", "group.write_file"];
 app.use("/spaces/:spaceId/projects/:projectId/extensions", requireInternalHmac(c => c.env.PLATFORM_SECRET ?? ""));
 app.use("/spaces/:spaceId/projects/:projectId/extensions", requireSpaceMembership({ POST: "admin" }));
 app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
@@ -6649,64 +6649,16 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
   const instanceKey = body.instanceKey ?? "default";
   if (!/^[a-z][a-z0-9_-]{1,31}$/.test(instanceKey)) return c.json({ error_code: "extension_instance_key_invalid" }, 400);
   if (body.upgrade !== undefined && body.upgrade !== true) return c.json({ error_code: "extension_upgrade_confirmation_invalid" }, 400);
-  const requiredCapabilities = new Set<string>();
   let manifest: ReturnType<typeof validateExtensionManifest>;
   try {
-    manifest = validateExtensionManifest(body.manifest, { gatekeeperCapabilities: ["extension.project_canvas", "extension.gadget.read", "extension.gadget.business_action", "extension.workflow", "channel.invoke", "events.subscribe", ...PROJECT_WORKFLOW_CAPABILITIES] });
-    const bundle = manifest.bundle;
-    const primitives = bundle?.primitives ?? [];
-    if (!bundle || !primitives.length || primitives.some(item => !["canvas", "gadget", "channel", "workflow"].includes(item.kind))
-      || manifest.containers?.length || manifest.daemons.length || manifest.commands.length
-      || manifest.declaredPermissions.some(permission => permission !== "events.subscribe"))
-      throw new Error("project_bundle_primitive_not_supported");
-    if (bundle.primitives.some(item => item.kind === "canvas" || item.kind === "gadget")) requiredCapabilities.add("extension.project_canvas");
-    if (bundle.primitives.some(item => item.kind === "canvas" && (item.gadgetReads?.length ?? 0) > 0)) requiredCapabilities.add("extension.gadget.read");
-    if (bundle.primitives.some(item => item.kind === "gadget" && (item.businessActions?.length ?? 0) > 0)) requiredCapabilities.add("extension.gadget.business_action");
-    if (bundle.primitives.some(item => item.kind === "workflow")) requiredCapabilities.add("extension.workflow");
-    // What a workflow may do in a shared Project is declared by name, so the installer approves each one.
-    for (const item of bundle.primitives) if (item.kind === "workflow")
-      for (const name of item.toolNames) if (PROJECT_WORKFLOW_CAPABILITIES.includes(name)) requiredCapabilities.add(name);
-    if (bundle.primitives.some(item => item.kind === "channel")) requiredCapabilities.add("channel.invoke");
-    if (manifest.widgetSubscriptions?.length) requiredCapabilities.add("events.subscribe");
-    if (manifest.capabilityRequirements.length !== requiredCapabilities.size || manifest.capabilityRequirements.some(item => !requiredCapabilities.has(item)))
-      throw new Error("project_bundle_capability_declaration_mismatch");
-    if (manifest.widgetSubscriptions?.length ? !manifest.declaredPermissions.includes("events.subscribe") : manifest.declaredPermissions.length > 0)
-      throw new Error("widget_event_permission_declaration_mismatch");
-    const workflowIds = new Set(bundle.primitives.filter(item => item.kind === "workflow").map(item => item.id));
-    if ((bundle.workerRoles ?? []).some(role => role.principal !== "project_member" || role.execution !== "worker" || !["workflow_step", "tool"].includes(role.invocation)
-      || role.primitiveIds.some(id => !workflowIds.has(id)))) throw new Error("extension_worker_role_runtime_not_supported");
-    const providerAllowlist = new Set(["whatsapp", "telegram", "slack", "discord", "email", "phone"]);
-    const channels = bundle.primitives.filter(item => item.kind === "channel");
-    if (channels.some(channel => channel.kind === "channel" && channel.attachmentAccess !== undefined) && body.attachmentAccessApproved !== true) {
+    manifest = validateProjectInstallManifest(body.manifest);
+    checkProjectInstallRules(manifest);
+    if (manifest.bundle!.primitives.some(item => item.kind === "channel" && item.attachmentAccess !== undefined) && body.attachmentAccessApproved !== true) {
       return c.json({ error_code: "channel_attachment_access_approval_required" }, 409);
     }
-    const requirements = bundle.connections ?? [];
-    if (channels.some(item => !providerAllowlist.has(item.provider) || !item.connectionId || !requirements.some(connection => connection.id === item.connectionId && connection.provider === item.provider && connection.required))
-      || requirements.some(connection => !providerAllowlist.has(connection.provider) || !channels.some(channel => channel.kind === "channel" && channel.connectionId === connection.id)))
-      throw new Error("channel_connections_must_be_declared_host_managed_and_used");
-    for (const primitive of primitives) {
-      if (primitive.kind === "canvas" && (primitive.layout !== "CanvasMount" || primitive.dynamicPage || primitive.permissions.length || primitive.capabilityRequirements.length))
-        throw new Error("canvas_requires_project_mount_and_no_unreviewed_capabilities");
-      if (primitive.kind === "gadget") {
-        const hasBusinessActions = (primitive.businessActions?.length ?? 0) > 0;
-        if (primitive.scope !== "PROJECT_BOUND" || (!hasBusinessActions && (primitive.permissions.length || primitive.capabilityRequirements.length))
-          || (hasBusinessActions && (primitive.capabilityRequirements.length !== 1 || primitive.capabilityRequirements[0] !== "extension.gadget.business_action"
-            || primitive.permissions.length !== primitive.businessActions!.length)))
-          throw new Error("gadget_requires_project_bound_scope_and_reviewed_business_action_capability");
-      }
-      if (primitive.kind === "workflow") {
-        if (primitive.steps.length) throw new Error("workflow_multi_entry_steps_not_supported_use_execute_entry");
-        if (primitive.permissions.length || primitive.capabilityRequirements.length
-          || primitive.toolNames.some(name => !/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(name)))
-          throw new Error("workflow_requires_owner_reviewed_installed_tool_names");
-        const gadgetOperations = primitive.toolNames.filter(name => name.startsWith("extension.gadget."));
-        if (gadgetOperations.some(name => !["extension.gadget.list", "extension.gadget.get", "extension.gadget.insert", "extension.gadget.update", "extension.gadget.delete"].includes(name))
-          || (gadgetOperations.length > 0 && !primitives.some(item => item.kind === "gadget")))
-          throw new Error("workflow_gadget_operation_requires_declared_gadget");
-      }
-    }
   } catch (error) {
-    return c.json({ error_code: "extension_bundle_invalid", message: error instanceof Error ? error.message : "invalid_manifest" }, 400);
+    const message = error instanceof Error ? error.message : "invalid_manifest", hint = explainExtensionError(message);
+    return c.json({ error_code: "extension_bundle_invalid", message, ...(hint ? { hint } : {}) }, 400);
   }
   const bundle = manifest.bundle!;
   const manifestJson = JSON.stringify(manifest);
@@ -6719,16 +6671,9 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
   // v1 runs one isolated execute(step, ctx) entrypoint; it can compose sequential
   // actions with step.do and ctx.tools.call. Additional roles become separate workflow parts.
   const workflowPaths = new Set(workflows.map(item => item.entry));
-  if (canvases.some(item => !/^\.\/[A-Za-z0-9._-]{1,128}\.html$/.test(item.component)) || (!canvases.length && !gadgets.length && !channels.length && !workflows.length))
-    return c.json({ error_code: "extension_artifact_declaration_invalid" }, 400);
-  if (gadgets.some(gadget => (gadget.businessActions?.length ?? 0) > 0) && canvases.length === 0)
-    return c.json({ error_code: "extension_business_action_canvas_required" }, 400);
-  if (!body.artifacts || typeof body.artifacts !== "object" || Array.isArray(body.artifacts)) return c.json({ error_code: "extension_artifacts_required" }, 400);
-  const artifacts = body.artifacts as Record<string, unknown>, required = new Set([
-    ...canvases.map(item => item.component), ...channels.map(item => item.handlerScript), ...workflowPaths, ...widgetPaths,
-  ]);
-  if (channels.some(channel => !/^\.\/[A-Za-z0-9._-]{1,128}\.(?:ts|js)$/.test(channel.handlerScript))) return c.json({ error_code: "extension_channel_artifact_invalid" }, 400);
-  if (Object.keys(artifacts).length !== required.size || Object.keys(artifacts).some(path => !required.has(path))) return c.json({ error_code: "extension_artifacts_must_match_manifest" }, 400);
+  const artifactProblem = checkProjectInstallArtifacts(manifest, body.artifacts);
+  if (artifactProblem) return c.json({ error_code: artifactProblem, hint: explainExtensionError(artifactProblem) }, 400);
+  const artifacts = body.artifacts as Record<string, unknown>, required = projectInstallFiles(manifest);
   if (!c.env.SCRIPTS_R2) return c.json({ error_code: "extension_artifact_storage_unavailable" }, 503);
   if ((channels.length || workflows.length || widgetPaths.size) && !c.env.AGENTS_WORKER) return c.json({ error_code: "extension_source_validator_unavailable" }, 503);
   const sourceEntries: Array<[string, string]> = [];
@@ -6939,7 +6884,7 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
   const requiresRuntimeActivation = canvases.length > 0 || gadgets.length > 0;
   const mustRemainStaged = requiresRuntimeActivation || requiresResourceApproval;
   const installed = await traced(stub).fetch(await upgradeInternalRequest(new Request("http://space-do/extensions", { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ manifest, installedBy: identity.userId, tenantId: identity.tenantId, spaceId, projectId, scope: "PROJECT_BOUND", gatekeeperCapabilities: [...requiredCapabilities], artifactSha256: digest, instanceKey,
+    body: JSON.stringify({ manifest, installedBy: identity.userId, tenantId: identity.tenantId, spaceId, projectId, scope: "PROJECT_BOUND", gatekeeperCapabilities: [...manifest.capabilityRequirements], artifactSha256: digest, instanceKey,
       publisherId: trustedPublisher.publisher_id, publisherKeyId, publisherSignature, publisherPayloadSha256,
       ...(mustRemainStaged ? { deferActivation: true } : {}), ...(body.upgrade ? { upgrade: true,
         expectedCurrentGeneration: expectedUpgradePin?.generation, expectedCurrentVersion: expectedUpgradePin?.version,

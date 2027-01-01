@@ -1,0 +1,85 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  canonicalExtensionManifestForPublisher, generateExtensionPublisherKeyPair, verifyExtensionPublisherRelease,
+} from "@naelao/agent-sdk";
+import { checkProjectExtension, signProjectExtension } from "../src/install.js";
+import { runWorkflowOffline } from "../src/offline.js";
+import { compileWorkflowPlan } from "../src/workflow.js";
+import { execute } from "../examples/support-desk/chase.js";
+
+const folder = join(__dirname, "../examples/support-desk");
+const file = (name: string) => readFileSync(join(folder, name), "utf8");
+const manifest = JSON.parse(file("manifest.json"));
+const artifacts = { "./board.html": file("board.html"), "./chase.ts": file("chase.ts") };
+const ticket = (id: number, hours_open: number, status = "open") => ({ id, title: `Ticket ${id}`, status, hours_open });
+
+describe("support desk example", () => {
+  it("passes the host's install rules and its signature verifies", async () => {
+    const keys = await generateExtensionPublisherKeyPair();
+    const body = await signProjectExtension({ manifest, artifacts, keys });
+    expect(body).toMatchObject({ instanceKey: "default", manifest, artifacts });
+    await expect(verifyExtensionPublisherRelease({
+      publicKeyRaw: await crypto.subtle.exportKey("raw", keys.publicKey), signature: body.publisherSignature.signature,
+      manifestJson: canonicalExtensionManifestForPublisher(manifest), artifacts,
+    })).resolves.toBe(true);
+  });
+
+  it("names the rule a package breaks and says how to fix it", () => {
+    const result = checkProjectExtension({ manifest: { ...manifest, capabilityRequirements: ["extension.project_canvas", "extension.gadget.read"] }, artifacts });
+    expect(result).toMatchObject({ ok: false, problem: { code: "project_bundle_capability_declaration_mismatch" } });
+    expect(result.ok === false && result.problem.hint).toBeTruthy();
+    expect(checkProjectExtension({ manifest, artifacts: { "./board.html": artifacts["./board.html"] } }))
+      .toMatchObject({ ok: false, problem: { code: "extension_artifacts_must_match_manifest" } });
+    expect(checkProjectExtension({ manifest, artifacts: { ...artifacts, "./chase.ts": "x".repeat(262_145) } }))
+      .toMatchObject({ ok: false, problem: { code: "extension_artifact_size_limit" } });
+  });
+
+  it("lets a screen ask for table reads and nothing else", () => {
+    const edit = (canvas: object) => ({ ...manifest, bundle: { ...manifest.bundle, primitives: manifest.bundle.primitives.map((part: { kind: string }) => part.kind === "canvas" ? { ...part, ...canvas } : part) } });
+    for (const canvas of [{ capabilityRequirements: ["extension.gadget.read", "extension.workflow"] }, { gadgetReads: [] }])
+      expect(checkProjectExtension({ manifest: edit(canvas), artifacts })).toMatchObject({ ok: false });
+  });
+
+  it("runs its workflow offline", async () => {
+    const notified: unknown[] = [];
+    const run = await runWorkflowOffline({ manifest, workflowId: "chase", execute,
+      tables: { desk: { tickets: [ticket(1, 30), ticket(2, 2), ticket(3, 90, "closed")] } },
+      tools: { "notify.owner": params => { notified.push(params); return "sent"; } } });
+    expect(run.result).toEqual({ late: 1 });
+    expect(notified).toEqual([{ event_id: "late-tickets", message: "1 support tickets have waited a day: Ticket 1" }]);
+    expect(run.calls.map(call => call.operation)).toEqual(["extension.gadget.list", "notify.owner"]);
+  });
+
+  it("refuses offline what the host refuses", async () => {
+    await expect(runWorkflowOffline({ manifest, workflowId: "chase",
+      execute: (_step, ctx) => ctx.tools.call("key", "gmail.send", {}) })).rejects.toThrow("workflow_capability_denied");
+    await expect(runWorkflowOffline({ manifest, workflowId: "chase",
+      execute: (_step, ctx) => ctx.gadgets.insert("key", "desk", "tickets", {}) })).rejects.toThrow("workflow_capability_denied");
+    await expect(runWorkflowOffline({ manifest, workflowId: "chase",
+      execute: (_step, ctx) => ctx.gadgets.list("key", "desk", "secrets") })).rejects.toThrow("workflow_gadget_grant_missing");
+    await expect(runWorkflowOffline({ manifest, workflowId: "chase", execute: async (_step, ctx) => {
+      await ctx.gadgets.list("same", "desk", "tickets");
+      return ctx.gadgets.list("same", "desk", "tickets", { limit: 1 });
+    } })).rejects.toThrow("workflow_step_key_reused");
+  });
+
+  it("refuses a plan step field that would be silently ignored", () => {
+    const step = { id: "a", operation: "notify.owner", args: {}, when: false };
+    expect(() => compileWorkflowPlan({ schemaVersion: "1.0", steps: [step] } as never, ["notify.owner"])).toThrow("workflow_plan_step_unknown_field:when");
+  });
+
+  it("checks and packs from the command line", () => {
+    const out = mkdtempSync(join(tmpdir(), "naelao-sdk-"));
+    const cli = (...args: string[]) => execFileSync("node", [join(__dirname, "../bin/naelao-extension.mjs"), ...args], { encoding: "utf8" });
+    expect(cli("check", folder)).toContain("OK");
+    cli("keygen", join(out, "key.json"));
+    cli("pack", folder, "--key", join(out, "key.json"), "--out", join(out, "install.json"));
+    expect(JSON.parse(readFileSync(join(out, "install.json"), "utf8")).publisherSignature.signature).toBeTruthy();
+    // The key file is never overwritten.
+    expect(spawnSync("node", [join(__dirname, "../bin/naelao-extension.mjs"), "keygen", join(out, "key.json")]).status).toBe(1);
+  });
+});
