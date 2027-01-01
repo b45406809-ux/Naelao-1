@@ -1,4 +1,4 @@
-import { GLM_5_3_FLASH_MODEL } from "@naelao/billing-core";
+import { withPrivateHosts, GLM_5_3_FLASH_MODEL } from "@naelao/billing-core";
 import { OPENROUTER_CHAT_COMPLETIONS_URL, openRouterChatRouting, openRouterModelId } from "../shared/ai-client.js";
 import { DEFAULT_MEDIA_MODELS } from "../shared/media-models.js";
 /** D12.M6.1: one picture from a text prompt, billed like any other model call. The most a call can cost is held
@@ -66,7 +66,7 @@ export async function generateImage(ports: ImagePorts, prompt: string): Promise<
   try {
     response = await (ports.fetch ?? fetch)("https://openrouter.ai/api/v1/images", {
       method: "POST", headers: { authorization: `Bearer ${ports.apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ model, prompt: text }), signal: AbortSignal.timeout(90_000),
+      body: JSON.stringify(withPrivateHosts({ model, prompt: text })), signal: AbortSignal.timeout(90_000),
     });
     body = await response.json() as typeof body;
   } catch (error) { await hold.uncertain(); throw error; }
@@ -144,7 +144,7 @@ export async function speak(ports: ImagePorts, words: string): Promise<ArrayBuff
   try {
     response = await (ports.fetch ?? fetch)("https://openrouter.ai/api/v1/audio/speech", {
       method: "POST", headers: { authorization: `Bearer ${ports.apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: SPEECH_MODEL, input: text, voice: SPEECH_VOICE, response_format: "mp3" }), signal: AbortSignal.timeout(90_000),
+      body: JSON.stringify(withPrivateHosts({ model: SPEECH_MODEL, input: text, voice: SPEECH_VOICE, response_format: "mp3" })), signal: AbortSignal.timeout(90_000),
     });
     bytes = await response.arrayBuffer();
   } catch (error) { await hold.uncertain(); throw error; }

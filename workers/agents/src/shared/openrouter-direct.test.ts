@@ -24,7 +24,7 @@ describe("direct OpenRouter chat", () => {
   it("builds the cheapest-provider body with the stripped model id", () => {
     const body = JSON.parse(buildUniversalBody({ ctx: { spaceId: "s" }, query: { model: openRouterModelId(GLM), max_tokens: 10, system: "sys", messages: [{ role: "user", content: "hi" }] } }));
     expect(body.model).toBe("z-ai/glm-5.3-flash");
-    expect(body.provider).toEqual(OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider);
+    expect(body.provider).toEqual({ ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider, data_collection: "deny", zdr: true });
     expect(openRouterChatRouting().provider).toEqual(OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider);
     expect(openRouterChatHeaders({ openRouterApiKey: "k" }).authorization).toBe("Bearer k");
   });
@@ -48,7 +48,7 @@ describe("direct OpenRouter chat", () => {
       expect((init.headers as Record<string, string>).authorization).toBe("Bearer or-key");
       const body = JSON.parse(init.body as string);
       expect(body.model).toBe("z-ai/glm-5.3-flash");
-      expect(body.provider).toEqual(OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider);
+      expect(body.provider).toEqual({ ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider, data_collection: "deny", zdr: true });
     }
   });
 
@@ -94,7 +94,7 @@ describe("OpenRouter media (no Workers AI)", () => {
     const media = createMediaClient({ apiKey: "k", fetcher: fetcher as unknown as typeof fetch });
     expect(await media.embed(["a", "b"])).toEqual([[1, 2], [3]]);
     expect(String(fetcher.mock.calls[0]![0])).toBe(OPENROUTER_EMBEDDINGS_URL);
-    expect(JSON.parse((fetcher.mock.calls[0]![1] as RequestInit).body as string)).toEqual({ model: "baai/bge-base-en-v1.5", input: ["a", "b"] });
+    expect(JSON.parse((fetcher.mock.calls[0]![1] as RequestInit).body as string)).toEqual({ model: "baai/bge-base-en-v1.5", input: ["a", "b"], provider: { data_collection: "deny", zdr: true } });
   });
 
   it("every media call fails with openrouter_key_missing and sends nothing without a key", async () => {
@@ -114,7 +114,7 @@ describe("OpenRouter media (no Workers AI)", () => {
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://openrouter.ai/api/v1/audio/transcriptions");
     expect(JSON.parse(init.body as string)).toEqual({ model: "openai/whisper-large-v3-turbo", language: "fr",
-      input_audio: { data: b64(new Uint8Array([1, 2, 3])), format: "mp3" } });
+      input_audio: { data: b64(new Uint8Array([1, 2, 3])), format: "mp3" }, provider: { data_collection: "deny", zdr: true } });
   });
 
   it("speech-to-text sends input_audio on a chat completion when a chat model is chosen", async () => {

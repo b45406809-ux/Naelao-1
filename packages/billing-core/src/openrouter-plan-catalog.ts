@@ -75,6 +75,25 @@ export const OPENROUTER_CHEAPEST_PROVIDER_ROUTING = Object.freeze({
     preferred_min_throughput: Object.freeze({ p90: 50 }), preferred_max_latency: Object.freeze({ p90: 3 }) }),
 });
 
+/** Owner decision (2027-01-01): customer content only goes to hosts that neither store nor train on prompts. */
+export const OPENROUTER_PRIVATE_HOSTS = Object.freeze({ data_collection: "deny", zdr: true });
+
+/** Models Naelao already offers or calls that had no zero-data-retention host (checked 2027-01-01). They keep
+ * working as before until the owner decides; every other model, listed or not, needs such a host. */
+export const OPENROUTER_MODELS_WITHOUT_PRIVATE_HOST: ReadonlySet<string> = new Set([
+  "qwen/qwen3.8-flash", "qwen/qwen3.8-omni-flash", "google/gemini-2.5-flash-lite", "openai/gpt-audio", "openai/gpt-audio-mini",
+  "anthropic/claude-fable-5.2", "black-forest-labs/flux-3-image-klein", "qwen/qwen-audio-3.1-tts-flash", "x-ai/grok-voice-tts-1.0",
+  "x-ai/grok-stt-2.0", "openai/whisper-1", "openai/gpt-transcribe", "openai/gpt-4o-transcribe", "openai/gpt-4o-mini-transcribe",
+  "google/gemini-3.5-transcribe", "meta/muse-voice-transcribe-1.0", "fish-audio/transcribe-1-pro",
+]);
+
+/** `body` with the private-host preferences added to its `provider` object. Wrap every OpenRouter request body in this. */
+export function withPrivateHosts<T extends object>(body: T): T {
+  const { model, provider } = body as { model?: unknown; provider?: object };
+  if (typeof model === "string" && OPENROUTER_MODELS_WITHOUT_PRIVATE_HOST.has(model.replace(/^openrouter\//, ""))) return body;
+  return { ...body, provider: { ...provider, ...OPENROUTER_PRIVATE_HOSTS } };
+}
+
 /** Request fields to merge into an OpenRouter body for `model`, or undefined for other models. */
 export type OpenRouterProviderRouting = { sort: string; require_parameters: boolean; quantizations: string[];
   preferred_min_throughput?: { p90: number }; preferred_max_latency?: { p90: number };

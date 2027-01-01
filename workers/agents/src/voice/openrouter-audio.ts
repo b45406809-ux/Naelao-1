@@ -1,3 +1,4 @@
+import { withPrivateHosts } from "@naelao/billing-core";
 import type { RuntimeVault } from "@naelao/agent-sdk";
 import { readBoundedResponseJson } from "@naelao/http";
 import { auditPayloadHash, type AuditDispatchGate } from "../shared/audit-gate.js";
@@ -46,7 +47,7 @@ export function createOpenRouterAudio(options: OpenRouterAudioOptions) {
       if (typeof input.data !== "string" || !input.data.length || input.data.length > 900_000 || input.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(input.data)) throw new Error("invalid_audio_reference");
       if (!["wav", "mp3", "ogg", "webm"].includes(input.format)) throw new Error("invalid_audio_format");
       if (input.language !== undefined && !/^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})?$/.test(input.language)) throw new Error("invalid_audio_language");
-      const body = { model, input_audio: { data: input.data, format: input.format }, ...(input.language ? { language: input.language } : {}) };
+      const body = withPrivateHosts({ model, input_audio: { data: input.data, format: input.format }, ...(input.language ? { language: input.language } : {}) });
       // WAV PCM is 32,000 bytes/second at the transport's 16 kHz mono format. Base64 is 4/3
       // expansion; estimate from samples instead of the JSON envelope.
       const durationSeconds = Math.max(0.1, Math.max(0, input.data.length * 0.75 - 44) / 32_000);
@@ -87,9 +88,9 @@ export function createOpenRouterAudio(options: OpenRouterAudioOptions) {
       if (input.rate !== undefined && ![8000, 16000, 24000, 48000].includes(input.rate)) throw new Error("invalid_speech_rate");
       if (input.channels !== undefined && input.channels !== 1 && input.channels !== 2) throw new Error("invalid_speech_channels");
       if (input.references && (input.references.length !== 1 || !input.references.every(r => typeof r.data === "string" && r.data.length > 0 && r.data.length <= 200_000 && r.data.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(r.data) && (r.transcript === undefined || typeof r.transcript === "string" && r.transcript.length <= 2000)))) throw new Error("invalid_speech_reference");
-      const body = { model, input: input.text, response_format: "pcm", ...(input.voice ? { voice: input.voice } : {}), ...(input.instructions ? { instructions: input.instructions } : {}), ...(input.speed !== undefined ? { speed: input.speed } : {}), ...(input.rate ? { rate: input.rate } : {}), ...(input.channels ? { channels: input.channels } : {}), ...(input.references ? { input_references: input.references.flatMap(r => [
+      const body = withPrivateHosts({ model, input: input.text, response_format: "pcm", ...(input.voice ? { voice: input.voice } : {}), ...(input.instructions ? { instructions: input.instructions } : {}), ...(input.speed !== undefined ? { speed: input.speed } : {}), ...(input.rate ? { rate: input.rate } : {}), ...(input.channels ? { channels: input.channels } : {}), ...(input.references ? { input_references: input.references.flatMap(r => [
         { type: "input_audio", input_audio: { data: r.data } }, ...(r.transcript ? [{ type: "text", text: r.transcript }] : []),
-      ]) } : {}) };
+      ]) } : {}) });
       const characterRate = input.priceUsdPerMillionCharacters ?? (model.startsWith("microsoft/mai-voice-2.1") ? 22 : 15);
       if (!Number.isFinite(characterRate) || characterRate < 0 || characterRate > 10_000) throw new Error("audio_rate_invalid");
       const estimatedCostUsd = input.text.length * characterRate / 1_000_000;
