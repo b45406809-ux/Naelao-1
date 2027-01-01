@@ -360,7 +360,30 @@ const asRunResult = (value: unknown): RuntimeRunResult => {
  * isolate first, the project container when the script needs packages/native code or the isolate fails for a
  * platform reason), and sqlite3 on Durable Object SQLite. The model never picks a tier.
  */
-function shellExtensions(ctx: PrebuiltOpContext, writeFile: (path: string, contents: string) => Promise<void>): JustBashExtensionCommands {
+// The cloud computer has its own disk, so a script that moves there carries its files in the
+// command. One shell argument holds 128 KB; stay well under it.
+const CARRIED_BYTES = 90_000;
+function carryFiles(files: Record<string, string>): string {
+  const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+  let prefix = "";
+  // The script's own temporary files first: without them nothing can run.
+  for (const [path, contents] of Object.entries(files).sort(([a]) => (a.includes("/.naelao/tmp/") ? -1 : 1))) {
+    const temporary = path.includes("/.naelao/tmp/");
+    let binary = "";
+    for (const byte of new TextEncoder().encode(contents)) binary += String.fromCharCode(byte);
+    const write = `mkdir -p ${quote(path.slice(0, path.lastIndexOf("/")) || "/")} && echo ${btoa(binary)} | base64 -d > ${quote(path)}`;
+    // A file already on that computer is newer than the saved copy, so it is left alone.
+    const step = temporary ? `{ ${write}; } && ` : `{ [ -e ${quote(path)} ] || { ${write}; }; } && `;
+    if (prefix.length + step.length > CARRIED_BYTES) {
+      if (temporary) throw new Error("This script is too large to move to the cloud computer. Save it as a file there and run that file.");
+      continue;
+    }
+    prefix += step;
+  }
+  return prefix;
+}
+
+function shellExtensions(ctx: PrebuiltOpContext): JustBashExtensionCommands {
   return (define, markExternal, flush) => {
     const commands = [];
     const runner = ctx.env.codeRunner;
@@ -394,11 +417,8 @@ function shellExtensions(ctx: PrebuiltOpContext, writeFile: (path: string, conte
           container: async (req: { command: string; files: Record<string, string> }) => {
             markExternal();
             await flush();
-            for (const [path, contents] of Object.entries(req.files)) {
-              if (path.includes("/.naelao/tmp/")) await writeFile(path.replace(/^\/workspace\//, "").replace(/^\//, ""), contents);
-            }
             try {
-              const result = asRunResult(await runTier(ctx, "code-exec.execute_bash", BASH_HARNESS, 6, { commands: req.command, timeout: 120 }));
+              const result = asRunResult(await runTier(ctx, "code-exec.execute_bash", BASH_HARNESS, 6, { commands: carryFiles(req.files) + req.command, timeout: 120 }));
               // The container harness trims output; restore the trailing newline a real process prints.
               if (result.stdout && !result.stdout.endsWith("\n")) result.stdout += "\n";
               if (result.stderr && !result.stderr.endsWith("\n")) result.stderr += "\n";
@@ -594,7 +614,7 @@ async function runBash(
           await noteShellResponse(ctx, request.url, response);
           return response;
         } : shellEgress) }),
-        ...(readsOnly ? {} : { extensions: shellExtensions(ctx, fileCallbacks.write) }),
+        ...(readsOnly ? {} : { extensions: shellExtensions(ctx) }),
         onFallback: (reason) => console.warn(`[shell] just-bash fallback reason=${reason.split(":")[0]} runner=${Boolean(ctx.env.codeRunner)} scope=${ctx.env.workspaceFileScope !== undefined} sqlite=${Boolean(ctx.env.shellSqlite)}`),
       });
       if (result) shell = "just-bash";
