@@ -5,11 +5,13 @@ import { expect, it } from "vitest";
 import { applyMigrations, type SqlStorage } from "@naelao/db";
 import { SpaceDO, SPACE_DO_MIGRATIONS } from "./SpaceDO.js";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
-import { searchMessages } from "./message-search.js";
+import { excerptFor, searchMessages } from "./message-search.js";
 
 type Turn = { speaker: string; dia_id: string; text?: string; blip_caption?: string };
 type Sample = { conversation: Record<string, unknown>; qa: Array<{ question: string; answer?: unknown; evidence?: string[]; category: number }> };
 const path = process.env["LOCOMO_PATH"];
+// A second ranking (message ids per question, for a fixed set of questions) to answer from, next to word search.
+const other = process.env["NMB_IDS"] ? (JSON.parse(readFileSync(process.env["NMB_IDS"], "utf8")) as Record<string, Record<string, string[]>>)["locomo"] : undefined;
 const KINDS: Record<number, string> = { 1: "several messages", 2: "time", 3: "open", 4: "single fact" };
 
 it.skipIf(!path)("NMB-1 LoCoMo retrieval", async () => {
@@ -34,8 +36,14 @@ it.skipIf(!path)("NMB-1 LoCoMo retrieval", async () => {
     for (const [q, qa] of sample.qa.entries()) {
       if (process.env["NMB_RANK_OUT"]) ranks[`${index}:${q}`] = { type: qa.category === 5 ? "never said" : KINDS[qa.category], wanted: [...new Set((qa.evidence ?? []).flatMap((e) => e.match(/D\d+:\d+/g) ?? []))],
         words: searchMessages(storage.sql as never, "s1", "u", qa.question, 100).map((row) => row["message_id"]) };
-      if (process.env["NMB_QA_OUT"]) forQa.push({ type: qa.category === 5 ? "never said" : KINDS[qa.category], question: qa.question, answer: qa.category === 5 ? null : String(qa.answer),
-        found: searchMessages(storage.sql as never, "s1", "u", qa.question, 10).map((row) => `[${sample.conversation[`${String(row["session_id"]).replace("s", "session_")}_date_time`]}] ${row["content"]}`) });
+      const format = (rows: Record<string, unknown>[]) => rows.map((row) => `[${sample.conversation[`${String(row["session_id"]).replace("s", "session_")}_date_time`]}] ${row["content"]}`);
+      const asked = qa.question.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 3);
+      const otherFound = other?.[`${index}:${q}`]?.map((id) => {
+        const [row] = storage.sql.exec("SELECT session_id, content FROM messages WHERE id = ?", id).toArray() as Record<string, unknown>[];
+        return { ...row!, content: excerptFor(String(row!["content"]), asked) };
+      });
+      if (process.env["NMB_QA_OUT"] && (!other || otherFound)) forQa.push({ ...(otherFound ? { other: format(otherFound) } : {}), type: qa.category === 5 ? "never said" : KINDS[qa.category], question: qa.question, answer: qa.category === 5 ? null : String(qa.answer),
+        found: format(searchMessages(storage.sql as never, "s1", "u", qa.question, 10)) });
       const wanted = [...new Set((qa.evidence ?? []).flatMap((e) => e.match(/D\d+:\d+/g) ?? []))];
       // Category 5 asks about things never said, so there is no message to find.
       if (qa.category === 5 || !wanted.length) continue;

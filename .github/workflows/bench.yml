@@ -49,6 +49,27 @@ jobs:
           curl -sSfL -o "$RUNNER_TEMP/data/locomo10.json" https://raw.githubusercontent.com/snap-research/locomo/main/data/locomo10.json
           curl -sSfL -o "$RUNNER_TEMP/data/longmemeval_s.json" https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/main/longmemeval_s_cleaned.json
           node --max-old-space-size=6000 scripts/bench/memory-embed.mjs "$RUNNER_TEMP/data/locomo10.json" "$RUNNER_TEMP/data/longmemeval_s.json" "$RUNNER_TEMP/out"
+      - name: Memory answers, word search against word plus meaning search
+        if: contains(env.JOBS, 'qa')
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/data"
+          curl -sSfL -o "$RUNNER_TEMP/data/locomo10.json" https://raw.githubusercontent.com/snap-research/locomo/main/data/locomo10.json
+          curl -sSfL -o "$RUNNER_TEMP/data/longmemeval_s.json" https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/main/longmemeval_s_cleaned.json
+          corepack enable
+          pnpm install --frozen-lockfile > /dev/null
+          pnpm exec turbo run build --filter='./packages/*' > /dev/null
+          export MAX_USD=0.06
+          export NMB_IDS="$PWD/scripts/bench/held-out-ids.json"
+          (cd workers/spaces && env -u OPENROUTER_API_KEY LOCOMO_PATH="$RUNNER_TEMP/data/locomo10.json" NMB_QA_OUT="$RUNNER_TEMP/data/qa-locomo.json" npx vitest run src/do/nmb1-locomo > /dev/null)
+          (cd workers/spaces && env -u OPENROUTER_API_KEY LONGMEMEVAL_PATH="$RUNNER_TEMP/data/longmemeval_s.json" NMB_QA_OUT="$RUNNER_TEMP/data/qa-lme.json" npx vitest run src/do/nmb2-long > /dev/null)
+          for set in locomo:200 lme:1000; do
+            name=${set%:*}; n=${set#*:}
+            node -e 'const fs=require("fs");const [f,o]=process.argv.slice(1);fs.writeFileSync(o,JSON.stringify(JSON.parse(fs.readFileSync(f)).map(q=>({...q,found:q.other}))))' "$RUNNER_TEMP/data/qa-$name.json" "$RUNNER_TEMP/data/qa-$name-both.json"
+            echo "== $name words"; node scripts/memory-qa-bench.mjs "$RUNNER_TEMP/data/qa-$name.json" "$n" "$RUNNER_TEMP/out/answers-$name-words.json"
+            echo "== $name words+meaning"; node scripts/memory-qa-bench.mjs "$RUNNER_TEMP/data/qa-$name-both.json" "$n" "$RUNNER_TEMP/out/answers-$name-both.json"
+          done
       - name: Key usage after
         if: always()
         env:

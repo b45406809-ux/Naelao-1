@@ -5,11 +5,13 @@ import { expect, it } from "vitest";
 import { applyMigrations, type SqlStorage } from "@naelao/db";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
 import { SpaceDO, SPACE_DO_MIGRATIONS } from "./SpaceDO.js";
-import { searchMessages } from "./message-search.js";
+import { excerptFor, searchMessages } from "./message-search.js";
 
 type Turn = { role: string; content: string; has_answer?: boolean };
 type Item = { question_id: string; question_type: string; question: string; answer: unknown; question_date: string; haystack_dates: string[]; haystack_sessions: Turn[][]; haystack_session_ids: string[]; answer_session_ids: string[] };
 const path = process.env["LONGMEMEVAL_PATH"];
+// A second ranking (message ids per question, for a fixed set of questions) to answer from, next to word search.
+const other = process.env["NMB_IDS"] ? (JSON.parse(readFileSync(process.env["NMB_IDS"], "utf8")) as Record<string, Record<string, string[]>>)["lme"] : undefined;
 
 it.skipIf(!path)("NMB-2 LongMemEval retrieval", async () => {
   const items = JSON.parse(readFileSync(path!, "utf8")) as Item[];
@@ -38,8 +40,14 @@ it.skipIf(!path)("NMB-2 LongMemEval retrieval", async () => {
     }
     const wantedChats = new Set(item.answer_session_ids.map((id) => `s${item.haystack_session_ids.indexOf(id)}`));
     const found = searchMessages(storage.sql as never, "s0", "u", item.question, 10);
-    forQa.push({ type: neverSaid ? "never said" : item.question_type, question: `(Asked on ${item.question_date}) ${item.question}`, answer: neverSaid ? null : String(item.answer),
-      found: found.map((row) => `[${item.haystack_dates[Number(String(row["session_id"]).slice(1))]}] ${row["role"]}: ${row["content"]}`) });
+    const format = (rows: Record<string, unknown>[]) => rows.map((row) => `[${item.haystack_dates[Number(String(row["session_id"]).slice(1))]}] ${row["role"]}: ${row["content"]}`);
+    const asked = item.question.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 3);
+    const otherFound = other?.[item.question_id]?.map((id) => {
+      const [row] = storage.sql.exec("SELECT session_id, role, content FROM messages WHERE id = ?", id).toArray() as Record<string, unknown>[];
+      return { ...row!, content: excerptFor(String(row!["content"]), asked) };
+    });
+    if (!other || otherFound) forQa.push({ ...(otherFound ? { other: format(otherFound) } : {}), type: neverSaid ? "never said" : item.question_type, question: `(Asked on ${item.question_date}) ${item.question}`, answer: neverSaid ? null : String(item.answer),
+      found: format(found) });
     if (process.env["NMB_RANK_OUT"]) ranks[item.question_id] = { type: neverSaid ? "never said" : item.question_type, wanted: [...wantedTurns], chats: [...wantedChats],
       words: searchMessages(storage.sql as never, "s0", "u", item.question, 100).map((row) => row["message_id"]) };
     if (neverSaid) continue;

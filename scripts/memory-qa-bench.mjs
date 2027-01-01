@@ -3,7 +3,7 @@
 // The input file is written by the nmb1/nmb2 retrieval benches in workers/spaces/src/do when NMB_QA_OUT is set.
 import { readFileSync, writeFileSync } from "node:fs";
 
-const MAX_USD = 0.15;
+const MAX_USD = Number(process.env.MAX_USD ?? 0.15);
 const [file, count, report] = process.argv.slice(2);
 const all = JSON.parse(readFileSync(file, "utf8"));
 // An even spread over the question types, always the same questions.
