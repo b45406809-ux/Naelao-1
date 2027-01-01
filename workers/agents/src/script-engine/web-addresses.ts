@@ -62,7 +62,7 @@ export interface AddressState {
   read: Set<"outside" | "private">;
 }
 
-const WEB_OPERATIONS = new Set(["fetch_page", "extract_content", "download_file", "browser.navigate"]);
+const WEB_OPERATIONS = new Set(["fetch_page", "extract_content", "download_file", "browser.navigate", "browser.observe"]);
 /** Operations whose answer is written, wholly or partly, by someone else. */
 const OUTSIDE_OPERATIONS = /^(?:fetch_page|extract_content|search|download_file|mcp\.call|mail\.(?:read|inbox)|phone\.(?:read|inbox)|attachment\.read|knowledge\.search(?:_brief)?|thread\.(?:read|search)|browser\.(?:navigate|observe|click|type|select|press|scroll|extract|screenshot|see|reflex))$/;
 /** The only operations whose answers bring nothing private into a run: the public web, and the Bot's own planning
