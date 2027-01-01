@@ -12486,5 +12486,6 @@ calls per design, so treat the figures as a small sample. The longest call was u
 - Live handed the task to a worker each time, and its write waited for a tap. The backup wrote the file
   without asking, as a typed request would.
 - Only the Azure endpoint is usable: OpenAI's needs account moderation. Azure refuses the transcription
-  setting, so the owner's words are written down by a separate speech-to-text request per turn. Its cost
-  is not in the table.
+  setting, so the owner's words are written down by a separate speech-to-text request per turn
+  (`openai/whisper-large-v3-turbo`). Measured later the same day on staging: it adds about $0.0001 to
+  $0.0002 a minute (not in the table), the words are saved in the chat, and the goodbye is heard.
