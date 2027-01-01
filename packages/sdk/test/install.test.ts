@@ -64,6 +64,17 @@ describe("support desk example", () => {
     expect(code(input({ ...saves, fields: ["outside_content"] }))).toContain("invalid_channel_save_fields");
   });
 
+  it("declares apps and the workflow that reads them together", () => {
+    const apps = [{ id: "mail", app: "gmail", actions: ["GMAIL_FETCH_EMAILS"], purpose: "Find invoices", required: true }];
+    const edit = (bundle: object, toolNames: string[], extra: string[] = []) => ({ ...manifest, capabilityRequirements: [...manifest.capabilityRequirements, ...extra],
+      bundle: { ...manifest.bundle, ...bundle, primitives: manifest.bundle.primitives.map((part: { kind: string; toolNames: string[] }) => part.kind === "workflow" ? { ...part, toolNames: [...part.toolNames, ...toolNames] } : part) } });
+    const code = (input: unknown) => { const result = checkProjectExtension({ manifest: input, artifacts }); return result.ok ? "ok" : result.problem.code; };
+    expect(code(edit({ apps }, ["extension.app.call"], ["extension.apps.read"]))).toBe("ok");
+    expect(code(edit({ apps }, ["extension.app.call"]))).toBe("project_bundle_capability_declaration_mismatch");
+    expect(code(edit({ apps }, [], ["extension.apps.read"]))).toBe("extension_apps_and_workflow_must_match");
+    expect(code(edit({ apps: [{ ...apps[0], actions: [] }] }, ["extension.app.call"], ["extension.apps.read"]))).toContain("invalid_bundle_app_actions");
+  });
+
   it("allows a timer only on a workflow that cannot send anything", () => {
     const edit = (workflow: object, capabilities: string[] = []) => ({ ...manifest, capabilityRequirements: [...manifest.capabilityRequirements, ...capabilities],
       bundle: { ...manifest.bundle, primitives: manifest.bundle.primitives.map((part: { kind: string }) => part.kind === "workflow" ? { ...part, ...workflow } : part) } });

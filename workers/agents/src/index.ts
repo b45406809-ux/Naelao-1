@@ -1,4 +1,6 @@
 import { scheduledRunEnd } from "./scheduled-run-chat.js";
+import type { ScriptEngineEnv } from "./script-engine/types.js";
+import { checkExtensionApp } from "./workflows/extension-apps.js";
 import { withPlanRunSlot } from "./plan-run-slot.js";
 import { planLimitCheck } from "@naelao/http";
 import { errorLabel, storageAllowsUpload, STORAGE_FULL_MESSAGE } from "@naelao/http";
@@ -445,6 +447,7 @@ export interface AgentsEnv extends Cloudflare.Env {
   EXTENSION_TIMERS_ENABLED?: string;
   /** "true" offers bots the extension.draft tool. Off in production. */
   EXTENSION_DRAFTS_ENABLED?: string;
+  EXTENSION_APPS_ENABLED?: string;
   QA_SEED_SECRET?: string;
   /** MS-18 / D8: per-goal credit ceiling and its raise route; off = the route answers not-found. */
   GOAL_CREDIT_CEILING_ENABLED?: string;
@@ -12115,6 +12118,19 @@ app.post("/internal/channel-extensions/validate-handler", async c => {
   } catch (error) {
     return c.json({ error_code: "channel_handler_source_invalid", message: error instanceof Error ? error.message.slice(0, 300) : "compile_failed" }, 400);
   }
+});
+
+/** Spaces asks, at install, whether a picked account fits an extension's declared app and actions. */
+app.post("/internal/extension-app-check", async c => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  const body = await c.req.json<{ spaceId?: string; projectId?: string; userId?: string; serverId?: string; app?: string; actions?: unknown }>().catch(() => ({}) as Record<string, undefined>);
+  if (c.env.EXTENSION_APPS_ENABLED !== "true" || !c.env.MCP_HUB || !c.env.PLATFORM_DB) return c.json({ ok: false, error_code: "extension_apps_unavailable" }, 404);
+  if (!body.spaceId || !body.projectId || !body.userId || !body.serverId || !body.app || !Array.isArray(body.actions) || body.actions.some(action => typeof action !== "string"))
+    return c.json({ ok: false, error_code: "extension_app_check_invalid" }, 400);
+  const env = { tenantId, spaceId: body.spaceId, projectId: body.projectId, userId: body.userId, agentId: "extension-install",
+    platformSecret: c.env.PLATFORM_SECRET, mcpHubWorker: c.env.MCP_HUB } as unknown as ScriptEngineEnv;
+  return c.json(await checkExtensionApp(env, c.env.PLATFORM_DB, { serverId: body.serverId, app: body.app, actions: body.actions as string[] }));
 });
 
 app.post("/internal/workflow-extensions/compile", async c => {

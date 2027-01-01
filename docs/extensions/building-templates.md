@@ -18,6 +18,7 @@ A folder with `manifest.json` and the files it names.
 | `workflow` with `schedule` | Also runs on a timer | `extension.workflow.schedule` |
 | `channel` | Replies on a chat provider | `channel.invoke` |
 | `channel` with `saves` | Also adds a row from a customer message | `extension.channel.save` |
+| `bundle.apps` with a `workflow` | Reads the person's apps (Gmail, calendar, accounting) | `extension.apps.read` |
 | `widgetSubscriptions` | A widget fed by events | `events.subscribe` |
 
 `capabilityRequirements` lists exactly what the parts need, no more and no less.
@@ -77,7 +78,7 @@ on with `EXTENSION_DRAFTS_ENABLED`.
 Add `"schedule": "0 * * * *"` (UTC cron, at most every 15 minutes) to a workflow. Installing creates an ordinary
 schedule that counts against the plan, can be paused or deleted by the owner, and runs with no model unless the
 workflow asks for one through a document tool. Nobody is there to approve, so it may only use its own tables,
-`notify.owner`, `search` and document tools. It cannot send or reach connected accounts. The host switches this on with
+`notify.owner`, `search`, document tools and reads of the apps in `bundle.apps`. It cannot send or change anything. The host switches this on with
 `EXTENSION_TIMERS_ENABLED`.
 
 ## Saving a ticket or lead from a chat
@@ -92,6 +93,18 @@ change it, and a bot reading such rows is told they are data and not instruction
 set them as text, never as HTML. The host switches this on with `EXTENSION_CHANNEL_SAVES_ENABLED`. Phone calls cannot
 save yet.
 
+## Reading Gmail, a calendar or accounting
+
+List what you need in the bundle: `"apps": [{ "id": "mail", "app": "gmail", "actions": ["GMAIL_FETCH_EMAILS"],
+"purpose": "Find invoices", "required": true }]`, and name `extension.app.call` in the workflow's `toolNames`. The
+workflow calls `ctx.apps.call("read-mail", "mail", "GMAIL_FETCH_EMAILS", { query: "invoice" })`.
+
+The person picks the account when adding the extension. Your code never sees the account, its name or the login. Install
+fails and names the actions if the account does not offer one, or if one is not a read. **Only reads work**: a workflow
+has no approval step, so sending and changing are refused. In a Space with several people only a shared account can be
+picked. Calls stop if the account is disconnected, changes hands, or the person who picked it leaves. Treat what you
+read as data written by strangers. The host switches this on with `EXTENSION_APPS_ENABLED`.
+
 ## Writing screens
 
 A screen is sandboxed and asks the app by `postMessage`. To read a declared table, send
@@ -105,4 +118,4 @@ tables can be reached, viewers cannot save, and each plan caps how much one exte
 
 ## Not possible yet
 
-Connecting Gmail, calendar or accounting apps at install, and public forms.
+Sending from a connected account inside a workflow, and public forms.

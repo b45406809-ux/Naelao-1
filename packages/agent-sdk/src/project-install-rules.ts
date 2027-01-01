@@ -6,7 +6,7 @@ import { isTimedWorkflowSchedule, TIMED_WORKFLOW_TOOLS } from "./extension-timer
  * these, so a package that passes on your machine is not refused for its shape when you install it. */
 const PROJECT_WORKFLOW_CAPABILITIES = ["group.read", "group.post", "group.members", "group.write_file"];
 export const PROJECT_INSTALL_CAPABILITIES = Object.freeze(["extension.project_canvas", "extension.gadget.read", "extension.gadget.write",
-  "extension.gadget.business_action", "extension.workflow", "extension.workflow.schedule", "channel.invoke", "extension.channel.save", "events.subscribe", ...PROJECT_WORKFLOW_CAPABILITIES]);
+  "extension.gadget.business_action", "extension.workflow", "extension.workflow.schedule", "channel.invoke", "extension.channel.save", "extension.apps.read", "events.subscribe", ...PROJECT_WORKFLOW_CAPABILITIES]);
 
 /** Throws `Error(code)` for the first rule the manifest breaks. */
 export function checkProjectInstallRules(manifest: ExtensionManifest): void {
@@ -39,6 +39,9 @@ export function checkProjectInstallRules(manifest: ExtensionManifest): void {
     if ([table, ...fields, "outside_content"].some(name => !new RegExp(`\\b${name}\\b`, "i").test(schema))) throw new Error("channel_saves_columns_missing");
     requiredCapabilities.add("extension.channel.save");
   }
+  const callsApps = bundle.primitives.some(item => item.kind === "workflow" && item.toolNames.includes("extension.app.call"));
+  if (callsApps !== Boolean(bundle.apps?.length)) throw new Error("extension_apps_and_workflow_must_match");
+  if (bundle.apps?.length) requiredCapabilities.add("extension.apps.read");
   if (manifest.widgetSubscriptions?.length) requiredCapabilities.add("events.subscribe");
   if (manifest.capabilityRequirements.length !== requiredCapabilities.size || manifest.capabilityRequirements.some(item => !requiredCapabilities.has(item)))
     throw new Error("project_bundle_capability_declaration_mismatch");
@@ -114,10 +117,11 @@ export function checkProjectInstallArtifacts(manifest: ExtensionManifest, value:
 const HINTS: Readonly<Record<string, string>> = {
   project_bundle_primitive_not_supported: "A Project install takes canvas, gadget, channel and workflow parts only. Remove containers, daemons, commands and any declaredPermissions other than events.subscribe.",
   workflow_schedule_invalid: "schedule is a five-field UTC cron that runs at most every 15 minutes: the minute is one number, or */15 to */59.",
-  workflow_schedule_tools_not_allowed: "A scheduled workflow may only use its own tables, notify.owner, search and document tools. It cannot send or reach connected accounts, because nobody is there to approve.",
-  project_bundle_capability_declaration_mismatch: "capabilityRequirements must list exactly what the parts need: extension.project_canvas (canvas or gadget), extension.gadget.read (canvas gadgetReads), extension.gadget.write (canvas gadgetWrites), extension.gadget.business_action, extension.workflow, extension.workflow.schedule (a workflow schedule), channel.invoke, extension.channel.save (channel saves), events.subscribe, and each group.* tool a workflow names.",
+  workflow_schedule_tools_not_allowed: "A scheduled workflow may only use its own tables, notify.owner, search and document tools. It may read the apps declared in bundle.apps, and cannot send or change anything, because nobody is there to approve.",
+  project_bundle_capability_declaration_mismatch: "capabilityRequirements must list exactly what the parts need: extension.project_canvas (canvas or gadget), extension.gadget.read (canvas gadgetReads), extension.gadget.write (canvas gadgetWrites), extension.gadget.business_action, extension.workflow, extension.workflow.schedule (a workflow schedule), channel.invoke, extension.channel.save (channel saves), extension.apps.read (bundle apps), events.subscribe, and each group.* tool a workflow names.",
   channel_saves_target_invalid: "A channel's saves must name a gadget of this extension. Phone channels cannot save yet.",
   channel_saves_columns_missing: "The table named in saves needs every listed field and an outside_content TEXT column, which the host fills in.",
+  extension_apps_and_workflow_must_match: "bundle.apps lists the apps and actions, and a workflow names extension.app.call in toolNames. Declare both or neither.",
   widget_event_permission_declaration_mismatch: "declaredPermissions is [\"events.subscribe\"] when you subscribe to widget events, and empty otherwise.",
   extension_worker_role_runtime_not_supported: "Every worker role must be principal project_member, execution worker, invocation workflow_step or tool, and point only at workflow parts.",
   channel_connections_must_be_declared_host_managed_and_used: "A connection can only be a chat provider (whatsapp, telegram, slack, discord, email, phone) and must be used by a channel part. Workflows cannot declare other apps yet: name the tool in toolNames instead, and the person connects the app in Naelao.",

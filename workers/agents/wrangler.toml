@@ -381,6 +381,7 @@ migrations_dir = "../../infra/migrations"
 [vars]
 EXTENSION_TIMERS_ENABLED = "false"
 EXTENSION_DRAFTS_ENABLED = "false"
+EXTENSION_APPS_ENABLED = "false"
 PLATFORM_APEX = "naelao.com"
 PORTAL_APEX = "naelao.app"
 KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false"
@@ -459,6 +460,7 @@ workers_dev = false
 [env.staging.vars]
 EXTENSION_TIMERS_ENABLED = "true"
 EXTENSION_DRAFTS_ENABLED = "true"
+EXTENSION_APPS_ENABLED = "true"
 # Live speech-to-speech voice calls (spec Part 31). Staging only; production needs the owner.
 VOICE_REALTIME = "on"
 # Limit AI use by the plan's monthly credits (money) instead of tokens. Staging only.
@@ -565,6 +567,7 @@ workers_dev = false
 [env.production.vars]
 EXTENSION_TIMERS_ENABLED = "false"
 EXTENSION_DRAFTS_ENABLED = "false"
+EXTENSION_APPS_ENABLED = "false"
 PLATFORM_APEX = "naelao.com"
 PORTAL_APEX = "naelao.app"
 KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false"

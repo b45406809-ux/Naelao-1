@@ -1,4 +1,5 @@
 import { errorLabel } from "@naelao/http";
+import { callExtensionApp } from "../workflows/extension-apps.js";
 import { connect } from "cloudflare:sockets";
 import { vouchedAddresses } from "../script-engine/web-addresses.js";
 import { handleSessionMemory } from "../session-memory.js";
@@ -764,6 +765,7 @@ type ConversationCompactionResult = { summarized_messages: number; summary_chars
 export interface AgentDOEnv {
   /** "true" offers bots the extension.draft tool. Off in production. */
   EXTENSION_DRAFTS_ENABLED?: string;
+  EXTENSION_APPS_ENABLED?: string;
   AUDIT_SPEND_ENABLED?: string;
   AUDIT_SPEND_CONFIG?: string;
   AUDIT_BUDGET?: DurableObjectNamespace;
@@ -1167,6 +1169,19 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       });
     }
     const tools = new ScriptToolSurface(env, config.scripts.prebuilt, { role: config.manifest?.role ?? "DEV_OPERATOR" });
+    if (body.operation === "extension.app.call") {
+      if (this.env.EXTENSION_APPS_ENABLED !== "true" || identity.workflowClass !== "vertical_extension" || !identity.installationId
+        || !grant.installation || !this.env.PLATFORM_DB || !this.env.SCRIPTS_R2 || body.airGappedOnly)
+        return Response.json({ error_code: "extension_apps_unavailable" }, { status: 403 });
+      try {
+        const result = await callExtensionApp({ env, db: this.env.PLATFORM_DB, bucket: this.env.SCRIPTS_R2, installationId: identity.installationId,
+          manifest: grant.installation.manifest, entryId: body.params?.app, action: body.params?.action, params: body.params?.params,
+          call: params => tools.run("mcp.call", params) }) as { ok?: boolean };
+        return Response.json(JSON.parse(JSON.stringify(result)), { status: result.ok ? 200 : 409 });
+      } catch (error) {
+        return Response.json({ error_code: (error instanceof Error ? error.message : "extension_app_failed").slice(0, 100) }, { status: 409 });
+      }
+    }
     if (!tools.availableOperations().includes(body.operation)) return Response.json({ error: "workflow_operation_not_installed" }, { status: 403 });
     env.orchestration = this.buildOrchestrationHooks(identity.spaceId, identity.agentId, identity.tenantId, "", body.idempotencyKey, identity.runId, identity.projectId, tools, identity.actorId, undefined, undefined, undefined, env);
     // The SDK uses bounded snippets as structured data inside the workflow.

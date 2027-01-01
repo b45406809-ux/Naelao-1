@@ -6,7 +6,7 @@ import {
   callProjectExtensionStorageUsage, getProjectExtensionAgentMaintenance, grantProjectExtensionAgentMaintenance, hasReviewableProjectExtensionResources, installRuntime, listChannelExtensionInstallations, listContainerInstallations, listRuntimeCatalogue,
   discardExtensionDraft, installExtensionDraft, listExtensionDrafts, recoverStagedProjectExtensionUpdate, removeChannelExtension, revokeProjectExtensionAgentMaintenance, setProjectExtensionEnabled, type ContainerInstallation,
 } from "@/lib/api";
-import { Bar, Button, Failed, Loading, Menu, More, Note, Pill, Row, Rows, Select, Switch, useFeedback, useLoad } from "../../kit";
+import { Bar, Button, Failed, Loading, Menu, More, Note, Pill, Row, Rows, Select, Switch, useFeedback, useLoad, Field } from "../../kit";
 import { useShell } from "../../shell/ShellData";
 import { Later } from "../machines/shared";
 import { useAct, type Scope } from "../bots/parts";
@@ -81,15 +81,21 @@ function Drafts({ spaceId, session, botId, onAdded }: Where & { onAdded: () => P
   const { busy, error, act } = useAct();
   // Only owners and admins may see drafts, and a host may not offer them at all: either way there is nothing to show.
   const { data, reload } = useLoad(() => listExtensionDrafts(spaceId, botId, session).catch(() => ({ drafts: [] })), [spaceId, session, botId]);
+  const [picked, setPicked] = React.useState<Record<string, Record<string, string>>>({});
   if (!data?.drafts.length) return null;
   return <Rows label={st("content.draft.title")}>
     <p className="n-small n-grey">{st("content.draft.sub")}</p>
     {data.drafts.map((draft) => <Later key={draft.draft_id} title={niceName(draft.extension_id)}>
       <span className="n-small">{st("content.draft.can")}</span>
       <ul className="n-small">{draft.access.map((line) => <li key={line.kind}>{st(`content.draft.${line.kind}`, { list: line.values.join(", ") })}</li>)}</ul>
+      {draft.apps?.map((entry) => entry.options.length ? <Field key={entry.id} label={st("content.draft.pick", { app: niceName(entry.app) })} hint={entry.purpose}>
+        <Select value={picked[draft.draft_id]?.[entry.id] ?? ""} onChange={(event) => setPicked({ ...picked, [draft.draft_id]: { ...picked[draft.draft_id], [entry.id]: event.target.value } })}>
+          <option value="">{st("content.draft.choose")}</option>
+          {entry.options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+        </Select></Field> : <Note key={entry.id}>{st("content.draft.noAccount", { app: niceName(entry.app) })}</Note>)}
       {error && <Note tone="bad">{error}</Note>}
-      <Button size="small" busy={busy === draft.draft_id} disabled={Boolean(busy)} onClick={() => void act(draft.draft_id, async () => {
-        await installExtensionDraft(spaceId, botId, draft, session); await reload(); await onAdded(); say(st("content.draft.added", { name: niceName(draft.extension_id) }));
+      <Button size="small" busy={busy === draft.draft_id} disabled={Boolean(busy) || draft.apps?.some((entry) => entry.required && !picked[draft.draft_id]?.[entry.id])} onClick={() => void act(draft.draft_id, async () => {
+        await installExtensionDraft(spaceId, botId, draft, session, Object.fromEntries(Object.entries(picked[draft.draft_id] ?? {}).filter(([, id]) => id))); await reload(); await onAdded(); say(st("content.draft.added", { name: niceName(draft.extension_id) }));
       })}>{st("content.add")}</Button>
       <Button size="small" tone="line" disabled={Boolean(busy)} onClick={() => void act(draft.draft_id, async () => { await discardExtensionDraft(spaceId, botId, draft.draft_id, session); await reload(); })}>{st("content.draft.discard")}</Button>
     </Later>)}

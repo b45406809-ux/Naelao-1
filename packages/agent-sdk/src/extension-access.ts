@@ -1,12 +1,12 @@
 import type { ExtensionManifest } from "./extensions.js";
 
 /** What an extension will be able to do, in the facts a person needs before adding it. The app words each kind. */
-export type ExtensionAccessKind = "screens" | "tables" | "screen_saves" | "stock_changes" | "workflow_tools" | "timer" | "channels" | "chat_saves" | "events";
+export type ExtensionAccessKind = "screens" | "tables" | "screen_saves" | "stock_changes" | "workflow_tools" | "timer" | "channels" | "chat_saves" | "apps" | "events";
 export interface ExtensionAccessLine { kind: ExtensionAccessKind; values: string[] }
 
 export function describeExtensionAccess(manifest: ExtensionManifest): ExtensionAccessLine[] {
   const parts = manifest.bundle?.primitives ?? [];
-  const lines: Record<ExtensionAccessKind, string[]> = { screens: [], tables: [], screen_saves: [], stock_changes: [], workflow_tools: [], timer: [], channels: [], chat_saves: [], events: [] };
+  const lines: Record<ExtensionAccessKind, string[]> = { screens: [], tables: [], screen_saves: [], stock_changes: [], workflow_tools: [], timer: [], channels: [], chat_saves: [], apps: [], events: [] };
   for (const part of parts) {
     if (part.kind === "canvas") {
       lines.screens.push(part.id);
@@ -25,6 +25,7 @@ export function describeExtensionAccess(manifest: ExtensionManifest): ExtensionA
       if (part.saves) lines.chat_saves.push(`${part.saves.gadgetId}.${part.saves.table}: ${part.saves.fields.join(", ")}`);
     }
   }
+  lines.apps.push(...(manifest.bundle?.apps ?? []).map(entry => `${entry.app}: ${entry.actions.join(", ")}`));
   lines.events.push(...(manifest.widgetSubscriptions ?? []).map(item => item.event));
   return (Object.keys(lines) as ExtensionAccessKind[]).filter(kind => lines[kind].length)
     .map(kind => ({ kind, values: [...new Set(lines[kind])] }));

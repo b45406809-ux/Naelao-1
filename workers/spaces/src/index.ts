@@ -1,4 +1,5 @@
 import { errorLabel, planLimitCheck } from "@naelao/http";
+import { checkExtensionAppChoices, saveExtensionAppBindings } from "./extension-apps.js";
 import { attachBlueprintSeedFacts, blueprintSeedFacts } from "@naelao/agent-sdk";
 import { isValidRunId, STAGING_SEED_HEADER, stagingSeedAllowed } from "@naelao/auth";
 import { cleanupStagingProductPersonas, seedStagingProductPersonas, stagingTenantId } from "./staging-seed-product.js";
@@ -172,6 +173,7 @@ export interface Env {
   /** "true" lets an extension screen save rows in its own tables. Off in production. */
   EXTENSION_SCREEN_WRITES_ENABLED?: string;
   EXTENSION_CHANNEL_SAVES_ENABLED?: string;
+  EXTENSION_APPS_ENABLED?: string;
   /** "true" lets an extension's workflow run on a timer. Off in production. */
   EXTENSION_TIMERS_ENABLED?: string;
   /** "true" lets a bot draft an extension for a person to review and add. Off in production. */
@@ -6654,8 +6656,8 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
   const role = identity.role === "product_end_user" && identity.userId
     ? await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, identity.userId) : identity.role;
   if (role !== "owner" && role !== "admin") return c.json({ error_code: "space_admin_required" }, 403);
-  const body = await c.req.json<{ manifest?: unknown; artifacts?: unknown; instanceKey?: string; upgrade?: boolean; updateReviewToken?: string; permissionExpansionApproved?: boolean; attachmentAccessApproved?: boolean; publisherSignature?: { key_id?: unknown; signature?: unknown } }>()
-    .catch(() => ({} as { manifest?: unknown; artifacts?: unknown; instanceKey?: string; upgrade?: boolean; updateReviewToken?: string; permissionExpansionApproved?: boolean; attachmentAccessApproved?: boolean; publisherSignature?: { key_id?: unknown; signature?: unknown } }));
+  const body = await c.req.json<{ manifest?: unknown; artifacts?: unknown; instanceKey?: string; upgrade?: boolean; updateReviewToken?: string; permissionExpansionApproved?: boolean; attachmentAccessApproved?: boolean; apps?: Record<string, unknown>; publisherSignature?: { key_id?: unknown; signature?: unknown } }>()
+    .catch(() => ({} as { manifest?: unknown; artifacts?: unknown; instanceKey?: string; upgrade?: boolean; updateReviewToken?: string; permissionExpansionApproved?: boolean; attachmentAccessApproved?: boolean; apps?: Record<string, unknown>; publisherSignature?: { key_id?: unknown; signature?: unknown } }));
   const instanceKey = body.instanceKey ?? "default";
   if (!/^[a-z][a-z0-9_-]{1,31}$/.test(instanceKey)) return c.json({ error_code: "extension_instance_key_invalid" }, 400);
   if (body.upgrade !== undefined && body.upgrade !== true) return c.json({ error_code: "extension_upgrade_confirmation_invalid" }, 400);
@@ -6673,6 +6675,10 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
     return c.json({ error_code: "extension_bundle_invalid", message, ...(hint ? { hint } : {}) }, 400);
   }
   const bundle = manifest.bundle!;
+  // The accounts the person picked, checked before anything is installed.
+  const picked = await checkExtensionAppChoices(c.env, { tenantId: identity.tenantId, spaceId, projectId, userId: identity.userId ?? "",
+    apps: bundle.apps ?? [], choices: body.apps });
+  if ("refusal" in picked) return c.json(picked.refusal, picked.status);
   const manifestJson = JSON.stringify(manifest);
   const canvases = bundle.primitives.filter((item): item is Extract<typeof item, { kind: "canvas" }> => item.kind === "canvas");
   const gadgets = bundle.primitives.filter((item): item is Extract<typeof item, { kind: "gadget" }> => item.kind === "gadget");
@@ -6906,6 +6912,8 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
   if (!installed.ok) return new Response(installed.body, { status: installed.status, headers: { "content-type": installed.headers.get("content-type") ?? "application/json" } });
   const installedResult = await readBoundedResponseJson<{ installationId?: string; installationGeneration?: number;
     release?: { version?: string; artifactSha256?: string; hostSignature?: string; publisher?: { keyId?: string } } }>(installed.clone(), 64 * 1024);
+  if (bundle.apps?.length && typeof installedResult.installationId === "string")
+    await saveExtensionAppBindings(c.env, identity.tenantId, spaceId, installedResult.installationId, picked.bindings);
   const abortStagedInstall = async () => {
     // A reviewed Project update may already have applied one or more durable Gadget migration
     // receipts. Keep that exact installation staged and retryable; never terminally abort it on an

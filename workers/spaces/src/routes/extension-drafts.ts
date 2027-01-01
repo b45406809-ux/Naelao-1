@@ -9,6 +9,7 @@ import {
 } from "@naelao/agent-sdk";
 import { mintInternalToken, readBoundedRequestText, requireInternalHmac, signInternalRequest } from "@naelao/http";
 import { traced } from "@naelao/tracing";
+import { extensionAppOptions } from "../extension-apps.js";
 import { requireSpaceMembership, resolveEndUserSpaceRole } from "../space-auth.js";
 import type { Env } from "../index.js";
 
@@ -94,7 +95,8 @@ export function registerExtensionDraftRoutes(app: Hono<{ Bindings: Env }>, manag
       if (text === undefined) continue;
       const draft = JSON.parse(text) as Draft, manifest = validateProjectInstallManifest(draft.manifest);
       drafts.push({ draft_id: object.key.slice(-37, -5), sha256: await sha256(text), extension_id: manifest.id,
-        name: manifest.id.replace(/^ext_/, "").replace(/[_-]/g, " "), created_at: draft.createdAt, access: describeExtensionAccess(manifest) });
+        name: manifest.id.replace(/^ext_/, "").replace(/[_-]/g, " "), created_at: draft.createdAt, access: describeExtensionAccess(manifest),
+        ...(manifest.bundle?.apps?.length ? { apps: await extensionAppOptions(c.env.PLATFORM_DB, tenantId, spaceId, manifest.bundle.apps) } : {}) });
     }
     return c.json({ drafts });
   });
@@ -113,7 +115,7 @@ export function registerExtensionDraftRoutes(app: Hono<{ Bindings: Env }>, manag
     const { tenantId, spaceId, projectId } = where(c), userId = c.req.header("x-naelao-user-id") ?? "";
     const denied = await refusal(c);
     if (denied) return denied;
-    const body = await c.req.json<{ sha256?: unknown }>().catch(() => ({} as { sha256?: unknown }));
+    const body = await c.req.json<{ sha256?: unknown; apps?: unknown }>().catch(() => ({} as { sha256?: unknown; apps?: unknown }));
     const found = await load(c);
     if (!found) return c.json({ error_code: "extension_draft_not_found" }, 404);
     // The person approved what they were shown; a draft replaced since then needs a new look.
@@ -133,7 +135,7 @@ export function registerExtensionDraftRoutes(app: Hono<{ Bindings: Env }>, manag
     const url = new URL(c.req.url);
     url.pathname = url.pathname.replace(/\/extension-drafts\/[^/]+\/install$/, "/extensions");
     const request = await signInternalRequest(new Request(url, { method: "POST", headers, body: JSON.stringify({
-      manifest: found.draft.manifest, artifacts: found.draft.artifacts, instanceKey: "default",
+      manifest: found.draft.manifest, artifacts: found.draft.artifacts, instanceKey: "default", apps: body.apps,
       publisherSignature: { key_id: signed.keyId, signature: signed.signature } }) }), c.env.PLATFORM_SECRET);
     const installed = await traced({ fetch: (next: Request) => Promise.resolve(app.fetch(next, c.env)) }).fetch(request);
     if (installed.ok) await c.env.SCRIPTS_R2!.delete(found.key);

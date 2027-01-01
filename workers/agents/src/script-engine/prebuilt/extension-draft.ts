@@ -12,6 +12,8 @@ const FORMAT = `manifest (object), artifacts (object: "./file" -> text). manifes
   `extension.gadget.read / extension.gadget.write on it. workflow:{executionMode:"interactive", entry:"./job.ts" (export async function execute(step, ctx)), ` +
   `steps:[], toolNames:[...], schedule? (UTC cron, at most every 15 min)}. A workflow that reads or writes tables also needs workerRoles ` +
   `[{id, principal:"project_member", invocation:"workflow_step", execution:"worker", entry, primitiveIds:[workflowId], gadgetActions:[{gadgetId,operations,tables}]}]. ` +
+  `To read the person's apps: bundle.apps [{id, app:"gmail"|"googlecalendar"|..., actions:[read-only action names from mcp.list_tools], purpose, required}], "extension.app.call" in the workflow toolNames, ` +
+  `ctx.apps.call(stepKey, id, action, params), and the capability extension.apps.read. Nothing can send or change. ` +
   `Capabilities: extension.project_canvas, extension.gadget.read, extension.gadget.write, extension.workflow, extension.workflow.schedule. ` +
   `A screen asks the app with parent.postMessage({type:"naelao.extension.gadget.read"|"naelao.extension.gadget.write", id, gadgetId, table, operation, record?, recordId?}, "*") ` +
   `and hears "naelao.extension.rpc.result" {id, ok, result, error}; rows are in result.result.structuredContent.`;

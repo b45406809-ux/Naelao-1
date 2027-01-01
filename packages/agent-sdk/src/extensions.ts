@@ -1152,6 +1152,8 @@ export interface ExtensionKnowledgeRequirement {
   access: "member_only" | "owner_published_external";
 }
 export interface ExtensionBundleManifest {
+  /** Apps whose accounts the person picks at install, and the read actions a workflow may call on them. */
+  apps?: ReadonlyArray<{ id: string; app: string; actions: readonly string[]; purpose: string; required: boolean }>;
   schemaVersion: ExtensionSchemaVersion;
   kind: "extension_bundle";
   id: string;
@@ -1372,7 +1374,22 @@ export function serializeExtensionPrimitive(value: ExtensionPrimitiveManifest): 
 export function parseExtensionBundle(value: unknown): ExtensionBundleManifest {
   contractAssert(value !== null && typeof value === "object" && !Array.isArray(value), "bundle_object_required");
   const raw = value as Record<string, unknown>;
-  rejectUnknownContractKeys(raw, new Set(["schemaVersion", "kind", "id", "version", "primitives", "workerRoles", "connections", "knowledge"]));
+  rejectUnknownContractKeys(raw, new Set(["schemaVersion", "kind", "id", "version", "primitives", "workerRoles", "connections", "knowledge", "apps"]));
+  if (raw.apps !== undefined) {
+    contractAssert(Array.isArray(raw.apps) && raw.apps.length <= 8, "invalid_bundle_apps");
+    const appIds = new Set<string>();
+    for (const entry of raw.apps as Array<Record<string, unknown>>) {
+      contractAssert(entry && typeof entry === "object" && !Array.isArray(entry), "invalid_bundle_apps");
+      rejectUnknownContractKeys(entry, new Set(["id", "app", "actions", "purpose", "required"]));
+      contractAssert(typeof entry.id === "string" && CONTRACT_ID.test(entry.id) && !appIds.has(entry.id), "invalid_bundle_app_id");
+      appIds.add(entry.id);
+      contractAssert(typeof entry.app === "string" && /^[a-z][a-z0-9_-]{0,47}$/.test(entry.app), "invalid_bundle_app");
+      contractAssert(Array.isArray(entry.actions) && entry.actions.length > 0 && entry.actions.length <= 20 && new Set(entry.actions).size === entry.actions.length
+        && (entry.actions as unknown[]).every(action => typeof action === "string" && /^[A-Za-z0-9_.-]{1,96}$/.test(action)), "invalid_bundle_app_actions");
+      contractAssert(typeof entry.purpose === "string" && entry.purpose.trim().length > 0 && entry.purpose.length <= 200, "invalid_bundle_app_purpose");
+      contractAssert(typeof entry.required === "boolean", "invalid_bundle_app_required");
+    }
+  }
   contractAssert(raw.schemaVersion === "1.0" && raw.kind === "extension_bundle", "invalid_bundle_version_or_kind");
   contractAssert(typeof raw.id === "string" && CONTRACT_ID.test(raw.id), "invalid_bundle_id");
   contractAssert(typeof raw.version === "string" && SEMVER.test(raw.version), "invalid_bundle_version");

@@ -1059,14 +1059,16 @@ export function callProjectExtensionCanvasGadgetSave(spaceId: string, projectId:
 }
 
 export interface ExtensionDraft { draft_id: string; sha256: string; extension_id: string; name: string; created_at: string;
-  access: Array<{ kind: "screens" | "tables" | "screen_saves" | "stock_changes" | "workflow_tools" | "timer" | "channels" | "chat_saves" | "events"; values: string[] }> }
+  access: Array<{ kind: "screens" | "tables" | "screen_saves" | "stock_changes" | "workflow_tools" | "timer" | "channels" | "chat_saves" | "apps" | "events"; values: string[] }>;
+  /** Accounts to pick before adding, when it reads connected apps. */
+  apps?: Array<{ id: string; app: string; purpose: string; required: boolean; options: Array<{ id: string; label: string }> }> }
 const draftsPath = (spaceId: string, projectId: string) => `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/extension-drafts`;
 /** Add-ons a bot wrote for this project that nobody has added yet. Empty where the host has the feature off. */
 export function listExtensionDrafts(spaceId: string, projectId: string, session: SessionCredentials) {
   return apiFetch<{ drafts: ExtensionDraft[] }>(draftsPath(spaceId, projectId), { session, cache: "no-store" });
 }
-export function installExtensionDraft(spaceId: string, projectId: string, draft: ExtensionDraft, session: SessionCredentials) {
-  return apiFetch<unknown>(`${draftsPath(spaceId, projectId)}/${draft.draft_id}/install`, { method: "POST", session, body: JSON.stringify({ sha256: draft.sha256 }) });
+export function installExtensionDraft(spaceId: string, projectId: string, draft: ExtensionDraft, session: SessionCredentials, apps: Record<string, string> = {}) {
+  return apiFetch<unknown>(`${draftsPath(spaceId, projectId)}/${draft.draft_id}/install`, { method: "POST", session, body: JSON.stringify({ sha256: draft.sha256, apps }) });
 }
 export function discardExtensionDraft(spaceId: string, projectId: string, draftId: string, session: SessionCredentials) {
   return apiFetch<unknown>(`${draftsPath(spaceId, projectId)}/${draftId}`, { method: "DELETE", session, body: "{}" });
