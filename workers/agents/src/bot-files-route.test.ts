@@ -23,7 +23,7 @@ describe("bot files routes (Part 34)", () => {
     const f = env(() => Response.json({ manage: true, log: false, agent_id: "naelao-agent" }));
     const response = await app.request(path, { headers: await headers() }, f.env);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ instructions: { text: "", history: [], max: 12_000 }, notes: { max: 8_000 }, log: null, role: null });
+    expect(await response.json()).toMatchObject({ instructions: { text: "", versions: 0, max: 12_000 }, notes: { max: 8_000 }, log: null, role: null });
     expect(f.asked[0]).toContain("/internal/spaces/s1/projects/p1/files-access?user_id=u1");
   });
 
@@ -33,6 +33,13 @@ describe("bot files routes (Part 34)", () => {
       expect((await app.request(path, { headers: await headers() }, f.env)).status).toBe(403);
       expect((await app.request(`${path}/instructions`, { method: "POST", headers: await headers(), body: JSON.stringify({ text: "x", base_hash: "h" }) }, f.env)).status).toBe(403);
     }
+  });
+
+  it("saves nothing when notes would lose text, and says what would be kept", async () => {
+    const f = env(() => Response.json({ manage: true, log: false, agent_id: null }));
+    const response = await app.request(`${path}/notes`, { method: "POST", headers: await headers(), body: JSON.stringify({ text: "loose\n## Goal\n\nShip", base_hash: "h" }) }, f.env);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error_code: "text_trimmed", text: expect.stringContaining("Ship") });
   });
 
   it("refuses a save from an older text", async () => {

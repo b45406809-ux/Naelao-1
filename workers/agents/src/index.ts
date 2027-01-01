@@ -13502,7 +13502,7 @@ async function requireBotFiles(c: Context<{ Bindings: AgentsEnv }>, spaceId: str
 app.get("/spaces/:spaceId/projects/:projectId/assistant/bot-files", async (c) => {
   const { spaceId, projectId } = c.req.param();
   const { log, agentId, bucket } = await requireBotFiles(c, spaceId, projectId);
-  const one = async (file: BotFile) => ({ ...await readBotFile(bucket, spaceId, projectId, file), history: await botFileHistory(bucket, spaceId, projectId, file), max: BOT_FILE_MAX_CHARS[file] });
+  const one = async (file: BotFile) => ({ ...await readBotFile(bucket, spaceId, projectId, file), versions: (await botFileHistory(bucket, spaceId, projectId, file)).length, max: BOT_FILE_MAX_CHARS[file] });
   const [instructions, notes, journal, role] = await Promise.all([
     one("instructions"), one("notes"),
     log ? readTextWithHash(bucket, journalKey(spaceId, projectId)) : null,
@@ -13512,14 +13512,26 @@ app.get("/spaces/:spaceId/projects/:projectId/assistant/bot-files", async (c) =>
   return c.json({ instructions, notes, log: journal ? activityLog(parseJournal(journal.text)) : null, role }, 200, { "cache-control": "no-store" });
 });
 
+// Earlier texts are asked for when wanted: twenty of them would make every open slow on a phone.
+app.get("/spaces/:spaceId/projects/:projectId/assistant/bot-files/:file", async (c) => {
+  const { spaceId, projectId, file } = c.req.param();
+  if (file !== "instructions" && file !== "notes") throw notFound("File");
+  const { bucket } = await requireBotFiles(c, spaceId, projectId);
+  return c.json({ history: await botFileHistory(bucket, spaceId, projectId, file) }, 200, { "cache-control": "no-store" });
+});
+
 app.post("/spaces/:spaceId/projects/:projectId/assistant/bot-files/:file", async (c) => {
   const { spaceId, projectId, file } = c.req.param();
   if (file !== "instructions" && file !== "notes") throw notFound("File");
   const { userId, bucket } = await requireBotFiles(c, spaceId, projectId);
-  const body = await c.req.json<{ text?: unknown; base_hash?: unknown; preview?: unknown }>().catch(() => null);
-  if (!body || typeof body.text !== "string" || (body.preview !== true && typeof body.base_hash !== "string")) throw badRequest("text and base_hash are required");
-  if (body.preview === true) return c.json({ text: file === "notes" ? savedNotes(body.text) : body.text.replace(/\r\n/g, "\n") });
-  const result = await saveBotFile(bucket, { spaceId, projectId, file, text: body.text, baseHash: body.base_hash as string, by: userId });
+  const body = await c.req.json<{ text?: unknown; base_hash?: unknown }>().catch(() => null);
+  if (!body || typeof body.text !== "string" || typeof body.base_hash !== "string") throw badRequest("text and base_hash are required");
+  // Notes have fixed headings: if anything would be dropped, show what will be kept and save nothing.
+  if (file === "notes") {
+    const kept = savedNotes(body.text);
+    if (kept.trim() !== body.text.replace(/\r\n/g, "\n").trim()) return c.json({ error_code: "text_trimmed", text: kept }, 409);
+  }
+  const result = await saveBotFile(bucket, { spaceId, projectId, file, text: body.text, baseHash: body.base_hash, by: userId });
   if (result.ok) return c.json({ text: result.text, hash: result.hash });
   if (result.reason === "file_changed") return c.json({ error_code: result.reason, current: result.current }, 409);
   return c.json({ error_code: result.reason }, 400);

@@ -22,10 +22,10 @@ export function ImportCheck({ text, notices, onClose, children }: { text: string
   );
 }
 
-export function Versions({ versions, busy, onRestore }: { versions: Array<{ id: string; at: string; text: string }>; busy: boolean; onRestore: (text: string) => void }) {
+export function Versions({ versions, busy, onRestore, open }: { open?: boolean; versions: Array<{ id: string; at: string; text: string }>; busy: boolean; onRestore: (text: string) => void }) {
   if (!versions.length) return null;
   return (
-    <More title={t("panelsB.doc.versions")}>
+    <More title={t("panelsB.doc.versions")} open={Boolean(open)}>
       <div className="n-stack">
         {versions.map((version) => <More key={version.id} title={new Date(version.at).toLocaleString(dateLocale(), { dateStyle: "medium", timeStyle: "short" })}>
           <pre className="n-pre" style={{ maxHeight: "30vh" }}>{version.text || t("panelsB.doc.empty")}</pre>
