@@ -1770,6 +1770,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS goal_dag_journals (
       journal_key TEXT PRIMARY KEY, journal_json TEXT NOT NULL, updated_at INTEGER NOT NULL
     )`);
+    // 11.G2: whose goal it is, for export and erasure from a shared DO. Older rows stay NULL.
+    try { this.ctx.storage.sql.exec(`ALTER TABLE goal_dag_journals ADD COLUMN user_id TEXT`); } catch { /* exists */ }
     this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS goal_dispatch_outbox (
       dispatch_id TEXT PRIMARY KEY, parent_run_id TEXT NOT NULL, task_id TEXT NOT NULL, worker_id TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('intent','delivering','acknowledged','uncertain','review')),
@@ -4594,6 +4596,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const taskId = (id: string) => `${hash}:${id}`;
         const run = (async () => {
           const prior = await this.ctx.storage.get<GoalDagJournal>(key);
+          // 11.G2: the host's acting user, written only when the row is first inserted. A K/V journal predates that.
+          const journalUserId = prior ? null : userId || null;
+          const saveJournalSql = "INSERT INTO goal_dag_journals(journal_key,journal_json,updated_at,user_id) VALUES(?,?,?,?) ON CONFLICT(journal_key) DO UPDATE SET journal_json=excluded.journal_json,updated_at=excluded.updated_at";
           const taskBlackboardEnabled = this.env.TASK_BLACKBOARD_ENABLED !== "false";
           const enabled = prior ? (prior.taskBlackboardEnabled ?? Array.isArray(prior.messages)) : taskBlackboardEnabled;
           const routingKey = `goal-task-communication:${hash}`;
@@ -4903,14 +4908,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             },
             save: async journal => {
               const snapshot = JSON.stringify(journal);
-              this.ctx.storage.transactionSync(() => this.ctx.storage.sql.exec("INSERT INTO goal_dag_journals(journal_key,journal_json,updated_at) VALUES(?,?,?) ON CONFLICT(journal_key) DO UPDATE SET journal_json=excluded.journal_json,updated_at=excluded.updated_at", key, snapshot, Date.now()));
+              this.ctx.storage.transactionSync(() => this.ctx.storage.sql.exec(saveJournalSql, key, snapshot, Date.now(), journalUserId));
               await publishCoordinationSummary(journal);
             },
             commitDispatches: async (journal, dispatches) => {
               const snapshot = JSON.stringify(journal);
               const now = Date.now();
               this.ctx.storage.transactionSync(() => {
-                this.ctx.storage.sql.exec("INSERT INTO goal_dag_journals(journal_key,journal_json,updated_at) VALUES(?,?,?) ON CONFLICT(journal_key) DO UPDATE SET journal_json=excluded.journal_json,updated_at=excluded.updated_at", key, snapshot, now);
+                this.ctx.storage.sql.exec(saveJournalSql, key, snapshot, now, journalUserId);
                 for (const item of dispatches) this.ctx.storage.sql.exec("INSERT OR IGNORE INTO goal_dispatch_outbox(dispatch_id,parent_run_id,task_id,worker_id,status,created_at,updated_at) VALUES(?,?,?,?,'intent',?,?)", item.dispatchId, parentRunId, item.task.id, item.workerId, now, now);
               });
               await publishCoordinationSummary(journal);
