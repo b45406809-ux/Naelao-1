@@ -7561,9 +7561,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           if (!body.extension_requirements_review || typeof body.extension_requirements_review !== "object" || Array.isArray(body.extension_requirements_review))
             return Response.json({ error_code: "blueprint_extension_requirements_review_required" }, { status: 400 });
         }
+        // 11.G2: the installed bots belong to the installer. Only a signed identity counts.
+        const installer = request.headers.get("x-naelao-user-id"), installerTenant = request.headers.get("x-naelao-tenant-id") ?? "";
+        const installedBy = installer && installerTenant && await verifyInternalRequest(request, installerTenant, this.env.PLATFORM_SECRET) ? installer : null;
         try {
-          const result = await this.instantiateBlueprintOnce(body.blueprint, body.target_space_id, request.headers.get("x-naelao-tenant-id") ?? "", body.setup_values ?? {}, body.listing_id ?? null,
-            body.extension_requirements_review);
+          const result = await this.instantiateBlueprintOnce(body.blueprint, body.target_space_id, installerTenant, body.setup_values ?? {}, body.listing_id ?? null,
+            body.extension_requirements_review, installedBy);
           return Response.json(result, { status: result.alreadyInstalled ? 200 : 201 });
         } catch (error) {
           const code = error instanceof Error ? error.message : "blueprint_install_failed";
@@ -9022,7 +9025,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   /** Serialize host activation retries per target Space and exact blueprint artifact. */
   private async instantiateBlueprintOnce(blueprint: SpaceBlueprint, targetSpaceId: string, tenantId = "", rawSetupValues: unknown = {}, listingId: string | null = null,
-    rawExtensionRequirementsReview?: unknown): Promise<{ projectIds: string[]; projectIdsByBlueprintId?: Record<string, string>; taskCount: number; fileCount: number; alreadyInstalled?: boolean }> {
+    rawExtensionRequirementsReview?: unknown, installedBy: string | null = null): Promise<{ projectIds: string[]; projectIdsByBlueprintId?: Record<string, string>; taskCount: number; fileCount: number; alreadyInstalled?: boolean }> {
     const setupSchema = validateBlueprintSetupSchema(blueprint);
     const setupSchemaJson = JSON.stringify(setupSchema);
     const setupValues = validateBlueprintSetupValues(blueprint, rawSetupValues);
@@ -9149,7 +9152,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }
     // The insert winner owns the activation. Competing requests return above without writing.
     try {
-      const result = await this.instantiateBlueprint(blueprint, targetSpaceId, tenantId);
+      const result = await this.instantiateBlueprint(blueprint, targetSpaceId, tenantId, installedBy);
       this.ctx.storage.transactionSync(() => execute(this.ctx.storage.sql as never,
         "UPDATE space_blueprint_installations SET status='installed',result_json=?,error_code=NULL,updated_at=? WHERE space_id=? AND blueprint_id=? AND status='installing' AND artifact_sha256=?",
         JSON.stringify(result), new Date().toISOString(), targetSpaceId, blueprint.id, artifactHash));
@@ -9166,7 +9169,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
   /** Install a validated blueprint locally; hashing and writes complete before returning. */
-  async instantiateBlueprint(blueprint: SpaceBlueprint, targetSpaceId: string, tenantId = ""): Promise<{ projectIds: string[]; projectIdsByBlueprintId: Record<string, string>; taskCount: number; fileCount: number }> {
+  async instantiateBlueprint(blueprint: SpaceBlueprint, targetSpaceId: string, tenantId = "", installedBy: string | null = null): Promise<{ projectIds: string[]; projectIdsByBlueprintId: Record<string, string>; taskCount: number; fileCount: number }> {
     this.ensureInit();
     const dailySpendCapCredits = await this.defaultProjectDailySpendCap(tenantId);
     const compiled = compileBlueprint(blueprint, targetSpaceId);
@@ -9265,10 +9268,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           const projectName = freeName(project.name);
           const projectDailySpendCap = getBusinessFeatureKind(project.kind) ? 0 : dailySpendCapCredits;
           execute(this.ctx.storage.sql as never,
-            `INSERT INTO projects (id, space_id, name, description, status, kind, created_at, template_mode, viewport_config, daily_spend_cap_credits)
-             VALUES (?, ?, ?, '', 'active', ?, ?, ?, ?, ?)`,
+            `INSERT INTO projects (id, space_id, name, description, status, kind, created_at, template_mode, viewport_config, daily_spend_cap_credits, created_by, owner_user_id)
+             VALUES (?, ?, ?, '', 'active', ?, ?, ?, ?, ?, ?, ?)`,
             projectId, targetSpaceId, projectName, project.kind, new Date().toISOString(), project.templateMode,
-            JSON.stringify(project.viewports), projectDailySpendCap);
+            JSON.stringify(project.viewports), projectDailySpendCap, installedBy, installedBy);
           const hydrationSeed = validateProjectHydrationSeed(project.configuration?.hydrationSeed, new Set(project.starterFiles.map(file => file.path)));
           const artifactLinters = parseArtifactLinters(project.configuration?.artifactLinters);
           execute(this.ctx.storage.sql as never,"UPDATE projects SET artifact_linter_policy=? WHERE id=? AND space_id=?",JSON.stringify(artifactLinters),projectId,targetSpaceId);
