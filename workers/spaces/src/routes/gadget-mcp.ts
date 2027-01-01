@@ -704,7 +704,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     const blocked = await projectAccess(c, false);
     if (blocked) return blocked;
         const { installationId = "", canvasId = "", gadgetId = "" } = c.req.param();
-    if (!/^[A-Za-z0-9._:-]{1,160}$/.test(installationId) || !/^[a-z][a-z0-9._-]{1,63}$/.test(canvasId)
+    if (!/^[A-Za-z0-9._:-]{1,768}$/.test(installationId) || !/^[a-z][a-z0-9._-]{1,63}$/.test(canvasId)
       || !/^[a-z][a-z0-9._-]{1,63}$/.test(gadgetId)) return c.json({ error_code: "canvas_gadget_read_invalid" }, 400);
     const operation = c.req.query("operation"), table = c.req.query("table"), rowId = c.req.query("id");
     if (!(operation === "list" || operation === "get") || !table || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(table)
@@ -733,7 +733,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
       c.req.header("x-naelao-user-id") ?? "", c.req.header("x-naelao-tenant-id") ?? "") ?? "viewer";
     if (!["owner", "admin", "member"].includes(role)) return c.json({ error_code: "forbidden", message: "Viewers cannot save" }, 403);
     const { installationId = "", canvasId = "", gadgetId = "" } = c.req.param();
-    if (!/^[A-Za-z0-9._:-]{1,160}$/.test(installationId) || !/^[a-z][a-z0-9._-]{1,63}$/.test(canvasId)
+    if (!/^[A-Za-z0-9._:-]{1,768}$/.test(installationId) || !/^[a-z][a-z0-9._-]{1,63}$/.test(canvasId)
       || !/^[a-z][a-z0-9._-]{1,63}$/.test(gadgetId)) return c.json({ error_code: "canvas_gadget_write_invalid" }, 400);
     const raw = await c.req.text();
     if (raw.length > 32_768) return c.json({ error_code: "canvas_gadget_write_too_large" }, 413);
