@@ -12941,12 +12941,13 @@ and the built-in break alerts described above.
 
 - **Agency desk** project: its bot adds a client (creates the client's project, makes the invite code), answers
   questions across clients and keeps the board.
-- **One project per client**: its bot holds that client's notes and has its own check on a schedule, daily unless
-  the owner changes it. The check reads what the client agreed to share, and messages the agency when scheduled work
-  failed, never started or stopped, or spending reaches 80% or 100% of the limit. Each problem is reported once.
-- **Client board** extension (microapp): a table of clients with status, last good run, last problem, credits used
-  and limit. The bots fill it. It is space-shared so every client project can write its own row.
-- Schedules arrive paused, as with every template.
+- **One project per client**, made from the template's pattern: its bot holds that client's notes. When the
+  client's scheduled work fails, is missed or stops, or spending reaches 80% or 100% of the limit, the host raises
+  `partner.client_problem` and the project's trigger emails the agency at once, with no model call. Each problem
+  once. Any extension or API caller can use the same event and triggers.
+- **Weekly summary**: an optional schedule on the desk, off until the agency turns it on.
+- **Client board**: for now a file the desk bot keeps up to date. It becomes a small app once extension screens can
+  read their own saved data (being built separately).
 
 A client project gets only what the client agreed to share: which scheduled work failed, when, and credits used.
 Never chats, files, memory, accounts or secrets. The client's own data and bots stay in the client's Space.
@@ -12958,14 +12959,11 @@ into Settings.
 
 **Gaps found, to be fixed in the SDK and API rather than privately**
 
-1. No tool lets a bot or workflow read shared client health and spend, make an invite or set a limit. Add
-   `partner.clients`, `partner.invite` and `partner.set_limit`, limited to an approved partner's own Space.
-2. A template cannot declare a project to be added once per client; project templates are built in only. Add a
-   repeatable project to the blueprint, with `project.create_from_template` able to make one.
-3. A bot can schedule only in its own project, so a new client project's check has to come with the repeatable
-   project (paused), not from the desk bot.
-4. A template's schedule can only carry an instruction to a model, so every check uses some model credits. A
-   scheduled script with no model is the later fix.
+1. Fixed: `partner.clients`, `partner.invite` and `partner.set_limit` for bots and workflows.
+2. Fixed: the `partner.client_problem` event, and its facts reaching a trigger's script.
+3. Fixed: blueprint `projectPatterns` (a project added once per client, with its triggers, which may only tell the
+   owner) and `project.create_from_template`.
+4. Open: a template can only bring Naelao's own extensions, so a partner's own microapp cannot ride in a template yet.
 
 ### 33.12 Accept
 
