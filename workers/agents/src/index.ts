@@ -1,3 +1,4 @@
+import { withPlanRunSlot } from "./plan-run-slot.js";
 import { errorLabel, storageAllowsUpload, STORAGE_FULL_MESSAGE } from "@naelao/http";
 import { isNaelaoAddress, receiveAssistantEmail } from "./communications/inbound.js";
 import { registerSessionMemoryRoutes } from "./session-memory.js";
@@ -3094,7 +3095,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
       return c.json({ error_code: code, message: "One or more attached uploads could not be indexed for this run" }, status);
     }
   }
-  const doResponse = await traced(stub).fetch(
+  const startRun = async () => traced(stub).fetch(
     await upgradeInternalRequest(new Request("http://agent-do/script/run", {
       method: "POST",
       headers: {
@@ -3149,6 +3150,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
       }),
     }), c.env.PLATFORM_SECRET)
   );
+  // A Bot calling another from inside a run is part of that run.
+  const doResponse = groupExecution || signedGroupMentionDispatch ? await startRun() : await withPlanRunSlot(c.env, tenantId, spaceId, startRun);
 
   const rawDoBody = await doResponse.json<unknown>();
   const doBody = doResponse.ok ? normalizeScriptRunResult(rawDoBody, scriptRunId) : rawDoBody;
@@ -5895,7 +5898,7 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
 
   try {
     const stub = await getAgentDO(c.env, body.tenantId, body.agentDoKey ?? body.sessionId, c.get("requestId"));
-    const doResponse = await traced(stub).fetch(
+    const doResponse = await withPlanRunSlot(c.env, body.tenantId, body.spaceId, async () => traced(stub).fetch(
       await upgradeInternalRequest(new Request("http://agent-do/script/run", {
         method: "POST",
         headers: {
@@ -5937,7 +5940,7 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
           // explicit token/spend, tenant, approval, and cancellation controls still apply.
         }),
       }), c.env.PLATFORM_SECRET)
-    );
+    ));
     const rawResult = await doResponse.json<unknown>();
     const result = doResponse.ok ? normalizeScriptRunResult(rawResult, body.taskId) : rawResult;
     if (doResponse.ok) c.executionCtx.waitUntil(recordOpenRouterInferenceEvidence(c.env, {
