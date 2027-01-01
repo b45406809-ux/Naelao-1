@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import type { Env } from "../index.js";
 import { gadgetActorId } from "../do/MicroAppDO.js";
 import { signHmac } from "@naelao/crypto";
-import { readBoundedRequestBytes, requireInternalHmac, deriveSubkey } from "@naelao/http";
+import { readBoundedRequestBytes, requireInternalHmac, deriveSubkey, planLimitCheck } from "@naelao/http";
 import { extensionRuntimeWork, releaseRuntimeWorkAfterResponse, sharedExtensionRuntimeError } from "./gadget-mcp.js";
 import { traced } from "@naelao/tracing";
 
@@ -118,6 +118,11 @@ export function registerDynamicPageRoutes(app: Hono<{ Bindings: Env }>): void {
     const parsed = await readPageJson(c);
     if (!parsed.ok) return parsed.response;
     const publication = parsed.value;
+    // D10.M11.9: a page already live can be published again; only a new one counts against the plan.
+    const slug = String((publication as { draft?: { slug?: unknown } } | null)?.draft?.slug ?? "");
+    const live = await c.env.PLATFORM_DB.prepare("SELECT 1 FROM published_pages WHERE tenant_id=? AND space_id=? AND app_id=? AND slug=?").bind(tenantId, spaceId, appId, slug).first();
+    const plan = live ? null : await planLimitCheck(c.env.BILLING_WORKER, c.env.PLATFORM_SECRET, tenantId, spaceId, "sites");
+    if (plan && !plan.allowed) return c.json({ error_code: "plan_limit_reached", message: plan.message }, 402);
     const lease = await acquirePageRuntime(c.env, tenantId, spaceId, appId);
     if (lease.error) return c.json({ error_code: lease.error }, 409);
     const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "SPACE_SHARED", spaceId, appId });
@@ -126,6 +131,8 @@ export function registerDynamicPageRoutes(app: Hono<{ Bindings: Env }>): void {
       const response = await traced(c.env.MICRO_APP_DO.get(actor)).fetch(new Request("http://micro-app/page/publish-reviewed", {
         method: "POST", body: JSON.stringify({ ...(publication as object), actor_id: userId }), headers: { "content-type": "application/json" },
       }));
+      if (response.ok) await c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO published_pages(tenant_id,space_id,app_id,slug,created_at) VALUES(?,?,?,?,?)")
+        .bind(tenantId, spaceId, appId, slug, new Date().toISOString()).run();
       return await releaseRuntimeWorkAfterResponse(new Response(response.body, { status: response.status, headers: response.headers }), release);
     } catch (error) { await release(); throw error; }
   });
@@ -140,9 +147,11 @@ export function registerDynamicPageRoutes(app: Hono<{ Bindings: Env }>): void {
       WHERE s.id = ? AND s.tenant_id = ? AND s.status = 'active' AND o.status = 'active'`).bind(spaceId, tenantId).first();
     if (!owned) return c.notFound();
     const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "SPACE_SHARED", spaceId, appId });
-    return traced(c.env.MICRO_APP_DO.get(actor)).fetch(new Request(`http://micro-app/page/unpublish?${new URLSearchParams({ slug })}`, {
+    const response = await traced(c.env.MICRO_APP_DO.get(actor)).fetch(new Request(`http://micro-app/page/unpublish?${new URLSearchParams({ slug })}`, {
       method: "DELETE", body: JSON.stringify({ actor_id: userId }), headers: { "content-type": "application/json" },
     }));
+    if (response.ok) await c.env.PLATFORM_DB.prepare("DELETE FROM published_pages WHERE tenant_id=? AND space_id=? AND app_id=? AND slug=?").bind(tenantId, spaceId, appId, slug).run();
+    return response;
   });
 
   app.get("/p/:spaceId/:appId/:slug", async c => {
