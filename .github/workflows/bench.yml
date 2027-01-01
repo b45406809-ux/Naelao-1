@@ -99,6 +99,15 @@ jobs:
           node -e 'const fs=require("fs");const [f,o]=process.argv.slice(1);fs.writeFileSync(o,JSON.stringify(JSON.parse(fs.readFileSync(f)).map(q=>({...q,found:q.other}))))' "$RUNNER_TEMP/data/qa.json" "$RUNNER_TEMP/data/qa-built.json"
           echo "== words"; MAX_USD=0.04 node scripts/memory-qa-bench.mjs "$RUNNER_TEMP/data/qa.json" 100 "$RUNNER_TEMP/out/answers-dmr-words.json"
           echo "== built"; MAX_USD=0.04 node scripts/memory-qa-bench.mjs "$RUNNER_TEMP/data/qa-built.json" 100 "$RUNNER_TEMP/out/answers-dmr-both.json"
+      - name: ScaleDown models against today's methods
+        if: contains(env.JOBS, 'scaledown')
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/talon"
+          (cd "$RUNNER_TEMP/talon" && env -u OPENROUTER_API_KEY pip download -q talon==1.4.4 --no-deps --no-binary :all: && tar -xzf talon-*.tar.gz)
+          python3 -I scripts/bench/talon-cases.py "$RUNNER_TEMP/talon/talon-1.4.4/tests" > "$RUNNER_TEMP/talon/cases.json"
+          node scripts/bench/scaledown.mjs "$RUNNER_TEMP/talon/cases.json" "$RUNNER_TEMP/out/scaledown.json"
       - name: Key usage after
         if: always()
         env:
