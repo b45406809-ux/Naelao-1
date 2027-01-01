@@ -47,8 +47,6 @@ export const HASH_SESSIONS: readonly HashSession[] = [
   { name: "members", path: "members", icon: "people", about: "shell.hash.members.about", panel: "members", ask: "shell.hash.members.ask" },
   { name: "spaces", path: "spaces", icon: "spaces", about: "shell.hash.spaces.about", panel: "spaces", ask: "shell.hash.spaces.ask" },
   { name: "help", path: "help", icon: "help", about: "shell.hash.help.about", panel: "help", ask: "shell.hash.help.ask" },
-  ...(process.env.NEXT_PUBLIC_PARTNER_CLIENTS === "true"
-    ? [{ name: "clients", path: "clients", icon: "people", about: "shell.hash.clients.about", panel: "clients", ask: "shell.hash.clients.ask" } as const] : []),
 ];
 
 export const hashSession = (name: string) => HASH_SESSIONS.find((item) => item.name === name);

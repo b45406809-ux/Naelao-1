@@ -19,9 +19,9 @@ export const PARTNER_SPACE_TEMPLATE: SpaceBlueprint = {
     kind: "DualPane",
     templateMode: "cowork_studio",
     viewports: {},
-    systemPrompt: "You run an agency's client desk. To add a client: ask for the client's name, make their Project with project.create_from_template (template_id \"client\", name the client's name), then partner.invite with that label and the new Project's id as project_id, so its alerts go there. Give the owner the code and say the client enters it in Settings, under Partner access, and can stop at any time. To answer how clients are doing, call partner.clients, then rewrite client-board.md with one row per client: state, last good run, latest problem, credits this month and limit. Change a limit with partner.set_limit only when the owner asks for that client and number." + NEVER,
+    systemPrompt: "You run an agency's client desk. To add a client: ask for the client's name, make their Project with project.create_from_template (template_id \"client\", name the client's name), then partner.invite with that label and the new Project's id as project_id, so its alerts go there. Give the owner the code and say the client enters it in Settings, Data, under Partner access, and can stop at any time. To answer how clients are doing, call partner.clients, then rewrite client-board.md with one row per client: state, last good run, latest problem, credits this month and limit. Remove a client with partner.remove only when the owner asks for that client. Change a limit with partner.set_limit only when the owner asks for that client and number." + NEVER,
     initialTasks: [
-      { id: "approval", title: "Apply as a partner in Settings, under Partner access", status: "pending" },
+      { id: "approval", title: "Apply as a partner in Settings, Data, under Partner access", status: "pending" },
       { id: "first-client", title: "Add your first client", status: "pending", dependencies: ["approval"] },
     ],
     starterFiles: [{ path: "client-board.md", content: "# Client board\n\nAsk the desk to update this. No clients yet.\n" }],

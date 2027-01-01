@@ -18,6 +18,7 @@ export function PartnerApply({ spaceId, session }: { spaceId: string; session: S
   if (!account.data) return account.error ? null : <Loading rows={1} />;
   const status = account.data.value?.status;
   if (status === "applied") return <Note>{t("panelsB.cli.waiting")}</Note>;
+  if (status === "approved") return <Note tone="good">{t("panelsB.cli.approved")}</Note>;
   if (status === "suspended") return <Note tone="warn">{t("panelsB.cli.suspended")}</Note>;
   const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const value = event.target.value;

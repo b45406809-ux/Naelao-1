@@ -34,7 +34,7 @@ const linkPath = (args: Record<string, unknown>) => {
 
 export const partner: PrebuiltScript = {
   name: "partner",
-  description: "For an approved Naelao partner: see whether each client's scheduled work is running and what they have used, invite a client, and set a client's monthly credit limit.",
+  description: "For an approved Naelao partner: see whether each client's scheduled work is running and what they have used, invite or remove a client, and set a client's monthly credit limit.",
   domain: "api",
   requires_tier: 2,
   operations: {
@@ -51,10 +51,12 @@ export const partner: PrebuiltScript = {
       if (credits !== null && !(Number.isSafeInteger(credits) && credits > 0)) throw new Error("partner.set_limit requires credits: a whole number above 0, or null to remove it");
       return call(c, "PUT", `${linkPath(args)}/limit`, { credits });
     },
+    "partner.remove": (args, c) => call(c, "DELETE", linkPath(args)),
   },
   paramHints: {
     "partner.clients": "no parameters. Each client's id, name, state, last good run, credits this month, limit and recent problems.",
     "partner.invite": "label (string, REQUIRED: the client's name). project_id (optional; this Project by default). Returns a code the client enters to accept.",
+    "partner.remove": "client_id (REQUIRED). Ends the link: you stop seeing this client.",
     "partner.set_limit": "client_id (REQUIRED). credits (whole number, or null to remove the limit).",
   },
 };

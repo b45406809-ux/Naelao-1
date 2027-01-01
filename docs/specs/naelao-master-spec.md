@@ -12959,7 +12959,7 @@ into Settings.
 
 **Gaps found, to be fixed in the SDK and API rather than privately**
 
-1. Fixed: `partner.clients`, `partner.invite` and `partner.set_limit` for bots and workflows.
+1. Fixed: `partner.clients`, `partner.invite`, `partner.set_limit` and `partner.remove` for bots and workflows.
 2. Fixed: the `partner.client_problem` event, and its facts reaching a trigger's script.
 3. Fixed: blueprint `projectPatterns` (a project added once per client, with its triggers, which may only tell the
    owner) and `project.create_from_template`.

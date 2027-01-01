@@ -521,7 +521,7 @@
     {"app":"shell","name":"NEXT_PUBLIC_COOKIE_SESSIONS","first_seen":"apps/shell/src/lib/productAccount.ts"},
     {"app":"shell","name":"NEXT_PUBLIC_DASHBOARD_URL","first_seen":"apps/shell/wrangler.toml"},
     {"app":"shell","name":"NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG","first_seen":"apps/shell/src/middleware.ts"},
-    {"app":"shell","name":"NEXT_PUBLIC_PARTNER_CLIENTS","first_seen":"apps/shell/src/ui/panels/registry.ts"},
+    {"app":"shell","name":"NEXT_PUBLIC_PARTNER_CLIENTS","first_seen":"apps/shell/src/ui/panels/Settings.tsx"},
     {"app":"shell","name":"NEXT_PUBLIC_WS_GATEWAY_URL","first_seen":"apps/shell/src/ui/panels/machines/wire.ts"}
   ]
 }
