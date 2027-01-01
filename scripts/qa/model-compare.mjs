@@ -50,7 +50,7 @@ const CASES = [
 ];
 
 // "router:a|b|c" asks OpenRouter's Auto Router to pick from that pool only.
-async function chat(model, messages) {
+async function chat(model, messages, warm = true) {
   const free = model.endsWith(":free");
   if (free) await new Promise((r) => setTimeout(r, 3500)); // free models allow about 20 requests a minute
   const provider = free ? { require_parameters: true } : { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"],
@@ -59,9 +59,11 @@ async function chat(model, messages) {
   const response = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "x-title": "naelao-model-compare" },
     body: JSON.stringify({ model: pool ? "openrouter/auto" : model,
-      ...(pool ? { plugins: [{ id: "auto-router", allowed_models: pool, cost_tier: "low" }] } : {}), messages, tools, tool_choice: "auto", max_tokens: 3000, temperature: 0, provider, usage: { include: true } }),
+      ...(pool ? { plugins: [{ id: "auto-router", allowed_models: pool, cost_tier: "low" }] } : {}), messages, tools, tool_choice: "auto", max_tokens: 3000, ...(warm ? { temperature: 0 } : {}), provider, usage: { include: true } }),
     signal: AbortSignal.timeout(90_000) });
   const body = await response.json().catch(() => ({}));
+  // Some endpoints reject temperature, and require_parameters then leaves none.
+  if (response.status === 404 && warm) return chat(model, messages, false);
   if (!response.ok || !body.choices) throw new Error(`http_${response.status}_${String(body.error?.message ?? "").slice(0, 80)}`);
   spent += body.usage?.cost ?? 0;
   return body;
