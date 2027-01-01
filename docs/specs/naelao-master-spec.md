@@ -12493,6 +12493,11 @@ comes last.
 4. Whop is the payment system (2026-12-31).
 5. Each customer's data stays in their own Space.
 6. Staging only and no live payments until the owner says otherwise.
+7. The 10% is taken only on what is left after the included plan price (2027-01-01).
+8. Accounting or bookkeeping is the first field, while Whop is asked about software for law firms
+   (2027-01-01).
+9. When a partner leaves, their customers keep what they paid for, then choose a Naelao plan or Free
+   (2027-01-01).
 
 **Everything else in this part is proposed** and not yet confirmed.
 
@@ -12552,11 +12557,11 @@ template with them. Open applications after one of them has paying customers.
   custom domain can come later.
 - A screen for this is a session with panels in `apps/shell/src/ui`, not a new page type.
 
-### 33.5 What is charged (one price confirmed; the split is proposed)
+### 33.5 What is charged (one price and the split confirmed; the other rules are proposed)
 
 - The customer sees one monthly price and one optional setup fee, in US dollars at first.
 - Naelao takes the included plan at its normal price (D10.M11) **plus 10% of the rest**, and 10% of the
-  setup fee. Whether the 10% is on the rest or on the whole price is owner choice 33.13.1.
+  setup fee. The 10% is on the rest, not on the whole price (confirmed 2027-01-01).
 - The partner gets the remainder and pays Whop's processing, currency and dispute fees (the same rule as
   D10.M11.4).
 - A price must cover the plan, the cut and the expected fees. A lower price is refused.
@@ -12623,7 +12628,7 @@ used. A chargeback's dispute fee is the partner's.
   customer connects their own (P28.16). A template that calls a partner's outside service must say so at
   install.
 
-### 33.8 When payment stops or a partner leaves (proposed)
+### 33.8 When payment stops or a partner leaves (partner leaving confirmed; the rest proposed)
 
 Nothing is deleted in any case. The customer can always open, export and keep their Space.
 
@@ -12690,11 +12695,9 @@ P33.02 and P33.03 come before any selling, because the program depends on them.
 - An update that adds a permission does nothing until approved.
 - T0 with a fake Whop; T2 on staging with sandbox money and made-up data only.
 
-### 33.13 Owner choices (open)
+### 33.13 Owner choices (confirmed 2027-01-01)
 
-1. **Is the 10% on what is left after the plan price, or on the whole price?** *Proposed:* on what is
-   left, so Naelao takes no cut of its own plan. On $200 with Growth inside: $46.10 or $49.
-2. **Which field goes first, given Whop bans professional legal advice?** *Proposed:* accounting or
-   bookkeeping first, and ask Whop whether software for law firms is allowed.
-3. **When a partner leaves, what do their customers get?** *Proposed:* the paid period, then their choice
-   of a Naelao plan or Free, with all data kept. The other option is a further month at Naelao's cost.
+1. The 10% is on what is left after the plan price. On $200 with Growth inside, Naelao gets $46.10.
+2. Accounting or bookkeeping goes first, and Whop is asked whether software for law firms is allowed.
+3. When a partner leaves, customers keep the paid period, then choose a Naelao plan or Free. All data is
+   kept. No extra month at Naelao's cost.
