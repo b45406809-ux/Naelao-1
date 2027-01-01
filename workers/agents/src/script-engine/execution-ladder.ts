@@ -48,6 +48,9 @@ const NATIVE_PACKAGES = /(?:@tensorflow\/tfjs-node|node-gyp|sharp|better-sqlite3
 const HEAVY_PYTHON_IMPORT = /^\s*(?:from|import)\s+(?:torch|tensorflow|cv2|opencv|scipy|numpy|pandas|sklearn|jax|xgboost)\b/m;
 const NATIVE_BINARIES = new Set(["echo", "printf", "cat", "head", "tail", "grep", "sed", "awk", "find", "jq", "diff", "sort", "uniq", "wc", "pwd", "ls", "true", "false", "touch", "rm", "cp", "mv", "bash", "sh", "node", "npm", "pnpm", "yarn", "git", "python", "python3", "pip", "pip3", "cargo", "rustc", "gcc", "g++", "clang", "clang++", "cmake", "make", "docker", "podman", "apt", "apt-get", "apk", "yum", "dnf"]);
 export function isDeclaredNativeCommand(name: string): boolean { return NATIVE_BINARIES.has(name); }
+/** Ordinary shell words that may stand beside a native command in one script: the container's own bash runs them. */
+const CONTAINER_SHELL_WORDS = new Set(["cd", "mkdir", "export", "set", "test", "[", "sleep", "tee", "tr", "cut", "basename", "dirname", "tar", "unzip", "gzip", "gunzip", "sha256sum", "chmod", "mktemp", "curl"]);
+export function isContainerShellWord(name: string): boolean { return CONTAINER_SHELL_WORDS.has(name); }
 
 /** Deterministic native pre-flight. It remains the fail-closed authority if System One is absent. */
 export function requiresNativeCompilation(command: string): boolean {

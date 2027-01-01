@@ -45,7 +45,7 @@ import { createVaultProxy } from "../vault-proxy.js";
 import { checkSsrf, inspectMutation } from "@naelao/security";
 import { createShellEgress } from "../shell-egress.js";
 import { auditedShellEgress } from "../action-audit.js";
-import { isDeclaredNativeCommand } from "../execution-ladder.js";
+import { isDeclaredNativeCommand, isContainerShellWord } from "../execution-ladder.js";
 import { assertWorkspaceFileAllowed, normalizeWorkspacePath } from "../workspace-paths.js";
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import type { MarkdownFetchResult } from "../virtual-cli.js";
@@ -661,7 +661,7 @@ async function runBash(
     const error = new Error("shell_capability_unavailable: no executable command was resolved");
     throw Object.assign(error, { capability_error: { code: "shell_capability_unavailable", required_tier: 6 as const } });
   }
-  const unsupported = stages.find(({ argv }) => !isDeclaredNativeCommand(argv[0] ?? ""));
+  const unsupported = stages.find(({ argv }) => !isDeclaredNativeCommand(argv[0] ?? "") && !isContainerShellWord(argv[0] ?? ""));
   if (unsupported) {
     const capability = unsupported.argv[0] ?? "unknown";
     const mixedRuntime = stages.length > 1;
