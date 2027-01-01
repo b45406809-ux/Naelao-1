@@ -35,6 +35,8 @@ export interface GatewayOpts {
   openRouterApiKey?: string;
   /** Additional space-owned OpenRouter keys for controlled failover. */
   openRouterApiKeys?: string[];
+  /** True when `openRouterApiKey` is the Space's own key, so a refusal of it is reported as theirs. */
+  openRouterOwnKey?: boolean;
 }
 
 /** Error code surfaced when no OpenRouter key is available. */

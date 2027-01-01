@@ -60,6 +60,8 @@ import { resolveEndUserSpaceRole } from "../../spaces/src/space-auth.js";
 import { canAssignChannelInboxTo } from "./channel-inbox-assignee.js";
 import { roleRankFor } from "./script-engine/project-memory-client.js";
 import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES } from "./voice/dictation-stt.js";
+import { spaceUsesOwnOpenRouterKey } from "./shared/own-key.js";
+export { spaceUsesOwnOpenRouterKey };
 import { planSttCatalog, DEFAULT_STT_MODEL } from "@naelao/billing-core";
 import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyQaSeedRequest, isQaLabTenant, deriveSubkey, verifyInternalRequest, signInternalRequest, resignForwardedRequest, upgradeInternalRequest, upgradeInternalInit, signingFetcher } from "@naelao/http";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
@@ -6876,14 +6878,6 @@ async function validateByokOpenRouterModel(
   const catalog = await fetchOpenRouterCatalog(key);
   const candidate = catalog.find((item) => item.model === model);
   return isOpenRouterPlannerCandidate(candidate) ? { ...candidate!, payer: "byok" } : null;
-}
-
-/** Space setting "Use my own OpenRouter key (BYOK)", stored in `productConfig.modelConfig`. */
-export function spaceUsesOwnOpenRouterKey(configJson: string | null | undefined): boolean {
-  try {
-    return (JSON.parse(configJson || "{}") as { productConfig?: { modelConfig?: { useOwnOpenRouterKey?: unknown } } })
-      .productConfig?.modelConfig?.useOwnOpenRouterKey === true;
-  } catch { return false; }
 }
 
 /**

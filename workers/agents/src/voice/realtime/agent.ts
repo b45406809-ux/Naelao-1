@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { spaceRequiresOwnKey } from "../../shared/own-key.js";
 import { holdPlanSlot } from "../../plan-run-slot.js";
 import { errorLabel, mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
@@ -211,6 +212,7 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
         { headers: { ...upgrade, "x-naelao-tenant-id": ticket.tenantId, "x-naelao-credential-token": token } }));
     }
     if (!response || response.status === 404) {
+      if (await spaceRequiresOwnKey(this.env.PLATFORM_DB, ticket.spaceId)) throw new Error("own_openrouter_key_missing");
       if (!this.env.OPENROUTER_API_KEY) throw new Error("voice_key_unavailable");
       if (await isSpaceNetworkEgressDenied(this.env.PLATFORM_DB, ticket.spaceId)) throw new Error("voice_egress_denied");
       platformKey = this.env.OPENROUTER_API_KEY;

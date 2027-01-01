@@ -14697,7 +14697,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       );
     }
     // D21.7: one notice per incident update, however often it is sent.
-    const id = body.kind === "status_incident" && body.related_id ? body.related_id : crypto.randomUUID();
+    const id = (body.kind === "status_incident" || body.kind === "own_key_failed") && body.related_id ? body.related_id : crypto.randomUUID();
     execute(
       this.ctx.storage.sql as never,
       `INSERT INTO notifications (id, space_id, project_id, kind, title, body, severity, source_agent_id, related_id, recipient_user_id)

@@ -1,5 +1,6 @@
 import type { RuntimeVault } from "@naelao/agent-sdk";
 import { isSpaceNetworkEgressDenied, scanAndScrubEgress } from "@naelao/security";
+import { spaceRequiresOwnKey } from "../shared/own-key.js";
 import { auditModeEnabled, auditPayloadHash, withAuditGate } from "../shared/audit-gate.js";
 
 /** What the platform key needs from the Worker environment. */
@@ -20,6 +21,7 @@ export function withPlatformAudioKey(own: RuntimeVault, env: PlatformAudioEnv, s
         try { return await own.fetchWithAuth(url, init); }
         catch (error) {
           if (!env.OPENROUTER_API_KEY || !/\(404\).*Credential not found/.test(String((error as Error).message))) throw error;
+          if (await spaceRequiresOwnKey(env.PLATFORM_DB, scope.spaceId)) throw new Error("own_openrouter_key_missing");
           platform = true; // The Space has no key: nothing was sent.
         }
       }

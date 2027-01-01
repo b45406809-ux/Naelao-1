@@ -1,0 +1,20 @@
+import { describe, expect, it } from "vitest";
+import { ownKeyFailure, spaceRequiresOwnKey } from "./own-key.js";
+
+const db = (config: unknown) => ({ prepare: () => ({ bind: () => ({ first: async () => ({ config_json: JSON.stringify(config) }) }) }) }) as unknown as D1Database;
+
+describe("a Space's own OpenRouter key", () => {
+  it("names the key problem, and only a key problem", () => {
+    expect(ownKeyFailure(401, "")).toBe("own_openrouter_key_rejected");
+    expect(ownKeyFailure(402, "")).toBe("own_openrouter_key_out_of_credit");
+    expect(ownKeyFailure(403, "Key limit exceeded (total limit)")).toBe("own_openrouter_key_out_of_credit");
+    expect(ownKeyFailure(403, "flagged by moderation")).toBeNull();
+    expect(ownKeyFailure(429, "rate limited")).toBeNull();
+  });
+  it("reads the setting and refuses to guess when the read fails", async () => {
+    await expect(spaceRequiresOwnKey(db({ productConfig: { modelConfig: { useOwnOpenRouterKey: true } } }), "s")).resolves.toBe(true);
+    await expect(spaceRequiresOwnKey(db({}), "s")).resolves.toBe(false);
+    const broken = { prepare: () => { throw new Error("d1"); } } as unknown as D1Database;
+    await expect(spaceRequiresOwnKey(broken, "s")).rejects.toThrow("d1");
+  });
+});
