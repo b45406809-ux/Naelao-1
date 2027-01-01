@@ -1,6 +1,7 @@
 "use client";
 
 import { t } from "@/lib/i18n/screens/panels-b";
+import { t as st } from "@/lib/i18n/screens/chat";
 import * as React from "react";
 import {
   DEFAULT_EMBEDDING_MODEL, DEFAULT_MEDIA_STT_MODEL, DEFAULT_TTS_MODEL, DEFAULT_VISION_MODEL, EMBEDDING_MODELS, STT_MODELS, TTS_MODELS, VISION_MODELS,
@@ -41,6 +42,7 @@ export default function Model({ spaceId, session, bot, small }: PanelProps) {
   return (
     <div className="n-stack">
       <PanelHead title={t("panelsB.model.title")} lead={[bot && (fixed ? t("panelsB.model.ownerOnly", { name: bot.name }) : t("panelsB.model.everywhere", { name: bot.name })), cost].filter(Boolean).join(" ") || undefined} />
+      {model.replaced && <Note tone="warn">{st("chat.modelReplaced", { old: nameOf(model.replaced), now: nameOf(model.selected) })}</Note>}
       {choices.length === 0 ? <Rows><Row title={nameOf(model.selected)}><Icon name="check" size={18} /></Row></Rows>
         : <Rows>{[...choices].sort((a, b) => Number(b.model === model.selected) - Number(a.model === model.selected) || Number(b.isDefault) - Number(a.isDefault)).slice(0, 4).map((one) => <Row key={one.model} title={one.label} sub={`${bestFor(one.bestFor)} · ${priceLine(one)}`} pressed={one.model === model.selected} onOpen={fixed ? undefined : () => model.set(one.model)}>{one.isDefault && <span className="n-chip soft">{t("panelsB.model.default")}</span>}{one.model === model.selected && <Icon name="check" size={18} />}</Row>)}
           {!choices.some((one) => one.model === model.selected) && <Row title={nameOf(model.selected)}><Icon name="check" size={18} /></Row>}</Rows>}

@@ -4,6 +4,7 @@
 
 import { t, dateLocale } from "@/lib/i18n/translator";
 import { t as st } from "@/lib/i18n/screens/chat";
+import { modelLabel } from "@/lib/model-label";
 import { LiveStatus, ProblemNote, SendNotices } from "./SystemNotices";
 import { NearLimit } from "../UsageWindows";
 import * as React from "react";
@@ -208,6 +209,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
           <SendNotices engine={engine} bot={lead.name} />
           {!engine.isLoading && <NearLimit spaceId={spaceId} session={session} turn={messages.length} />}
           {engine.backgroundNotice && <span className="n-status">{engine.backgroundNotice}</span>}
+          {engine.model?.replaced && <span className="n-status">{st("chat.modelReplaced", { old: modelLabel(engine.model.replaced), now: modelLabel(engine.model.selected) })}</span>}
           <Composer engine={call.on ? { ...engine, send: (...args: Parameters<typeof engine.send>) => { call.typed(args[0]); return engine.send(...args); } } : engine} spaceId={spaceId} session={session} projectId={projectId} placeholder={placeholder} mentions={mentions}
             menu={[!shared && messages.length === 0 && { label: engine.temporary ? st("chat.temp.remember") : st("chat.temp.forget"), icon: "memory", onSelect: () => engine.setTemporary(!engine.temporary) }, ...menu]} />
         </div>

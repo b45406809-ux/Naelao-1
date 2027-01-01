@@ -29,6 +29,8 @@ export interface ModelCatalogResponse {
   catalog_observed_at: string | null;
   catalog_stale: boolean;
   models: PublicCatalogModel[];
+  /** Models no longer offered because no host keeps nothing. */
+  unavailable_models?: string[];
 }
 
 /** Product end-user sessions are only accepted on Space-scoped routes, so pass the Space (or the

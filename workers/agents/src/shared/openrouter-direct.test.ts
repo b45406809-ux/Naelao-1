@@ -119,10 +119,10 @@ describe("OpenRouter media (no Workers AI)", () => {
 
   it("speech-to-text sends input_audio on a chat completion when a chat model is chosen", async () => {
     const fetcher = vi.fn(async () => chatOk(" hello world "));
-    const media = createMediaClient({ apiKey: "k", models: { sttModel: "openrouter/google/gemini-2.5-flash-lite" }, fetcher: fetcher as unknown as typeof fetch });
+    const media = createMediaClient({ apiKey: "k", models: { sttModel: "openrouter/xiaomi/mimo-v2.6-flash" }, fetcher: fetcher as unknown as typeof fetch });
     expect(await media.transcribe(new Uint8Array([1, 2, 3]), "audio/mpeg")).toBe("hello world");
     const body = JSON.parse((fetcher.mock.calls[0]![1] as RequestInit).body as string);
-    expect(body.model).toBe("google/gemini-2.5-flash-lite");
+    expect(body.model).toBe("xiaomi/mimo-v2.6-flash");
     expect(body.messages[0].content[1]).toEqual({ type: "input_audio", input_audio: { data: b64(new Uint8Array([1, 2, 3])), format: "mp3" } });
     expect(audioFormatForMime("audio/wav; codecs=1")).toBe("wav");
   });
@@ -172,8 +172,8 @@ describe("OpenRouter media (no Workers AI)", () => {
 
   it("per-Space media model overrides come from productConfig.modelConfig and reject non-OpenRouter ids", () => {
     const models = mediaModelsFromConfigJson(JSON.stringify({ productConfig: { modelConfig: {
-      sttModel: "openrouter/qwen/qwen3.8-omni-flash", visionModel: "@cf/moondream/moondream3.1-9B-A2B", embeddingModel: "openrouter/thenlper/gte-base" } } }));
-    expect(models.sttModel).toBe("openrouter/qwen/qwen3.8-omni-flash");
+      sttModel: "openrouter/xiaomi/mimo-v2.6-flash", visionModel: "@cf/moondream/moondream3.1-9B-A2B", embeddingModel: "openrouter/thenlper/gte-base" } } }));
+    expect(models.sttModel).toBe("openrouter/xiaomi/mimo-v2.6-flash");
     expect(models.visionModel).toBe("openrouter/z-ai/glm-5.3-flash");
     expect(models.embeddingModel).toBe("openrouter/thenlper/gte-base");
   });

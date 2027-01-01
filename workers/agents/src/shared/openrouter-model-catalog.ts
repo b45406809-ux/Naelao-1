@@ -1,4 +1,4 @@
-import { planModelReadsImages } from "@naelao/billing-core";
+import { GLM_5_3_FLASH_MODEL, isPlanCatalogModel, modelWithPrivateHost, planModelReadsImages } from "@naelao/billing-core";
 import { validatePriceSchedule, type PriceSchedule, type PriceTier } from "@naelao/billing-core";
 
 /** Bounded OpenRouter key validation and public catalog adapter. Catalog membership is a
@@ -512,3 +512,46 @@ export function platformCandidateForModel(model: string, plan: string, pricing: 
   };
 }
 export interface PlatformModelPricingLike { inputUsdPerToken: number; outputUsdPerToken: number; contextLength: number; label: string }
+
+const ZDR_KV_KEY = "openrouter:zdr-models:v1";
+
+/** Chat model ids (without `openrouter/`) that have a tool-capable host keeping nothing, cached like the catalog.
+ * Undefined when the list cannot be read: nothing is hidden then, and OpenRouter itself still refuses such a call. */
+export async function fetchPrivateHostModelIds(
+  kv: Pick<KVNamespace, "get" | "put"> | undefined,
+  options: { fetch?: typeof globalThis.fetch; now?: number } = {},
+): Promise<ReadonlySet<string> | undefined> {
+  const now = options.now ?? Date.now();
+  let cached: { observedAt: number; ids: string[] } | undefined;
+  try {
+    const parsed = JSON.parse((await kv?.get(ZDR_KV_KEY)) ?? "null") as { observedAt?: number; ids?: string[] } | null;
+    if (parsed && Number.isFinite(parsed.observedAt) && Array.isArray(parsed.ids)) cached = { observedAt: parsed.observedAt!, ids: parsed.ids };
+  } catch { /* read again */ }
+  if (cached && now - cached.observedAt < PUBLIC_CATALOG_TTL_MS) return new Set(cached.ids);
+  try {
+    const response = await (options.fetch ?? globalThis.fetch)(`${API}/endpoints/zdr`, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(8_000) });
+    if (!response.ok) throw new Error(`openrouter_zdr_unavailable_${response.status}`);
+    const body = await boundedJson(response, MAX_CATALOG_BYTES) as { data?: unknown };
+    const ids = [...new Set((Array.isArray(body?.data) ? body.data as { model_id?: unknown; supported_parameters?: unknown }[] : [])
+      .flatMap((one) => typeof one?.model_id === "string" && Array.isArray(one.supported_parameters) && one.supported_parameters.includes("tools") ? [one.model_id] : []))];
+    if (!ids.length) throw new Error("openrouter_zdr_empty");
+    try { await kv?.put(ZDR_KV_KEY, JSON.stringify({ observedAt: now, ids }), { expirationTtl: PUBLIC_CATALOG_MAX_STALE_MS / 1000 }); } catch { /* cache is best effort */ }
+    return new Set(ids);
+  } catch {
+    return cached && now - cached.observedAt < PUBLIC_CATALOG_MAX_STALE_MS ? new Set(cached.ids) : undefined;
+  }
+}
+
+/** `model`, or the default model when no host for `model` keeps nothing. A run never fails for that reason. */
+export async function privateHostModel(
+  model: string,
+  kv: Pick<KVNamespace, "get" | "put"> | undefined,
+  options: { fetch?: typeof globalThis.fetch; now?: number } = {},
+): Promise<string> {
+  const known = modelWithPrivateHost(model);
+  if (known !== model || !model.startsWith("openrouter/") || isPlanCatalogModel(model)) return known;
+  const ids = await fetchPrivateHostModelIds(kv, options);
+  // Variant ids (":free", ":nitro") are listed under their base model.
+  const id = model.slice("openrouter/".length);
+  return !ids || ids.has(id) || ids.has(id.split(":")[0]!) ? model : GLM_5_3_FLASH_MODEL;
+}

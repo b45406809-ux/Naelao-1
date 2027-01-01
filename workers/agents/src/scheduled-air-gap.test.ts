@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveWakeContext } from "./index.js";
 
 function envFor(first: unknown) {
@@ -12,6 +12,7 @@ function envFor(first: unknown) {
 }
 
 describe("scheduled wake compliance policy", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
   it("fails closed when the space row is unavailable", async () => {
     await expect(resolveWakeContext(envFor(null), "space-1", "tenant-1")).resolves.toMatchObject({ airGappedOnly: true });
   });
@@ -27,6 +28,8 @@ describe("scheduled wake compliance policy", () => {
   });
 
   it("preserves an explicitly selected OpenRouter model instead of silently falling back to platform cloud", async () => {
+    // The list of hosts that keep nothing cannot be read here, so the choice is left as it is.
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
     const result = await resolveWakeContext(envFor({ name: "Acme", config_json: JSON.stringify({
       productConfig: { modelConfig: { model: "openrouter/vendor/model" } }, compliance: { airGappedOnly: false },
     }) }), "space-1", "tenant-1");

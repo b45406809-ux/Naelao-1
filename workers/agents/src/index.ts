@@ -63,12 +63,12 @@ import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES }
 import { planSttCatalog, DEFAULT_STT_MODEL } from "@naelao/billing-core";
 import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyQaSeedRequest, isQaLabTenant, deriveSubkey, verifyInternalRequest, signInternalRequest, resignForwardedRequest, upgradeInternalRequest, upgradeInternalInit, signingFetcher } from "@naelao/http";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
-import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, isSpeedLevel, applyPlanSpeedPolicy, type EffortLevel } from "@naelao/billing-core";
+import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, OPENROUTER_CHAT_MODELS_WITHOUT_PRIVATE_HOST, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, isSpeedLevel, applyPlanSpeedPolicy, type EffortLevel } from "@naelao/billing-core";
 import { isValidWorkerUsageSelector } from "./worker-usage-selector.js";
 import { getDOName, signHmac, verifyHmac } from "@naelao/crypto";
 import { detectPromptInjection, detectPolicyViolations } from "@naelao/moderation";
 import { expireToolOutputs } from "./script-engine/tool-output-expiry.js";
-import { fetchOpenRouterCatalog, fetchPublicOpenRouterCatalog, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, platformCandidateForModel, type OpenRouterModelCandidate } from "./shared/openrouter-model-catalog.js";
+import { fetchOpenRouterCatalog, fetchPublicOpenRouterCatalog, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, platformCandidateForModel, fetchPrivateHostModelIds, privateHostModel, type OpenRouterModelCandidate } from "./shared/openrouter-model-catalog.js";
 import { runOpenRouterEntitlementPreflight } from "./shared/openrouter-entitlement.js";
 import { recommendOpenRouterModels } from "./shared/openrouter-model-recommendations.js";
 import { parseMentions, detectImplicitSignals, classifyFailure, type MentionableAgent } from "@naelao/events";
@@ -2715,7 +2715,10 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     return c.json({ error_code: "model_override_forbidden", message: "This Space's model is selected by its owner" }, 403);
   }
   const implicitDefaultModel = implicitSpaceDefaultModel(c.env);
-  const policyModel = resolveRunModel(body.model, configuredModel ?? implicitDefaultModel);
+  // A choice with no host that keeps nothing runs on the default model; the app tells the person.
+  const wantedModel = resolveRunModel(body.model, configuredModel ?? implicitDefaultModel);
+  const policyModel = await privateHostModel(wantedModel, c.env.AGENT_CACHE);
+  if (policyModel !== wantedModel) body.model = policyModel;
   let dynamicModelCandidate: OpenRouterModelCandidate | null = null;
   let dynamicFallbackModelCandidate: OpenRouterModelCandidate | null = null;
   const policyResult = validateModelForSpacePolicy(policyModel, spacePolicy);
@@ -3522,7 +3525,7 @@ app.post("/agents/:agentId/script/run", async (c) => {
   // entering here.
   const actingRole = c.req.header("x-naelao-role") ?? "";
   const wakePolicy = await resolveWakeContext(c.env, spaceId, tenantId, undefined, body.projectId);
-  const runModel = body.model ?? wakePolicy.model;
+  const runModel = await privateHostModel(body.model ?? wakePolicy.model, c.env.AGENT_CACHE);
   let runModelEvidence = runModel === wakePolicy.model ? wakePolicy.openRouterCapabilityEvidence : undefined;
   if (runModel.startsWith("openrouter/") && !runModelEvidence) {
     try { runModelEvidence = await validateDynamicOpenRouterPlannerModel(c.env, tenantId, spaceId, runModel) ?? undefined; }
@@ -3836,6 +3839,7 @@ async function resolveWakeContext(
           selectedModel = link.model_override;
         }
       }
+      if (!airGappedOnly) selectedModel = await privateHostModel(selectedModel, env.AGENT_CACHE);
       let openRouterCapabilityEvidence: OpenRouterModelCandidate | undefined;
       // Preserve a configured dynamic model instead of silently substituting the platform
       // default. Missing/stale key-scoped capability evidence is carried as absent; the reasoner
@@ -7008,6 +7012,9 @@ async function modelCatalogResponse(c: Context<{ Bindings: AgentsEnv }>, tenantI
   const plan = normalizeCatalogPlan(row?.plan_tier);
   let catalog: Awaited<ReturnType<typeof fetchPublicOpenRouterCatalog>> | null = null;
   try { catalog = await fetchPublicOpenRouterCatalog(c.env.AGENT_CACHE); } catch { catalog = null; }
+  const privateIds = await fetchPrivateHostModelIds(c.env.AGENT_CACHE);
+  const usable = (id: string) => !OPENROUTER_CHAT_MODELS_WITHOUT_PRIVATE_HOST.has(id) && (!privateIds || privateIds.has(id) || privateIds.has(id.split(":")[0]!));
+  const all = catalog?.models ?? [];
   c.header("cache-control", "private, max-age=300");
   return c.json({
     plan_tier: plan,
@@ -7019,7 +7026,9 @@ async function modelCatalogResponse(c: Context<{ Bindings: AgentsEnv }>, tenantI
     catalog_available: catalog !== null,
     catalog_observed_at: catalog?.observedAt ?? null,
     catalog_stale: catalog?.stale ?? false,
-    models: catalog?.models ?? [],
+    models: all.filter((one) => usable(one.id)),
+    // Not offered, because no host keeps nothing. A saved choice among them moves to the default with a notice.
+    unavailable_models: [...new Set([...OPENROUTER_CHAT_MODELS_WITHOUT_PRIVATE_HOST, ...all.filter((one) => !usable(one.id)).map((one) => one.id)])].map((id) => `openrouter/${id}`),
   });
 }
 

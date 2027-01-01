@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchOpenRouterCatalog, findFreshOpenRouterPriceCandidate, findOpenRouterCatalogCandidate, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, normalizeOpenRouterCapabilities, openRouterCatalogForTest, priceScheduleFromPricing, fetchOpenRouterDecisionCatalog } from "./openrouter-model-catalog.js";
+import { fetchOpenRouterCatalog, findFreshOpenRouterPriceCandidate, findOpenRouterCatalogCandidate, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, normalizeOpenRouterCapabilities, openRouterCatalogForTest, privateHostModel, priceScheduleFromPricing, fetchOpenRouterDecisionCatalog } from "./openrouter-model-catalog.js";
 
 describe("OpenRouter model catalog", () => {
   beforeEach(() => { vi.restoreAllMocks(); openRouterCatalogForTest.reset(); });
@@ -339,5 +339,20 @@ describe("decision model price cards", () => {
     const catalog = await fetchOpenRouterDecisionCatalog({ fetch: fetcher as never });
     expect(String((fetcher.mock.calls[0] as unknown[])[0])).toContain("output_modalities=decisions");
     expect(findFreshOpenRouterPriceCandidate(catalog, "typesafe/jev-1.16")?.promptPriceUsdPerToken).toBe(0.000000021);
+  });
+});
+
+describe("models with no host that keeps nothing", () => {
+  const zdr = async () => new Response(JSON.stringify({ data: [{ model_id: "vendor/private", supported_parameters: ["tools"] }] }));
+  it("replaces a saved choice with the default and keeps usable ones", async () => {
+    const options = { fetch: zdr as unknown as typeof fetch };
+    expect(await privateHostModel("openrouter/qwen/qwen3.8-flash", undefined, options)).toBe("openrouter/z-ai/glm-5.3-flash");
+    expect(await privateHostModel("openrouter/anthropic/claude-fable-5.2", undefined, options)).toBe("openrouter/z-ai/glm-5.3-flash");
+    expect(await privateHostModel("openrouter/vendor/stores", undefined, options)).toBe("openrouter/z-ai/glm-5.3-flash");
+    expect(await privateHostModel("openrouter/vendor/private:nitro", undefined, options)).toBe("openrouter/vendor/private:nitro");
+  });
+  it("changes nothing else when the list cannot be read", async () => {
+    const options = { fetch: (async () => { throw new Error("offline"); }) as unknown as typeof fetch };
+    expect(await privateHostModel("openrouter/vendor/stores", undefined, options)).toBe("openrouter/vendor/stores");
   });
 });
