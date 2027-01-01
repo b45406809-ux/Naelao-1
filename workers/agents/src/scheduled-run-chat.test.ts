@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-<<<<<<< HEAD
 import { issueDelegationContract, verifyDelegationContract, type DelegationContract } from "./script-engine/delegation-contract.js";
-=======
->>>>>>> origin/Mcbt5s-Backup-2
 import { scheduledRunEnd } from "./scheduled-run-chat.js";
 import { scheduledRunActionDecision } from "./scheduled-job-consumer.js";
 import { restrictAutonomousServiceApprovalPlan, SCHEDULED_RUN_UNASKED } from "./script-engine/assistant-access.js";
@@ -30,7 +27,6 @@ describe("what a scheduled run may do unasked", () => {
   const plan = restrictAutonomousServiceApprovalPlan({ approvalMode: "gate_unless_listed", requiresApprovalFor: [] }, true, ["mail.send", "tools.search"], [], SCHEDULED_RUN_UNASKED);
   it("runs lookups and the sandbox shell, and asks for anything that reaches outside", () => {
     for (const action of ["Bash", "Read", "Glob", "Discover", "tools.search"]) expect(plan.requiresApprovalFor).toContain(action);
-<<<<<<< HEAD
     for (const action of ["mail.send", "Bash.platform_commands", "Bash.network", "mcp.call", "engine.plan_and_delegate_goal", "agent.send", "browser.click"]) expect(plan.requiresApprovalFor).not.toContain(action);
   });
 
@@ -54,15 +50,5 @@ describe("a helper of a scheduled run", () => {
     const { schedule, ...without } = contract;
     await expect(verifyDelegationContract(without, token, "secret-for-this-test-only")).rejects.toThrow();
     await expect(verifyDelegationContract({ ...contract, schedule: { ...schedule!, jobId: "job-2" } }, token, "secret-for-this-test-only")).rejects.toThrow();
-=======
-    for (const action of ["mail.send", "Bash.platform_commands", "Bash.network", "mcp.call", "Delegate", "browser.click"]) expect(plan.requiresApprovalFor).not.toContain(action);
-  });
-
-  it("passes an unapproved action on to the ordinary rules, but keeps hand-offs refused", () => {
-    const grants = { approvedActions: ["notify.owner"], maxRunCredits: 0 };
-    expect(scheduledRunActionDecision(grants, "notify.owner")).toEqual({ allow: true, granted: true });
-    expect(scheduledRunActionDecision(grants, "mail.send")).toEqual({ allow: true, granted: false });
-    expect(scheduledRunActionDecision(grants, "Delegate").allow).toBe(false);
->>>>>>> origin/Mcbt5s-Backup-2
   });
 });

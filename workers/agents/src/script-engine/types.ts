@@ -1040,13 +1040,8 @@ export interface ScriptEngineEnv {
   loadEgressPolicy?: () => Promise<import("@naelao/security").SpaceEgressPolicy>;
   /** Hosts covered by the `Bash.network` answer for the invocation that is about to run; cleared at every gate. */
   approvedEgressHosts?: string[];
-<<<<<<< HEAD
   /** Set for a schedule's own run and its helpers: nobody is there, but lookups run unasked as the owner's would. */
   scheduleRules?: import("./delegation-contract.js").ScheduleRules;
-=======
-  /** A schedule's own run: nobody is there, but its lookups run unasked as the owner's would. */
-  scheduledRun?: boolean;
->>>>>>> origin/Mcbt5s-Backup-2
   /** Who started this run, for the made-up-address rule (spec P29.02). Set by the host. */
   runOrigin?: import("./web-addresses.js").RunOrigin;
   /** Where this run stands: what it has read and which addresses it saw. Created by the loop. */
