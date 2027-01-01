@@ -42,6 +42,7 @@ type PushTrace = (step: Omit<TraceStep, "seq" | "ts">) => void;
 import { ScriptToolSurface } from "./tool-surface.js";
 import { runObserve } from "./observe.js";
 import { assessBudget, resolveLoopBudget, isContextOverflowError, type LoopBudget } from "./loop-budget.js";
+import { repeatedRefusal, MAX_SAME_REFUSAL } from "./repeated-refusal.js";
 import { compactSteps, stepLimitsForModel, squeezeStepLimits } from "./step-context.js";
 import { fingerprintSimilarity, isMatch, isPartial } from "./fingerprint.js";
 import { FIND_CONFIDENCE_FLOOR } from "./script-find.js";
@@ -1755,6 +1756,16 @@ export async function runScriptLoop(
           now: Date.now(),
           longestStepMs,
         });
+        const stuckOn = repeatedRefusal(priorSteps);
+        if (stuckOn) {
+          exhaustionReason = `the same step was refused ${MAX_SAME_REFUSAL} times (${stuckOn})`;
+          exhaustionCode = "step_exhaustion";
+          notes.push(`${level} stopped taking steps: ${exhaustionReason}`);
+          // Read by the closing summary below, so the person is told what could not be done.
+          priorSteps.push({ name: "(stopped)", params: {}, ok: false,
+            error: `Stopped: ${exhaustionReason}. Do not try it again. Tell the person plainly what you could not do and what, if anything, was done.` });
+          break;
+        }
         if (assessment.verdict === "exhausted") {
           exhaustionReason = assessment.reason;
           exhaustionCode = /ran out of time|token budget/.test(assessment.reason) ? "budget_ceiling" : "step_exhaustion";
