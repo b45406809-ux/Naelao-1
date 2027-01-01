@@ -16,6 +16,8 @@ export DISPLAY=:99
 as_desktop Xvfb "$DISPLAY" -screen 0 1280x800x24 -nolisten tcp &
 as_desktop mkdir -p "$HOME/.fluxbox"
 as_desktop cp /app/menu "$HOME/.fluxbox/menu"
+# A plain background: without one fluxbox opens a wallpaper error window.
+printf 'background: flat\nbackground.color: #3a3d45\n' | as_desktop tee "$HOME/.fluxbox/overlay" >/dev/null
 i=0; until xdpyinfo >/dev/null 2>&1; do i=$((i+1)); [ "$i" -lt 100 ] || exit 1; sleep 0.1; done
 as_desktop fluxbox >/tmp/fluxbox.log 2>&1 &
 # --no-sandbox: the container is the boundary (one bot's own virtual machine, thrown away when it stops).

@@ -37,7 +37,7 @@ export function CloudDesktop({ spaceId, projectId, session }: { spaceId: string;
   const mine = Boolean(state?.held_by && state.held_by === session.endUserId);
   return (
     <div className="n-stack" style={{ gap: 10 }}>
-      <Rows label={t("machines.deskTitle")}>
+      <Rows>
         <Row title={t("machines.deskTitle")} sub={!state?.on ? t("machines.deskAbout") : mine ? t("machines.deskYours") : t("machines.deskCost", { credits: String(state.credits_per_hour ?? 15) })}>
           {state?.on && <Button size="small" tone="line" disabled={busy} onClick={() => press(mine ? "give" : "take")}>{mine ? t("machines.deskGive") : t("machines.deskTake")}</Button>}
           <Button size="small" tone="line" disabled={busy || !state} onClick={() => press(state?.on ? "stop" : "start")}>{state?.on ? t("machines.deskOff") : t("machines.deskOn")}</Button>

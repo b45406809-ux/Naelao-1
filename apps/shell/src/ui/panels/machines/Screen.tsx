@@ -44,7 +44,7 @@ export function MachineScreen({ spaceId, botId, machineId, name, control, sessio
   };
   return (
     <section aria-label={t("machines.screenOf", { name })} className="n-stack" style={{ gap: 10 }}>
-      <span className="n-line"><strong>{name}</strong>{!control && <span className="n-grey">{t("machines.watchNotClick")}</span>}{onClose && <Button size="small" tone="line" className="n-push" onClick={onClose}>{t("machines.closeScreen")}</Button>}</span>
+      <span className="n-line">{!call && <strong>{name}</strong>}{!control && <span className="n-grey">{t("machines.watchNotClick")}</span>}{onClose && <Button size="small" tone="line" className="n-push" onClick={onClose}>{t("machines.closeScreen")}</Button>}</span>
       {picture
         // eslint-disable-next-line @next/next/no-img-element -- a live picture from the person's own computer
         ? <img src={`data:${picture.mime};base64,${picture.image}`} alt={t("machines.currentScreenOf", { name })} draggable={false} onClick={(event) => click(event, "click")} onDoubleClick={(event) => click(event, "double_click")} onContextMenu={(event) => click(event, "right_click")} style={{ width: "100%", height: "auto", borderRadius: 14, border: "1px solid var(--line)", cursor: control ? "crosshair" : "default" }} />
