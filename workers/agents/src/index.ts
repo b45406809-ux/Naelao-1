@@ -63,7 +63,7 @@ import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES }
 import { planSttCatalog, DEFAULT_STT_MODEL } from "@naelao/billing-core";
 import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyQaSeedRequest, isQaLabTenant, deriveSubkey, verifyInternalRequest, signInternalRequest, resignForwardedRequest, upgradeInternalRequest, upgradeInternalInit, signingFetcher } from "@naelao/http";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
-import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, OPENROUTER_CHAT_MODELS_WITHOUT_PRIVATE_HOST, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, isSpeedLevel, applyPlanSpeedPolicy, type EffortLevel } from "@naelao/billing-core";
+import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, OPENROUTER_CHAT_MODELS_WITHOUT_PRIVATE_HOST, planOpensAnyModel, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, isSpeedLevel, applyPlanSpeedPolicy, type EffortLevel } from "@naelao/billing-core";
 import { isValidWorkerUsageSelector } from "./worker-usage-selector.js";
 import { getDOName, signHmac, verifyHmac } from "@naelao/crypto";
 import { detectPromptInjection, detectPolicyViolations } from "@naelao/moderation";
@@ -2698,7 +2698,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   } catch { /* malformed configuration is handled conservatively by the ordinary allowlist */ }
 
   // 11.G9: a bot's own model beats the Space's; guests and one-run overrides are decided by explicitRunModel.
-  const botModel = await readBotModel(c.env.PLATFORM_DB, tenantId, spaceId, verifiedProjectId);
+  const botModel = await readBotModel(c.env.PLATFORM_DB, tenantId, spaceId, verifiedProjectId, c.env.CREDIT_LIMITS_ENABLED === "true");
   if (explicitRunModel({ requested: body.model, botModel, productUser: callerRole === "product_end_user", guest: Boolean(groupExecution) }) === undefined) delete body.model;
   const configuredModel = botModel ?? (() => {
     try { return (JSON.parse(spaceRow.config_json || "{}") as { productConfig?: { modelConfig?: { model?: string } } }).productConfig?.modelConfig?.model; }
@@ -2771,7 +2771,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     const access = evaluatePlanModelAccess(planRow ? planRow.plan_tier : "free", policyModel, {
       inUsdPer1M: (dynamicModelCandidate.promptPriceUsdPerToken ?? Number.NaN) * 1e6,
       outUsdPer1M: (dynamicModelCandidate.completionPriceUsdPerToken ?? Number.NaN) * 1e6,
-    });
+    }, { creditLimitsOn: c.env.CREDIT_LIMITS_ENABLED === "true" });
     if (!access.allowed) return c.json({ error_code: "model_not_in_plan", message: access.message, upgrade_to: access.upgradeTo }, 403);
   }
 
@@ -2787,7 +2787,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         const access = candidate && evaluatePlanModelAccess(planRow ? planRow.plan_tier : "free", candidate.model, {
           inUsdPer1M: (candidate.promptPriceUsdPerToken ?? Number.NaN) * 1e6,
           outUsdPer1M: (candidate.completionPriceUsdPerToken ?? Number.NaN) * 1e6,
-        });
+        }, { creditLimitsOn: c.env.CREDIT_LIMITS_ENABLED === "true" });
         if (candidate && access?.allowed && isCheaperCompatiblePlannerFallback(dynamicModelCandidate, candidate)) {
           dynamicFallbackModelCandidate = candidate;
         }
@@ -3829,7 +3829,7 @@ async function resolveWakeContext(
       // otherwise reintroduce exactly the 404 this function exists to prevent.
       if (m && (isAllowedModel(m) || m.startsWith("local/") || m.startsWith("openrouter/"))) configured = m;
       const airGappedOnly = airGappedOnlyFromConfig(row.config_json);
-      let selectedModel = (await readBotModel(env.PLATFORM_DB, tenantId, spaceId, projectId)) ?? configured ?? implicitSpaceDefaultModel(env);
+      let selectedModel = (await readBotModel(env.PLATFORM_DB, tenantId, spaceId, projectId, env.CREDIT_LIMITS_ENABLED === "true")) ?? configured ?? implicitSpaceDefaultModel(env);
       if (channel) {
         const link = await env.PLATFORM_DB.prepare("SELECT model_override FROM channel_links WHERE space_id=? AND tenant_id=? AND channel=?").bind(spaceId, tenantId, channel).first<{ model_override: string | null }>();
         if (link?.model_override !== null && link?.model_override !== undefined) {
@@ -7021,7 +7021,9 @@ async function modelCatalogResponse(c: Context<{ Bindings: AgentsEnv }>, tenantI
     default_model: defaultModelForPlan(plan),
     plan_models: planModelCatalog(plan),
     plan_snapshot_date: PLAN_CATALOG_SNAPSHOT,
-    extra_model_blend_cap_usd_per_1m: Number.isFinite(PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[plan]) ? PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[plan] : null,
+    extra_model_blend_cap_usd_per_1m: planOpensAnyModel(plan, c.env.CREDIT_LIMITS_ENABLED === "true") || !Number.isFinite(PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[plan])
+      ? null : PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[plan],
+    credit_limits_on: c.env.CREDIT_LIMITS_ENABLED === "true",
     catalog_source: "openrouter_public_catalog",
     catalog_available: catalog !== null,
     catalog_observed_at: catalog?.observedAt ?? null,

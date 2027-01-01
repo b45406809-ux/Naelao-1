@@ -1,3 +1,4 @@
+import { evaluatePlanModelAccess } from "./openrouter-plan-catalog.js";
 import { describe, expect, it } from "vitest";
 import { OPENROUTER_MODELS_WITHOUT_PRIVATE_HOST, openRouterProviderRouting, withPrivateHosts } from "./openrouter-plan-catalog.js";
 
@@ -12,5 +13,17 @@ describe("private-host routing", () => {
       expect(withPrivateHosts({ model: id })).toEqual({ model: id });
       expect(withPrivateHosts({ model: `openrouter/${id}` })).toEqual({ model: `openrouter/${id}` });
     }
+  });
+});
+
+describe("any model where credit limits are on", () => {
+  const dear = { inUsdPer1M: 20, outUsdPer1M: 100 };
+  it("opens every priced model to paid plans only, and keeps the ceilings elsewhere", () => {
+    for (const plan of ["growth", "business"]) {
+      expect(evaluatePlanModelAccess(plan, "openrouter/vendor/dear", dear, { creditLimitsOn: true }).allowed).toBe(true);
+      expect(evaluatePlanModelAccess(plan, "openrouter/vendor/dear", dear).allowed).toBe(false);
+      expect(evaluatePlanModelAccess(plan, "openrouter/vendor/dear", null, { creditLimitsOn: true }).allowed).toBe(false);
+    }
+    expect(evaluatePlanModelAccess("free", "openrouter/vendor/dear", dear, { creditLimitsOn: true }).allowed).toBe(false);
   });
 });

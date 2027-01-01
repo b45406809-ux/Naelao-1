@@ -181,6 +181,8 @@ export interface Env {
   PROJECT_MEMORY_RETENTION_ENABLED?: string;
   PLATFORM_SECRET: string;
   QA_SEED_ENABLED?: string;
+  /** Staging only: AI use is limited by the plan's money, so paid plans may pick any model. */
+  CREDIT_LIMITS_ENABLED?: string;
   QA_SEED_SECRET?: string;
   QA_SEED_RUN_REQUEST?: string;
   QA_SEED_AUTH_WORKER?: Fetcher;
@@ -3140,6 +3142,7 @@ app.on(["GET", "PUT"], botModelPath, async (c) => {
   const result = await handleBotModel({ method: c.req.method, db: c.env.PLATFORM_DB, tenantId, spaceId, projectId, userId,
     isProductUser: c.req.header("x-naelao-role") === "product_end_user",
     body: c.req.method === "PUT" ? await c.req.json().catch(() => null) : null,
+    creditLimitsOn: c.env.CREDIT_LIMITS_ENABLED === "true",
     loadBot: async () => {
       const stub = await spaceDoStub(c.env, spaceId, tenantId);
       const res = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}?${userId ? `viewer_id=${encodeURIComponent(userId)}` : "space_manager=1"}`, "GET");
@@ -11068,7 +11071,7 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
         if (hit && hit.supported_parameters?.includes("tools")) price = { inUsdPer1M: Number(hit.pricing?.prompt) * 1e6, outUsdPer1M: Number(hit.pricing?.completion) * 1e6 };
       } catch { price = null; }
     }
-    const access = evaluatePlanModelAccess(planRow ? planRow.plan_tier : "free", body.model, price);
+    const access = evaluatePlanModelAccess(planRow ? planRow.plan_tier : "free", body.model, price, { creditLimitsOn: c.env.CREDIT_LIMITS_ENABLED === "true" });
     if (!access.allowed) return c.json({ error_code: "model_not_in_plan", message: access.message, upgrade_to: access.upgradeTo }, 403);
   }
   if (isCustomModel) {

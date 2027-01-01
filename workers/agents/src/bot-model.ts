@@ -1,13 +1,14 @@
 // 11.G9: the model a bot's owner chose, read by every run of that bot (written by the Spaces worker).
-import { planModelCatalog } from "@naelao/billing-core";
+import { planModelCatalog, planOpensAnyModel } from "@naelao/billing-core";
 
 /** Undefined means "use the Space default": no choice, a model the plan has since dropped, or a failed read. */
-export async function readBotModel(db: D1Database, tenantId: string, spaceId: string, projectId: string | null | undefined): Promise<string | undefined> {
+export async function readBotModel(db: D1Database, tenantId: string, spaceId: string, projectId: string | null | undefined, creditLimitsOn = false): Promise<string | undefined> {
   if (!projectId) return undefined;
   try {
     const row = await db.prepare(`SELECT b.model, o.plan_tier FROM bot_models b JOIN orgs o ON o.id = b.tenant_id
       WHERE b.tenant_id = ? AND b.space_id = ? AND b.project_id = ?`).bind(tenantId, spaceId, projectId).first<{ model: string; plan_tier: string | null }>();
-    return row && planModelCatalog(row.plan_tier ?? "free").some((one) => one.model === row.model) ? row.model : undefined;
+    return row && (planModelCatalog(row.plan_tier ?? "free").some((one) => one.model === row.model)
+      || (row.model.startsWith("openrouter/") && planOpensAnyModel(row.plan_tier, creditLimitsOn))) ? row.model : undefined;
   } catch {
     return undefined;
   }

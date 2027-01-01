@@ -762,6 +762,8 @@ export function processAgentException(
 type ConversationCompactionResult = { summarized_messages: number; summary_chars: number; already_current: boolean; remaining_messages: number; complete: boolean };
 
 export interface AgentDOEnv {
+  /** Staging only: AI use is limited by the plan's money, so paid plans may pick any model. */
+  CREDIT_LIMITS_ENABLED?: string;
   AUDIT_SPEND_ENABLED?: string;
   AUDIT_SPEND_CONFIG?: string;
   AUDIT_BUDGET?: DurableObjectNamespace;
@@ -16776,7 +16778,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private openRouterPayerFor(model: string | undefined, evidence?: OpenRouterModelCandidate): { payer: "platform" | "byok"; platformEvidence?: OpenRouterModelCandidate } | null {
     if (!model?.startsWith("openrouter/")) return null;
     if (evidence?.payer === "platform" && evidence.model === model && this.env.OPENROUTER_API_KEY
-      && (isPlatformPaidModel(evidence.payerPlan, model) || platformExtraModelAdmitted(evidence))) return { payer: "platform", platformEvidence: evidence };
+      && (isPlatformPaidModel(evidence.payerPlan, model) || platformExtraModelAdmitted(evidence, this.env.CREDIT_LIMITS_ENABLED === "true"))) return { payer: "platform", platformEvidence: evidence };
     return { payer: "byok" };
   }
 
@@ -16784,6 +16786,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private async platformModelStillAdmitted(tenantId: string, model: string, evidence: OpenRouterModelCandidate): Promise<boolean> {
     if (!this.env.BILLING_WORKER) return false;
     return recheckPlatformModelPlan({
+      creditLimitsOn: this.env.CREDIT_LIMITS_ENABLED === "true",
       fetchBilling: (request) => traced(signingFetcher(this.env.BILLING_WORKER!, this.env.PLATFORM_SECRET)).fetch(request),
       headers: await this.internalHeaders(tenantId),
       model,
@@ -17286,12 +17289,12 @@ function storedPayerEvidence(json: string | null | undefined, model: string | nu
   } catch { return undefined; }
 }
 
-function platformExtraModelAdmitted(evidence: OpenRouterModelCandidate): boolean {
+function platformExtraModelAdmitted(evidence: OpenRouterModelCandidate, creditLimitsOn: boolean): boolean {
   const pricing = livePlatformPricing(evidence);
   if (!pricing || !evidence.payerPlan) return false;
   return evaluatePlanModelAccess(evidence.payerPlan, evidence.model, {
     inUsdPer1M: pricing.inputUsdPerToken * 1e6, outUsdPer1M: pricing.outputUsdPerToken * 1e6,
-  }).allowed;
+  }, { creditLimitsOn }).allowed;
 }
 
 /** Live-catalog price carried by admission evidence for a platform-paid extra model. */

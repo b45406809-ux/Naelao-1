@@ -215,6 +215,11 @@ function nextPlan(plan: CatalogPlan): CatalogPlan | null {
   return CATALOG_PLANS[CATALOG_PLANS.indexOf(plan) + 1] ?? null;
 }
 
+/** Where AI use is limited by the plan's money (credit limits), paid plans may pick any model: owner 2027-01-01. */
+export function planOpensAnyModel(plan: string | null | undefined, creditLimitsOn: boolean | undefined): boolean {
+  return creditLimitsOn === true && normalizeCatalogPlan(plan) !== "free";
+}
+
 /**
  * Whether `plan` may select `model`. In the plan's ten: always. Outside: only when the caller
  * supplies the model's catalog price and it is within the plan's blended cap. Unknown price fails
@@ -224,10 +229,12 @@ export function evaluatePlanModelAccess(
   plan: string | null | undefined,
   model: string,
   price?: { inUsdPer1M: number; outUsdPer1M: number } | null,
+  options: { creditLimitsOn?: boolean | undefined } = {},
 ): PlanModelAccess {
   const key = normalizeCatalogPlan(plan);
   if (isInPlanOrLowerCatalog(key, model)) return { allowed: true, reason: "in_plan_catalog" };
-  const cap = PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[key];
+  const cap = planOpensAnyModel(key, options.creditLimitsOn) && price && Number.isFinite(price.inUsdPer1M) && Number.isFinite(price.outUsdPer1M)
+    ? Number.POSITIVE_INFINITY : PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[key];
   if (cap === 0) {
     return { allowed: false, reason: "plan_does_not_include_extra_models", upgradeTo: nextPlan(key),
       message: "The free plan includes its ten listed models. Upgrade to choose from the full OpenRouter catalog." };
