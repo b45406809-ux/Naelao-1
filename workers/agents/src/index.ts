@@ -200,7 +200,7 @@ import { readBoundedRequestText, readBoundedResponseText } from "./shared/bounde
 import { handleSandboxWorkspaceBridge, reconcilePendingWorkspacePublications, sweepExpiredWorkspaceBlobs } from "./sandboxes/workspace-bridge.js";
 import { CHAT_INPUT_LIMIT_MESSAGE, MAX_CHAT_INPUT_BYTES, chatInputTooLarge } from "./chat-input-limit.js";
 import { traced, traceHandlers, tracedQueue, entryTrace, runWithTrace } from "@naelao/tracing";
-import { askApp, boxed, readPreview, signPreview } from "./app-preview.js";
+import { askApp, boxed, readPreview, signPreview, type PreviewScope } from "./app-preview.js";
 
 function safeParse(s: string): unknown {
   try { return JSON.parse(s); } catch { return {}; }
@@ -7813,11 +7813,27 @@ app.get("/spaces/:spaceId/projects/:projectId/app-preview", async c => {
   return c.json({ running: true, available: true, url: `${base}/p/${await signPreview(c.env.PLATFORM_SECRET, scope)}/` }, 200, { "cache-control": "no-store" });
 });
 
+/** Whether the person a preview link was made for can still open the project. A yes is kept 30 seconds,
+ *  so a page's many files do not each ask. */
+const previewOpens = new Map<string, number>();
+async function stillOpens(env: AgentsEnv, token: string, scope: PreviewScope): Promise<boolean> {
+  if ((previewOpens.get(token) ?? 0) > Date.now()) return true;
+  if (!env.SPACES_WORKER) return false;
+  const headers = { "x-naelao-tenant-id": scope.tenantId, "x-naelao-user-id": scope.actorId,
+    "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) };
+  const project = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(scope.spaceId)}/projects/${encodeURIComponent(scope.projectId)}`, { headers }), env.PLATFORM_SECRET)).catch(() => null);
+  if (!project?.ok) return false;
+  if (previewOpens.size >= 500) previewOpens.clear();
+  previewOpens.set(token, Date.now() + 30_000);
+  return true;
+}
+
 // Reached only through the preview Worker's own address. The link is the permission.
 app.all("/preview/:token/*", async c => {
   const token = c.req.param("token");
   const scope = await readPreview(c.env.PLATFORM_SECRET, token);
-  if (!scope || !c.env.DYNAMIC_SANDBOX || !await isActiveTenantSpace(c.env, scope.spaceId, scope.tenantId))
+  // The person the link was made for must still be able to open the project, not only when it was made.
+  if (!scope || !c.env.DYNAMIC_SANDBOX || !await isActiveTenantSpace(c.env, scope.spaceId, scope.tenantId) || !await stillOpens(c.env, token, scope))
     return boxed(new Response("This preview link has ended. Open the Web preview tab again.", { status: 403 }));
   const url = new URL(c.req.url);
   const headers = new Headers();
