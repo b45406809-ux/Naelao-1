@@ -21,7 +21,7 @@ COPY container/server.mjs container/workspace-path.mjs \
 # §A1.17 Phase K: per-project workspace the harness materializes from R2 before each /exec and
 # collects back into afterward — the container's own approximation of an R2-mounted filesystem.
 # Keep OS dependencies and final filesystem setup in one layer for VFS-backed local builds.
-RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip util-linux \
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip util-linux git ca-certificates \
       xvfb fluxbox xdotool imagemagick x11vnc websockify \
       ffmpeg poppler-utils fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \

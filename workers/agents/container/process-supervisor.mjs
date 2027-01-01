@@ -9,7 +9,8 @@ const MAX_OUTPUT = 2 * 1024 * 1024;
 const SAFE_ENV = new Set(["LANG", "LC_ALL", "TERM", "DISPLAY", "TZ"]);
 const GUEST_UID = 10001;
 export function guestEnvironment(extra = {}) {
-  const env = { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: "/home/runtime", TMPDIR: "/tmp/guest" };
+  // Node and npm do not read the system certificates, which hold the one the package-site limit signs with (start.sh).
+  const env = { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: "/home/runtime", TMPDIR: "/tmp/guest", NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt" };
   for (const [key, value] of Object.entries(extra)) if (SAFE_ENV.has(key) && typeof value === "string" && value.length <= 1024) env[key] = value;
   return env;
 }
