@@ -2359,6 +2359,7 @@ const proxyBilling = async (c: { env: Env; get: (k: "claims") => NaelaoJwtClaims
 api.all("/billing/subscription", proxyBilling);
 api.all("/billing/checkout", proxyBilling);
 api.all("/billing/topup", proxyBilling);
+api.all("/billing/extra-usage", proxyBilling);
 api.all("/billing/portal", proxyBilling);
 api.all("/billing/dunning-notifications", proxyBilling);
 api.all("/billing/notification-deliveries", proxyBilling);
