@@ -11136,7 +11136,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const own = queryOne<{ id: string }>(sql, "SELECT id FROM projects WHERE space_id = ? AND entity_type = 'bot' AND created_by = ? AND status != 'archived' ORDER BY created_at LIMIT 1",
       body.space_id, body.user_id);
     if (own) return this.getProject(own.id);
-    const label = `${body.label.replace(/\s+/g, " ").trim().slice(0, 40) || "My"}'s assistant`;
+    const person = body.label.replace(/\s+/g, " ").trim().slice(0, 40);
+    // Others see this name in lists, so a person with no name is "Member", not "My".
+    const label = person ? `${person}'s assistant` : "Member's assistant";
     // Names are unique in a Space, and creating by a taken name would hand back someone else's bot.
     const taken = queryOne<{ id: string }>(sql, "SELECT id FROM projects WHERE space_id = ? AND subspace_id IS NULL AND name = ?", body.space_id, label);
     const made = await this.createProject(new Request("http://space-do/projects", { method: "POST", body: JSON.stringify({ space_id: body.space_id, tenant_id: body.tenant_id,
