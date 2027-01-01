@@ -89,7 +89,11 @@ export function buildSandboxedPreviewDocument(html: string, interactive = false,
   const inspector = trustedNonce
     ? `<script nonce="${trustedNonce}">${INSPECTOR_SCRIPT}</script>`
     : "";
-  return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"></head><body>${html}${inspector}</body></html>`;
+  // An interactive frame runs scripts, so the browser also obeys `<meta http-equiv="refresh">`, which would load an
+  // outside address by itself (spec P29.01). An attribute name cannot be written any other way, so renaming it in
+  // the previewed page is enough; no content security policy blocks this.
+  const inert = html.replace(/http-equiv/gi, "data-http-equiv");
+  return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"></head><body>${inert}${inspector}</body></html>`;
 }
 
 function createNonce(): string | undefined {

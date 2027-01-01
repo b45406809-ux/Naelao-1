@@ -1,4 +1,5 @@
 import { connect } from "cloudflare:sockets";
+import { vouchedAddresses } from "../script-engine/web-addresses.js";
 import { handleSessionMemory } from "../session-memory.js";
 import { pushApproval } from "../approval-push.js";
 import { projectAppRequest } from "../communications/project-app-request.js";
@@ -215,11 +216,12 @@ import {
 } from "../script-engine/index.js";
 import { createTracer, currentTraceId, traced, traceClass, currentTrace } from "@naelao/tracing";
 import { emitWorkflowReceiptCard, resolveOperatingMode, SystemOneDecisionClient, decisionTokenBound, verifyCapabilityGrant, validateExtensionManifest, validateWidgetHostEvent, validateExtensionWidgetView, type WidgetHostEvent, type ExtensionWidgetView } from "@naelao/agent-sdk";
+import { scrubSecrets, secretValuesOf } from "@naelao/security";
 import { applyDurableObjectJurisdiction, issueDelegationClaim, verifyDelegationClaim, readSpaceEgressPolicy } from "@naelao/security";
 import { routeMentionsWithSentry } from "../script-engine/mention-router.js";
 import { GatewayReasoner, OpenRouterEmbedder } from "../script-engine/reasoner.js";
 import { readVisibleSpaceCoordinationFacts, renderSpaceCoordinationContext } from "../script-engine/prebuilt/space-coordination.js";
-import { resolveAssistantApprovalPlan, restrictAutonomousServiceApprovalPlan, withGranted, type AssistantEffectiveRole } from "../script-engine/assistant-access.js";
+import { askFirstPolicy, resolveAssistantApprovalPlan, restrictAutonomousServiceApprovalPlan, restrictStrangerApprovalPlan, withGranted, type AssistantEffectiveRole } from "../script-engine/assistant-access.js";
 import { resolveGroupGuestFileAccess } from "../group-guest-access.js";
 import { buildCodeRunner, type WorkerLoaderBinding } from "../script-engine/code-runner.js";
 import { SkillLibrary } from "../script-engine/skill-library.js";
@@ -519,6 +521,11 @@ const RUN_WALL_CLOCK_MS = 10 * 60 * 1000;
 /** One live-progress step as it is held in memory and stored in `run_stream` — a TraceStep plus
  *  the transient `partial` marker (the model is mid-sentence and this row will be rewritten). */
 type LiveRunStepRow = Omit<TraceStep, "ts"> & { ts: number; partial?: boolean };
+
+/** P30.08: what is saved or logged about a run goes through this. What the run itself holds does not. */
+function forRecord<T>(env: object, value: T): T {
+  return scrubSecrets(value, secretValuesOf(env));
+}
 
 interface FinishedRunState {
   status: string;
@@ -1502,6 +1509,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // D19.8.3: what failed, and whether the reason is the model's own words, so the read can classify by code.
     try { this.ctx.storage.sql.exec(`ALTER TABLE interrupted_runs ADD COLUMN error_code TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE interrupted_runs ADD COLUMN failure_origin TEXT`); } catch { /* exists */ }
+    // P30.11: once a paused or interrupted run is finished nothing reads its content again, so it is emptied.
+    // Triggers, so that no way of finishing can miss it, and only rows that finish from now on are touched.
+    this.ctx.storage.sql.exec(`CREATE TRIGGER IF NOT EXISTS suspended_runs_forget AFTER UPDATE OF status ON suspended_runs
+      WHEN new.status IN ('resumed','rejected','stale','budget_exhausted') BEGIN
+      UPDATE suspended_runs SET goal='', action_input_json=NULL, steps_json='[]', delegation_json=NULL, context_json=NULL,
+        app_tools_json=NULL, group_authority_json=NULL, channel_json=NULL WHERE approval_id=new.approval_id; END`);
+    this.ctx.storage.sql.exec(`CREATE TRIGGER IF NOT EXISTS interrupted_runs_forget AFTER UPDATE OF status ON interrupted_runs
+      WHEN new.status IN ('continued','superseded','dismissed') BEGIN
+      UPDATE interrupted_runs SET goal='', reason='', steps_json='[]' WHERE run_id=new.run_id; END`);
 
     // Background fibers
     this.ctx.storage.sql.exec(`
@@ -3268,6 +3284,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             const pollResp = await traced(stub).fetch(new Request(`http://hitl/requests/${approval_id}`));
             const row = await readBoundedResponseJson<{ status: string; reject_reason?: string | null }>(pollResp, 2 * 1024 * 1024);
             if (row.status !== "pending") {
+              this.approvalUsed(spaceId, approval_id);
               return {
                 approvalId: approval_id,
                 approved: row.status === "approved",
@@ -3280,6 +3297,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           const last = await traced(stub).fetch(new Request(`http://hitl/requests/${approval_id}`)).catch(() => null);
           const lastRow = last?.ok ? await readBoundedResponseJson<{ status: string; reject_reason?: string | null }>(last, 2 * 1024 * 1024).catch(() => null) : null;
           if (lastRow && lastRow.status !== "pending") {
+            this.approvalUsed(spaceId, approval_id);
             return { approvalId: approval_id, approved: lastRow.status === "approved", ...(lastRow.reject_reason ? { reason: lastRow.reject_reason } : {}) };
           }
           return {
@@ -3340,6 +3358,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             const pollResp = await traced(stub).fetch(new Request(`http://hitl/requests/${approval_id}`));
             const row = await readBoundedResponseJson<{ status: string; answer?: string | null; reject_reason?: string | null }>(pollResp, 2 * 1024 * 1024);
             if (row.status !== "pending") {
+              this.approvalUsed(spaceId, approval_id);
               return {
                 questionId: approval_id,
                 ...(row.status === "answered" && row.answer ? { answer: row.answer } : {}),
@@ -5966,6 +5985,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                 ...(contract.knowledgeScopes !== undefined ? { knowledge_scopes: contract.knowledgeScopes } : {}),
                 ...(modelRequirements ? {worker_model_requirements:modelRequirements}:{}),
                 parent_run_id: parentRunId,
+                // Spec P29.02/P29.03: a helper keeps a stranger's mark, and only addresses this run could open itself.
+                ...(runtimeEnv?.runOrigin?.stranger ? { stranger_origin: true } : {}),
+                ...(runtimeEnv?.webAddresses && !runtimeEnv.webAddresses.holdsPrivate ? { private_context: false } : {}),
+                ...(runtimeEnv?.webAddresses ? { vouched_addresses: vouchedAddresses(runtimeEnv.webAddresses, goal) } : {}),
                 ...((runtimeEnv?.approvalSessionId ?? parentThreadId) ? { approval_session_id: runtimeEnv?.approvalSessionId ?? parentThreadId } : {}),
                 sub_agent_id: subId,
                 max_steps: maxSteps,
@@ -7632,7 +7655,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         this.ctx.storage.sql.exec(
           `INSERT INTO run_stream (run_id, seq, step_json, ts) VALUES (?, ?, ?, ?)
            ON CONFLICT(run_id, seq) DO UPDATE SET step_json = excluded.step_json, ts = excluded.ts`,
-          runId, step.seq, JSON.stringify(step), step.ts
+          runId, step.seq, JSON.stringify(forRecord(this.env, step)), step.ts
         );
       }
     } catch { /* see openDurableRun */ }
@@ -7870,7 +7893,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       this.ctx.storage.sql.exec(`UPDATE run_traces SET run_status = ? WHERE run_id = ?`, outcome, runId);
       this.ctx.storage.sql.exec(
         `UPDATE run_state SET status = ?, terminal_json = ?, updated_at = ? WHERE run_id = ?`,
-        terminal.status, JSON.stringify(terminal), Date.now(), runId
+        terminal.status, JSON.stringify(terminal.error ? { ...terminal, error: forRecord(this.env, terminal.error) } : terminal), Date.now(), runId
       );
       this.lastDurableWrite.delete(runId);
     } catch { /* see openDurableRun */ }
@@ -7883,7 +7906,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    */
   private finishScriptFailure(runId: string, error: string, status = 500, errorCode?: string): Response {
     // A refusal before the run starts leaves no trace steps, so this line is the only record of why.
-    console.warn(JSON.stringify({ event: "script_run_refused", runId, status, errorCode, error: error.slice(0, 300) }));
+    console.warn(JSON.stringify({ event: "script_run_refused", runId, status, errorCode, error: forRecord(this.env, error).slice(0, 300) }));
     this.finishLiveRun(runId, {
       status: "failed",
       error,
@@ -8777,6 +8800,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         maxTokens: context["max_tokens"] as number, maxSteps: context["max_steps"] as number,
         ...(typeof context["runtime_capability"] === "string" ? { runtimeCapability: context["runtime_capability"] } : {}),
         model: requestedModel, role: body.functionalRole ?? "DEV_OPERATOR", ...(callerRole ? { callerRole } : {}),
+        ...(context["stranger_origin"] === true ? { strangerOrigin: true } : {}),
         maxTier: context["delegation_max_tier"] as number, localOnly: body.airGappedOnly === true,
         ...(context["worker_model_requirements"] !== undefined ? {modelRequirements:context["worker_model_requirements"] as NonNullable<DelegationContract["modelRequirements"]>}:{}),
         ...(context["worker_capabilities"] && typeof context["worker_capabilities"] === "object"
@@ -8961,6 +8985,16 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     this.executionControllers.set(runId, executionController);
     if (this.isCancelRequested(runId)) executionController.abort(new Error("run_cancelled_by_user"));
     if (callerRole) engineEnv.callerRole = callerRole;
+    // Spec P29.02/P29.03: who started this run decides what it may open or change without a person.
+    const trigger = typeof body.context?.["trigger"] === "string" ? body.context["trigger"] : "";
+    const stranger = trigger === "inbound_channel" || trigger === "connector_webhook" || body.context?.["stranger_origin"] === true;
+    const vouched = body.context?.["vouched_addresses"];
+    engineEnv.runOrigin = {
+      helper: isSubAgent, stranger,
+      ...(body.context?.["private_context"] === false ? { parentPrivate: false } : {}),
+      unattended: stranger || !callerRole || ["scheduled_job", "connector_poll", "space_trigger", "blackboard_wake"].includes(trigger),
+      ...(Array.isArray(vouched) ? { vouched: vouched.filter((item): item is string => typeof item === "string").slice(0, 100) } : {}),
+    };
     // An explicit file list bounds the worker exactly. An empty list is what a plain Delegate sends
     // when the planner names no files; it used to forbid every write, so a coding worker could not
     // create a single file and reported success with nothing on disk. Empty means the Project's
@@ -9210,8 +9244,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // reach only the Project's own memory and files.
     const sharedGranted = !sharedRun ? [] : ["memory.remember", "code.execute_python", "project.shell", "project.apps", "project.app_tools", "project.app_call", ...(engineEnv.sharedProjectWorkflows ? ["workflow.run"] : []), ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit", "project.add_task", "project.finish_task"])];
     const approvalPlanForRun = (plan: ReturnType<typeof resolveAssistantApprovalPlan>) =>
-      withGranted(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun, scheduledReadSafeActions,
-        scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : []), sharedGranted);
+      withGranted(restrictStrangerApprovalPlan(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun, scheduledReadSafeActions,
+        scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : []), stranger), sharedGranted);
+    const planFor = (policy: Parameters<typeof resolveAssistantApprovalPlan>[0]) =>
+      approvalPlanForRun(resolveAssistantApprovalPlan(stranger ? askFirstPolicy(policy) : policy, callerRole, spaceRole));
 
     // Approval policy. A project-bound Naelao Agent keeps the ordinary allowlist-of-gated
     // actions (spec §11, appendix A1.16.1). The Space Assistant (no projectId) is different:
@@ -9230,7 +9266,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // Fall back to the markdown parse only for agents provisioned before this field existed.
       alwaysGatedActions = config.requiresApprovalFor ?? [...parseRequiresApprovalFor(config.agentsMd)];
       const policy = await this.fetchAgentPolicy(spaceId, agentId, tenantId);
-      const plan = approvalPlanForRun(resolveAssistantApprovalPlan(policy, callerRole, spaceRole));
+      const plan = planFor(policy);
       requiresApprovalFor = plan.requiresApprovalFor;
       approvalMode = plan.approvalMode;
     } else {
@@ -9247,7 +9283,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // spaceRole is what stops that downgrade from locking a business OWNER out of the yolo
       // they set on their own business — resolved server-side from business_memberships by the
       // agents worker, never taken from the client.
-      const plan = approvalPlanForRun(resolveAssistantApprovalPlan(policy, callerRole, spaceRole));
+      const plan = planFor(policy);
       requiresApprovalFor = plan.requiresApprovalFor;
       approvalMode = plan.approvalMode;
     }
@@ -9845,10 +9881,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                 ])
               : [null, null];
             const latestPolicy = latestConfig ? await this.fetchAgentPolicy(spaceId, agentId, tenantId) : null;
-            const policyPlan = approvalPlanForRun(resolveAssistantApprovalPlan(latestPolicy, callerRole, spaceRole));
+            const policyPlan = planFor(latestPolicy);
             const policyVersion = `${latestPolicy?.updated_at ?? "missing"}:${policyFiles[0]?.etag ?? "missing"}:${policyFiles[0]?.customMetadata?.["updatedAt"] ?? "legacy"}:${policyFiles[1]?.etag ?? "missing"}:${policyFiles[1]?.customMetadata?.["updatedAt"] ?? "legacy"}`;
             if (!latestConfig) {
-              const failClosed = withGranted(resolveAssistantApprovalPlan(null, callerRole, spaceRole), sharedGranted);
+              const failClosed = withGranted(restrictStrangerApprovalPlan(resolveAssistantApprovalPlan(null, callerRole, spaceRole), stranger), sharedGranted);
               requiresApprovalFor = failClosed.requiresApprovalFor;
               approvalMode = failClosed.approvalMode;
               alwaysGatedActions = [];
@@ -9866,7 +9902,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             // Approval is checked per action, not just at run admission. Bypass the 30-second
             // ingress cache so an owner revoking autonomy affects the next action in this run.
             const latestPolicy = await this.fetchAssistantPolicy(spaceId, tenantId, true);
-            const latestPlan = approvalPlanForRun(resolveAssistantApprovalPlan(latestPolicy, callerRole, spaceRole));
+            const latestPlan = planFor(latestPolicy);
             requiresApprovalFor = latestPlan.requiresApprovalFor;
             approvalMode = latestPlan.approvalMode;
             const policyVersion = latestPolicy?.updated_at;
@@ -10261,11 +10297,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           await engineEnv.memoryStore.recordFabric({
             ...(userId ? { userId } : {}),
             sessionId,
-            summary: buildRunDigest({
+            summary: forRecord(this.env, buildRunDigest({
               goal: userGoal, ok: true, output: result.result.output, trace: result.trace ?? [], sessionId,
               trigger: typeof body.context?.["trigger"] === "string" ? String(body.context["trigger"]) : "chat", at: new Date(),
-            }),
-            keyInsights: result.notes.slice(-5),
+            })),
+            keyInsights: forRecord(this.env, result.notes.slice(-5)),
           });
         } catch {
           /* best-effort — Fabric is a memory convenience, not run-critical */
@@ -10312,12 +10348,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           await engineEnv.memoryStore.recordFabric({
             ...(userId ? { userId } : {}),
             sessionId,
-            summary: buildRunDigest({
+            summary: forRecord(this.env, buildRunDigest({
               goal: userGoal, ok: false, error: typeof result.result.error === "string" ? result.result.error : undefined,
               trace: result.trace ?? [], sessionId,
               trigger: typeof body.context?.["trigger"] === "string" ? String(body.context["trigger"]) : "chat", at: new Date(),
-            }),
-            keyInsights: result.notes.slice(-5),
+            })),
+            keyInsights: forRecord(this.env, result.notes.slice(-5)),
           });
         } catch { /* best-effort */ }
       }
@@ -11897,6 +11933,21 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
   }
 
+  /** P30.12: the run has taken this decision, so the approval store filters what it keeps. Best-effort. */
+  private approvalUsed(spaceId: string, approvalId: string): void {
+    const hitl = this.env.HITL_APPROVAL_DO;
+    if (!hitl) return;
+    const work = (async () => {
+      const response = await traced(hitl.get(hitl.idFromName(`hitl:${spaceId}`))).fetch(new Request(
+        `http://hitl/requests/${encodeURIComponent(approvalId)}/used`, { method: "POST" }));
+      await response.arrayBuffer();
+    })().catch((error: unknown) => {
+      console.error(JSON.stringify({ event: "approval_used_failed", approvalId, error: error instanceof Error ? error.name : "unknown" }));
+    });
+    if (typeof this.ctx.waitUntil === "function") this.ctx.waitUntil(work);
+    else void work;
+  }
+
   /** D07: end a held approval as expired (never answered) when its paused work cannot resume. Best-effort. */
   private expireApprovalForResume(spaceId: string, approvalId: string, reasonCode: string): void {
     const hitl = this.env.HITL_APPROVAL_DO;
@@ -12297,7 +12348,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // Unknown resolution: leave the checkpoint claimable again rather than guessing. Guessing
         // "approved" would execute a gated action nobody confirmed; guessing "rejected" would
         // silently discard approved work.
-        this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status = 'suspended' WHERE approval_id = ?`, approvalId);
+        this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status = 'suspended' WHERE approval_id = ? AND status='resuming'`, approvalId);
         return Response.json({ resumed: false, reason: "could not read approval state" }, { status: 503 });
       }
     }
@@ -12315,7 +12366,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (savedContext?.trigger === "connector_poll") {
         if (typeof savedContext.connector_id !== "string" || typeof savedContext.connector_name !== "string"
           || typeof savedContext.authorization_revision !== "string" || !this.env.PLATFORM_DB) {
-          this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=?`, approvalId);
+          this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=? AND status='resuming'`, approvalId);
           return Response.json({ resumed: false, reason: "connector poll authority is unavailable" }, { status: 503 });
         }
         let current = false;
@@ -12323,7 +12374,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           spaceId: row["space_id"] ?? "", connectorId: savedContext.connector_id, connectorName: savedContext.connector_name,
           authorizationRevision: savedContext.authorization_revision }); }
         catch {
-          this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=?`, approvalId);
+          this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=? AND status='resuming'`, approvalId);
           return Response.json({ resumed: false, reason: "connector poll authority is unavailable" }, { status: 503 });
         }
         if (!current) {
@@ -12348,7 +12399,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }
     } catch (error) {
       if (error instanceof Error && error.message === "heartbeat_session_unavailable") {
-        this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=?`, approvalId);
+        this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=? AND status='resuming'`, approvalId);
         return Response.json({ resumed: false, reason: "could not read scheduled session authority" }, { status: 503 });
       }
       if (serviceResumeContext || row["context_json"]
@@ -12413,6 +12464,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           worker_resume_authorized: resumeDelegation.resumeAuthorized,
           root_run_id: resumeDelegation.rootRunId, delegation_max_tier: resumeDelegation.maxTier,
           parent_run_id: resumeDelegation.parentRunId, parent_do_id: resumeDelegation.parentDoId,
+          ...(resumeDelegation.strangerOrigin ? { stranger_origin: true } : {}),
           sub_agent_id: resumeDelegation.workerId, max_steps: resumeDelegation.maxSteps, max_tokens: resumeDelegation.maxTokens,
           worker_token_budget: resumeDelegation.maxTokens,
           ...(resumeDelegation.runtimeCapability ? { runtime_capability: resumeDelegation.runtimeCapability } : {}),
@@ -12441,7 +12493,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         requestedBy: row["user_id"] ?? undefined,
       });
       if (!allowance.ok) {
-        this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=?`, approvalId);
+        this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=? AND status='resuming'`, approvalId);
         return Response.json({ resumed: false, reason: allowance.errorCode }, { status: allowance.refused ? 402 : 503 });
       }
       resumeAllowance = { runId: resumedRunId, tenantId: row["tenant_id"] ?? "", reservationId: allowance.reservationId, settled: false };
@@ -12511,6 +12563,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return Response.json({ resumed: false, reason: "resume already running", run_id: resumeBody.runId }, { status: 202 });
     }
     this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status = 'resumed' WHERE approval_id = ? AND status='resuming'`, approvalId);
+    this.approvalUsed(row["space_id"] ?? "", approvalId);
     if (channel) await this.sendResumedAnswer(channel, approvalId, row, result);
     if (resumeDelegation) {
       const loopResult = result as Record<string, unknown>;
@@ -12540,8 +12593,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * has, so a slow/failed AE write never delays or fails the caller's run). SQLite persistence
    * is unconditional (it's what the builder trace endpoint reads); AE is purely supplementary.
    */
-  private persistRunTrace(runId: string, tenantId: string, trace: TraceStep[], userId?: string): void {
-    if (trace.length === 0) return;
+  private persistRunTrace(runId: string, tenantId: string, runSteps: TraceStep[], userId?: string): void {
+    if (runSteps.length === 0) return;
+    const trace = forRecord(this.env, runSteps);
     // One log line per persisted batch so Workers observability shows where a run's time went
     // (each step's phase, tool name, duration, outcome and offset from the first step). No
     // params, output, narration or thinking: those can hold user content.
@@ -12739,7 +12793,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             thread_id: opts.threadId ?? null,
             agent_id: agentId,
             event_type: eventType,
-            summary: opts.summary ?? "",
+            summary: forRecord(this.env, opts.summary ?? ""),
             tokens_used: opts.tokensUsed ?? null,
             cost_credits: opts.costCredits ?? null,
             failure_kind: opts.failureKind ?? null,
