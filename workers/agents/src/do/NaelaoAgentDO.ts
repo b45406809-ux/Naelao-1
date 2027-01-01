@@ -185,6 +185,7 @@ import { extractAndRemember } from "../script-engine/memory/extract.js";
 import { backgroundGoalPrompt } from "../script-engine/background-goal.js";
 import { microsPerToken, openDeepSolve, outcomeMessage, runDeepSolve, stopDeepSolve } from "../deep-solve/run.js";
 import { ensureDeepSolveSchema, readTree } from "../deep-solve/ledger.js";
+import { typedCommand, typedCommandReasoner } from "../script-engine/typed-command.js";
 import { callAssistantCommunication } from "../script-engine/prebuilt/assistant-mail.js";
 import { authorizedFailoversForModel, openRouterChatRouting, byokProviderForModel, BYOK_PROVIDER_KEY_FIELD, openRouterComplete, OPENROUTER_KEY_MISSING_CODE, OPENROUTER_KEY_MISSING_MESSAGE } from "../shared/ai-client.js";
 import { inheritPlatformPayerEvidence } from "../shared/openrouter-child-payer.js";
@@ -10117,9 +10118,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           : `Deep Solve started with a budget of ${deepBudget} credits. The answer will appear here.`;
         deepStarted = { level: "L1", notes: [], trace: [], result: { ok: true, output: text, tier: 1, duration_ms: 0, tokens_used: 0 } };
       }
+      // Only a person's own message in their own chat: never a worker, a schedule or a shared project.
+      const typed = userId && !isSubAgent && !sharedRun && !verifiedGroupExecution && !body.context?.trigger ? typedCommand(userGoal) : undefined;
       const result: LoopResult = deepStarted ? deepStarted
         : this.deepSolveRuns.has(runId) ? await this.runDeepSolveTree(engineEnv, runId, modelPricing)
-        : goalResume ? await this.runBudgetResumedGoal(engineEnv, goalResume) : await runScriptLoop(engineEnv, tools, reasoner, config.scripts.prebuilt, {
+        : goalResume ? await this.runBudgetResumedGoal(engineEnv, goalResume) : await runScriptLoop(engineEnv, tools, typed ? typedCommandReasoner(typed) : reasoner, config.scripts.prebuilt, {
         // P30.01: every step is saved as it happens, so a run that stops halfway keeps what it did.
         firstTraceSeq: this.nextTraceSeq(runId),
         onTraceStep: (step) => this.writeTraceRows(runId, [forRecord(this.env, step)], userId),

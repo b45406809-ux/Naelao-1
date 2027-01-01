@@ -384,7 +384,8 @@ function carryFiles(files: Record<string, string>): string {
   return prefix;
 }
 
-function shellExtensions(ctx: PrebuiltOpContext): JustBashExtensionCommands {
+/** `moved` is called when part of a script leaves the quick sandbox for the cloud computer. */
+function shellExtensions(ctx: PrebuiltOpContext, moved: () => void): JustBashExtensionCommands {
   return (define, markExternal, flush) => {
     const commands = [];
     const runner = ctx.env.codeRunner;
@@ -418,6 +419,7 @@ function shellExtensions(ctx: PrebuiltOpContext): JustBashExtensionCommands {
           container: async (req: { command: string; files: Record<string, string> }) => {
             markExternal();
             await flush();
+            moved();
             try {
               const result = asRunResult(await runTier(ctx, "code-exec.execute_bash", BASH_HARNESS, 6, { commands: carryFiles(req.files) + req.command, timeout: 120 }));
               // The container harness trims output; restore the trailing newline a real process prints.
@@ -590,6 +592,7 @@ async function runBash(
     };
     let result: { exit_code: number; stdout: string; stderr?: string; events?: unknown[] } | null = null;
     let shell: "just-bash" | undefined;
+    let onCloudComputer = false;
     // Said where the bot reads it, once a command shows it is repeating: instructions up front did not take.
     const withAdvice = (stderr: string | undefined) => singleAppCalls < ADVISE_AFTER ? stderr
       : `${stderr ?? ""}naelao: ${singleAppCalls} single app calls. For more lookups with one tool use one mcp.call with params_list (up to 100, no loop).\n`;
@@ -615,7 +618,7 @@ async function runBash(
           await noteShellResponse(ctx, request.url, response);
           return response;
         } : shellEgress) }),
-        ...(readsOnly ? {} : { extensions: shellExtensions(ctx) }),
+        ...(readsOnly ? {} : { extensions: shellExtensions(ctx, () => { onCloudComputer = true; }) }),
         onFallback: (reason) => console.warn(`[shell] just-bash fallback reason=${reason.split(":")[0]} runner=${Boolean(ctx.env.codeRunner)} scope=${ctx.env.workspaceFileScope !== undefined} sqlite=${Boolean(ctx.env.shellSqlite)}`),
       });
       if (result) shell = "just-bash";
@@ -631,7 +634,7 @@ async function runBash(
       if (result.exit_code !== 0)
         throw new Error(withAdvice(result.stderr) ?? "virtual command failed");
       const stderr = withAdvice(result.stderr);
-      return { ...result, ...(stderr ? { stderr } : {}), virtual: true, ...(shell ? { shell } : {}), actual_tier: actualTier, engine: actualTier === 1 ? "sqlite_fs" : undefined };
+      return { ...result, ...(stderr ? { stderr } : {}), virtual: true, ...(shell ? { shell } : {}), actual_tier: onCloudComputer ? 6 : actualTier, engine: !onCloudComputer && actualTier === 1 ? "sqlite_fs" : undefined };
     }
   }
 
