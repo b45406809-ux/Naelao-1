@@ -9231,10 +9231,27 @@ app.get("/spaces/:spaceId/tunnels", async c => {
   const stub = await spaceDoStub(c.env, c.req.param("spaceId"), tenantId);
   return traced(stub).fetch(new Request("http://space-do/machine-authority", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "list", tenantId, spaceId: c.req.param("spaceId"), actorId: identity.userId }) }));
 });
+/** D10.M11.9: the computers an account has connected, over all of its Spaces. */
+async function connectedComputers(env: Env, tenantId: string, account: string): Promise<number> {
+  const people = "SELECT e.end_user_id FROM product_end_users e JOIN products p ON p.id=e.product_space_id WHERE p.tenant_id=?";
+  const spaces = (await (account === "org"
+    ? env.PLATFORM_DB.prepare(`SELECT id FROM spaces WHERE tenant_id=? AND status!='deleted' AND (created_by IS NULL OR created_by NOT IN (${people})) LIMIT 100`).bind(tenantId, tenantId)
+    : env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE tenant_id=? AND created_by=? AND status!='deleted' LIMIT 100").bind(tenantId, account)
+  ).all<{ id: string }>()).results ?? [];
+  const counts = await Promise.all(spaces.map(async ({ id }) => {
+    const stub = await spaceDoStub(env, id, tenantId);
+    const response = await traced(stub).fetch(new Request("http://space-do/machine-authority", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "count", tenantId, spaceId: id }) }));
+    return response.ok ? (await response.json<{ count: number }>()).count : 0;
+  }));
+  return counts.reduce((sum, count) => sum + count, 0);
+}
 app.post("/spaces/:spaceId/tunnels/enrollment", async c => {
   const identity = getCallerIdentity(c), tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
   if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
   const body = await c.req.json<{ name?: string; grants?: unknown }>();
+  const plan = await planLimitCheck(c.env.BILLING_WORKER, c.env.PLATFORM_SECRET, tenantId, c.req.param("spaceId"), "computers");
+  if (plan && await connectedComputers(c.env, tenantId, plan.account) >= plan.limit)
+    return c.json({ error_code: "plan_limit_reached", message: plan.message }, 402);
   const stub = await spaceDoStub(c.env, c.req.param("spaceId"), tenantId);
   return traced(stub).fetch(new Request("http://space-do/machine-authority", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "enrollment", tenantId, spaceId: c.req.param("spaceId"), actorId: identity.userId, name: body.name, grants: body.grants ?? [] }) }));
 });

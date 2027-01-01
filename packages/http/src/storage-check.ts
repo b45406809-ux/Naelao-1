@@ -25,7 +25,7 @@ export interface PlanLimitAnswer { allowed: boolean; limit: number; message: str
  *  allowed over its limits, or billing unreachable). */
 export async function planLimitCheck(
   billing: { fetch(request: Request): Promise<Response> } | undefined, platformSecret: string, tenantId: string, spaceId: string,
-  what: "schedules" | "people" | "phone_numbers" | "browsers" | "mail_daily" | "mail_inboxes" | "api_calls" | "runs" | "workflows",
+  what: "schedules" | "people" | "phone_numbers" | "browsers" | "mail_daily" | "mail_inboxes" | "api_calls" | "runs" | "workflows" | "computers",
 ): Promise<PlanLimitAnswer | null> {
   if (!billing) return null;
   try {
