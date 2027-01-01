@@ -524,6 +524,7 @@
     {"app":"shell","name":"NEXT_PUBLIC_DASHBOARD_URL","first_seen":"apps/shell/wrangler.toml"},
     {"app":"shell","name":"NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG","first_seen":"apps/shell/src/middleware.ts"},
     {"app":"shell","name":"NEXT_PUBLIC_PARTNER_CLIENTS","first_seen":"apps/shell/src/ui/panels/Settings.tsx"},
+    {"app":"shell","name":"NEXT_PUBLIC_VOICE_PRIVACY","first_seen":"apps/shell/src/lib/voice-privacy.ts"},
     {"app":"shell","name":"NEXT_PUBLIC_WS_GATEWAY_URL","first_seen":"apps/shell/src/ui/panels/machines/wire.ts"}
   ]
 }
