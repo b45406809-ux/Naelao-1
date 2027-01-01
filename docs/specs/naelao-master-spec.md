@@ -13037,8 +13037,10 @@ A person can open, edit, import and export what they write for a bot, as Markdow
 - **Guest** is anyone who is not a member: website chat, WhatsApp, email and other outside writers, and any run or
   helper they start. A guest gets only the guest instructions: never the main or role text, the notes or the Space's
   skills. The editor warns that guests may see anything written there.
-- The role is read from the signed-in account, never from what is said in a chat. A shared or group chat uses the
-  main instructions only, which every member may see.
+- The role is read from the signed-in account, never from what is said in a chat. A shared or group chat inside
+  Naelao holds members only and uses the main instructions.
+- An outside group chat (a Telegram group) may hold guests, so every answer sent there is a guest's answer, also when
+  the Space's owner asked.
 - Role text changes how a bot talks and what it focuses on. It grants nothing.
 - Scripted replies from a channel extension run no model, so no instructions apply to them.
 - D34.07 A guest cannot get other text out. D34.08 Each role gets its own extra text and no other.
