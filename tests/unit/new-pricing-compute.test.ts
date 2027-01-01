@@ -9,14 +9,14 @@ import { mintInternalToken, signInternalRequest } from "@naelao/http";
 const SECRET = "new-pricing-secret";
 const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
 
-async function setup(newPricing = true) {
+async function setup(newPricing = true, extra: Record<string, unknown> = {}) {
   const db = createFakeD1([readFileSync(join(__dirname, "../../infra/release/staging-baseline-schema.sql"), "utf8"),
     readFileSync(join(__dirname, "../../infra/migrations/0380_credit_topups.sql"), "utf8")]);
   db.db.exec("PRAGMA foreign_keys=OFF");
   const env = { ENVIRONMENT: "test", PLATFORM_SECRET: SECRET, PLATFORM_DB: db, CREDIT_LIMITS_ENABLED: "true",
     ...(newPricing ? { NEW_PRICING_ENABLED: "true" } : {}),
     QUOTA_CACHE: { async get() { return null; }, async put() {}, async delete() {} },
-    BILLING_EVENTS: { async send() {} } } as never;
+    BILLING_EVENTS: { async send() {} }, ...extra } as never;
   const headers = { "content-type": "application/json", "x-naelao-tenant-id": "org-a", "x-naelao-internal-token": await mintInternalToken(SECRET, "org-a") };
   const call = async (path: string, body?: unknown) => billingWorker.fetch(await signInternalRequest(new Request(`https://billing.naelao.com${path}`,
     body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) }), SECRET), env, ctx);
@@ -57,5 +57,25 @@ describe("new pricing: one pool of credits", () => {
     await expect((await call("/internal/usage/infra-credits/check?space_id=sams")).json()).resolves.toMatchObject({ current: 300, limit: 300 });
     // The organisation's own use is not touched by Sam's.
     expect((await hold("e", 100)).status).toBe(201);
+  });
+});
+
+describe("new pricing: storage", () => {
+  const bucket = (sizes: Record<string, number>) => ({ list: async ({ prefix }: { prefix: string }) =>
+    ({ objects: Object.entries(sizes).filter(([key]) => key.startsWith(prefix)).map(([key, size]) => ({ key, size })), truncated: false }) });
+
+  it("refuses a Free account's new files at 1 GB, counting only its own Spaces", async () => {
+    const GB = 1024 ** 3;
+    const files: Record<string, number> = { "spaces/space-a/big": GB - 1, "spaces/sams/x": 5 };
+    const { db, call } = await setup(true, { WORKSPACE_R2: bucket(files) });
+    db.db.exec(`INSERT INTO spaces(id,tenant_id,spacetype_id,name) VALUES('space-a','org-a','t','A');
+      INSERT INTO products(id,tenant_id,spacetype_id,name,product_slug,status,created_at,updated_at) VALUES('p','org-a','t','P','p','active','','');
+      INSERT INTO product_end_users(product_space_id,end_user_id) VALUES('p','sam');
+      INSERT INTO spaces(id,tenant_id,spacetype_id,name,created_by) VALUES('sams','org-a','t','S','sam')`);
+    const check = async (space: string) => (await call(`/internal/usage/storage/check?space_id=${space}`)).json();
+    await expect(check("space-a")).resolves.toMatchObject({ allowed: true, used_bytes: GB - 1, limit_bytes: GB });
+    files["spaces/space-a/more"] = 1; // nothing is remembered without a cache, so the next check sees it
+    await expect(check("space-a")).resolves.toMatchObject({ allowed: false, used_bytes: GB });
+    await expect(check("sams")).resolves.toMatchObject({ allowed: true, used_bytes: 5 });
   });
 });

@@ -5,7 +5,7 @@
  * Gap IDs fulfilled: G-B01..G-B15 (KB System)
  */
 
-import { errorLabel } from "@naelao/http";
+import { errorLabel, storageAllowsUpload, STORAGE_FULL_MESSAGE } from "@naelao/http";
 import { Hono } from "hono";
 import { HttpError, RequestBodyTooLargeError, requestId, errorResponse, notFound, badRequest, unauthorized, internalError, safeKvPut, requireInternalHmac, mintInternalToken, parseBoundedInteger, readBoundedRequestText, readBoundedResponseJson } from "@naelao/http";
 import { DEFAULT_EMBED_MODEL, chunkTextWithOffsets, chunkSourceCoordinates, chunkStructuredMarkdown, embedText, embedBatch, googleModeSearch, searchPermissionedKnowledge, wrapContextChunk, UNTRUSTED_CONTEXT_INSTRUCTION, verifyCitationSourceSpan, type GroundedSearchHit, type RetrievalScope, type StructuralChunk, type TextChunkWithOffsets } from "@naelao/rag";
@@ -36,7 +36,7 @@ import { recordWebSearchCost, webSearchAllowed, TAVILY_EXTRACT_COST_MICROS, TAVI
 import { searchCloudflareWeb, webSearchSourceUrl, type CloudflareWebSearchConfig } from "./cloudflare-web-search.js";
 import { buildPrivacySafeRetrievalTelemetry, recordCitationMetric, recordKnowledgeFilePreviewParseMetric, recordProjectAccessMetric,
   recordPublishedCollectionSearchMetric, recordWebsitePreviewFailureMetric, recordWebsiteRefreshRecoveryMetric } from "./retrieval-telemetry.js";
-import { traceHandlers, tracedQueue } from "../../../packages/tracing/src/index.js";
+import { traced, traceHandlers, tracedQueue } from "../../../packages/tracing/src/index.js";
 
 // ── Environment ───────────────────────────────────────────────────────────────
 
@@ -2554,6 +2554,9 @@ app.post("/spaces/:spaceId/kb/documents", async (c) => {
       { error_code: "quota_exceeded", status: 429 }
     );
   }
+
+  if (!await storageAllowsUpload(c.env.BILLING_WORKER ? traced(c.env.BILLING_WORKER) : undefined, c.env.PLATFORM_SECRET, tenantId, spaceId))
+    return c.json({ error_code: "storage_limit_reached", message: STORAGE_FULL_MESSAGE }, 402);
 
   if (originalBytes.byteLength > MAX_SYNC_CONTENT_BYTES) {
     if (!projectId) throw badRequest("Documents over 1 MiB currently require a project scope");

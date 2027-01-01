@@ -1,4 +1,4 @@
-import { errorLabel } from "@naelao/http";
+import { errorLabel, storageAllowsUpload, STORAGE_FULL_MESSAGE } from "@naelao/http";
 import { isNaelaoAddress, receiveAssistantEmail } from "./communications/inbound.js";
 import { registerSessionMemoryRoutes } from "./session-memory.js";
 import { explicitRunModel, readBotModel } from "./bot-model.js";
@@ -13565,6 +13565,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/uploads", async (c) => {
     if (isProgramName(file.name) || isProgramContent(new Uint8Array(await file.slice(0, 64).arrayBuffer())))
       return c.json({ error_code: "file_type_not_allowed", message: `"${file.name}" is a program, so it can't be attached` }, 415);
   }
+  if (!await storageAllowsUpload(c.env.BILLING_WORKER ? traced(c.env.BILLING_WORKER) : undefined, c.env.PLATFORM_SECRET, tenantId, spaceId))
+    return c.json({ error_code: "storage_limit_reached", message: STORAGE_FULL_MESSAGE }, 402);
   const projectId = uploadScope.projectId;
   const unifiedProjectWorkspace = c.env.UNIFIED_WORKSPACE_ENABLED === "true" && !!projectId;
   if (unifiedProjectWorkspace) {

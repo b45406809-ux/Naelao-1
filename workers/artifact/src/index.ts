@@ -19,8 +19,7 @@ import {
   readBoundedRequestText,
   requireInternalHmac,
   verifyQaSeedRequest,
-  isQaLabTenant,
-} from "@naelao/http";
+  isQaLabTenant, storageAllowsUpload, STORAGE_FULL_MESSAGE } from "@naelao/http";
 import { Hono, type Context } from "hono";
 import { applyDurableObjectJurisdiction } from "@naelao/security";
 import { inferWorkspaceContentType, resolveFileContentType } from "@naelao/types";
@@ -40,6 +39,7 @@ export interface ArtifactEnv {
   QA_SEED_SECRET?: string;
   DATA_JURISDICTION?: "eu";
   PLATFORM_SECRET: string;
+  BILLING_WORKER?: Fetcher;
   PLATFORM_DB: D1Database;
   ARTIFACT_BUCKET: R2Bucket;
   REPOSITORY_OBJECTS: R2Bucket;
@@ -311,6 +311,8 @@ app.post("/spaces/:spaceId/artifacts", async (c) => {
     throw badRequest(`Artifact exceeds the maximum size of 5MB`);
   }
 
+  if (!await storageAllowsUpload(c.env.BILLING_WORKER ? traced(c.env.BILLING_WORKER) : undefined, c.env.PLATFORM_SECRET, tenantId, spaceId))
+    return c.json({ error_code: "storage_limit_reached", message: STORAGE_FULL_MESSAGE }, 402);
   await writeArtifactObject(c.env, tenantId, spaceId, artifactId, filename, mimeType, fileBytes);
 
   return c.json(

@@ -160,3 +160,8 @@ invocation_logs = false
 name = "INTERNAL_NONCES"
 class_name = "NonceStoreDO"
 script_name = "naelao-analytics-staging"
+
+# D10.M11: asked whether the account may store more files.
+[[env.staging.services]]
+binding = "BILLING_WORKER"
+service = "naelao-billing-staging"

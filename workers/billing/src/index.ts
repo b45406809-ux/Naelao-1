@@ -9,7 +9,8 @@ import { buildModelCatalogPreview } from "./model-cost-preview.js";
 // checkout/portal (previously the last Stripe-backed path) now runs through the same LS store as
 // every other money path. stripe.ts is deleted; /webhooks/stripe removed.
 import { Hono } from "hono";
-import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, creditLimitsFor, getPlanCreditUse, llmReservationAdmission, sttReservationAdmission, quotaScope, overageFor, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE } from "./quota.js";
+import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, creditLimitsFor, getPlanCreditUse, llmReservationAdmission, sttReservationAdmission, quotaScope, overageFor, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE, personPlanTier } from "./quota.js";
+import { PLAN_STORAGE_BYTES, storedBytes } from "./storage-limit.js";
 import { recordCreditTopup, TOPUP_PLAN_ENV } from "./credit-topups.js";
 import { handleLemonSqueezyWebhook, recordPlatformPlanSubscription, recordProductUserPlanSubscription, webhookReceipt } from "./lemon-squeezy.js";
 import { withReceipt } from "@naelao/idempotency";
@@ -54,6 +55,10 @@ export interface BillingEnv {
   QUOTA_OVERAGE_PEOPLE?: string;
   /** D10.M11: the new pricing. Staging only, and only with CREDIT_LIMITS_ENABLED. */
   NEW_PRICING_ENABLED?: string;
+  /** D10.M11: listed to measure an account's stored files (staging, with the new pricing). */
+  ARTIFACT_BUCKET?: R2Bucket;
+  WORKSPACE_R2?: R2Bucket;
+  KB_BUCKET?: R2Bucket;
   /** Naelao's one-time Whop plans for the credit top-up packs; a pack without one is not offered. */
   WHOP_TOPUP_1000_PLAN_ID?: string;
   WHOP_TOPUP_5000_PLAN_ID?: string;
@@ -2518,6 +2523,37 @@ app.get("/internal/usage/infra-credits/check", async (c) => {
 
   const quota = await checkQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "infra_credits", planTier);
   return c.json({ ...quota, plan_tier: planTier });
+});
+
+// D10.M11.9: may this account upload more files? Asked by the upload routes with the Space being written to.
+app.use("/internal/usage/storage/check", requireInternalHmac((c) => (c as unknown as { env: BillingEnv }).env.PLATFORM_SECRET));
+app.get("/internal/usage/storage/check", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  const spaceId = c.req.query("space_id") ?? "";
+  if (!spaceId || spaceId.length > 160) return c.json({ error_code: "bad_request" }, 400);
+  if (!newPricing(c.env)) return c.json({ allowed: true, new_pricing: false });
+
+  const db = c.env.PLATFORM_DB;
+  const who: { originator_user_id?: string } = {};
+  await attributeSpaceOwner(db, orgId, spaceId, who);
+  const scope = await quotaScope(db, orgId, who.originator_user_id);
+  const person = scope && "person" in scope ? scope.person : null;
+  const tier = person ? await personPlanTier(db, orgId, person) : await resolvePlanTier(db, orgId);
+  const limit = PLAN_STORAGE_BYTES[tier] ?? PLAN_STORAGE_BYTES.free!;
+  // Remembered briefly: listing storage is not free, and a deletion must soon free room again.
+  const key = `storage:${orgId}:${person ?? "org"}`;
+  let used = Number(await c.env.QUOTA_CACHE.get(key, "text") ?? Number.NaN);
+  if (!Number.isFinite(used)) {
+    const spaces = await db.prepare(person
+      ? "SELECT id FROM spaces WHERE tenant_id=? AND created_by=? AND status!='deleted' LIMIT 1000"
+      : `SELECT id FROM spaces WHERE tenant_id=? AND status!='deleted' AND (created_by IS NULL OR created_by NOT IN (SELECT e.end_user_id FROM product_end_users e JOIN products p ON p.id=e.product_space_id WHERE p.tenant_id=?)) LIMIT 1000`)
+      .bind(orgId, person ?? orgId).all<{ id: string }>();
+    used = await storedBytes(c.env, orgId, spaces.results.map(row => row.id), limit);
+    await c.env.QUOTA_CACHE.put(key, String(used), { expirationTtl: used >= limit ? 60 : 600 }).catch(() => {});
+  }
+  const overage = overageFor(await resolveAllowOverage(db, orgId), scope, true, c.env.QUOTA_OVERAGE_PEOPLE);
+  return c.json({ allowed: overage || used < limit, used_bytes: used, limit_bytes: limit, new_pricing: true });
 });
 
 // ── GET /internal/usage/llm-tokens/summary ───────────────────────────────────

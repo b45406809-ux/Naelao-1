@@ -147,6 +147,9 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
           message: `all browser sessions for this Space are busy${position !== undefined ? `; you are number ${position} in line` : ""}; retry shortly` },
           { status: 429, headers: { "retry-after": "5" } });
       }
+      if (safe === "browser_usage_limit_reached") {
+        return Response.json({ ok: false, error_code: safe, message: "the plan's usage is used up; it refills later, or buy more credits on the Usage page" }, { status: 402 });
+      }
       const status = safe.includes("revoked") || safe.includes("authorized") || safe === "SSRF_blocked" ? 403 : safe.includes("reconciliation") || safe.includes("stale") || safe.includes("conflict") ? 409 : safe.includes("unavailable") ? 503 : 422;
       return Response.json({ ok: false, error_code: safe, message: safe.replaceAll("_", " ") }, { status, ...(status === 503 ? { headers: { "retry-after": "5" } } : {}) });
     } finally { unlock(); }
