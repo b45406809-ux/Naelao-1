@@ -12,9 +12,9 @@ export function spaceUsesOwnOpenRouterKey(configJson: string | null | undefined)
 }
 
 /** Reads the setting. A failed read throws: guessing "off" would spend Naelao's key. */
-export async function spaceRequiresOwnKey(db: D1Database | undefined, spaceId: string): Promise<boolean> {
+export async function spaceRequiresOwnKey(db: D1Database | undefined, tenantId: string, spaceId: string): Promise<boolean> {
   if (!db?.prepare) return false;
-  const row = await db.prepare("SELECT config_json FROM spaces WHERE id = ?").bind(spaceId).first<{ config_json: string | null }>();
+  const row = await db.prepare("SELECT config_json FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<{ config_json: string | null }>();
   return spaceUsesOwnOpenRouterKey(row?.config_json);
 }
 

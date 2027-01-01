@@ -8,7 +8,7 @@ const env = (config = "{}", key: string | undefined = "platform-key") => ({
 }) as never;
 const noKey = () => ({ fetchWithAuth: vi.fn(async () => { throw new Error('Vault egress failed (404): {"error_code":"not_found","message":"Credential not found"}'); }) });
 const init = { credentialName: "llm_byok_active::openrouter", method: "POST", body: { model: "m", input_audio: { data: "AAAA" } } } as never;
-const scope = { spaceId: "s", runId: "voice-1" };
+const scope = { tenantId: "t", spaceId: "s", runId: "voice-1" };
 
 describe("who pays for a voice call", () => {
   afterEach(() => vi.unstubAllGlobals());

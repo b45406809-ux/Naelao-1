@@ -12635,3 +12635,37 @@ Later ideas, not to be built yet:
 3. Money: the budget is a cap on the normal usage, then extra credits if switched on. With the draft Growth
    window of 75 credits per 5 hours, a 100-credit run pauses partway unless extra credits are on.
 4. Name: Deep Solve.
+
+## Part 34 — A Space's own OpenRouter key
+
+**Owner direction · 2027-01-01.** Space admins can use their own model provider. The owner then narrowed it:
+**the only own key Naelao accepts is an OpenRouter key.** Someone who wants their own OpenAI, Anthropic or Google
+account adds it inside their own OpenRouter account. Naelao does not take provider keys and does not use
+OpenRouter's key management API. This part adds no leaf to the wave counts and authorizes no deploy or spend.
+
+### 34.1 Rules
+
+- **P34.01** Only a Space owner or admin adds, picks or removes a key, or turns "Use my own OpenRouter key" on or
+  off. The key is encrypted in the vault, never shown again, and bots and scripts cannot use it by name or send
+  anything to the model APIs with it.
+- **P34.02** Answers on the Space's own key cost **no Naelao credits for the model** (owner, 2027-01-01). Cloud
+  computers, browsers and other non-model usage count as before.
+- **P34.03** With the setting on, bots' chat models run on that key only. A missing, refused or used-up key stops
+  the run with a plain message. It never moves to Naelao's key.
+- **P34.04** When the key is refused or used up, the Space's owners and admins get a notice, at most one a day.
+- **P34.05** Settings has one line and a link on adding providers inside OpenRouter.
+- **Plans:** own keys work on every plan today, including Free. The owner's words named Growth and Business; taking
+  it from Free needs their decision, so nothing is gated.
+
+### 34.2 What uses the Space's key with the setting on
+
+Chat answers, helpers and sub-agents, schedules, Deep Solve, channel replies, plan reviews, conversation summaries,
+translation, fact learning, dictation, voice calls and phone call audio.
+
+**Still on Naelao's key** (gap, not yet decided): typed decisions and safety checks (Jev), search embeddings and
+reranking, picture and sound making, reading pages and files for knowledge, reply format repair, evaluations, and
+the models of managed phone and email services. These are counted against the plan as before.
+
+### 34.3 Not yet proven
+
+Mocked tests only. A live check needs a real OpenRouter key that the owner enters in the app.

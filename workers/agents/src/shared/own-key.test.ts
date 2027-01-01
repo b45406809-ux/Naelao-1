@@ -12,9 +12,9 @@ describe("a Space's own OpenRouter key", () => {
     expect(ownKeyFailure(429, "rate limited")).toBeNull();
   });
   it("reads the setting and refuses to guess when the read fails", async () => {
-    await expect(spaceRequiresOwnKey(db({ productConfig: { modelConfig: { useOwnOpenRouterKey: true } } }), "s")).resolves.toBe(true);
-    await expect(spaceRequiresOwnKey(db({}), "s")).resolves.toBe(false);
+    await expect(spaceRequiresOwnKey(db({ productConfig: { modelConfig: { useOwnOpenRouterKey: true } } }), "t", "s")).resolves.toBe(true);
+    await expect(spaceRequiresOwnKey(db({}), "t", "s")).resolves.toBe(false);
     const broken = { prepare: () => { throw new Error("d1"); } } as unknown as D1Database;
-    await expect(spaceRequiresOwnKey(broken, "s")).rejects.toThrow("d1");
+    await expect(spaceRequiresOwnKey(broken, "t", "s")).rejects.toThrow("d1");
   });
 });

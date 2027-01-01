@@ -118,7 +118,7 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
       vault: withPlatformAudioKey(createVaultProxy({
         credentialsWorker: this.env.CREDENTIALS_WORKER!, platformSecret: this.env.PLATFORM_SECRET, tenantId: ticket.tenantId, spaceId: ticket.spaceId,
         agentId: ticket.agentName, userId: ticket.userId, ...(ticket.projectId ? { projectId: ticket.projectId } : {}), runId, purpose: "assistant-audio",
-      }), this.env, { spaceId: ticket.spaceId, runId }),
+      }), this.env, { tenantId: ticket.tenantId, spaceId: ticket.spaceId, runId }),
       credentialName: "llm_byok_active::openrouter", authorize: admission.authorize,
     });
 
@@ -212,7 +212,7 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
         { headers: { ...upgrade, "x-naelao-tenant-id": ticket.tenantId, "x-naelao-credential-token": token } }));
     }
     if (!response || response.status === 404) {
-      if (await spaceRequiresOwnKey(this.env.PLATFORM_DB, ticket.spaceId)) throw new Error("own_openrouter_key_missing");
+      if (await spaceRequiresOwnKey(this.env.PLATFORM_DB, ticket.tenantId, ticket.spaceId)) throw new Error("own_openrouter_key_missing");
       if (!this.env.OPENROUTER_API_KEY) throw new Error("voice_key_unavailable");
       if (await isSpaceNetworkEgressDenied(this.env.PLATFORM_DB, ticket.spaceId)) throw new Error("voice_egress_denied");
       platformKey = this.env.OPENROUTER_API_KEY;

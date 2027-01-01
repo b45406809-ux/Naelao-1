@@ -16797,7 +16797,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * piece.
    */
   private async resolveBusinessLlmOverride(spaceId: string, tenantId: string, model: string): Promise<OwnKeyOverride> {
-    const ownKeyOnly = await spaceRequiresOwnKey(this.env.PLATFORM_DB, spaceId);
+    const ownKeyOnly = await spaceRequiresOwnKey(this.env.PLATFORM_DB, tenantId, spaceId);
     const keys = await this.resolveSpaceOpenRouterKeys(spaceId, tenantId, model);
     return ownKeyOnly ? { ...keys, ownKeyOnly } : keys;
   }
@@ -16805,7 +16805,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   /** The key for a run's smaller model jobs (translation, summaries): the Space's own when its
    *  setting asks for that, else Naelao's. */
   private async sideTaskKey(spaceId: string, tenantId: string): Promise<string | undefined> {
-    if (!await spaceRequiresOwnKey(this.env.PLATFORM_DB, spaceId)) return this.env.OPENROUTER_API_KEY;
+    if (!await spaceRequiresOwnKey(this.env.PLATFORM_DB, tenantId, spaceId)) return this.env.OPENROUTER_API_KEY;
     return (await this.resolveSpaceOpenRouterKeys(spaceId, tenantId, UTILITY_MODEL)).openRouterApiKey;
   }
 
