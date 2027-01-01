@@ -2683,6 +2683,11 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
     approval. A running task is redirected or stopped through P7. `GOAL_PLAN_REVIEW_ENABLED` is on in staging
     settings and off in production. *Not covered:* workers started directly with `agent.spawn`, whose planner call
     returns only when all finish. The T3 measurement is not run.
+    *More from ARTEX (read 2027-01-01 at `435500e`, AGPL-3.0, ideas only), not built:* show the planner and new
+    workers a short list of attempts that ended with nothing (P16.d, no model needed); after two tasks end with nothing
+    verified, give the next workers more thinking effort; a claim on a task that expires without a heartbeat, so a dead
+    worker is taken over; a budget per line of attack, so one dead end cannot eat the run; ask a running worker a side
+    question without disturbing it.
   - **P16.c Open items** — *Contract:* a worker's answer carries `open_items`: what it could neither confirm nor rule out,
     or had no access or budget to check. The planner sees them as untrusted data and the final report lists those still open.
     *Test:* T0 open items survive the handoff and truncation.
