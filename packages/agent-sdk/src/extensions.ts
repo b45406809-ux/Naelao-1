@@ -1,3 +1,4 @@
+import { extensionFormsProblem, type ExtensionForm } from "./extension-forms.js";
 import { assertExtensionId, type ExtensionId, type GadgetScope, type GadgetTier, type RuntimeScope, type ExecutionMode, type PermissionAction } from "./types.js";
 import type { CanvasLayout } from "./canvas-runtime.js";
 import type { GroupExtensionClient } from "./group-extension-client.js";
@@ -1023,6 +1024,8 @@ export interface GadgetContract extends ExtensionContractBase {
   kind: "gadget"; scope: GadgetScope; schemaSql?: string; migrations?: readonly ExtensionSqlMigration[];
   /** Named host-executed operations. They are separate from generic CRUD permissions. */
   businessActions?: readonly ExtensionBusinessAction[];
+  /** Public forms that add rows to this gadget's tables once an owner publishes them. Needs `extension.public.form`. */
+  forms?: readonly ExtensionForm[];
 }
 export interface CanvasContract extends ExtensionContractBase {
   kind: "canvas";
@@ -1174,7 +1177,7 @@ const CONTRACT_BASE_KEYS = new Set(["schemaVersion", "kind", "id", "version", "p
 function contractAssert(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(`invalid_extension_contract:${message}`); }
 function rejectUnknownContractKeys(raw: Record<string, unknown>, allowed: Set<string>): void { for (const key of Object.keys(raw)) contractAssert(allowed.has(key), `unknown_field:${key}`); }
 function validateContractBase(raw: Record<string, unknown>, kind: ExtensionPrimitiveKind): void {
-  const specific = kind === "gadget" ? ["scope", "schemaSql", "migrations", "businessActions"] : kind === "canvas" ? ["layout", "component", "dynamicPage", "gadgetReads", "gadgetWrites"] : kind === "channel" ? ["provider", "connectionId", "handlerScript", "context", "inboundEvents", "outboundEvents", "knowledgeCollections", "attachmentAccess", "session", "saves"] : kind === "container" ? ["image", "resources", "exportedBinaries", "parallelExecution", "mounts", "networkPolicy", "webContainerCompatible"] : kind === "linter" ? ["mode", "entry", "failureMode"] : ["executionMode", "entry", "steps", "toolNames", "schedule"];
+  const specific = kind === "gadget" ? ["scope", "schemaSql", "migrations", "businessActions", "forms"] : kind === "canvas" ? ["layout", "component", "dynamicPage", "gadgetReads", "gadgetWrites"] : kind === "channel" ? ["provider", "connectionId", "handlerScript", "context", "inboundEvents", "outboundEvents", "knowledgeCollections", "attachmentAccess", "session", "saves"] : kind === "container" ? ["image", "resources", "exportedBinaries", "parallelExecution", "mounts", "networkPolicy", "webContainerCompatible"] : kind === "linter" ? ["mode", "entry", "failureMode"] : ["executionMode", "entry", "steps", "toolNames", "schedule"];
   rejectUnknownContractKeys(raw, new Set([...CONTRACT_BASE_KEYS, ...specific]));
   contractAssert(raw.schemaVersion === "1.0", `unsupported_schema_version:${String(raw.schemaVersion)}`);
   contractAssert(raw.kind === kind, `kind_mismatch:${kind}`);
@@ -1214,6 +1217,10 @@ export function parseExtensionPrimitive(value: unknown): ExtensionPrimitiveManif
   const kind = raw.kind as ExtensionPrimitiveKind;
   validateContractBase(raw, kind);
   if (kind === "gadget") {
+    if (raw.forms !== undefined) {
+      const problem = extensionFormsProblem(raw.forms);
+      contractAssert(!problem, problem ?? "");
+    }
     contractAssert(CONTRACT_SCOPE.has(raw.scope as GadgetScope), "invalid_scope");
     if (raw.schemaSql !== undefined) contractAssert(typeof raw.schemaSql === "string" && raw.schemaSql.length <= 64000, "invalid_schema_sql");
     if (raw.migrations !== undefined) {

@@ -6,7 +6,7 @@ import { isTimedWorkflowSchedule, TIMED_WORKFLOW_TOOLS } from "./extension-timer
  * these, so a package that passes on your machine is not refused for its shape when you install it. */
 const PROJECT_WORKFLOW_CAPABILITIES = ["group.read", "group.post", "group.members", "group.write_file"];
 export const PROJECT_INSTALL_CAPABILITIES = Object.freeze(["extension.project_canvas", "extension.gadget.read", "extension.gadget.write",
-  "extension.gadget.business_action", "extension.workflow", "extension.workflow.schedule", "channel.invoke", "extension.channel.save", "extension.apps.read", "events.subscribe", ...PROJECT_WORKFLOW_CAPABILITIES]);
+  "extension.gadget.business_action", "extension.workflow", "extension.workflow.schedule", "channel.invoke", "extension.channel.save", "extension.public.form", "extension.apps.read", "events.subscribe", ...PROJECT_WORKFLOW_CAPABILITIES]);
 
 /** Throws `Error(code)` for the first rule the manifest breaks. */
 export function checkProjectInstallRules(manifest: ExtensionManifest): void {
@@ -38,6 +38,12 @@ export function checkProjectInstallRules(manifest: ExtensionManifest): void {
     const schema = [gadget.schemaSql ?? "", ...(gadget.migrations ?? []).map(migration => migration.up)].join("\n");
     if ([table, ...fields, "outside_content"].some(name => !new RegExp(`\\b${name}\\b`, "i").test(schema))) throw new Error("channel_saves_columns_missing");
     requiredCapabilities.add("extension.channel.save");
+  }
+  for (const item of bundle.primitives) if (item.kind === "gadget" && item.forms !== undefined) {
+    const schema = [item.schemaSql ?? "", ...(item.migrations ?? []).map(migration => migration.up)].join("\n");
+    for (const form of item.forms) if ([form.table, ...form.fields.map(field => field.name), "outside_content"]
+      .some(name => !new RegExp(`\\b${name}\\b`, "i").test(schema))) throw new Error("extension_form_columns_missing");
+    requiredCapabilities.add("extension.public.form");
   }
   const callsApps = bundle.primitives.some(item => item.kind === "workflow" && item.toolNames.includes("extension.app.call"));
   if (callsApps !== Boolean(bundle.apps?.length)) throw new Error("extension_apps_and_workflow_must_match");
@@ -122,8 +128,12 @@ const HINTS: Readonly<Record<string, string>> = {
   project_bundle_primitive_not_supported: "A Project install takes canvas, gadget, channel and workflow parts only. Remove containers, daemons, commands and any declaredPermissions other than events.subscribe.",
   workflow_schedule_invalid: "schedule is a five-field UTC cron that runs at most every 15 minutes: the minute is one number, or */15 to */59.",
   workflow_schedule_tools_not_allowed: "A scheduled workflow may only use its own tables, notify.owner, search and document tools. It may read the apps declared in bundle.apps, and cannot send or change anything, because nobody is there to approve.",
-  project_bundle_capability_declaration_mismatch: "capabilityRequirements must list exactly what the parts need: extension.project_canvas (canvas or gadget), extension.gadget.read (canvas gadgetReads), extension.gadget.write (canvas gadgetWrites), extension.gadget.business_action, extension.workflow, extension.workflow.schedule (a workflow schedule), channel.invoke, extension.channel.save (channel saves), extension.apps.read (bundle apps), events.subscribe, and each group.* tool a workflow names.",
+  project_bundle_capability_declaration_mismatch: "capabilityRequirements must list exactly what the parts need: extension.project_canvas (canvas or gadget), extension.gadget.read (canvas gadgetReads), extension.gadget.write (canvas gadgetWrites), extension.gadget.business_action, extension.workflow, extension.workflow.schedule (a workflow schedule), channel.invoke, extension.channel.save (channel saves), extension.public.form (gadget forms), extension.apps.read (bundle apps), events.subscribe, and each group.* tool a workflow names.",
   channel_saves_target_invalid: "A channel's saves must name a gadget of this extension. Phone channels cannot save yet.",
+  extension_form_columns_missing: "The table named in a form needs every listed field and an outside_content TEXT column, which the host fills in.",
+  invalid_extension_forms: "A gadget's forms: 1 to 3, each with a unique id, a title, an optional intro, a table and 1 to 12 fields.",
+  invalid_extension_form_field: "A form field needs name, label and type (text, long_text, email, phone, number, yes_no or choice). Only choice takes options.",
+  extension_form_asks_for_secret: "A public form may not ask for passwords, card or bank numbers, codes, keys or identity numbers.",
   channel_saves_columns_missing: "The table named in saves needs every listed field and an outside_content TEXT column, which the host fills in.",
   extension_apps_and_workflow_must_match: "bundle.apps lists the apps and actions, and a workflow names extension.app.call in toolNames. Declare both or neither.",
   widget_event_permission_declaration_mismatch: "declaredPermissions is [\"events.subscribe\"] when you subscribe to widget events, and empty otherwise.",
