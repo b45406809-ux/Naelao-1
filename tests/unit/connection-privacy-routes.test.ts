@@ -22,6 +22,7 @@ function setup() {
     CREATE TABLE scheduled_job_revisions (id TEXT PRIMARY KEY, job_id TEXT, revision_no INTEGER, author_user_id TEXT, decided_by TEXT,
       instruction_text TEXT, state TEXT);`);
   db.exec(readFileSync(new URL("../../infra/migrations/0381_connection_owner.sql", import.meta.url), "utf8"));
+  db.exec(readFileSync(new URL("../../infra/migrations/0382_connection_app.sql", import.meta.url), "utf8"));
   db.exec(`INSERT INTO spaces VALUES ('s','t','active','{}');
     INSERT INTO space_members VALUES ('s','t','ana','owner',NULL), ('s','t','ben','member',NULL);
     INSERT INTO mcp_servers (id,space_id,tenant_id,name,url,transport,enabled,auth_type,connector_provider,provider_connection_id,connected_by)

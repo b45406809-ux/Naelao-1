@@ -74,6 +74,24 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual(receipts.build(ROWS, budget_usd=0.7)["budget_status"], "alert")
         self.assertEqual(receipts.build(ROWS, budget_usd=0.69)["budget_status"], "exceeded")
 
+    def test_owner_budget_warns_at_35_of_45(self):
+        def status(micros):
+            return self.cli_status([row("1", provider_cost_micros=micros)])
+
+        self.assertEqual(status(34_999_999), (0, "ok"))
+        self.assertEqual(status(35_000_000), (0, "alert"))
+        self.assertEqual(status(45_000_000), (0, "alert"))
+        self.assertEqual(status(45_000_001), (1, "exceeded"))
+
+    def cli_status(self, export):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "usage.json"
+            path.write_text(json.dumps(export), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                code = receipts.main([str(path)])
+            return code, json.loads(out.getvalue())["budget_status"]
+
     def test_bad_values_are_errors(self):
         with self.assertRaises(ValueError):
             receipts.build([row("1", provider_cost_micros=-1)])
@@ -92,7 +110,7 @@ class CliTests(unittest.TestCase):
             return code, out.getvalue(), err.getvalue()
 
     def test_exit_codes(self):
-        self.assertEqual(self.run_cli(ROWS)[0], 0)
+        self.assertEqual(self.run_cli(ROWS)[0], 0)  # far under the owner budget
         code, out, err = self.run_cli(ROWS, "--budget-usd", "0.5")
         self.assertEqual(code, 1)
         self.assertEqual(json.loads(out)["budget_status"], "exceeded")

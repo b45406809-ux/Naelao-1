@@ -53,6 +53,8 @@ describe("guest bot owner approvals", () => {
       status: "pending", tool_name: "connector.send", tool_input: "{}",
     };
     const spaceApproval = { id: "approval-space-1", session_id: "other-session", status: "pending", tool_name: "invoice.create", tool_input: "{}" };
+    const ownBotApproval = { id: "approval-own-1", approver_user_id: "owner-b", session_id: "own-session", status: "pending", tool_name: "connector.send", tool_input: "{}" };
+    const own: Array<typeof ownBotApproval> = [];
     const requests: string[] = [];
     const hitl = { fetch: vi.fn(async (input: string | Request, init?: RequestInit) => {
       const request = typeof input === "string" ? new Request(input, init) : input;
@@ -62,7 +64,7 @@ describe("guest bot owner approvals", () => {
       if (url.pathname === "/requests/approval-space-1" && request.method === "GET") return Response.json(spaceApproval);
       if (url.pathname === "/requests/approval-group-1/approve" && request.method === "PUT") return Response.json({ approved: true });
       if (url.pathname === "/requests" && url.searchParams.get("session_id") === "inbox" && request.method === "GET") {
-        return Response.json({ approvals: [approval, spaceApproval] });
+        return Response.json({ approvals: [approval, spaceApproval, ...own] });
       }
       return new Response(null, { status: 404 });
     }) };
@@ -84,7 +86,7 @@ describe("guest bot owner approvals", () => {
       HITL_APPROVAL_DO: { idFromName: (name: string) => name, get: () => hitl },
       NAELAO_AGENT_DO: { idFromString: (value: string) => value, get: () => ({ fetch: async () => Response.json({}) }) },
     } as never;
-    return { value, hitl, requests };
+    return { value, hitl, requests, own, ownBotApproval };
   }
 
   async function requestAs(path: string, method: string, userId: string, bindings: ReturnType<typeof groupApprovalEnv>) {
@@ -121,6 +123,14 @@ describe("guest bot owner approvals", () => {
     const ownerDecision = await requestAs(`${base}/approval-group-1/approve`, "PUT", "owner-b", bindings);
     expect(ownerDecision.status).toBe(200);
     expect(bindings.hitl.fetch).toHaveBeenCalledWith("http://do/requests/approval-group-1/approve", expect.objectContaining({ method: "PUT" }));
+  });
+
+  it("shows a member their own bot's approval, and no one else's", async () => {
+    const bindings = groupApprovalEnv();
+    bindings.own.push(bindings.ownBotApproval);
+    const ids = async (user: string) => ((await (await requestAs("/spaces/space-a/sessions/inbox/approvals", "GET", user, bindings)).json()) as { approvals: Array<{ id: string }> }).approvals.map((row) => row.id);
+    expect(await ids("owner-b")).toContain("approval-own-1");
+    expect(await ids("caller-a")).toEqual([]);
   });
 
   it("hides and refuses the owner decision when the guest bot has been removed from its group", async () => {
