@@ -143,7 +143,7 @@ import { createNamedTunnelGateway } from "../tunnels/host.js";
 import { reserveWorkflowBudget, finalizeWorkflowBudget } from "../workflows/report-infra-usage.js";
 import { validPhoneExtensionEvent } from "../communications/phone-extension-event.js";
 import { verifyHeartbeatSession } from "../communications/heartbeat-scope.js";
-import { reserveScheduledRunAllowance, scheduledJobActionDecision } from "../scheduled-job-consumer.js";
+import { reserveScheduledRunAllowance, scheduledRunActionDecision } from "../scheduled-job-consumer.js";
 import { scheduledJobLimitChecker } from "../scheduled-job-limits.js";
 import { connectorPollIsCurrent, reconcileScheduledServiceResumeContext, scheduledDirectScriptGrantConfig, scheduledGoalIsCurrent,
   scheduledGoalGrantConfig } from "../scheduled-direct-authorization.js";
@@ -183,6 +183,8 @@ import { DEFAULT_KNOWLEDGE_EMBEDDING_MODEL } from "@naelao/billing-core";
 import type { MemoryStore } from "../script-engine/types.js";
 import { extractAndRemember } from "../script-engine/memory/extract.js";
 import { backgroundGoalPrompt } from "../script-engine/background-goal.js";
+import { microsPerToken, openDeepSolve, outcomeMessage, runDeepSolve, stopDeepSolve } from "../deep-solve/run.js";
+import { ensureDeepSolveSchema, readTree } from "../deep-solve/ledger.js";
 import { callAssistantCommunication } from "../script-engine/prebuilt/assistant-mail.js";
 import { authorizedFailoversForModel, openRouterChatRouting, byokProviderForModel, BYOK_PROVIDER_KEY_FIELD, openRouterComplete, OPENROUTER_KEY_MISSING_CODE, OPENROUTER_KEY_MISSING_MESSAGE } from "../shared/ai-client.js";
 import { inheritPlatformPayerEvidence } from "../shared/openrouter-child-payer.js";
@@ -228,7 +230,7 @@ import { applyDurableObjectJurisdiction, issueDelegationClaim, verifyDelegationC
 import { routeMentionsWithSentry } from "../script-engine/mention-router.js";
 import { GatewayReasoner, OpenRouterEmbedder } from "../script-engine/reasoner.js";
 import { readVisibleSpaceCoordinationFacts, renderSpaceCoordinationContext } from "../script-engine/prebuilt/space-coordination.js";
-import { askFirstPolicy, resolveAssistantApprovalPlan, restrictAutonomousServiceApprovalPlan, restrictStrangerApprovalPlan, withGranted, type AssistantEffectiveRole } from "../script-engine/assistant-access.js";
+import { askFirstPolicy, resolveAssistantApprovalPlan, restrictAutonomousServiceApprovalPlan, SCHEDULED_RUN_UNASKED, restrictStrangerApprovalPlan, withGranted, type AssistantEffectiveRole } from "../script-engine/assistant-access.js";
 import { resolveGroupGuestFileAccess } from "../group-guest-access.js";
 import { buildCodeRunner, type WorkerLoaderBinding } from "../script-engine/code-runner.js";
 import { SkillLibrary } from "../script-engine/skill-library.js";
@@ -787,6 +789,8 @@ export interface AgentDOEnv {
   GOAL_REDUNDANT_CANCELLATION_ENABLED?: string;
   /** D07.P16.b: the planner reads each worker result and may revise the tasks still open. */
   GOAL_PLAN_REVIEW_ENABLED?: string;
+  /** Spec Part 32. */
+  DEEP_SOLVE_ENABLED?: string;
   /** MS-18 / D8: per-goal credit ceiling. Off = no ceiling rows are written and dispatch is unchanged. */
   GOAL_CREDIT_CEILING_ENABLED?: string;
   /** Context-cost routing WP11: speed by plan (free/growth fixed to Standard); off = any plan may pick any speed. */
@@ -2023,6 +2027,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (method === "POST" && url.pathname === "/channels/handoff") return this.handleChannelHandoff(request);
       // P24.13c: a note from another of the same person's sessions of this bot.
       if (method === "POST" && url.pathname === "/session-note") return this.handleSessionNote(request);
+      // Spec P32.11: the live view of this chat's latest tree, and Stop all.
+      if (url.pathname === "/internal/deep-solve" && this.env.DEEP_SOLVE_ENABLED === "true") {
+        const treeId = await this.ctx.storage.get<string>("deep-solve:latest");
+        ensureDeepSolveSchema(this.ctx.storage.sql);
+        if (method === "POST" && treeId) stopDeepSolve(this.ctx.storage.sql, treeId);
+        return Response.json({ tree: treeId ? readTree(this.ctx.storage.sql, treeId) : null }, { headers: { "cache-control": "no-store" } });
+      }
+
       // POST /goal-credit-ceiling — MS-18. Authorization is done by the Agents Worker route
       // (owning-Space owner/admin or Project owner); a flag-off DO answers like an unknown path.
       if (method === "POST" && url.pathname === "/goal-credit-ceiling") {
@@ -4552,8 +4564,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // TREE (this whole batched agent.spawn call), not per child; MAX_SUB_AGENTS_PER_SPAWN
         // already bounds fan-out within a tree. Absent CONCURRENCY_DO = ungated (honest
         // degradation, matches every other optional binding in this build).
+        // A Deep Solve tree is limited by its plan size (P32.02), not by the three ordinary spawn trees.
         const concurrencyKey = `sub-agent-tree:${spaceId}`;
-        const acquired = await this.acquireConcurrencySlot(concurrencyKey, parentRunId, MAX_CONCURRENT_SUB_AGENT_TREES);
+        const acquired = this.deepSolveRuns.has(parentRunId) ? { granted: true as const, active: 0, limit: 0 }
+          : await this.acquireConcurrencySlot(concurrencyKey, parentRunId, MAX_CONCURRENT_SUB_AGENT_TREES);
         if (!acquired.granted) {
           return {
             id: "",
@@ -4606,7 +4620,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             ...(changed.has(result.id) ? { revised_task: changed.get(result.id) } : {}) }));
           return { ...batch, results } as unknown as { id: string };
         } finally {
-          await this.releaseConcurrencySlot(concurrencyKey, parentRunId);
+          if (!this.deepSolveRuns.has(parentRunId)) await this.releaseConcurrencySlot(concurrencyKey, parentRunId);
         }
       };
       const workerView=async(workerId?:string)=>{
@@ -7145,7 +7159,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   /** The background turn: the normal run path (billing, approvals, stop), then tell the owner. */
   private async runBackgroundGoal(input: { goalId: string; objective: string; tasks: unknown; spaceId: string; agentId: string; tenantId: string;
-    userId: string; callerRole: string; sessionId?: string; projectId?: string; model?: string; env: ScriptEngineEnv }): Promise<void> {
+    userId: string; callerRole: string; sessionId?: string; projectId?: string; model?: string; env: ScriptEngineEnv; deepSolve?: boolean }): Promise<void> {
     const { goalId, objective, tasks, spaceId, agentId, tenantId, userId, callerRole, sessionId, projectId, model, env } = input;
     let failure: string | undefined;
     // A restart (a deploy, an eviction) drops the work in memory. The stored marker lets the alarm say so.
@@ -7156,11 +7170,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const response = await this.handleScriptRunWithAllowance(new Request("http://agent-do/script/run", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-user-id": userId, "x-naelao-role": callerRole, "x-naelao-tenant-id": tenantId },
-        body: JSON.stringify({ goal: backgroundGoalPrompt(objective, tasks), spaceId, agentId, tenantId, userId, runId: goalId,
+        body: JSON.stringify({ goal: input.deepSolve ? objective : backgroundGoalPrompt(objective, tasks), spaceId, agentId, tenantId, userId, runId: goalId,
           ...(sessionId ? { sessionId } : {}), ...(projectId ? { projectId } : {}), ...(model ? { model } : {}),
           // Proof the person's plan pays for this model; without it the turn is treated as needing their own key.
           ...this.inheritedPayerFields(env.openRouterPayerEvidence, model ?? DEFAULT_WORKING_MODEL),
-          context: { trigger: "background_goal", long_running: true } }),
+          context: { trigger: input.deepSolve ? "deep_solve" : "background_goal", long_running: true } }),
       }));
       if (!response.ok) failure = `status ${response.status}`;
     } catch (error) {
@@ -7179,6 +7193,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   }
 
   private backgroundGoals: Set<string> | undefined;
+  /** Deep Solve runs this instance launched. Only these may run a tree: no request body can name one. */
+  private deepSolveRuns = new Set<string>();
 
   /**
    * Background goals this instance is not running were cut off by a restart. They are reported, not re-run:
@@ -9385,7 +9401,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const sharedGranted = !sharedRun ? [] : ["memory.remember", "code.execute_python", "project.shell", "project.apps", "project.app_tools", "project.app_call", ...(engineEnv.sharedProjectWorkflows ? ["workflow.run"] : []), ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit", "project.add_task", "project.finish_task"])];
     const approvalPlanForRun = (plan: ReturnType<typeof resolveAssistantApprovalPlan>) =>
       withGranted(restrictStrangerApprovalPlan(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun, scheduledReadSafeActions,
-        scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : []), askFirst), sharedGranted);
+        scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : [], scheduledServiceRun ? SCHEDULED_RUN_UNASKED : []), askFirst), sharedGranted);
+    if (scheduledServiceRun) engineEnv.scheduledRun = true;
     // A task from a live call is a model's words too: it asks before acting, whatever the Space is set to.
     const askFirst = stranger || voiceBrief;
     const planFor = (policy: Parameters<typeof resolveAssistantApprovalPlan>[0]) =>
@@ -10043,7 +10060,26 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }
       if (boardNotice) memoryContext = memoryContext ? `${memoryContext}\n\n${boardNotice}` : boardNotice;
       const goalResume = rehearsalRecorder ? undefined : continuation?.goalResume;
-      const result: LoopResult = goalResume ? await this.runBudgetResumedGoal(engineEnv, goalResume) : await runScriptLoop(engineEnv, tools, reasoner, config.scripts.prebuilt, {
+      // Spec P32.01: only a person's own request starts a tree; it then runs as its own turn of this chat.
+      const deepBudget = this.env.DEEP_SOLVE_ENABLED === "true" && userId && callerRole && sessionId && !isSubAgent && !sharedRun
+        && !verifiedGroupExecution && !body.context?.["trigger"] ? body.context?.["deep_solve_budget"] : undefined;
+      let deepStarted: LoopResult | undefined;
+      if (typeof deepBudget === "number") {
+        const treeId = `deep-${crypto.randomUUID()}`;
+        const refused = openDeepSolve(this.ctx.storage.sql, { treeId, plan: String(body.context?.["deep_solve_plan"] ?? "free"), goal: body.goal, budgetCredits: deepBudget });
+        if (!refused) {
+          await this.ctx.storage.put("deep-solve:latest", treeId);
+          this.deepSolveRuns.add(treeId);
+          this.ctx.waitUntil(this.runBackgroundGoal({ goalId: treeId, objective: body.goal, tasks: [], spaceId, agentId, tenantId: tenantId!, userId: userId!, callerRole: callerRole!, sessionId,
+            ...(projectId ? { projectId } : {}), ...(body.model ? { model: body.model } : {}), env: engineEnv, deepSolve: true }));
+        }
+        const text = refused ? "Deep Solve could not start: it needs a Growth or Business plan, a task, and a budget of at least 5 credits."
+          : `Deep Solve started with a budget of ${deepBudget} credits. The answer will appear here.`;
+        deepStarted = { level: "L1", notes: [], trace: [], result: { ok: true, output: text, tier: 1, duration_ms: 0, tokens_used: 0 } };
+      }
+      const result: LoopResult = deepStarted ? deepStarted
+        : this.deepSolveRuns.has(runId) ? await this.runDeepSolveTree(engineEnv, runId, modelPricing)
+        : goalResume ? await this.runBudgetResumedGoal(engineEnv, goalResume) : await runScriptLoop(engineEnv, tools, reasoner, config.scripts.prebuilt, {
         // P30.01: every step is saved as it happens, so a run that stops halfway keeps what it did.
         firstTraceSeq: this.nextTraceSeq(runId),
         onTraceStep: (step) => this.writeTraceRows(runId, [forRecord(this.env, step)], userId),
@@ -10102,9 +10138,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         sessionId,
         // D09.8.10: every tool action of a scheduled run is checked against the exact approved grants of
         // the job revision loaded for this run; a denied action is refused before its tool runs.
-        ...(scheduledJobGrants ? { authorizeAction: async (name: string, params: Record<string, unknown>) => {
-          const granted = scheduledJobActionDecision(scheduledJobGrants!, name);
-          const decision = granted.allow && scheduledJobLimits ? await scheduledJobLimits(name, params) : granted;
+        ...(scheduledJobGrants ? { authorizeAction: async (name: string, params: Record<string, unknown>, approved?: boolean) => {
+          const granted = scheduledRunActionDecision(scheduledJobGrants!, name);
+          const decision = granted.allow && scheduledJobLimits ? await scheduledJobLimits(name, params, Boolean(granted.granted || approved)) : granted;
           // D09.M5.2: a refused action is recorded (the run goes on). Names and reason only, never the parameters.
           if (!decision.allow) console.log(JSON.stringify({ event: "scheduled_action_refused", run_id: runId, action: name, reason: decision.reason ?? "action_denied" }));
           return decision;
@@ -12338,6 +12374,30 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   /** MS-26: the body of a budget-resume run. It drives the existing goal journal directly (no
    *  planner reasoning, so nothing can re-plan) and shapes the outcome like a loop result. */
+  /** Spec Part 32: the run whose "model" is a tree of workers. Its answer is the run's answer. */
+  private async runDeepSolveTree(engineEnv: ScriptEngineEnv, treeId: string,
+    pricing: { inputUsdPerToken: number; outputUsdPerToken: number } | undefined): Promise<LoopResult> {
+    const startedAt = Date.now();
+    const done = (ok: boolean, output: string): LoopResult => ({ level: "L1", notes: [`deep solve: ${ok ? "ended" : output}`], trace: [],
+      result: { ok, ...(ok ? { output } : { error: output }), tier: 1, duration_ms: Date.now() - startedAt, tokens_used: 0 } });
+    const hooks = engineEnv.orchestration;
+    if (!hooks?.spawnSubAgent || !hooks.terminateSubAgent || !pricing) return done(false, "Deep Solve is not available for this model.");
+    try {
+      const outcome = await runDeepSolve(this.ctx.storage.sql, treeId, {
+        spawn: async task => await hooks.spawnSubAgent!({ tasks: [task] }) as unknown as { results?: Array<{ ok?: boolean; output?: unknown; error?: unknown; status?: string }> },
+        tokensUsed: id => this.ctx.storage.sql.exec<{ tokens_used: number }>("SELECT tokens_used FROM sub_agents WHERE id=?", id).toArray()[0]?.tokens_used ?? null,
+        stop: id => hooks.terminateSubAgent!(id),
+        microsPerToken: microsPerToken(pricing),
+        maxWorkerTokens: engineEnv.workerTokenBudget ?? getPlanLimits("free").max_worker_tokens,
+      });
+      return done(true, outcomeMessage(outcome, readTree(this.ctx.storage.sql, treeId)?.usedMicros ?? 0));
+    } catch (error) {
+      return done(false, error instanceof Error ? error.message : "deep_solve_failed");
+    } finally {
+      this.deepSolveRuns.delete(treeId);
+    }
+  }
+
   private async runBudgetResumedGoal(engineEnv: ScriptEngineEnv, goal: { objective: string; tasks: GoalTask[] }): Promise<LoopResult> {
     const startedAt = Date.now();
     const failure = (error: string): LoopResult => ({ level: "L1", notes: [`goal resume: ${error}`], trace: [],

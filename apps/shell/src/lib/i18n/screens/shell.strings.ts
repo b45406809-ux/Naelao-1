@@ -89,6 +89,7 @@ export const SYSTEM = {
 "shell.session.paused": ["Paused", "متوقف مؤقتًا", "En pausa", "En pause", "Pausado", "Приостановлен", "已暂停", "रुका हुआ", "বিরতিতে", "موقوف"],
 "shell.session.working": ["Working on it", "جارٍ العمل عليه", "Trabajando en ello", "En cours", "Trabalhando nisso", "Работаю над этим", "正在处理", "इस पर काम जारी है", "এটি নিয়ে কাজ চলছে", "اس پر کام جاری ہے"],
 "shell.session.waiting": ["{count} waiting on you", "{count} بانتظارك", "{count} esperan tu respuesta", "{count} en attente de votre réponse", "{count} aguardando você", "Ждут вас: {count}", "{count} 项等待您处理", "{count} को आपका इंतज़ार है", "{count}টি আপনার অপেক্ষায়", "{count} آپ کے منتظر"],
+"shell.session.failed": ["The last run didn't finish", "لم يكتمل التشغيل الأخير", "La última ejecución no terminó", "La dernière exécution n'a pas abouti", "A última execução não terminou", "Последний запуск не завершён", "上次运行未完成", "पिछला रन पूरा नहीं हुआ", "শেষ রানটি শেষ হয়নি", "آخری رن مکمل نہیں ہوا"],
 "shell.session.nothingWaiting": ["Nothing waiting on you", "لا شيء بانتظارك", "Nada espera tu respuesta", "Rien ne vous attend", "Nada aguardando você", "Вас ничего не ждёт", "没有等待您处理的事项", "आपके लिए कुछ लंबित नहीं", "আপনার অপেক্ষায় কিছু নেই", "کوئی چیز آپ کی منتظر نہیں"],
 "shell.ready": ["Ready", "جاهز", "Listo", "Prêt", "Pronto", "Готов", "就绪", "तैयार", "প্রস্তুত", "تیار"],
 "shell.you": ["You", "أنت", "Tú", "Vous", "Você", "Вы", "您", "आप", "আপনি", "آپ"],

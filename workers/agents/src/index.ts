@@ -1,3 +1,4 @@
+import { scheduledRunEnd } from "./scheduled-run-chat.js";
 import { withPlanRunSlot } from "./plan-run-slot.js";
 import { planLimitCheck } from "@naelao/http";
 import { errorLabel, storageAllowsUpload, STORAGE_FULL_MESSAGE } from "@naelao/http";
@@ -430,6 +431,8 @@ export { CompanyAutomationWorkflow } from "./workflows/company-automation-workfl
 // ── Env interface ─────────────────────────────────────────────────────────────
 
 export interface AgentsEnv extends Cloudflare.Env {
+  /** Spec Part 32. */
+  DEEP_SOLVE_ENABLED?: string;
   /** D12.M3.3: how many more Durable Objects a bot's customer chats are spread over. Unset: not split. */
   CUSTOMER_CHAT_SHARDS?: string;
   /** naelao-browser: task browser sessions, and their live view for the person who started them. */
@@ -2516,7 +2519,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     } },
   ), c.env.PLATFORM_SECRET)))()) : null;
   const spaceRoleP = early(callerRole === "product_end_user" ? resolveCallerSpaceRole(c, spaceId) : Promise.resolve(undefined));
-  const rawBodyP = early(c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; speed?: string; progressive_tool_disclosure?: boolean; upload_names?: string[]; app_tools?: unknown; app_tool_source?: unknown; memory?: unknown; client_message_id?: unknown }>());
+  const rawBodyP = early(c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; speed?: string; progressive_tool_disclosure?: boolean; upload_names?: string[]; app_tools?: unknown; app_tool_source?: unknown; memory?: unknown; client_message_id?: unknown; deep_solve_budget?: unknown }>());
   const resolvedGoalP = early(rawBodyP.then((b) => resolveRunGoal(c.env, tenantId, spaceId, sessionId, b.goal, userId)));
   const spaceRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT * FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<SpaceRow>())());
   const planRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>())().catch(() => null));
@@ -2800,6 +2803,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // One worker run is capped by the tenant's current subscription plan. Default to the
   // restrictive free allowance if plan lookup is unavailable or has corrupt data.
   let workerTokenBudget = getPlanLimits("free").max_worker_tokens;
+  let planTier = "free";
   // WHICH business this run is for. The same already-parsed config_json carries `template_id` and
   // `onboarding.status`, and spaceRow carries the name — so the agent can finally be told what it
   // is running for zero extra queries. Before this, the reasoner payload described the agent's
@@ -2925,6 +2929,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     const [tierResult, usageResult, orgResult] = await quotaP;
     if (tierResult.status === "rejected") throw tierResult.reason;
     const tier = tierResult.value;
+    planTier = tier;
     const limits = getPlanLimits(tier);
     workerTokenBudget = limits.max_worker_tokens;
     if (usageResult.status === "rejected") throw usageResult.reason;
@@ -2965,7 +2970,11 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // testing locally); absent either preference, or when AGENT_TASK_WORKFLOW/TASK_DO aren't
   // wired at all, this falls through to the synchronous path below unchanged.
   const preferHeader = (c.req.header("prefer") ?? "").toLowerCase();
-  const preferSync = Boolean(groupExecution || signedGroupMentionDispatch) || preferHeader.includes("respond-sync");
+  // Spec P32.01: Deep Solve is switched on by the person for one message. The Agent DO answers at once and runs the
+  // tree in the background, so it takes the direct path.
+  const deepBudget = c.env.DEEP_SOLVE_ENABLED === "true" && userId && !groupExecution && !signedGroupMentionDispatch && !voiceBrief && !voiceParentDoId
+    && typeof rawBody.deep_solve_budget === "number" ? rawBody.deep_solve_budget : undefined;
+  const preferSync = Boolean(groupExecution || signedGroupMentionDispatch) || deepBudget !== undefined || preferHeader.includes("respond-sync");
   const callbackUrl = (body as Record<string, unknown>)["callback_url"] as string | undefined;
   const doKey = voiceExecutionKey ?? (rawBody.agent_definition_id ? `${sessionId}:${rawBody.agent_definition_id}` : sessionId);
 
@@ -3125,7 +3134,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         } } : {}),
         // §A1 Harness Excellence Phase HX2: threaded through the same path as model above.
         sessionCreditCeiling,
-        context: { worker_token_budget: workerTokenBudget,...voiceBrief?{voice_brief:true}:{},...voiceParentDoId?{steering_parent_do_id:voiceParentDoId}:{},...(rawBody.memory === "off" ? { memory: "off" } : {}) },
+        context: { worker_token_budget: workerTokenBudget,...voiceBrief?{voice_brief:true}:{},...voiceParentDoId?{steering_parent_do_id:voiceParentDoId}:{},...(rawBody.memory === "off" ? { memory: "off" } : {}),...(deepBudget !== undefined ? { deep_solve_budget: deepBudget, deep_solve_plan: planTier } : {}) },
         // WHICH business this is — resolved above from the space row. Sent on BOTH dispatch paths
         // so a durable/async run knows exactly as much about the business as a sync one.
         spaceContext,
@@ -3564,7 +3573,7 @@ async function fireScriptDirectly(
       params.projectId, undefined, undefined, params.serviceIdentity, params.sessionOwnerId);
     if (!sessionId) return Response.json({ error_code: "scheduled_script_session_unavailable" }, { status: 503 });
   }
-  return traced(stub).fetch(
+  const dispatch = () => traced(stub).fetch(
     new Request("http://agent-do/triggers/fire", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -3583,6 +3592,9 @@ async function fireScriptDirectly(
       }),
     })
   );
+  return sessionId && params.runId
+    ? runInChat(env, { spaceId: params.spaceId, tenantId: params.tenantId, sessionId, runId: params.runId, request: `Run ${params.scriptName}` }, dispatch)
+    : dispatch();
 }
 
 // F: a scheduled job whose row.goal is set wakes the FULL reasoning loop (OBSERVE/FIND/GATE,
@@ -3907,6 +3919,37 @@ async function createHeartbeatSession(env: AgentsEnv, spaceId: string, tenantId:
   }
 }
 
+/** One line of a scheduled run's chat. Best-effort: the run matters more than its transcript. */
+async function postRunMessage(env: AgentsEnv, spaceId: string, tenantId: string, sessionId: string,
+  message: { role: "user" | "assistant"; content: string; client_message_id: string }): Promise<void> {
+  try {
+    const response = await traced(env.SPACES_WORKER!).fetch(await upgradeInternalRequest(new Request(
+      `http://spaces-worker/spaces/${spaceId}/sessions/${sessionId}/messages`,
+      { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
+        "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) }, body: JSON.stringify(message) },
+    ), env.PLATFORM_SECRET));
+    if (!response.ok) console.warn(JSON.stringify({ event: "scheduled_run_message_failed", sessionId, status: response.status }));
+  } catch {
+    console.warn(JSON.stringify({ event: "scheduled_run_message_failed", sessionId }));
+  }
+}
+
+/** Says what was asked, runs, and says why there is no answer when there is none. */
+async function runInChat(env: AgentsEnv, chat: { spaceId: string; tenantId: string; sessionId: string; runId: string; request: string },
+  run: () => Promise<Response>): Promise<Response> {
+  const post = (role: "user" | "assistant", content: string, kind: string) => postRunMessage(env, chat.spaceId, chat.tenantId, chat.sessionId,
+    { role, content, client_message_id: `run:${chat.runId}:${kind}` });
+  await post("user", chat.request, "ask");
+  let response: Response;
+  try { response = await run(); } catch (error) {
+    await post("assistant", "This run didn't finish: the bot could not be reached.", "note");
+    throw error;
+  }
+  const end = scheduledRunEnd(response.status, await response.clone().json().catch(() => null));
+  if (end.note) await post("assistant", end.note, "note");
+  return response;
+}
+
 async function isActiveTenantSpace(env: AgentsEnv, spaceId: string, tenantId: string): Promise<boolean> {
   const row = await env.PLATFORM_DB.prepare(
     `SELECT s.id FROM spaces s WHERE s.id = ? AND s.tenant_id = ? AND s.status = 'active'
@@ -4013,7 +4056,9 @@ async function wakeAgentGoal(
     /** D10.8.6 part 2: the scheduled run's plan hold (`<runId>:allowance`) the AgentDO adopts and settles. */
     allowanceReservationId?: string;
     serviceIdentity?: { id: string; authorizationRevision: string }; trigger?: "scheduled_job" | "blackboard_wake";
-    sessionOwnerId?: string },
+    sessionOwnerId?: string;
+    /** The schedule's own words, shown in its chat as what was asked. */
+    request?: string },
   reqId?: string
 ): Promise<Response> {
   const agentId = params.agentId ?? "naelao-agent";
@@ -4101,7 +4146,10 @@ async function wakeAgentGoal(
     })
   );
   // Only a schedule is a workflow; a wake from the shared board is part of work already running.
-  return params.serviceIdentity ? withPlanRunSlot(env, params.tenantId, params.spaceId, startWake, {}, "workflows") : startWake();
+  const dispatch = () => params.serviceIdentity ? withPlanRunSlot(env, params.tenantId, params.spaceId, startWake, {}, "workflows") : startWake();
+  return params.request && params.runId
+    ? runInChat(env, { spaceId: params.spaceId, tenantId: params.tenantId, sessionId: heartbeatSessionId, runId: params.runId, request: params.request }, dispatch)
+    : dispatch();
 }
 
 // ── GET /internal/spaces/:spaceId/approval-decision-stats — Analytics "Your decisions" ──────
@@ -13061,6 +13109,23 @@ app.post("/spaces/:spaceId/assistant/sub-agents/:workerId/steer", async (c) => {
     body: JSON.stringify({ spaceId, actorId: identity.userId, workerId, message }),
   }), c.env.PLATFORM_SECRET));
 });
+
+// Spec P32.11: the live view of a chat's Deep Solve tree, and Stop all. Only people who may open the chat.
+for (const method of ["get", "post"] as const) {
+  app[method](method === "get" ? "/spaces/:spaceId/sessions/:sessionId/deep-solve" : "/spaces/:spaceId/sessions/:sessionId/deep-solve/stop", async (c) => {
+    const spaceId = c.req.param("spaceId") ?? "", sessionId = c.req.param("sessionId") ?? "";
+    const tenantId = await requireVerifiedTenant(c);
+    const identity = getCallerIdentity(c);
+    if (c.env.DEEP_SOLVE_ENABLED !== "true") return c.json({ error_code: "not_found" }, 404);
+    if (!identity.userId || (method === "post" && identity.role === "viewer") || !(await requireSpaceMembershipOrSessionAccess(c, spaceId, sessionId))) {
+      throw forbidden("You don't have access to this conversation");
+    }
+    const stub = await getAgentDO(c.env, tenantId, sessionId, c.get("requestId"));
+    return traced(stub).fetch(await signInternalRequest(new Request("http://agent-do/internal/deep-solve", {
+      method: method.toUpperCase(), headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+    }), c.env.PLATFORM_SECRET));
+  });
+}
 
 // Owner/admin-only worker cost detail. Worker IDs are merely selectors; Billing additionally
 // scopes every matching attempt run to this tenant, Space and Project before aggregating credits.

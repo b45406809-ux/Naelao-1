@@ -59,6 +59,7 @@ export const runBad = (run: ScheduledJobRun) => run.outcome_status === "failed" 
 export function runWord(run: ScheduledJobRun): { text: string; color?: string } {
   if (run.outcome_status === "outcome_unknown") return { text: t("content.jobs.needsCheck"), color: "var(--t-orange)" };
   if (run.outcome_status === "failed") return { text: t("content.jobs.failed"), color: "var(--ring-fail)" };
+  if (run.outcome_status === "waiting") return { text: t("content.jobs.needsCheck"), color: "var(--t-orange)" };
   if (run.outcome_status === "skipped") return { text: t("content.jobs.skipped") };
   return { text: t(run.outcome_status === "reconciled_no_effect" ? "content.jobs.noChange" : "content.done"), color: "var(--t-green)" };
 }

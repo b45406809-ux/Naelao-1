@@ -66,6 +66,7 @@ export const PANELS = {
   // Automate
   sched: panel(() => t("bots.p.sched"), () => t("bots.p.sched.b"), "clock", "automate", ALL, () => import("./Schedules")),
   workflows: panel(() => t("bots.p.workflows"), () => t("bots.p.workflows.b"), "flow", "automate", BOTS, () => import("./Workflows")),
+  deepsolve: panel(() => t("bots.p.deepsolve"), () => t("bots.p.deepsolve.b"), "helpers", "automate", BOTS, () => import("./DeepSolve")),
   helpers: panel(() => t("bots.p.helpers"), () => t("bots.p.helpers.b"), "helpers", "automate", BOTS, () => import("./Helpers")),
   skills: panel(() => t("bots.p.skills"), () => t("bots.p.skills.b"), "spark", "automate", BOTS, () => import("./Skills")),
   channels: panel(() => t("bots.p.channels"), () => t("bots.p.channels.b"), "channels", "automate", BOTS, () => import("./Channels")),
