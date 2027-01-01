@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { createFakeD1 } from "../stubs/d1-sqlite.js";
 import billingWorker from "../../workers/billing/src/index.js";
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
+import { recordCreditTopup } from "../../workers/billing/src/credit-topups.js";
+import { creditRoomMicros, extraUsage, takeFromTopups } from "../../workers/billing/src/extra-usage.js";
 
 /** D10.M11 step 1: cloud computer time and searches come out of the plan's credits, not a separate allowance. */
 const SECRET = "new-pricing-secret";
@@ -13,7 +15,8 @@ async function setup(newPricing = true, extra: Record<string, unknown> = {}) {
   const db = createFakeD1([readFileSync(join(__dirname, "../../infra/release/staging-baseline-schema.sql"), "utf8"),
     readFileSync(join(__dirname, "../../infra/migrations/0380_credit_topups.sql"), "utf8"),
     readFileSync(join(__dirname, "../../infra/migrations/0385_account_usage_windows.sql"), "utf8"),
-    readFileSync(join(__dirname, "../../infra/migrations/0386_extra_usage_credits.sql"), "utf8")]);
+    readFileSync(join(__dirname, "../../infra/migrations/0386_extra_usage_credits.sql"), "utf8"),
+    readFileSync(join(__dirname, "../../infra/migrations/0387_account_credits.sql"), "utf8")]);
   db.db.exec("PRAGMA foreign_keys=OFF");
   const env = { ENVIRONMENT: "test", PLATFORM_SECRET: SECRET, PLATFORM_DB: db, CREDIT_LIMITS_ENABLED: "true",
     ...(newPricing ? { NEW_PRICING_ENABLED: "true" } : {}),
@@ -181,5 +184,26 @@ describe("new pricing: what the usage screen is told", () => {
     expect(Date.parse(body.windows[0]!.resets_at)).toBeGreaterThan(Date.now());
     const off = await setup(false);
     await expect((await off.call("/internal/usage/windows?user_id=owner")).json()).resolves.toEqual({ available: false });
+  });
+});
+
+describe("new pricing: a signed-up person's own extra credits", () => {
+  it("are bought for that person, off until switched on with a limit, and never the organisation's", async () => {
+    const { db, call } = await setup();
+    db.db.exec(`INSERT INTO products(id,tenant_id,spacetype_id,name,product_slug,status,created_at,updated_at) VALUES('p','org-a','t','P','p','active','','');
+      INSERT INTO product_end_users(product_space_id,end_user_id) VALUES('p','sam')`);
+    const paid = (id: string, metadata: Record<string, string>) => recordCreditTopup({ type: "payment.success", providerEventId: id, variantOrPriceId: "plan_small",
+      currency: "USD", amountCents: 1200, metadata: { org_id: "org-a", credits: "1000", ...metadata } } as never, db as never, { WHOP_TOPUP_1000_PLAN_ID: "plan_small" });
+    await expect(paid("pay-sam", { end_user_id: "sam" })).resolves.toBe(true);
+    const mine = async (body: Record<string, unknown>) => (await call("/internal/product-user-extra-usage", { end_user_id: "sam", ...body })).json();
+    await expect(mine({ action: "get" })).resolves.toMatchObject({ available: true, enabled: false, balance_credits: 1000 });
+    await expect((await call("/billing/extra-usage")).json()).resolves.toMatchObject({ balance_credits: 0 });
+    await expect(extraUsage(db as never, "org-a", "sam")).resolves.toMatchObject({ enabled: false });
+    expect((await call("/internal/product-user-extra-usage", { end_user_id: "sam", action: "set", enabled: true })).status).toBe(400);
+    await expect(mine({ action: "set", enabled: true, monthly_limit_usd: 5 })).resolves.toEqual({ enabled: true });
+    expect(creditRoomMicros(await extraUsage(db as never, "org-a", "sam"))).toBe(5_000_000);
+    expect(creditRoomMicros(await extraUsage(db as never, "org-a"))).toBe(0);
+    await expect(takeFromTopups(db as never, "org-a", 400)).resolves.toBe(0);
+    await expect(takeFromTopups(db as never, "org-a", 400, "sam")).resolves.toBe(400);
   });
 });

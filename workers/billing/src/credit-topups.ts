@@ -36,7 +36,7 @@ export function remainingTopupMicros(packs: readonly TopupRow[], overages: reado
  */
 export async function topupAllowanceMicros(db: D1Database, orgId: string, planMicros: number,
   monthUseMicros: (month: string) => Promise<number>, now = new Date()): Promise<number> {
-  const packs = (await db.prepare("SELECT micros,created_at,expires_at FROM credit_topups WHERE org_id=?").bind(orgId).all<TopupRow>()).results ?? [];
+  const packs = (await db.prepare("SELECT micros,created_at,expires_at FROM credit_topups WHERE org_id=? AND account=''").bind(orgId).all<TopupRow>()).results ?? [];
   if (!packs.length) return 0;
   const month = now.toISOString().slice(0, 7);
   await db.prepare("INSERT INTO credit_plan_months(org_id,month,plan_micros) VALUES(?,?,?) ON CONFLICT(org_id,month) DO UPDATE SET plan_micros=excluded.plan_micros")
@@ -59,7 +59,9 @@ export async function recordCreditTopup(event: NormalizedBillingEvent, db: D1Dat
     return false;
   }
   const expires = new Date(now.getTime() + TOPUP_CREDIT_VALIDITY_DAYS * 86_400_000);
-  const result = await db.prepare("INSERT OR IGNORE INTO credit_topups(payment_id,org_id,micros,created_at,expires_at) VALUES(?,?,?,?,?)")
-    .bind(event.providerEventId, orgId, pack.credits * 10_000, now.toISOString(), expires.toISOString()).run();
+  // A signed-up person's purchase is theirs alone; without one the pack belongs to the organisation.
+  const account = String(event.metadata?.["end_user_id"] ?? "");
+  const result = await db.prepare("INSERT OR IGNORE INTO credit_topups(payment_id,org_id,account,micros,created_at,expires_at) VALUES(?,?,?,?,?,?)")
+    .bind(event.providerEventId, orgId, account, pack.credits * 10_000, now.toISOString(), expires.toISOString()).run();
   return result.meta.changes > 0;
 }

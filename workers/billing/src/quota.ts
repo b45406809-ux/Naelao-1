@@ -101,8 +101,8 @@ export async function creditLimitsFor(db: D1Database, orgId: string, planTier: s
   if (creditLimits && newPricing) {
     const person = scope && "person" in scope ? scope.person : "";
     const scheduled = newPricing.runId?.startsWith("scheduled-job:") ?? false;
-    // A product's signed-up people do not spend the organisation's credits.
-    return { ...limits, creditRoomMicros: person ? 0 : creditRoomMicros(await extraUsage(db, orgId)),
+    // Each account spends only the credits it bought itself.
+    return { ...limits, creditRoomMicros: creditRoomMicros(await extraUsage(db, orgId, person)),
       windows: await usageWindows(db, orgId, person, tier, newPricing.open),
       windowShare: !scheduled && await hasActiveSchedule(db, orgId, scope) ? CHAT_SHARE_WITH_SCHEDULES : 1 };
   }
@@ -163,7 +163,6 @@ export async function drawCredits(db: D1Database, orgId: string, usageEventId: s
     .bind(usageEventId, orgId).first<{ charge: number; originator_user_id: string | null; run_id: string | null }>();
   if (!event || !(event.charge > 0)) return 0;
   const scope = await quotaScope(db, orgId, event.originator_user_id);
-  if (scope && "person" in scope) return 0;
   const limits = await creditLimitsFor(db, orgId, planTier, true, scope, { open: false, runId: event.run_id ?? undefined });
   if (!limits.creditRoomMicros) return 0;
   // The window's use includes this event, and holds still open are not spent yet.
@@ -179,7 +178,7 @@ export async function drawCredits(db: D1Database, orgId: string, usageEventId: s
   // Claimed on the event first, so a repeated delivery takes nothing more.
   const claimed = await db.prepare("UPDATE usage_events SET credit_micros=? WHERE id=? AND org_id=? AND credit_micros IS NULL")
     .bind(wanted, usageEventId, orgId).run();
-  return claimed.meta.changes ? takeFromTopups(db, orgId, wanted) : 0;
+  return claimed.meta.changes ? takeFromTopups(db, orgId, wanted, scope && "person" in scope ? scope.person : "") : 0;
 }
 
 export const windowUsedUpMessage = (kind: "5h" | "week") => kind === "week" ? "This week's usage is used up" : "The 5-hour usage is used up";

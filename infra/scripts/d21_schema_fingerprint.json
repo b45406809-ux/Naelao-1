@@ -1,4 +1,4 @@
 {
-  "lastMigration": "0386_extra_usage_credits.sql",
-  "schemaFingerprint": "7645175f7d964b070be7f9d1ea70a3915371efad646c58ac9ec24c2859fe1c93"
+  "lastMigration": "0387_account_credits.sql",
+  "schemaFingerprint": "d3cfbe56ea751699da64e3c9e5312b92c974aeccefee7048c7c30da183ec4c57"
 }

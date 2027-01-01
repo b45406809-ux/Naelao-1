@@ -981,6 +981,33 @@ app.post("/spaces/:spaceId/customer-checkout", async (c) => {
   return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json" } });
 });
 
+// D10.M11.3: a signed-up person's own extra credits: read, switch on with a limit, and buy.
+app.use("/spaces/:spaceId/customer-extra-usage", requireInternalHmac((c) => c.env.PLATFORM_SECRET ?? ""));
+app.on(["GET", "PUT", "POST"], "/spaces/:spaceId/customer-extra-usage", async (c) => {
+  const owner = await getProductSpaceOwner(c, c.req.param("spaceId") ?? "");
+  if (!owner) return c.json({ error_code: "forbidden" }, 403);
+  if (!c.env.BILLING_WORKER) return c.json({ error_code: "customer_billing_unavailable" }, 503);
+  const input = c.req.method === "GET" ? {} : await c.req.json<{ enabled?: unknown; monthly_limit_usd?: unknown; credits?: unknown; success_url?: unknown }>().catch(() => null);
+  if (!input) return c.json({ error_code: "bad_request" }, 400);
+  if (c.req.method === "POST") {
+    // Payment returns only to the product's own address.
+    let success: URL, shellOrigin: string | undefined;
+    try { success = new URL(String("success_url" in input ? input.success_url : "")); shellOrigin = c.env.PRODUCT_SHELL_URL ? new URL(c.env.PRODUCT_SHELL_URL).origin : undefined; }
+    catch { return c.json({ error_code: "bad_request" }, 400); }
+    const local = c.env.ENVIRONMENT === "development" && ["localhost", "127.0.0.1"].includes(success.hostname);
+    if (!local && (success.protocol !== "https:" || success.origin !== shellOrigin)) return c.json({ error_code: "bad_request" }, 400);
+  }
+  const action = c.req.method === "GET" ? "get" : c.req.method === "PUT" ? "set" : "buy";
+  const response = await traced(c.env.BILLING_WORKER).fetch(await signInternalRequest(new Request("http://billing/internal/product-user-extra-usage", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-naelao-tenant-id": owner.tenantId,
+      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, owner.tenantId) },
+    body: JSON.stringify({ ...input, action, end_user_id: owner.userId }),
+  }), c.env.PLATFORM_SECRET));
+  return new Response(response.body, { status: response.status,
+    headers: { "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "private, no-store" } });
+});
+
 app.use("/spaces/:spaceId/customer-billing-status", requireInternalHmac((c) => c.env.PLATFORM_SECRET ?? ""));
 app.get("/spaces/:spaceId/customer-billing-status", async (c) => {
   const owner = await getProductSpaceOwner(c, c.req.param("spaceId"));

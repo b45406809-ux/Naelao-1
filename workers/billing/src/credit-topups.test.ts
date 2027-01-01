@@ -7,6 +7,7 @@ import { recordCreditTopup, remainingTopupMicros, topupAllowanceMicros } from ".
 function makeDb() {
   const storage = createDOStorage();
   storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0380_credit_topups.sql"), "utf8"));
+  storage.sql.exec("ALTER TABLE credit_topups ADD COLUMN account TEXT NOT NULL DEFAULT ''");
   const db = { prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({
     all: async () => ({ results: storage.sql.exec(sql, ...values).toArray() }),
     run: async () => { const before = storage.sql.exec("SELECT total_changes() AS n").toArray()[0] as { n: number };

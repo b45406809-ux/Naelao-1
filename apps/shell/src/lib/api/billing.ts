@@ -106,10 +106,15 @@ export const getBillingInvoices = (session: SessionCredentials) => apiFetch<Invo
 
 // D10.M11.6: included usage and extra usage.
 export interface UsageWindows { available: boolean; unlimited?: boolean; credits_cover?: boolean; windows?: Array<{ kind: "5h" | "week"; used_percent: number; resets_at: string }> }
-export interface ExtraUsage { available: boolean; enabled?: boolean; monthly_limit_usd?: number | null; spent_this_month_usd?: number; balance_credits?: number }
+export interface ExtraUsage { available: boolean; enabled?: boolean; monthly_limit_usd?: number | null; spent_this_month_usd?: number; balance_credits?: number; topups?: Array<{ credits: number; usd: number }> }
 
 export const getUsageWindows = (spaceId: string, session: SessionCredentials) =>
   apiFetch<UsageWindows>(`/v1/spaces/${encodeURIComponent(spaceId)}/usage-windows`, { session, cache: "no-store" });
 export const getExtraUsage = (session: SessionCredentials) => apiFetch<ExtraUsage>("/v1/billing/extra-usage", { session, cache: "no-store" });
 export const setExtraUsage = (session: SessionCredentials, enabled: boolean, monthlyLimitUsd?: number) =>
   apiFetch<{ enabled: boolean }>("/v1/billing/extra-usage", { session, method: "PUT", body: JSON.stringify({ enabled, ...(monthlyLimitUsd === undefined ? {} : { monthly_limit_usd: monthlyLimitUsd }) }) });
+/** A signed-up person's own extra usage, kept apart from the organisation's. `spaceId` is the product's root. */
+export const getCustomerExtraUsage = (spaceId: string, session: SessionCredentials) => apiFetch<ExtraUsage>(`/v1/spaces/${encodeURIComponent(spaceId)}/customer-extra-usage`, { session, cache: "no-store" });
+export const setCustomerExtraUsage = (spaceId: string, session: SessionCredentials, enabled: boolean, monthlyLimitUsd?: number) =>
+  apiFetch<{ enabled: boolean }>(`/v1/spaces/${encodeURIComponent(spaceId)}/customer-extra-usage`, { session, method: "PUT", body: JSON.stringify({ enabled, ...(monthlyLimitUsd === undefined ? {} : { monthly_limit_usd: monthlyLimitUsd }) }) });
+export const startCustomerTopup = (spaceId: string, session: SessionCredentials, credits: number, returnTo: string) => paymentPage(apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/customer-extra-usage`, post(session, { credits, success_url: returnTo })));

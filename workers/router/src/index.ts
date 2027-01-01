@@ -931,6 +931,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/my-spaces$/,
   /^\/spaces\/([^/]+)\/product-users\/me\/active-space$/,
   /^\/spaces\/([^/]+)\/customer-checkout$/,
+  /^\/spaces\/([^/]+)\/customer-extra-usage$/,
   /^\/spaces\/([^/]+)\/customer-billing-status$/,
   // The template cleanup receipt view uses a Product session; Spaces still requires the
   // authenticated user to be a current Space owner/admin before returning any receipts.

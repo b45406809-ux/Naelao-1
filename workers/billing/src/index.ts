@@ -441,9 +441,51 @@ app.get("/billing/extra-usage", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
   if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
   if (!newPricing(c.env)) return c.json({ available: false });
-  const extra = await extraUsage(c.env.PLATFORM_DB, orgId);
-  return c.json({ available: true, enabled: extra.enabled, monthly_limit_usd: extra.monthlyLimitMicros === null ? null : extra.monthlyLimitMicros / 1_000_000,
-    spent_this_month_usd: extra.spentThisMonthMicros / 1_000_000, balance_credits: Math.floor(extra.balanceMicros / 10_000) });
+  return c.json(await extraUsageView(c.env.PLATFORM_DB, orgId, ""));
+});
+
+/** No default amount: turning it on needs a limit the account chose. */
+async function saveExtraUsage(db: D1Database, orgId: string, account: string, input: unknown): Promise<{ enabled: boolean }> {
+  const body = input as { enabled?: unknown; monthly_limit_usd?: unknown } | null;
+  const limit = body?.monthly_limit_usd;
+  if (!body || typeof body.enabled !== "boolean" || (body.enabled && limit === undefined)
+    || (limit !== undefined && (typeof limit !== "number" || !Number.isFinite(limit) || limit < 1 || limit > 100_000))) {
+    throw badRequest("enabled is required, and turning it on needs monthly_limit_usd between 1 and 100000");
+  }
+  const previous = await extraUsage(db, orgId, account);
+  await setExtraUsage(db, orgId, body.enabled, typeof limit === "number" ? Math.round(limit * 1_000_000) : previous.monthlyLimitMicros ?? 0, account);
+  return { enabled: body.enabled };
+}
+
+async function extraUsageView(db: D1Database, orgId: string, account: string) {
+  const extra = await extraUsage(db, orgId, account);
+  return { available: true, enabled: extra.enabled, monthly_limit_usd: extra.monthlyLimitMicros === null ? null : extra.monthlyLimitMicros / 1_000_000,
+    spent_this_month_usd: extra.spentThisMonthMicros / 1_000_000, balance_credits: Math.floor(extra.balanceMicros / 10_000) };
+}
+
+// D10.M11.3 for a product's signed-up people. Spaces derives the person from verified session claims.
+app.use("/internal/product-user-extra-usage", requireInternalHmac((c) => c.env.PLATFORM_SECRET ?? ""));
+app.post("/internal/product-user-extra-usage", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  const body = await c.req.json<{ end_user_id?: unknown; action?: unknown; credits?: unknown; success_url?: unknown; enabled?: unknown; monthly_limit_usd?: unknown }>().catch(() => null);
+  if (!tenantId || !body || typeof body.end_user_id !== "string") return c.json({ error_code: "bad_request" }, 400);
+  const db = c.env.PLATFORM_DB;
+  const person = await db.prepare(`SELECT 1 FROM products p JOIN product_end_users u ON u.product_space_id=p.id
+      WHERE p.tenant_id=? AND u.end_user_id=? AND u.suspended_at IS NULL AND u.deleted_at IS NULL LIMIT 1`).bind(tenantId, body.end_user_id).first();
+  if (!person) return c.json({ error_code: "product_account_not_found" }, 404);
+  if (!newPricing(c.env)) return c.json({ available: false });
+  if (body.action === "set") return c.json(await saveExtraUsage(db, tenantId, body.end_user_id, body));
+  if (body.action === "buy") {
+    const pack = availableTopups(c.env).find((item) => item.credits === body.credits);
+    if (!pack || typeof body.success_url !== "string") return c.json({ error_code: "topup_unavailable", message: "That credit pack is not for sale" }, 404);
+    const { createWhopPlatformPlanCheckout } = await import("@naelao/billing-core");
+    const { checkout_url } = await createWhopPlatformPlanCheckout(c.env.WHOP_API_KEY!, {
+      planId: c.env[TOPUP_PLAN_ENV[pack.credits]!]!, redirectUrl: body.success_url,
+      metadata: { kind: "credit_topup", org_id: tenantId, end_user_id: body.end_user_id, credits: String(pack.credits) },
+    }, c.env.WHOP_API_BASE);
+    return c.json({ checkout_url, credits: pack.credits });
+  }
+  return c.json({ ...await extraUsageView(db, tenantId, body.end_user_id), topups: availableTopups(c.env) });
 });
 
 app.put("/billing/extra-usage", async (c) => {
@@ -453,16 +495,7 @@ app.put("/billing/extra-usage", async (c) => {
     return c.json({ error_code: "forbidden", message: "Only organization owners and admins can change extra usage" }, 403);
   }
   if (!newPricing(c.env)) return c.json({ error_code: "unavailable", message: "Extra usage is not available" }, 404);
-  const body = await c.req.json<{ enabled?: unknown; monthly_limit_usd?: unknown }>().catch(() => null);
-  const limit = body?.monthly_limit_usd;
-  // No default amount: turning it on needs a limit the owner chose.
-  if (!body || typeof body.enabled !== "boolean" || (body.enabled && limit === undefined)
-    || (limit !== undefined && (typeof limit !== "number" || !Number.isFinite(limit) || limit < 1 || limit > 100_000))) {
-    throw badRequest("enabled is required, and turning it on needs monthly_limit_usd between 1 and 100000");
-  }
-  const previous = await extraUsage(c.env.PLATFORM_DB, orgId);
-  await setExtraUsage(c.env.PLATFORM_DB, orgId, body.enabled, typeof limit === "number" ? Math.round(limit * 1_000_000) : previous.monthlyLimitMicros ?? 0);
-  return c.json({ enabled: body.enabled });
+  return c.json(await saveExtraUsage(c.env.PLATFORM_DB, orgId, "", await c.req.json<unknown>().catch(() => null)));
 });
 
 // ── POST /billing/checkout ────────────────────────────────────────────────────
