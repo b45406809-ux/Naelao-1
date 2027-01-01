@@ -17,6 +17,12 @@ Left, 3 leaves, all waiting on the owner:
 
 The owner has no Outlook address: do not ask for one again (Outlook placement stays untested).
 
+## Test, benchmark and optimize
+
+Owner (2027-01-01): for everything we add or change: test it, benchmark it, and optimize it. Record the numbers
+before and after. Measure what matters for that change, such as accuracy, speed or cost. Keep an optimization only if
+it measurably helps and breaks nothing. Keep paid runs small and within the agreed OpenRouter budget.
+
 ## Remind the owner when the waves are done
 
 Deferred by the owner; raise both when the last wave (W9) closes, before reporting the work complete.

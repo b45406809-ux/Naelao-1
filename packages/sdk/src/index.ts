@@ -23,3 +23,7 @@ export function createSdkContext(input: SdkContext): SdkContext {
 }
 export { inspectExtensionPackage } from "./package.js";
 export type { ExtensionPackageDraft, PackageInspection } from "./package.js";
+export { checkProjectExtension, signProjectExtension } from "./install.js";
+export type { ProjectExtensionPackage, ProjectExtensionCheck } from "./install.js";
+export { runWorkflowOffline } from "./offline.js";
+export type { OfflineWorkflowInput, OfflineStep } from "./offline.js";
