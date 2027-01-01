@@ -16,7 +16,7 @@ COPY container/.vendor/node_modules /app/node_modules/
 COPY container/server.mjs container/workspace-path.mjs \
      container/child-runner.mjs container/compile-runner.mjs container/process-supervisor.mjs \
      container/binary-bridge.mjs container/artifact-fs.mjs container/runtime-scratch.mjs \
-     container/private-state-path.mjs container/start.sh /app/
+     container/private-state-path.mjs container/app-routes.mjs container/start.sh /app/
 
 # §A1.17 Phase K: per-project workspace the harness materializes from R2 before each /exec and
 # collects back into afterward — the container's own approximation of an R2-mounted filesystem.
