@@ -140,7 +140,8 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
           method: "POST",
           // Assistant lines are only accepted from a call with no user identity.
           headers: role === "user" ? headers : { "content-type": "application/json", "x-naelao-tenant-id": ticket.tenantId, "x-naelao-internal-token": headers["x-naelao-internal-token"] },
-          body: JSON.stringify({ role, content: text.slice(0, 4000), client_message_id: `voice:${key}`, metadata: { voice_call: callId } }),
+          // The owner's own message may not carry metadata: the chat refuses the whole line.
+          body: JSON.stringify({ role, content: text.slice(0, 4000), client_message_id: `voice:${key}`, ...(role === "user" ? {} : { metadata: { voice_call: callId } }) }),
           signal: AbortSignal.timeout(10_000),
         }), this.env.PLATFORM_SECRET)).catch(() => null);
         if (!saved?.ok) console.warn(JSON.stringify({ event: "realtime_voice_line_not_saved", status: saved?.status ?? 0 }));
