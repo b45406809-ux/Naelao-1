@@ -60,7 +60,7 @@ export async function recordAudit(db: D1Database, entry: AuditEntry): Promise<vo
   try {
     await writeAudit(db, entry);
   } catch (error) {
-    console.error("[audit] write failed:", entry.eventType, error instanceof Error ? error.message : String(error));
+    console.error("[audit] write failed:", entry.eventType, error instanceof Error ? error.name : typeof error);
   }
 }
 

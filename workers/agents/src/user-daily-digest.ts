@@ -7,6 +7,7 @@
 //
 // Scheduling rides the hourly agent-tick cron: enqueueUserDailyDigests adds one queue message per
 // due user, and handleUserDailyDigest re-checks, claims the local day in D1, then records the item.
+import { errorLabel } from "@naelao/http";
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import {
   alertKindForActivity,
@@ -54,7 +55,8 @@ function list(items: DigestNotification[], max = 3): string[] {
  *  "waits on you" counts every unread decision still open. Null when there is nothing to report. */
 export function composeUserDailyDigest(items: DigestNotification[], now: number): ComposedDigest | null {
   const since = now - 24 * 60 * 60 * 1000;
-  const real = items.filter((n) => n.kind !== USER_DIGEST_KIND);
+  // Status incidents are in-app only, and a digest can be mailed.
+  const real = items.filter((n) => n.kind !== USER_DIGEST_KIND && n.kind !== "status_incident");
   const recent = real.filter((n) => {
     const at = parseTime(n.created_at);
     return at !== undefined && at >= since && at <= now;
@@ -199,6 +201,6 @@ async function emailDigest(env: UserDigestEnv, msg: UserDigestMessage, headers: 
     }), env.PLATFORM_SECRET));
     if (!sent.ok) console.warn(JSON.stringify({ event: "digest_email_not_sent", space_id: msg.spaceId, status: sent.status }));
   } catch (error) {
-    console.warn(JSON.stringify({ event: "digest_email_not_sent", space_id: msg.spaceId, error: String((error as Error).message).slice(0, 120) }));
+    console.warn(JSON.stringify({ event: "digest_email_not_sent", space_id: msg.spaceId, error: errorLabel(error) }));
   }
 }

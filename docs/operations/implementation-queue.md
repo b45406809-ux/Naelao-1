@@ -4807,6 +4807,10 @@ Ruling: product personas are written directly to D1, including one `staging-pers
 
 ## W8 rulings (2026-12-31, D21-08 and D21-09)
 
+- Ruling (2027-01-01): with account-wide Cloudflare usage in the report, `infra_credits` rows are left out — they are what Naelao charged for that compute, not money paid — any non-Cloudflare compute billed only that way would be missed.
+- Ruling (2027-01-01): an event with no price takes the month's average rate for the same type and model — the rows have only a total quantity — the estimate is off by the input/output mix.
+- For D10.M11.10: reuse `infra/scripts/cloudflare_usage_collect.py`, `cloudflare_cost_receipts.py` and `infra/release/cloudflare-prices.json`. Product web searches record `web_search` usage rows (Tavily list price, free credits not subtracted, from 2027-01-01). Still untracked: direct OpenRouter test calls, Email Sending, Images, Calls, Workflows steps, Workers Logs, and matching against provider bills.
+
 - Ruling: `naelao-admin` stays undeployed and its HTTP API unrouted until R-D21-2 (staff auth, MFA, audit tests) is met — an unreviewed admin surface is one route away.
 - Ruling: do not add `naelao-sweeper` to the deploy yet; keep its staging cron off until someone has looked at what it would delete — it deletes user data — nothing is swept until then.
 - Finding: the active pipeline (`deploy.yml` with `deploy-all-workers.sh`) does not deploy `admin`, `sweeper`, `assistant` or the connector shims; `deploy-staging.yml` lists them but only runs on `main`. So unless one was deployed by hand, `naelao-dlq` has no consumer. Resume: deploy `admin` once R-D21-2 is met, or move the consumer into a deployed worker.
@@ -4843,3 +4847,11 @@ Ruling: the server words its HTML in the request's language through a render-tim
 Not done: D22.W10 (help articles and shared-helper words stay English), D22.W2. From the staging run: J1.3 steps need updating to the new screens; J3.5 upload refusals are wrong (a `.exe` is accepted; a too-large file gets a generic message). Passwords: after repeated wrong tries the right one is refused with "Incorrect email or password" (deliberate generic text).
 
 Owner, 2026-12-31: approves the privacy and terms wording; D23-06 done (W7 20 of 27). No production until everything is done on staging.
+
+### 2027-01-01 — W7: translation and journeys
+
+Help articles and shared-helper words translated; J1.3, J1.6, J3.1, J3.5 steps updated and passed locally. Local: 4,336 unit tests and 735 shell tests pass, main route 194,153 B gz of 204,800. Next: push on a staging turn, then run J1/J3 on staging. Adversarial note: D22.W10 stays partial (server messages and id-built names are English).
+
+### 2027-01-01 — W7: the eight missing J1/J3 journeys
+
+Steps added (scripts/qa). J1 mail cases need NAELAO_MAIL_LINK_CMD; none exists for staging, since bot output redacts links. Found: the model panel shows no catalog search or plan-gated reason (part of J3.3 unreachable), no DEFAULT badge; resend now says when it was rate limited. Next: push, then J3.2, J3.3, J3.4, J3.6 on staging.

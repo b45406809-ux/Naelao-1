@@ -136,3 +136,20 @@ describe("P24.11 reassigning a paused job", () => {
     expect((await list("sam"))[0]).toMatchObject({ bot_id: "second", status: "active" });
   });
 });
+
+describe("a schedule whose creator left the Space", () => {
+  it("pauses and posts nothing", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-24T10:00:00Z") });
+    try {
+      const { space, create, list, messages, startChat, replies } = await setup();
+      await startChat();
+      await create("sam");
+      await space.fetch(new Request("https://space/members/sam?space_id=s1", { method: "DELETE" }));
+      vi.setSystemTime(Date.now() + HOUR + 60_000);
+      await space.alarm();
+      expect(replies).toHaveLength(0);
+      expect(messages()).toEqual([]);
+      expect((await list("alex"))[0]).toMatchObject({ status: "paused", reason: "creator_left_space" });
+    } finally { vi.useRealTimers(); }
+  });
+});

@@ -1,5 +1,6 @@
 // 11.G1: tell a Space when its plan credits cross 50/80/100%. In-app only; no money moves.
 // The Spaces worker owns the plan and the saved thresholds; this only counts and posts.
+import { errorLabel } from "@naelao/http";
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { traced } from "@naelao/tracing";
 import { DEFAULT_USAGE_ALERT_THRESHOLDS, evaluateUsageAlerts } from "./usage-alerts.js";
@@ -55,7 +56,7 @@ export async function runSpaceCreditAlerts(env: AlertEnv, now = new Date()): Pro
   let sent = 0;
   for (const row of results ?? []) {
     try { if (await checkSpace(env, row.org_id, row.space_id, now)) sent++; }
-    catch (error) { console.warn(JSON.stringify({ event: "space_credit_alert_failed", space_id: row.space_id, reason: error instanceof Error ? error.message : "unknown" })); }
+    catch (error) { console.warn(JSON.stringify({ event: "space_credit_alert_failed", space_id: row.space_id, reason: errorLabel(error) })); }
   }
   return { checked: results?.length ?? 0, sent };
 }

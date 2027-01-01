@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { changeSchedule, claimDueSchedules, createSchedule, listSchedules, nextScheduleAt, pauseBrokenSchedules, pauseSchedule, settleSchedule } from "./shared-project-schedules.js";
 import { setArchived, changePreset, suspendBotGrants, extensionAuthority, isSharedProjectThread, projectBots, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, setFunding, memberOnly, type SharedResult } from "./shared-project-members.js";
 import { listApps, removeApp, saveApp } from "./shared-project-apps.js";
@@ -16,7 +17,7 @@ import { parseScratchpadCiphertext } from "@naelao/agent-sdk";
 import { parseArtifactLinters, lintArtifact } from "@naelao/agent-sdk";
 import { normalizeWorkspacePath } from "../../../agents/src/script-engine/workspace-paths.js";
 import { writeAgentConfig } from "../../../agents/src/script-engine/agent-config.js";
-import { DEFAULT_NAELAO_AGENT } from "../../../agents/src/script-engine/profiles.js";
+import { templateBotAgentConfig } from "../../../agents/src/script-engine/profiles.js";
 import { DurableObject } from "cloudflare:workers";
 import { SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQL, SESSION_ENDED_STATUSES, boardRoleRank, clearSessionActivityBoard, deleteSessionActivity, deleteSessionActivityEverywhere, deleteSessionActivityForOwner, listVisibleSessionActivity, parseSessionActivity, upsertSessionActivity } from "./session-activity.js";
 import { applyMigrations, execute, queryAll, queryOne, validateMigrationSequence } from "@naelao/db";
@@ -4304,6 +4305,8 @@ const MIGRATIONS: Migration[] = [
     up: `ALTER TABLE project_facts ADD COLUMN source_thread_id TEXT;`,
   },
   { version: 209, description: "11.G13 import ledger and private memory review queue", up: CHAT_IMPORT_MIGRATION_SQL },
+  { version: 210, description: "Part 28: a bot made for a member is open to that member only, Space admins included",
+    up: `ALTER TABLE projects ADD COLUMN private_to_owner INTEGER NOT NULL DEFAULT 0;` },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -6972,7 +6975,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const db = this.env.PLATFORM_DB;
     if (!db || !this.initialized) return Promise.resolve();
     this.accessMirror = this.accessMirror.then(() => mirrorBotAccess(this.ctx.storage.sql as never, db))
-      .catch((error) => console.error("[bot-access] not copied:", error instanceof Error ? error.message : String(error)));
+      .catch((error) => console.error("[bot-access] not copied:", errorLabel(error)));
     return this.accessMirror;
   }
 
@@ -7558,9 +7561,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           if (!body.extension_requirements_review || typeof body.extension_requirements_review !== "object" || Array.isArray(body.extension_requirements_review))
             return Response.json({ error_code: "blueprint_extension_requirements_review_required" }, { status: 400 });
         }
+        // 11.G2: the installed bots belong to the installer. Only a signed identity counts.
+        const installer = request.headers.get("x-naelao-user-id"), installerTenant = request.headers.get("x-naelao-tenant-id") ?? "";
+        const installedBy = installer && installerTenant && await verifyInternalRequest(request, installerTenant, this.env.PLATFORM_SECRET) ? installer : null;
         try {
-          const result = await this.instantiateBlueprintOnce(body.blueprint, body.target_space_id, request.headers.get("x-naelao-tenant-id") ?? "", body.setup_values ?? {}, body.listing_id ?? null,
-            body.extension_requirements_review);
+          const result = await this.instantiateBlueprintOnce(body.blueprint, body.target_space_id, installerTenant, body.setup_values ?? {}, body.listing_id ?? null,
+            body.extension_requirements_review, installedBy);
           return Response.json(result, { status: result.alreadyInstalled ? 200 : 201 });
         } catch (error) {
           const code = error instanceof Error ? error.message : "blueprint_install_failed";
@@ -7964,6 +7970,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (taskMatch?.[1]) return this.sharedTasks(request, url.searchParams, taskMatch[1], taskMatch[2], taskMatch[3]);
       const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|funding|files-access|run-authority|archive|restore|deletion|apps|app-save|apps\/([^/]+)\/remove|memberships\/([^/]+)\/(accept|decline|remove|preset|offer-ownership|accept-ownership))$/);
       if (sharedMembersMatch?.[1]) return this.sharedMembership(request, url.searchParams, sharedMembersMatch[1], sharedMembersMatch[2]!, sharedMembersMatch[4], sharedMembersMatch[5], sharedMembersMatch[3]);
+      if (method === "POST" && url.pathname === "/projects/member-bot") return this.ensureMemberBot(request);
       // POST /projects — create a project (idempotent on (space_id, name))
       if (method === "POST" && url.pathname === "/projects") {
         return this.createProject(request);
@@ -8083,6 +8090,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           projectMemberIdMatch[2]
         );
       }
+      const closedMatch = url.pathname.match(/^\/projects\/([^/]+)\/closed$/);
+      if (method === "GET" && closedMatch?.[1]) return Response.json({ closed: this.closedTo(closedMatch[1], url.searchParams.get("user_id")) });
       // F-36: GET /projects/:id/assistant-access?user_id=U — the effective role an assistant has
       // in this project when acting on behalf of U (min of U's role and the assistant_mode clamp).
       // The agent side queries this before touching a project on a user's behalf.
@@ -8692,7 +8701,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { status: 404 }
       ), isGroupWorkspaceAuthorityRequest ? "unmatched" : isGroupWorkspaceAuthorityPath ? "path_shape_mismatch" : "unmatched");
     } catch (err) {
-      console.error({ event: "space_do_error", request_id: request.headers.get("x-request-id"), error: String(err) });
+      console.error({ event: "space_do_error", request_id: request.headers.get("x-request-id"), error: errorLabel(err) });
       return Response.json(
         { error_code: "internal_error", message: String(err) },
         { status: 500 }
@@ -9016,7 +9025,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   /** Serialize host activation retries per target Space and exact blueprint artifact. */
   private async instantiateBlueprintOnce(blueprint: SpaceBlueprint, targetSpaceId: string, tenantId = "", rawSetupValues: unknown = {}, listingId: string | null = null,
-    rawExtensionRequirementsReview?: unknown): Promise<{ projectIds: string[]; projectIdsByBlueprintId?: Record<string, string>; taskCount: number; fileCount: number; alreadyInstalled?: boolean }> {
+    rawExtensionRequirementsReview?: unknown, installedBy: string | null = null): Promise<{ projectIds: string[]; projectIdsByBlueprintId?: Record<string, string>; taskCount: number; fileCount: number; alreadyInstalled?: boolean }> {
     const setupSchema = validateBlueprintSetupSchema(blueprint);
     const setupSchemaJson = JSON.stringify(setupSchema);
     const setupValues = validateBlueprintSetupValues(blueprint, rawSetupValues);
@@ -9143,7 +9152,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }
     // The insert winner owns the activation. Competing requests return above without writing.
     try {
-      const result = await this.instantiateBlueprint(blueprint, targetSpaceId, tenantId);
+      const result = await this.instantiateBlueprint(blueprint, targetSpaceId, tenantId, installedBy);
       this.ctx.storage.transactionSync(() => execute(this.ctx.storage.sql as never,
         "UPDATE space_blueprint_installations SET status='installed',result_json=?,error_code=NULL,updated_at=? WHERE space_id=? AND blueprint_id=? AND status='installing' AND artifact_sha256=?",
         JSON.stringify(result), new Date().toISOString(), targetSpaceId, blueprint.id, artifactHash));
@@ -9160,7 +9169,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
   /** Install a validated blueprint locally; hashing and writes complete before returning. */
-  async instantiateBlueprint(blueprint: SpaceBlueprint, targetSpaceId: string, tenantId = ""): Promise<{ projectIds: string[]; projectIdsByBlueprintId: Record<string, string>; taskCount: number; fileCount: number }> {
+  async instantiateBlueprint(blueprint: SpaceBlueprint, targetSpaceId: string, tenantId = "", installedBy: string | null = null): Promise<{ projectIds: string[]; projectIdsByBlueprintId: Record<string, string>; taskCount: number; fileCount: number }> {
     this.ensureInit();
     const dailySpendCapCredits = await this.defaultProjectDailySpendCap(tenantId);
     const compiled = compileBlueprint(blueprint, targetSpaceId);
@@ -9243,7 +9252,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         agentIds.set(ids.get(project.id ?? project.name)!, agentId);
         if (!this.env.SCRIPTS_R2) continue;
         stagedKeys.push(...["agents.md", "system-prompt.md", "scripts.json", "skills.json"].map((name) => `spaces/${targetSpaceId}/agents/${agentId}/${name}`));
-        await writeAgentConfig(this.env.SCRIPTS_R2, targetSpaceId, agentId, { ...DEFAULT_NAELAO_AGENT.config, systemPrompt: project.systemPrompt });
+        await writeAgentConfig(this.env.SCRIPTS_R2, targetSpaceId, agentId, templateBotAgentConfig(project.name, project.systemPrompt));
       }
       let taskCount = 0;
       this.ctx.storage.transactionSync(() => {
@@ -9259,10 +9268,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           const projectName = freeName(project.name);
           const projectDailySpendCap = getBusinessFeatureKind(project.kind) ? 0 : dailySpendCapCredits;
           execute(this.ctx.storage.sql as never,
-            `INSERT INTO projects (id, space_id, name, description, status, kind, created_at, template_mode, viewport_config, daily_spend_cap_credits)
-             VALUES (?, ?, ?, '', 'active', ?, ?, ?, ?, ?)`,
+            `INSERT INTO projects (id, space_id, name, description, status, kind, created_at, template_mode, viewport_config, daily_spend_cap_credits, created_by, owner_user_id)
+             VALUES (?, ?, ?, '', 'active', ?, ?, ?, ?, ?, ?, ?)`,
             projectId, targetSpaceId, projectName, project.kind, new Date().toISOString(), project.templateMode,
-            JSON.stringify(project.viewports), projectDailySpendCap);
+            JSON.stringify(project.viewports), projectDailySpendCap, installedBy, installedBy);
           const hydrationSeed = validateProjectHydrationSeed(project.configuration?.hydrationSeed, new Set(project.starterFiles.map(file => file.path)));
           const artifactLinters = parseArtifactLinters(project.configuration?.artifactLinters);
           execute(this.ctx.storage.sql as never,"UPDATE projects SET artifact_linter_policy=? WHERE id=? AND space_id=?",JSON.stringify(artifactLinters),projectId,targetSpaceId);
@@ -10904,6 +10913,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       try {
         const authority = resolveRunAuthority(sql, due.space_id, due.project_id, due.created_by, due.bot_id, due.thread_id);
         if (authority.status !== 200) { pauseSchedule(sql, due.id, String(authority.body.error_code)); continue; }
+        // It runs as its creator, and leaving or being suspended from the Space does not end their Project membership.
+        if (!queryOne(sql, "SELECT 1 FROM space_members WHERE space_id = ? AND user_id = ?", due.space_id, due.created_by)) { pauseSchedule(sql, due.id, "creator_left_space"); continue; }
         // A Project chat nobody has typed in yet has no session, so the first run opens it as its creator.
         let sessionId = authority.body.session_id as string | null;
         if (!sessionId) {
@@ -10926,7 +10937,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const answer = reply.ok ? null : (await readBoundedResponseJson<{ error_code?: string }>(reply, 16 * 1024).catch(() => ({} as { error_code?: string }))).error_code ?? "no_reply";
         settleSchedule(sql, due.id, answer);
       } catch (error) {
-        console.error("[project-schedule] run failed:", error instanceof Error ? error.message : String(error));
+        console.error("[project-schedule] run failed:", errorLabel(error));
         settleSchedule(sql, due.id, "run_failed");
       }
     }
@@ -11014,7 +11025,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     );
     const manager = params.get("space_manager") === "1";
     const legacySharingRetired = this.isLegacySharingRetired(spaceId);
+    // `openable` leaves out bots this person may see exist but not look inside, for lists of what is in them.
+    const openableOnly = params.get("openable") === "1";
     const visible = rows.filter((r) => {
+      if (openableOnly && this.closedTo(r.id, viewerId)) return false;
       if (manager) return true;
       if (legacySharingRetired) return Boolean(viewerId && (r.created_by === viewerId || this.isSpaceOwnerOrAdmin(viewerId, r.space_id)));
       if (r.visibility === "public") return true;
@@ -11055,7 +11069,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }
     const rows = queryAll<{ id: string }>(this.ctx.storage.sql as never, `
       SELECT p.id FROM projects p INDEXED BY idx_projects_space_id
-      WHERE p.space_id=? AND p.subspace_id IS NULL AND p.id>? AND p.status!='archived' AND p.entity_type='bot' AND (
+      WHERE p.space_id=? AND p.subspace_id IS NULL AND p.id>? AND p.status!='archived' AND p.entity_type='bot'
+        AND (p.private_to_owner=0 OR ?='' OR p.created_by=?) AND (
         ?=1 OR
         EXISTS (SELECT 1 FROM projects owned WHERE owned.id=p.id AND owned.created_by=?) OR
         (NOT EXISTS (SELECT 1 FROM bot_legacy_share_retirements retired WHERE retired.space_id=p.space_id) AND (
@@ -11070,7 +11085,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           )
         ))
       ) ORDER BY p.id LIMIT ?`,
-      spaceId, after, manager ? 1 : 0, viewerId, viewerId, viewerId, viewerId, viewerId, requestedLimit + 1);
+      spaceId, after, viewerId, viewerId, manager ? 1 : 0, viewerId, viewerId, viewerId, viewerId, viewerId, requestedLimit + 1);
     const truncated = rows.length > requestedLimit;
     const page = rows.slice(0, requestedLimit);
     return Response.json({ project_ids: page.map((row) => row.id),
@@ -11118,6 +11133,25 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }
     if (!existing) return Response.json({ error_code: "space_bot_unavailable" }, { status: 503 });
     return this.getProject(existing.id);
+  }
+
+  /** A person who joins a Space gets a bot of their own, once. A person who already owns one keeps what they have. */
+  private async ensureMemberBot(request: Request): Promise<Response> {
+    const body = await request.json<{ space_id: string; tenant_id: string; user_id: string; label: string }>();
+    const sql = this.ctx.storage.sql as never;
+    const own = queryOne<{ id: string }>(sql, "SELECT id FROM projects WHERE space_id = ? AND entity_type = 'bot' AND created_by = ? AND status != 'archived' ORDER BY created_at LIMIT 1",
+      body.space_id, body.user_id);
+    if (own) return this.getProject(own.id);
+    const person = body.label.replace(/\s+/g, " ").trim().slice(0, 40);
+    // Others see this name in lists, so a person with no name is "Member", not "My".
+    const label = person ? `${person}'s assistant` : "Member's assistant";
+    // Names are unique in a Space, and creating by a taken name would hand back someone else's bot.
+    const taken = queryOne<{ id: string }>(sql, "SELECT id FROM projects WHERE space_id = ? AND subspace_id IS NULL AND name = ?", body.space_id, label);
+    const made = await this.createProject(new Request("http://space-do/projects", { method: "POST", body: JSON.stringify({ space_id: body.space_id, tenant_id: body.tenant_id,
+      name: taken ? `${label} (${body.user_id.slice(-6)})` : label, description: "Your own assistant. Only you can open it.",
+      created_by: body.user_id, assign_default_avatar: true }) }));
+    if (made.ok) execute(sql, "UPDATE projects SET private_to_owner = 1 WHERE id = ?", (await made.clone().json<{ id: string }>()).id);
+    return made;
   }
 
   private async defaultProjectDailySpendCap(tenantId?: string): Promise<number> {
@@ -11845,6 +11879,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { error_code: "not_found", message: "Project not found" },
         { status: 404 }
       );
+    }
+    if (this.closedTo(projectId, viewerId)) {
+      const open = ["id", "space_id", "name", "status", "role", "kind", "visibility", "created_by", "created_at", "avatar_key", "last_activity_at",
+        "bot_paused", "bot_paused_at", "bot_paused_by", "daily_spend_cap_credits", "external_daily_message_cap"];
+      return Response.json({ ...Object.fromEntries(Object.entries(row).filter(([key]) => open.includes(key))),
+        viewer_can_pause: this.isSpaceOwnerOrAdmin(viewerId, row.space_id), viewer_can_change_avatar: false });
     }
     return Response.json({
       ...row,
@@ -12645,11 +12685,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       project.space_id,
       userId,
     ));
-    const allowed =
+    const allowed = !this.closedTo(projectId, userId) && (
       params.get("space_manager") === "1" ||
       this.isSpaceOwnerOrAdmin(userId, project.space_id) ||
       project.created_by === userId ||
-      (!legacySharingRetired && (role === "owner" || role === "editor" || (readable && role === "viewer") || publicSpaceMember));
+      (!legacySharingRetired && (role === "owner" || role === "editor" || (readable && role === "viewer") || publicSpaceMember)));
     if (!allowed)
       return Response.json(
         {
@@ -13358,7 +13398,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const project = queryOne<{ space_id: string; created_by: string | null }>(this.ctx.storage.sql as never,
       "SELECT space_id,created_by FROM projects WHERE id=?", projectId);
     const legacySharingRetired = Boolean(project && this.isLegacySharingRetired(project.space_id));
-    if (!project || (legacySharingRetired && project.created_by !== userId)) return null;
+    if (!project || (legacySharingRetired && project.created_by !== userId) || this.closedTo(projectId, userId)) return null;
     const row = queryOne<{ role: string; assistant_mode: string }>(
       this.ctx.storage.sql as never,
       "SELECT role, assistant_mode FROM project_members WHERE project_id = ? AND user_id = ?",
@@ -13538,7 +13578,16 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
   /** Owner and Manager (project owner/editor) — plus space owners/admins — review team learnings. */
+  /** A bot made for a member answers its owner only. Admins still see that it exists, and pause or remove it. */
+  private closedTo(projectId: string, userId: string | null | undefined): boolean {
+    if (!userId) return false;
+    const project = queryOne<{ private_to_owner?: number; created_by: string | null }>(this.ctx.storage.sql as never,
+      "SELECT private_to_owner, created_by FROM projects WHERE id = ?", projectId);
+    return project?.private_to_owner === 1 && project.created_by !== userId;
+  }
+
   private canManageProjectMemory(projectId: string, userId: string): boolean {
+    if (this.closedTo(projectId, userId)) return false;
     const role = this.getProjectMemberRole(projectId, userId);
     if (role === "owner" || role === "editor") return true;
     const spaceId = queryOne<{ space_id: string }>(this.ctx.storage.sql as never, "SELECT space_id FROM projects WHERE id = ?", projectId)?.space_id;
@@ -13962,7 +14011,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
             recordErasureStep(sql, due.project_id, { erasedAtMs: Date.now() });
           else more = true;
         } catch (error) {
-          console.error("[project-erasure] step failed:", error instanceof Error ? error.message : String(error));
+          console.error("[project-erasure] step failed:", errorLabel(error));
         }
         continue;
       }
@@ -13983,7 +14032,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           recordErasureStep(sql, due.project_id, { erasedAtMs: Date.now() });
         }
       } catch (error) {
-        console.error("[bot-erasure] step failed:", error instanceof Error ? error.message : String(error));
+        console.error("[bot-erasure] step failed:", errorLabel(error));
       }
     }
     return more;
@@ -14647,11 +14696,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { status: 400 }
       );
     }
-    const id = crypto.randomUUID();
+    // D21.7: one notice per incident update, however often it is sent.
+    const id = body.kind === "status_incident" && body.related_id ? body.related_id : crypto.randomUUID();
     execute(
       this.ctx.storage.sql as never,
       `INSERT INTO notifications (id, space_id, project_id, kind, title, body, severity, source_agent_id, related_id, recipient_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
       id,
       body.space_id,
       body.project_id ?? null,
@@ -14686,6 +14736,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         this.ctx.storage.sql as never,
         `SELECT * FROM notifications
          WHERE status = 'unread' AND delivered_at IS NULL AND recipient_user_id IS NULL
+           AND kind != 'status_incident' /* in-app only: this list is emailed on */
            AND created_at <= datetime('now', ?)
          ORDER BY created_at ASC LIMIT ?`,
         `-${staleMinutes} minutes`,
@@ -16029,7 +16080,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const sharedMember = shared && Boolean(viewerId && this.hasLiveSpaceMembership(spaceId, viewerId) && queryOne(this.ctx.storage.sql as never,
         "SELECT 1 AS member FROM shared_project_memberships WHERE project_id=? AND principal_type='human' AND principal_id=? AND status='active'", projectId, viewerId));
       if (shared ? !sharedMember :
-        !project ||
+        !project || this.closedTo(projectId, viewerId) ||
         (legacySharingRetired
           ? (!viewerId || (project.role === "space"
             ? !this.hasLiveSpaceMembership(spaceId, viewerId)
@@ -16192,6 +16243,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // A former bot owner keeps their own historical owner chats after a transfer. This does
       // not grant access to the bot, its files, settings, or new owner's chats.
       if (row.thread_tier === "tier_4_scratchpad" && row.created_by === viewerId) return true;
+      if (this.closedTo(rowProjectId, viewerId)) return false;
       if (legacySharingRetired) return Boolean(viewerId && project.created_by === viewerId);
       return project.visibility !== "private" || Boolean(viewerId &&
         (this.getProjectMemberRole(rowProjectId, viewerId) !== null || this.isSpaceOwnerOrAdmin(viewerId, spaceId)));
@@ -17171,6 +17223,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           return Response.json({ error_code: "not_found", message: "Project not found" }, { status: 404 });
         }
       }
+      if (this.closedTo(body.project_id, createdBy)) return Response.json({ error_code: "not_found", message: "Project not found" }, { status: 404 });
       // User-created threads must already be allowed into a private project. Mirrored
       // service threads have no creator and are authorized by their authenticated worker route.
       if (
@@ -17585,6 +17638,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (status) {
       clauses.push("status = ?");
       args.push(status);
+    }
+    const viewerId = params.get("viewer_id");
+    if (viewerId) {
+      clauses.push("(project_id IS NULL OR project_id NOT IN (SELECT id FROM projects WHERE private_to_owner = 1 AND COALESCE(created_by, '') <> ?))");
+      args.push(viewerId);
     }
     const rows = queryAll<{ dependencies: string; file_paths?: string }>(
       this.ctx.storage.sql as never,
@@ -19552,7 +19610,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // ANY unexpected error → DENIED. Never permit on error.
       console.error(
         "[SpaceDO] checkCrossSpace UNEXPECTED ERROR — defaulting to DENIED",
-        err
+        errorLabel(err)
       );
       return Response.json({
         permitted: false,

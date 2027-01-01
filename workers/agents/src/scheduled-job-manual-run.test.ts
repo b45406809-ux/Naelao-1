@@ -15,6 +15,8 @@ function harness(options: { enabled?: number; goal?: string | null; busy?: boole
   const db = createFakeD1([
     `CREATE TABLE spaces (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
        name TEXT NOT NULL DEFAULT '', config_json TEXT)`,
+    // Read before each run: a schedule stops once its maker has left the Space.
+    `CREATE TABLE audit_log (id TEXT, tenant_id TEXT, resource_type TEXT, resource_id TEXT, event_type TEXT)`,
     `CREATE TABLE orgs (id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'active', plan_tier TEXT)`,
     `CREATE TABLE scheduled_jobs (
        id TEXT PRIMARY KEY, space_id TEXT NOT NULL, tenant_id TEXT NOT NULL, project_id TEXT NOT NULL,

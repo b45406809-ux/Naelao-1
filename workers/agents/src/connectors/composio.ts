@@ -1,5 +1,5 @@
 // D11.8.11: the Composio client lives in @naelao/http; this file keeps the connect ticket.
-export { startComposioLink, getComposioConnectionStatus, listComposioToolkits, getComposioToolkit, ensureComposioAuthConfig, type ComposioLinkResult, type ComposioConnectionStatus, type ComposioToolkit, type ComposioToolkitPage } from "@naelao/http";
+export { deleteComposioConnection, startComposioLink, getComposioConnectionStatus, listComposioToolkits, getComposioToolkit, ensureComposioAuthConfig, type ComposioLinkResult, type ComposioConnectionStatus, type ComposioToolkit, type ComposioToolkitPage } from "@naelao/http";
 
 // ── Ticket (mirrors oauth.ts's issueOAuthTicket/consumeOAuthTicket precedent: a short-lived,
 // single-use, server-held record rather than putting any state in a browser-navigable URL) ──
@@ -13,6 +13,8 @@ export interface ProviderConnectTicket {
   connectionId: string;
   /** The shared Project this account is for; unset for a Space connection. */
   sharedProjectId?: string;
+  /** Set for a further account of an app: the name this one is registered under. */
+  registerAs?: string;
   /**
    * What `platform` was resolved to at START time (directory.ts). Carried rather than re-derived
    * in the callback so the two halves of a flow can never disagree — and because a directory app

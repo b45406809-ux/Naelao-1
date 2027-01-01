@@ -98,11 +98,26 @@ dataset = "naelao_agent_events"
 [observability]
 enabled = true
 
+[observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
+
 [env.staging.observability]
 enabled = true
 
+[env.staging.observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
+
 [env.production.observability]
 enabled = true
+
+[env.production.observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
 
 # D14-07: single-use internal token nonces (packages/http/src/nonce-store.ts), hosted by analytics.
 [[env.staging.durable_objects.bindings]]

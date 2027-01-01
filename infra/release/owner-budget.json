@@ -1,0 +1,5 @@
+{
+  "_source": "Owner, 2027-01-01: 35 to 45 US dollars a month of real spend (OpenRouter, Cloudflare and any other paid service). Warns only.",
+  "warn_usd": 35,
+  "monthly_budget_usd": 45
+}

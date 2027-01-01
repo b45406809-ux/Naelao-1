@@ -156,7 +156,7 @@ export function wafMiddleware() {
     for (const [, value] of url.searchParams) {
       if (detectSqlInjection(value)) {
         console.warn(
-          `[WAF] SQL injection in query param — path=${c.req.path} ip=${c.req.header("cf-connecting-ip")}`
+          `[WAF] SQL injection in query param — route=${c.req.routePath} ip=${c.req.header("cf-connecting-ip")}`
         );
         return c.json(
           { error_code: "bad_request", message: "Request blocked by WAF" },
@@ -164,7 +164,7 @@ export function wafMiddleware() {
         );
       }
       if (detectXss(value)) {
-        console.warn(`[WAF] XSS in query param — path=${c.req.path}`);
+        console.warn(`[WAF] XSS in query param — route=${c.req.routePath}`);
         return c.json(
           { error_code: "bad_request", message: "Request blocked by WAF" },
           400
@@ -172,7 +172,7 @@ export function wafMiddleware() {
       }
       if (detectPathTraversal(value)) {
         console.warn(
-          `[WAF] Path traversal in query param — path=${c.req.path}`
+          `[WAF] Path traversal in query param — route=${c.req.routePath}`
         );
         return c.json(
           { error_code: "bad_request", message: "Request blocked by WAF" },
@@ -211,7 +211,7 @@ export function wafMiddleware() {
           const scan = scanRequestBody(body);
           if (scan.detected) {
             console.warn(
-              `[WAF] ${scan.pattern} in request body — path=${c.req.path}`
+              `[WAF] ${scan.pattern} in request body — route=${c.req.routePath}`
             );
             return c.json(
               { error_code: "bad_request", message: "Request blocked by WAF" },

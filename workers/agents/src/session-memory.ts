@@ -1,19 +1,19 @@
 // D05.M2.5 / 11.G2: what agent session DOs remember about one person (Memory OS notes, facts, summaries, wiki and
 // their vectors), and their chat transcripts and run history, for data export and account erasure. `POST /internal/session-memory` finds the DOs; each DO
 // answers on the same path through `handleSessionMemory`. Both are signed, internal calls only.
+import { errorLabel } from "@naelao/http";
 import { getDOName } from "@naelao/crypto";
 import { actorAddress } from "@naelao/agent-sdk";
 import { mintInternalToken, signInternalRequest, verifyInternalRequest } from "@naelao/http";
 import { traced } from "@naelao/tracing";
 import type { Hono } from "hono";
-import { transcripts } from "./session-memory-transcripts.js";
+import { goalJournals, transcripts, type Kv } from "./session-memory-transcripts.js";
 
 const PATH = "/internal/session-memory";
 const LIMIT = 5000;
 const TABLES = { facts: "structured_facts", episodic: "episodic_log", summaries: "fabric_store", wiki: "wiki_store" } as const;
 
 interface Sql { exec(query: string, ...params: unknown[]): { toArray(): unknown[] } }
-interface Kv { list(options: { prefix: string }): Promise<Map<string, unknown>>; delete(key: string): Promise<unknown> }
 interface StoreEnv { PLATFORM_SECRET?: string; MEMORY_VECTORIZE?: { deleteByIds(ids: string[]): Promise<unknown> } }
 
 async function signedBody(request: Request, secret: string | undefined): Promise<Record<string, unknown> | null> {
@@ -42,6 +42,7 @@ export async function handleSessionMemory(sql: Sql, env: StoreEnv, request: Requ
   if (body.action === "export") {
     const out: Record<string, unknown[]> = transcripts(sql, present, "export", body.userId as string, body.runs === true, LIMIT, goalRuns);
     if (goals.length) out.background_goals = goals.slice(0, LIMIT).map(([, value]) => value);
+    Object.assign(out, await goalJournals(sql, present, kv, "export", body.userId as string, body.runs === true, LIMIT));
     for (const [key, table] of tables) {
       const rows = sql.exec(`SELECT * FROM ${table} WHERE ${where} LIMIT ${LIMIT}`, body.userId).toArray();
       if (rows.length) out[key] = rows;
@@ -59,6 +60,7 @@ export async function handleSessionMemory(sql: Sql, env: StoreEnv, request: Requ
   for (const [, table] of tables) sql.exec(`DELETE FROM ${table} WHERE ${where}`, body.userId);
   if (legacy) sql.exec("DELETE FROM agent_memory");
   transcripts(sql, present, "erase", body.userId as string, body.runs === true, LIMIT, goalRuns);
+  await goalJournals(sql, present, kv, "erase", body.userId as string, body.runs === true, LIMIT);
   // Last: a retry after a failure above still finds the goals' runs.
   for (const [key] of goals) await kv!.delete(key);
   return Response.json({});
@@ -127,7 +129,7 @@ export function registerSessionMemoryRoutes<E extends RouteEnv>(app: Hono<{ Bind
         }
       }
     } catch (error) {
-      console.error("session_memory_failed", error instanceof Error ? error.message : "unknown");
+      console.error("session_memory_failed", errorLabel(error));
       return c.json({ error_code: "session_memory_unavailable" }, 502);
     }
     return c.json({ data });

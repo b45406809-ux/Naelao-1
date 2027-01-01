@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { tracedQueue } from "@naelao/tracing";
 /**
  * Ack fast, work later (spec D12.M1.2). A verified channel webhook is stored and put on a queue, the provider
@@ -50,7 +51,7 @@ export async function enqueueIngress(
     await tracedQueue(env.CHANNEL_SESSIONS).send({ type: "channel_ingress", channel: input.channel, spaceId: input.spaceId, objectKey, ...(input.requestId ? { request_id: input.requestId } : {}) });
     return true;
   } catch (error) {
-    console.error(`[channel-ingress] could not queue channel=${input.channel}:`, error instanceof Error ? error.message : String(error));
+    console.error(`[channel-ingress] could not queue channel=${input.channel}:`, errorLabel(error));
     return false;
   }
 }
@@ -67,7 +68,7 @@ export async function enqueuePlatformIngress(
       ...(input.requestId ? { request_id: input.requestId } : {}) });
     return true;
   } catch (error) {
-    console.error(`[channel-ingress] could not queue platform channel=${input.channel}:`, error instanceof Error ? error.message : String(error));
+    console.error(`[channel-ingress] could not queue platform channel=${input.channel}:`, errorLabel(error));
     return false;
   }
 }

@@ -55,10 +55,13 @@ export default function VerifyEmailPage() {
     if (session) getMe(product.space_id, session).then((me) => { if (me.email) setKnownEmail(me.email); }).catch(() => {});
   }, [session, product.space_id]);
 
-  // The answer never says whether an email went out, so neither does this page.
+  // The answer never says whether an email went out, so neither does this page. Being told to slow down is about
+  // the caller, not the account, so that one is said.
   const resend = React.useCallback(async (address: string) => {
     setSent(false);
-    await resendVerification(product.space_id, address).catch(() => {});
+    setError(null);
+    try { await resendVerification(product.space_id, address); }
+    catch (cause) { if ((cause as { status?: number }).status === 429) return setError(t("shell.page.verify.tooMany")); }
     setSent(true);
   }, [product.space_id]);
   // Coming here signed in and without a link is asking for one. Once only: React may run an effect twice.

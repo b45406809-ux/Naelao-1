@@ -76,3 +76,27 @@ bucket_name = "naelao-agent-scripts-production"
 [[env.production.vectorize]]
 binding = "KB_VECTORS"
 index_name = "naelao-kb-vectors-production"
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
+
+[env.production.observability]
+enabled = true
+
+[env.production.observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
+
+[env.staging.observability]
+enabled = true
+
+[env.staging.observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false

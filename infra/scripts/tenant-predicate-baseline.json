@@ -70,6 +70,7 @@
   "workers/sandboxes/src/ops-metrics.ts": 9,
   "workers/sandboxes/src/provider-deletion-reconciliation.ts": 17,
   "workers/sandboxes/src/runtime-usage.ts": 2,
+  "workers/spaces/src/audit-chain.ts": 1,
   "workers/spaces/src/create-space.ts": 2,
   "workers/spaces/src/data-export-job.ts": 6,
   "workers/spaces/src/erasure-request-state.ts": 5,

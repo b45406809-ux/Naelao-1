@@ -14,6 +14,7 @@ import { signWsTicket, WS_TICKET_TTL_SECONDS } from "./ws-ticket";
 import { publicApi } from "./routes/public-api";
 import { publicStatus } from "./public-status";
 import { operatorIncidents } from "./operator-incidents";
+import { notifyIncidentSubscribers } from "./incident-notices";
 export { RateLimitDO } from "./RateLimitDO";
 
 export interface Env {
@@ -21,6 +22,8 @@ export interface Env {
   ENVIRONMENT: string;
   JWT_SECRET: string;
   PLATFORM_SECRET: string;
+  /** Spaces (comma separated) where members have bots of their own; see the gate on requests naming a bot. */
+  MEMBER_BOT_SPACES?: string;
   CORS_ALLOWLIST?: string;
   /** Apex domain product subdomains hang off, e.g. "naelao.com" → {slug}.naelao.com. Used only
    *  by the dynamic CORS origin resolver (isDynamicOriginAllowed); defaults to "naelao.com". */
@@ -154,12 +157,15 @@ app.get("/v1/realtime", async (c) => {
 // D13: the browser's voice call socket. The app dials the router; without this route every call got 404. The
 // Agents worker admits it only with the short-lived ticket in the query, so no other header is trusted. Registered
 // here because no middleware may rewrite a 101 response.
-app.get("/agents/owner-voice-agent/:name", async (c) => {
+const forwardVoiceSocket = async (c: Context<{ Bindings: Env }>) => {
   if (c.req.header("upgrade")?.toLowerCase() !== "websocket") return c.json({ error_code: "upgrade_required" }, 426);
   const headers = new Headers(c.req.raw.headers);
   stripNaelaoRequestHeaders(headers);
   return traced(c.env.AGENTS_WORKER).fetch(new Request(c.req.url, { headers }));
-});
+};
+app.get("/agents/owner-voice-agent/:name", forwardVoiceSocket);
+// Spec Part 31: the speech-to-speech call socket. The Agents worker answers 404 unless VOICE_REALTIME is on.
+app.get("/voice-realtime/:name", forwardVoiceSocket);
 
 // D16: the three routes a connected computer calls (@naelao/bridge). It has no user sign-in: a one-use enrollment
 // ticket, then proofs signed with the computer's own key, are checked by the Agents and Spaces workers. Registered up
@@ -875,6 +881,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/model$/,
   /^\/spaces\/([^/]+)\/customer-portal$/,
   /^\/spaces\/([^/]+)\/default-language$/,
+  // D21.7: owner/admin-only at the Spaces Worker.
+  /^\/spaces\/([^/]+)\/incident-alerts$/,
   /^\/spaces\/([^/]+)\/api-keys(?:\/[^/]+(?:\/(?:rotate|usage))?)?$/,
   /^\/spaces\/([^/]+)\/product-users\/me\/(?:deletion|data-exports(?:\/[^/]+\/download)?)$/,
   /^\/spaces\/([^/]+)\/audit-log$/,
@@ -1160,6 +1168,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // routes above (status is member-level read, connect is admin-level write).
   /^\/spaces\/([^/]+)\/connectors\/status$/,
   /^\/spaces\/([^/]+)\/connectors\/share$/,
+  /^\/spaces\/([^/]+)\/connectors\/accounts\/(rename|disconnect)$/,
   /^\/spaces\/([^/]+)\/connectors\/connect$/,
   /^\/spaces\/([^/]+)\/connectors\/oauth-start$/,
   // A business's own sign-in app: Spaces admits only an owner or admin to both.
@@ -1585,6 +1594,27 @@ api.use("*", async (c, next) => {
   const access = await businessSpaceAccess(c.env, spaceId, claims.sub, claims.tid);
   if (access === "unavailable") return c.json({ error_code: "space_membership_unavailable" }, 503);
   if (access === "denied") return c.json({ error_code: "forbidden", message: "Not a member of this Space" }, 403);
+  return next();
+});
+
+// A bot made for a member is theirs alone. Admins may still see it exists, limit, pause or remove it; anything
+// else that names it is answered as if there were no such bot.
+api.use("*", async (c, next) => {
+  const claims = c.get("claims") as NaelaoJwtClaims | undefined;
+  if (claims?.role !== "product_end_user") return next();
+  const path = c.req.path.replace(/^\/v1(?=\/|$)/, "");
+  const [, spaceId, named, rest = ""] = /^\/spaces\/([^/]+)(?:\/(?:projects|bots)\/([^/]+)(\/.*)?)?/.exec(path) ?? [];
+  if (!spaceId || !(c.env.MEMBER_BOT_SPACES ?? "").split(",").includes(spaceId)) return next();
+  const oversight = (rest === "" && ["GET", "PATCH", "DELETE"].includes(c.req.method)) || rest === "/bot-pause";
+  const bots = [...(named && !oversight ? [decodeURIComponent(named)] : []), c.req.query("project_id"), c.req.query("bot_id")];
+  for (const bot of new Set(bots.filter((id): id is string => Boolean(id)))) {
+    const answer = await traced(c.env.SPACES_WORKER).fetch(new Request(
+      `http://spaces/internal/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(bot)}/closed?user_id=${encodeURIComponent(claims.sub)}`,
+      { headers: { "x-naelao-platform-secret": c.env.PLATFORM_SECRET, "x-naelao-tenant-id": claims.tid } })).catch(() => null);
+    const body = answer?.ok ? await answer.json<{ closed?: boolean }>().catch(() => null) : null;
+    if (!body) return c.json({ error_code: "bot_access_unavailable" }, 503);
+    if (body.closed) return c.json({ error_code: "not_found", message: "Bot not found" }, 404);
+  }
   return next();
 });
 
@@ -2303,7 +2333,8 @@ api.get("/builder/operator/health", async (c) => {
     request_id: c.get("requestId"), dependencies: results }, ok ? 200 : 503);
 });
 for (const path of ["/builder/operator/incidents", "/builder/operator/incidents/:id/updates"]) api.all(path, async (c) => operatorIncidents(c.req.raw, c.env.PLATFORM_DB,
-  async () => proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(new URL("/v1/builder/operator/whoami", c.req.url), { headers: c.req.raw.headers }), c.env.PLATFORM_SECRET)));
+  async () => proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(new URL("/v1/builder/operator/whoami", c.req.url), { headers: c.req.raw.headers }), c.env.PLATFORM_SECRET),
+  (update) => c.executionCtx.waitUntil(notifyIncidentSubscribers(c.env, update))));
 // Platform plan classes (usage billing v3): dashboard JWT read/edit; the Spaces worker decides who may edit.
 api.all("/platform/plan-classes", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/platform/plan-classes/*", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));

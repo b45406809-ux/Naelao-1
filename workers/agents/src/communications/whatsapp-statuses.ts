@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 /** D12.M5.2: Meta reports what happened to each sent message in `entry[].changes[].value.statuses[]`.
  *  A status only moves forward (sent, delivered, read), so a late or repeated callback changes nothing. */
 const RANK: Record<string, number> = { sent: 1, delivered: 2, read: 3, failed: 4 };
@@ -33,6 +34,6 @@ export async function recordWhatsAppStatuses(db: D1Database, tenantId: string | 
           AND CASE COALESCE(delivery_status,'') WHEN 'sent' THEN 1 WHEN 'delivered' THEN 2 WHEN 'read' THEN 3 WHEN 'failed' THEN 4 ELSE 0 END < ?`)
         .bind(status, tenantId, id, RANK[status]!);
     await statement.run()
-      .catch((error: unknown) => console.warn("[channels] delivery status not saved:", error instanceof Error ? error.message : String(error)));
+      .catch((error: unknown) => console.warn("[channels] delivery status not saved:", errorLabel(error)));
   }
 }

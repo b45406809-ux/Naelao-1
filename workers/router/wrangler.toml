@@ -12,6 +12,11 @@ mode = "smart"
 [observability]
 enabled = true
 
+[observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
+
 [vars]
 PLATFORM_APEX = "naelao.com"
 ENVIRONMENT = "development"
@@ -107,7 +112,7 @@ service = "naelao-ws-gateway"
 name = "naelao-router-staging"
 # Ruling R-D21-6: the staging router keeps its workers.dev hostname until its custom domain exists.
 workers_dev = true
-vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "router", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", CORS_ALLOWLIST = "https://staging-dash.naelao.com,https://staging-portal.naelao.com,https://staging-app.naelao.com,https://naelao-marketplace-staging.pages.dev,https://naelao-dashboard-staging.pages.dev,https://naelao-shell-staging.pages.dev", PRODUCT_SHELL_URL = "https://staging-app.naelao.com" }
+vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "router", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", MEMBER_BOT_SPACES = "73f3f5be-cd2d-46d0-8715-d05af5e80b52", CORS_ALLOWLIST = "https://staging-dash.naelao.com,https://staging-portal.naelao.com,https://staging-app.naelao.com,https://naelao-marketplace-staging.pages.dev,https://naelao-dashboard-staging.pages.dev,https://naelao-shell-staging.pages.dev", PRODUCT_SHELL_URL = "https://staging-app.naelao.com" }
 # D21-10: the staging API hostname (owner confirmed the zone, 2026-12-31). The workers.dev name stays on until the
 # webhooks, provider redirects and widget embeds that use it have moved. To undo: remove this route block.
 [[env.staging.routes]]
@@ -324,8 +329,18 @@ service = "naelao-ws-gateway-production"
 [env.staging.observability]
 enabled = true
 
+[env.staging.observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
+
 [env.production.observability]
 enabled = true
+
+[env.production.observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry what people wrote.
+invocation_logs = false
 
 # D14-07: single-use internal token nonces (packages/http/src/nonce-store.ts), hosted by analytics.
 [[env.staging.durable_objects.bindings]]

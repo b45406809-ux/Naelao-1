@@ -45,19 +45,251 @@
           "id": "J1.1",
           "steps": "Sign up → auto verification email sent (ledger row `provider_accepted`) → verify link → banner gone.",
           "assertions": [],
-          "requires": {
-            "wave": "W2",
-            "reason": "Verification email to a dummy address; needs the mail ledger (provider_accepted) read and link capture, D01/D12b."
-          }
+          "needs_env": [
+            "NAELAO_QA_INBOX",
+            "NAELAO_MAIL_LINK_CMD"
+          ],
+          "actions": [
+            {
+              "do": "persona",
+              "name": "anonymous"
+            },
+            {
+              "do": "new_address",
+              "as": "NEW_EMAIL",
+              "tag": "j11"
+            },
+            {
+              "do": "goto",
+              "path": "/signup"
+            },
+            {
+              "do": "wait_hydrated"
+            },
+            {
+              "do": "fill",
+              "selector": "#signup-name",
+              "value": "QA J1.1"
+            },
+            {
+              "do": "fill",
+              "selector": "#signup-email",
+              "secret": "NEW_EMAIL"
+            },
+            {
+              "do": "fill",
+              "selector": "#signup-password",
+              "secret": "NEW_EMAIL_PASSWORD"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Create account"
+            },
+            {
+              "do": "expect_url",
+              "pattern": "^/(?!(p/[^/]+/)?signup)",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "goto",
+              "path": "/new"
+            },
+            {
+              "do": "expect_text",
+              "text": "Confirm your email so you never lose this account.",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "screenshot",
+              "name": "unverified"
+            },
+            {
+              "do": "mail_link",
+              "to": "NEW_EMAIL",
+              "kind": "email_verification",
+              "save": "LINK"
+            },
+            {
+              "do": "open_link",
+              "from": "LINK"
+            },
+            {
+              "do": "expect_text",
+              "text": "Email confirmed",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "goto",
+              "path": "/new"
+            },
+            {
+              "do": "expect_visible",
+              "selector": "nav[aria-label=\"Naelao\"], button:has-text(\"Sign out\")",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "expect_no_text",
+              "text": "Confirm your email so you never lose this account.",
+              "settle_ms": 8000
+            },
+            {
+              "do": "screenshot",
+              "name": "verified"
+            }
+          ],
+          "adapter": "staging-browser",
+          "coverage_note": "A new account on a plus-address of the test mailbox. Shows that the automatic verification mail reached that mailbox, its link confirms the address and the nudge is gone from /new. The mail ledger row (provider_accepted) is not read. Needs NAELAO_QA_INBOX and NAELAO_MAIL_LINK_CMD."
         },
         {
           "id": "J1.2",
           "steps": "Unverified user: banner → Resend → second email; rate-limit after N; verified user resend sends nothing.",
           "assertions": [],
-          "requires": {
-            "wave": "W2",
-            "reason": "Resend and rate limit need the mail ledger read, D01."
-          }
+          "needs_env": [
+            "NAELAO_QA_INBOX",
+            "NAELAO_MAIL_LINK_CMD"
+          ],
+          "actions": [
+            {
+              "do": "persona",
+              "name": "anonymous"
+            },
+            {
+              "do": "new_address",
+              "as": "NEW_EMAIL",
+              "tag": "j12"
+            },
+            {
+              "do": "goto",
+              "path": "/signup"
+            },
+            {
+              "do": "wait_hydrated"
+            },
+            {
+              "do": "fill",
+              "selector": "#signup-name",
+              "value": "QA J1.2"
+            },
+            {
+              "do": "fill",
+              "selector": "#signup-email",
+              "secret": "NEW_EMAIL"
+            },
+            {
+              "do": "fill",
+              "selector": "#signup-password",
+              "secret": "NEW_EMAIL_PASSWORD"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Create account"
+            },
+            {
+              "do": "expect_url",
+              "pattern": "^/(?!(p/[^/]+/)?signup)",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "goto",
+              "path": "/new"
+            },
+            {
+              "do": "expect_text",
+              "text": "Confirm your email so you never lose this account.",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "mail_link",
+              "to": "NEW_EMAIL",
+              "kind": "email_verification",
+              "save": "FIRST"
+            },
+            {
+              "do": "click_until_status",
+              "role": "button",
+              "name": "Confirm",
+              "pattern": "/resend-verification$",
+              "status": 200,
+              "max": 1
+            },
+            {
+              "do": "mail_link",
+              "to": "NEW_EMAIL",
+              "kind": "email_verification",
+              "save": "SECOND",
+              "different_from": "FIRST"
+            },
+            {
+              "do": "click_until_status",
+              "role": "button",
+              "name": "Resend verification email",
+              "pattern": "/resend-verification$",
+              "status": 429,
+              "max": 20
+            },
+            {
+              "do": "screenshot",
+              "name": "rate-limited"
+            },
+            {
+              "do": "sleep",
+              "ms": 61000
+            },
+            {
+              "do": "mail_link",
+              "to": "NEW_EMAIL",
+              "kind": "email_verification",
+              "save": "BEFORE",
+              "peek": true
+            },
+            {
+              "do": "click_until_status",
+              "role": "button",
+              "name": "Resend verification email",
+              "pattern": "/resend-verification$",
+              "status": 200,
+              "max": 1
+            },
+            {
+              "do": "mail_link",
+              "to": "NEW_EMAIL",
+              "kind": "email_verification",
+              "save": "LATEST",
+              "different_from": "BEFORE"
+            },
+            {
+              "do": "open_link",
+              "from": "LATEST"
+            },
+            {
+              "do": "expect_text",
+              "text": "Email confirmed",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "goto",
+              "path": "/verify-email"
+            },
+            {
+              "do": "click_until_status",
+              "role": "button",
+              "name": "Resend verification email",
+              "pattern": "/resend-verification$",
+              "status": 200,
+              "max": 1
+            },
+            {
+              "do": "expect_no_new_mail",
+              "to": "NEW_EMAIL",
+              "kind": "email_verification",
+              "same_as": "LATEST",
+              "wait_ms": 60000
+            }
+          ],
+          "adapter": "staging-browser",
+          "coverage_note": "The banner's Confirm button opens /verify-email, which sends the second mail; Resend is then clicked until the server answers 429 (within 20 clicks: the limit is a burst of 10, then 5 a minute, per network address, so earlier sends from the same address count); about a dozen mails reach the test mailbox. The page shows the same 'a new link is on its way' text for a 429 as for a send, so the rate limit is not shown to the person and no on-screen message is asserted. 'Verified resend sends nothing' is shown only as no newer mail arriving within 60s. The mail ledger is not read."
         },
         {
           "id": "J1.3",
@@ -91,28 +323,23 @@
               "name": "Sign in"
             },
             {
-              "do": "expect_text",
-              "text": "Dashboard",
-              "exact": true,
+              "do": "expect_visible",
+              "role": "navigation",
+              "name": "Naelao",
               "timeout_ms": 60000
             },
             {
               "do": "reload"
             },
             {
-              "do": "expect_text",
-              "text": "Dashboard",
-              "exact": true,
+              "do": "expect_visible",
+              "role": "navigation",
+              "name": "Naelao",
               "timeout_ms": 60000
             },
             {
               "do": "goto",
               "path": "/settings"
-            },
-            {
-              "do": "click",
-              "text": "General",
-              "exact": true
             },
             {
               "do": "click",
@@ -153,25 +380,431 @@
             }
           ],
           "adapter": "staging-browser",
-          "coverage_note": "Token expiry/refresh and lockout are W2 D01; login, reload, sign-out and wrong-password run now."
+          "coverage_note": "Token expiry and refresh are not covered. Lockout is not run: it would lock the seeded account, and the app words a locked sign-in the same as a wrong password. Login, reload, sign-out and wrong-password run now."
         },
         {
           "id": "J1.4",
           "steps": "Forgot password (shell end user and dash builder): email arrives, link works once, expired link message, used link message.",
           "assertions": [],
-          "requires": {
-            "wave": "W2",
-            "reason": "Password reset needs the reset link from the mail ledger, D01."
-          }
+          "needs_env": [
+            "NAELAO_QA_INBOX",
+            "NAELAO_MAIL_LINK_CMD"
+          ],
+          "actions": [
+            {
+              "do": "persona",
+              "name": "anonymous"
+            },
+            {
+              "do": "new_address",
+              "as": "NEW_EMAIL",
+              "tag": "j14"
+            },
+            {
+              "do": "goto",
+              "path": "/signup"
+            },
+            {
+              "do": "wait_hydrated"
+            },
+            {
+              "do": "fill",
+              "selector": "#signup-name",
+              "value": "QA J1.4"
+            },
+            {
+              "do": "fill",
+              "selector": "#signup-email",
+              "secret": "NEW_EMAIL"
+            },
+            {
+              "do": "fill",
+              "selector": "#signup-password",
+              "secret": "NEW_EMAIL_PASSWORD"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Create account"
+            },
+            {
+              "do": "expect_url",
+              "pattern": "^/(?!(p/[^/]+/)?signup)",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "persona",
+              "name": "anonymous"
+            },
+            {
+              "do": "goto",
+              "path": "/forgot-password"
+            },
+            {
+              "do": "wait_hydrated"
+            },
+            {
+              "do": "fill",
+              "selector": "#forgot-password-email",
+              "secret": "NEW_EMAIL"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Send reset link"
+            },
+            {
+              "do": "expect_text",
+              "text": "Check your email"
+            },
+            {
+              "do": "mail_link",
+              "to": "NEW_EMAIL",
+              "kind": "password_reset",
+              "save": "OLD"
+            },
+            {
+              "do": "goto",
+              "path": "/forgot-password"
+            },
+            {
+              "do": "wait_hydrated"
+            },
+            {
+              "do": "fill",
+              "selector": "#forgot-password-email",
+              "secret": "NEW_EMAIL"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Send reset link"
+            },
+            {
+              "do": "expect_text",
+              "text": "Check your email"
+            },
+            {
+              "do": "mail_link",
+              "to": "NEW_EMAIL",
+              "kind": "password_reset",
+              "save": "NEW",
+              "different_from": "OLD"
+            },
+            {
+              "do": "open_link",
+              "from": "OLD"
+            },
+            {
+              "do": "wait_hydrated"
+            },
+            {
+              "do": "expect_hidden",
+              "selector": "#reset-password-token"
+            },
+            {
+              "do": "fill",
+              "selector": "#reset-password-new",
+              "secret": "NEW_EMAIL_NEW_PASSWORD"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Save password"
+            },
+            {
+              "do": "expect_text",
+              "text": "This reset link is invalid or has expired"
+            },
+            {
+              "do": "screenshot",
+              "name": "replaced-link"
+            },
+            {
+              "do": "open_link",
+              "from": "NEW"
+            },
+            {
+              "do": "wait_hydrated"
+            },
+            {
+              "do": "expect_hidden",
+              "selector": "#reset-password-token"
+            },
+            {
+              "do": "fill",
+              "selector": "#reset-password-new",
+              "secret": "NEW_EMAIL_NEW_PASSWORD"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Save password"
+            },
+            {
+              "do": "expect_text",
+              "text": "Password changed"
+            },
+            {
+              "do": "open_link",
+              "from": "NEW"
+            },
+            {
+              "do": "wait_hydrated"
+            },
+            {
+              "do": "expect_hidden",
+              "selector": "#reset-password-token"
+            },
+            {
+              "do": "fill",
+              "selector": "#reset-password-new",
+              "secret": "NEW_EMAIL_NEW_PASSWORD"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Save password"
+            },
+            {
+              "do": "expect_text",
+              "text": "This reset link is invalid or has expired"
+            },
+            {
+              "do": "screenshot",
+              "name": "used-link"
+            },
+            {
+              "do": "goto",
+              "path": "/login"
+            },
+            {
+              "do": "wait_hydrated"
+            },
+            {
+              "do": "fill",
+              "selector": "#login-email",
+              "secret": "NEW_EMAIL"
+            },
+            {
+              "do": "fill",
+              "selector": "#login-password",
+              "secret": "NEW_EMAIL_NEW_PASSWORD"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Sign in"
+            },
+            {
+              "do": "expect_visible",
+              "selector": "nav[aria-label=\"Naelao\"], button:has-text(\"Sign out\")",
+              "timeout_ms": 60000
+            }
+          ],
+          "adapter": "staging-browser",
+          "coverage_note": "Shell end user only: the dashboard builder's reset is not run. The expired-link message is shown with a link that a newer request replaced; expiry by age (one hour) is not waited for. A used link shows the same message. The new password signs in."
         },
         {
           "id": "J1.5",
           "steps": "Invitation: invite member → email → accept on mobile → correct role.",
           "assertions": [],
-          "requires": {
-            "wave": "W2",
-            "reason": "Invitation acceptance needs the invitation link (copy-only owner invite or mail ledger) for owner B, D02."
-          }
+          "needs_env": [
+            "NAELAO_QA_INBOX",
+            "NAELAO_MAIL_LINK_CMD",
+            "NAELAO_QA_SPACE_ID",
+            "NAELAO_QA_OWNER_EMAIL",
+            "NAELAO_QA_OWNER_PASSWORD",
+            "NAELAO_QA_INVITEE_EMAIL",
+            "NAELAO_QA_INVITEE_PASSWORD"
+          ],
+          "actions": [
+            {
+              "do": "persona",
+              "name": "anonymous"
+            },
+            {
+              "do": "goto",
+              "path": "/login"
+            },
+            {
+              "do": "wait_hydrated"
+            },
+            {
+              "do": "fill",
+              "selector": "#login-email",
+              "secret": "NAELAO_QA_OWNER_EMAIL"
+            },
+            {
+              "do": "fill",
+              "selector": "#login-password",
+              "secret": "NAELAO_QA_OWNER_PASSWORD"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Sign in"
+            },
+            {
+              "do": "expect_url",
+              "pattern": "^/(?!(p/[^/]+/)?login)",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "use_space",
+              "from": "NAELAO_QA_SPACE_ID"
+            },
+            {
+              "do": "goto",
+              "path": "/members"
+            },
+            {
+              "do": "mail_link",
+              "to": "NAELAO_QA_INVITEE_EMAIL",
+              "kind": "space_invitation",
+              "save": "BEFORE",
+              "peek": true
+            },
+            {
+              "do": "fill",
+              "selector": "form input[type=email]",
+              "secret": "NAELAO_QA_INVITEE_EMAIL"
+            },
+            {
+              "do": "click",
+              "selector": "[role=group][aria-label=\"Role\"] button:has-text(\"Viewer\")"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Send invite"
+            },
+            {
+              "do": "expect_text",
+              "text": "Invited as viewer",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "mail_link",
+              "to": "NAELAO_QA_INVITEE_EMAIL",
+              "kind": "space_invitation",
+              "save": "INVITE",
+              "different_from": "BEFORE"
+            },
+            {
+              "do": "viewport",
+              "width": 360,
+              "height": 780
+            },
+            {
+              "do": "persona",
+              "name": "anonymous"
+            },
+            {
+              "do": "goto",
+              "path": "/login"
+            },
+            {
+              "do": "wait_hydrated"
+            },
+            {
+              "do": "fill",
+              "selector": "#login-email",
+              "secret": "NAELAO_QA_INVITEE_EMAIL"
+            },
+            {
+              "do": "fill",
+              "selector": "#login-password",
+              "secret": "NAELAO_QA_INVITEE_PASSWORD"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Sign in"
+            },
+            {
+              "do": "expect_url",
+              "pattern": "^/(?!(p/[^/]+/)?login)",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "open_link",
+              "from": "INVITE"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Accept Space invitation"
+            },
+            {
+              "do": "expect_text",
+              "text": "You joined as viewer. You can look, not change things.",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "screenshot",
+              "name": "accepted-360"
+            },
+            {
+              "do": "viewport",
+              "width": 1280,
+              "height": 800
+            },
+            {
+              "do": "persona",
+              "name": "anonymous"
+            },
+            {
+              "do": "goto",
+              "path": "/login"
+            },
+            {
+              "do": "wait_hydrated"
+            },
+            {
+              "do": "fill",
+              "selector": "#login-email",
+              "secret": "NAELAO_QA_OWNER_EMAIL"
+            },
+            {
+              "do": "fill",
+              "selector": "#login-password",
+              "secret": "NAELAO_QA_OWNER_PASSWORD"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Sign in"
+            },
+            {
+              "do": "expect_url",
+              "pattern": "^/(?!(p/[^/]+/)?login)",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "use_space",
+              "from": "NAELAO_QA_SPACE_ID"
+            },
+            {
+              "do": "goto",
+              "path": "/members"
+            },
+            {
+              "do": "expect_row",
+              "has": "NAELAO_QA_INVITEE_EMAIL",
+              "text": "Viewer"
+            },
+            {
+              "do": "screenshot",
+              "name": "member-role"
+            },
+            {
+              "do": "remove_member",
+              "has": "NAELAO_QA_INVITEE_EMAIL"
+            }
+          ],
+          "adapter": "staging-browser",
+          "coverage_note": "Invites as viewer in the Space of NAELAO_QA_SPACE_ID, accepts at 360px with the mailed link (the Members panel offers no copy-link), checks the owner's list shows Viewer, then removes the member so the case can run again. Owner must be verified; the invitee is an existing verified account on a plus-address of NAELAO_QA_INBOX and not a member. If a run stops after the invite, cancel it or remove the member by hand before the next. The mail ledger is not read."
         },
         {
           "id": "J1.6",
@@ -190,12 +823,18 @@
               "do": "wait_hydrated"
             },
             {
+              "do": "expect_visible",
+              "role": "button",
+              "name": "Sign in"
+            },
+            {
               "do": "expect_hidden",
               "role": "button",
-              "name": "WhatsApp"
+              "name": "Get a code on WhatsApp"
             }
           ],
-          "adapter": "staging-browser"
+          "adapter": "staging-browser",
+          "coverage_note": "Covers the not-configured side only: staging must have WhatsApp sign-in off. The end-to-end WhatsApp sign-in is not covered."
         }
       ],
       "probes": [
@@ -267,7 +906,7 @@
           "assertions": [],
           "requires": {
             "wave": "W2",
-            "reason": "In-flight Space switch and cross-device persistence, D02."
+            "reason": "In-flight Space switch and cross-device persistence, D02. Switching needs a second Space, and the seeded account has one (docs/quality/BUG_TRACKER.md D-045)."
           }
         },
         {
@@ -357,24 +996,15 @@
               "path": "/"
             },
             {
-              "do": "expect_text",
-              "text": "Dashboard",
-              "exact": true,
+              "do": "expect_visible",
+              "role": "navigation",
+              "name": "Naelao",
               "timeout_ms": 60000
             },
             {
               "do": "click",
-              "role": "button",
-              "name": "Bots"
-            },
-            {
-              "do": "click",
-              "selector": "button[aria-label=\"w0-j01 bot\"]"
-            },
-            {
-              "do": "click",
-              "role": "button",
-              "name": "Open chat with w0-j01 bot",
+              "role": "link",
+              "name": "w0-j01 bot",
               "exact": false
             },
             {
@@ -391,52 +1021,337 @@
             }
           ],
           "adapter": "staging-browser",
-          "coverage_note": "Executable part: send and settled reply. Stream/stop/regenerate/edit-and-resend actions are added with W1 D06."
+          "coverage_note": "Executable part: send and settled reply in the latest session of w0-j01 bot. Token streaming, stop, regenerate and edit-and-resend have no actions yet."
         },
         {
           "id": "J3.2",
           "steps": "Network drop mid-stream → reconnect/resume without duplicate assistant message.",
           "assertions": [],
-          "requires": {
-            "wave": "W1",
-            "reason": "Network drop mid-stream and resume, D06."
-          }
+          "actions": [
+            {
+              "do": "persona",
+              "name": "owner_a"
+            },
+            {
+              "do": "goto",
+              "path": "/tickets/new"
+            },
+            {
+              "do": "expect_visible",
+              "selector": ".n-compose textarea",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "send_message",
+              "text": "Count from 1 to 60, one number per line. Nothing else."
+            },
+            {
+              "do": "cut_stream",
+              "timeout_ms": 90000
+            },
+            {
+              "do": "sleep",
+              "ms": 5000
+            },
+            {
+              "do": "online"
+            },
+            {
+              "do": "await_reply",
+              "timeout_ms": 180000
+            },
+            {
+              "do": "expect_one_reply"
+            },
+            {
+              "do": "screenshot",
+              "name": "resumed"
+            },
+            {
+              "do": "reload"
+            },
+            {
+              "do": "expect_one_reply",
+              "timeout_ms": 60000
+            }
+          ],
+          "adapter": "staging-browser",
+          "coverage_note": "One short live reply. Once reply text is streaming, the test turns the browser's network off and closes the page's event stream with an error (a test-side wrap of EventSource, because offline emulation alone need not end an open stream); 5s later the network returns. Shows one message with one reply, live and after a reload. A drop below the browser (radio or server side) and a server restart are not exercised. Fails if the reply ends before any streamed text is seen."
         },
         {
           "id": "J3.3",
           "steps": "Model picker: plan's 10, DEFAULT badge, \"Show more models\" search, plan-gated selection shows reason + `upgrade_to`; BYOK toggle on without key → 409 prompt; with key → no credit charge.",
           "assertions": [],
-          "requires": {
-            "wave": "W1",
-            "reason": "Model picker and plan gating, D06/D10."
-          }
+          "actions": [
+            {
+              "do": "persona",
+              "name": "owner_a"
+            },
+            {
+              "do": "goto",
+              "path": "/tickets/new"
+            },
+            {
+              "do": "expect_visible",
+              "selector": ".n-compose textarea",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Add to your message"
+            },
+            {
+              "do": "click",
+              "role": "menuitem",
+              "name": "Model and effort"
+            },
+            {
+              "do": "click",
+              "text": "All models"
+            },
+            {
+              "do": "expect_text",
+              "text": "In your plan"
+            },
+            {
+              "do": "expect_count",
+              "selector": "div:has(> .n-label:text-is(\"In your plan\")) > .n-rows > .n-row",
+              "count": 11
+            },
+            {
+              "do": "fill",
+              "selector": "details input",
+              "value": "no-such-model-qa"
+            },
+            {
+              "do": "expect_text",
+              "text": "No model matches"
+            },
+            {
+              "do": "fill",
+              "selector": "details input",
+              "value": ""
+            },
+            {
+              "do": "expect_count",
+              "selector": "div:has(> .n-label:text-is(\"In your plan\")) > .n-rows > .n-row",
+              "count": 11
+            },
+            {"do": "expect_text", "text": "Default", "exact": true},
+            {"do": "fill", "selector": "details input", "value": "claude opus"},
+            {"do": "expect_text", "text": "plan and up"},
+            {
+              "do": "screenshot",
+              "name": "plan-models"
+            },
+            {
+              "do": "goto",
+              "path": "/settings"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "AI"
+            },
+            {
+              "do": "expect_disabled",
+              "role": "switch",
+              "name": "Use my own OpenRouter key"
+            }
+          ],
+          "adapter": "staging-browser",
+          "coverage_note": "A free-plan account with no saved key (owner_a); no model call. Covers the eleven free plan models, the default badge, search over all models, the line naming the plan a locked model needs and that the own-key switch cannot be turned on without a key. Not covered: pressing See plans; the 409 prompt (the panel disables the switch instead); a saved key and no credit charge (needs a real OpenRouter key)."
         },
         {
           "id": "J3.4",
           "steps": "Planner effort (Low/…); \"Talk to planner\" phone icon; planner reply path.",
           "assertions": [],
-          "requires": {
-            "wave": "W4",
-            "reason": "Planner effort and planner path, D07."
-          }
+          "actions": [
+            {
+              "do": "persona",
+              "name": "owner_a"
+            },
+            {
+              "do": "goto",
+              "path": "/tickets/new"
+            },
+            {
+              "do": "expect_visible",
+              "selector": ".n-compose textarea",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Add to your message"
+            },
+            {
+              "do": "click",
+              "role": "menuitem",
+              "name": "Model and effort"
+            },
+            {
+              "do": "click",
+              "selector": "[role=group][aria-label=\"Effort\"] button:has-text(\"High\")"
+            },
+            {
+              "do": "send_message",
+              "text": "Reply with the single word: ok"
+            },
+            {
+              "do": "expect_request",
+              "method": "POST",
+              "pattern": "/agent/(run|mention-run)$",
+              "body_contains": "\"effort\":\"high\""
+            },
+            {
+              "do": "await_reply",
+              "timeout_ms": 180000
+            },
+            {
+              "do": "expect_visible",
+              "selector": "button[aria-label^=\"Call \"]"
+            },
+            {
+              "do": "screenshot",
+              "name": "high-effort"
+            }
+          ],
+          "adapter": "staging-browser",
+          "coverage_note": "One short live reply from the Space bot (the planner). Shows that the chosen effort is sent with the run and the reply arrives, and that the phone button is there. Not covered: that the server applies the effort, and the call itself (live speech and a microphone)."
         },
         {
           "id": "J3.5",
           "steps": "Attachments: image, PDF (scanned → OCR via Project runtime), audio, oversized, wrong type.",
           "assertions": [],
-          "requires": {
-            "wave": "W1",
-            "reason": "Attachments and OCR, D08."
-          }
+          "actions": [
+            {
+              "do": "persona",
+              "name": "owner_a"
+            },
+            {
+              "do": "goto",
+              "path": "/tickets/new"
+            },
+            {
+              "do": "expect_visible",
+              "selector": ".n-compose textarea",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "upload",
+              "selector": ".n-compose input[type=file]",
+              "name": "qa.exe",
+              "size": 16,
+              "mime": "application/octet-stream"
+            },
+            {
+              "do": "expect_text",
+              "text": "\"qa.exe\" is a program, so it can't be attached."
+            },
+            {
+              "do": "upload",
+              "selector": ".n-compose input[type=file]",
+              "name": "qa-big.pdf",
+              "size": 31457280,
+              "mime": "application/pdf"
+            },
+            {
+              "do": "expect_text",
+              "text": "\"qa-big.pdf\" is over the 20 MB limit."
+            },
+            {
+              "do": "expect_no_request",
+              "method": "POST",
+              "pattern": "/uploads"
+            },
+            {
+              "do": "screenshot",
+              "name": "refused"
+            }
+          ],
+          "adapter": "staging-browser",
+          "coverage_note": "Covers only the refusal before upload of a program (.exe) and of an oversized file. Attaching and reading images, PDFs (OCR) and audio, other wrong types and the server's own refusal are not covered."
         },
         {
           "id": "J3.6",
           "steps": "Context meter and Compact; long conversation past window.",
           "assertions": [],
-          "requires": {
-            "wave": "W1",
-            "reason": "Context meter and Compact, D06."
-          }
+          "actions": [
+            {
+              "do": "persona",
+              "name": "owner_a"
+            },
+            {
+              "do": "stub",
+              "method": "GET",
+              "pattern": "/context-usage$",
+              "json": {
+                "percent_full": 75,
+                "current_tokens": 1000,
+                "breakdown": [],
+                "transcript_complete": false
+              },
+              "after": {
+                "method": "POST",
+                "pattern": "/compact$",
+                "json": {
+                  "percent_full": 10,
+                  "current_tokens": 1000,
+                  "breakdown": [],
+                  "transcript_complete": false
+                }
+              }
+            },
+            {
+              "do": "stub",
+              "method": "POST",
+              "pattern": "/compact$",
+              "json": {
+                "ok": true
+              }
+            },
+            {
+              "do": "goto",
+              "path": "/"
+            },
+            {
+              "do": "click",
+              "role": "link",
+              "name": "w0-j01 bot",
+              "exact": false
+            },
+            {
+              "do": "expect_text",
+              "text": "This chat is 75% full",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "screenshot",
+              "name": "meter"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Shorten it"
+            },
+            {
+              "do": "expect_request",
+              "method": "POST",
+              "pattern": "/compact$"
+            },
+            {
+              "do": "expect_text",
+              "text": "Shortened. Your messages stay."
+            },
+            {
+              "do": "expect_no_text",
+              "text": "This chat is 75% full"
+            }
+          ],
+          "adapter": "staging-browser",
+          "coverage_note": "The fill level and the shorten answer are stubbed in the browser test, so this proves only the screen: the meter shows, Shorten it sends the compact request, and the meter goes once the level read back is low. Not covered: real token counting, the server's shortening and a long conversation past the window."
         }
       ],
       "probes": [

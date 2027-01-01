@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { attachBlueprintSeedFacts, blueprintSeedFacts } from "@naelao/agent-sdk";
 import { isValidRunId, STAGING_SEED_HEADER, stagingSeedAllowed } from "@naelao/auth";
 import { cleanupStagingProductPersonas, seedStagingProductPersonas, stagingTenantId } from "./staging-seed-product.js";
@@ -87,6 +88,8 @@ import { builtInTemplate, loadCertifiedBlueprint, trustedBlueprintSource } from 
 import { runStateDeltaFixture, validateStateDeltaSuite, type StateDeltaSuite, type StateDeltaFixture } from "./state-delta-conformance.js";
 import type { WorkerLoaderBinding } from "../../agents/src/script-engine/code-runner.js";
 import { registerGraduationRoutes } from "./routes/graduation.js";
+import { checkpointRecentAuditDays } from "./audit-chain.js";
+import { pruneAuditLog } from "./audit-retention.js";
 import { recordAudit, scheduledJobGoalWarnings, airGappedOnlyFromConfig, applyDurableObjectJurisdiction, certifyArtifact, evaluateBlueprintSecurity, sanitizeAndScrubBlueprint, verifyArtifactCertificate, type ConformanceSuite, type ConformanceCertificate } from "@naelao/security";
 import { parseScheduledJobGrantConfig, parseScheduledJobRulesV1, validateScheduledJobGrantConfig } from "@naelao/security";
 import { decodeExtensionPublisherPublicKey, extensionPublisherKeyId, extensionPublisherSigningPayload, verifyExtensionPublisherRelease,
@@ -109,6 +112,7 @@ import { handleBotModel } from "./bot-model.js";
 import { refuseTeamMemberModelWrite, requireTeamAdminToWrite } from "./byok-admin-gate.js";
 import { registerDataExportRoutes } from "./routes/data-export.js";
 import { readSpaceDefaultLanguage, writeSpaceDefaultLanguage } from "./space-default-language.js";
+import { readIncidentAlerts, writeIncidentAlerts } from "./space-incident-alerts.js";
 import { sweepDataExports } from "./data-export-job.js";
 import { deletionIsDue, sweepAccountDeletions } from "./account-deletion.js";
 import { loadTemplateCostEstimate, selectedTemplateListingId, validateTemplateExpectedUsage } from "./template-cost-estimate.js";
@@ -141,6 +145,8 @@ export { MicroAppDO } from "./do/MicroAppDO.js";
 export { gadgetActorId, gadgetStorageKey } from "./do/MicroAppDO.js";
 
 export interface Env {
+  /** Space ids (comma separated) where an accepted invitation also lists the person for bot runs. */
+  MEMBER_BOT_SPACES?: string;
   LOADER?: WorkerLoaderBinding;
   CONFORMANCE_SANDBOX_DO?: DurableObjectNamespace;
   CONFORMANCE_EXECUTOR?: Fetcher;
@@ -196,6 +202,9 @@ export interface Env {
   DYNAMIC_PAGE_HOST_SUFFIX?: string;
   NAELAO_CONFIG_KV: KVNamespace;
   EXPORTS_BUCKET: R2Bucket;
+  AUDIT_CHAIN_R2?: R2Bucket;
+  /** P30.10: "true" removes bot actions past the plan's period. Off everywhere until the owner says. */
+  AUDIT_RETENTION_ENABLED?: string;
   /** F-39: agent workspace bucket (read-only file viewer). Optional so tests/dev without R2 degrade. */
   SCRIPTS_R2?: R2Bucket;
   /** Knowledge-owned source/chunk objects captured only through the owner archive flow. */
@@ -633,8 +642,22 @@ app.on(["GET", "PUT"], defaultLanguagePath, async (c) => {
   const written = await writeSpaceDefaultLanguage(c.env.PLATFORM_DB, tenantId, spaceId, body.default_language);
   return written.ok ? c.json({ default_language: written.default_language }) : c.json({ error_code: "invalid_language", message: written.message }, 400);
 });
+const incidentAlertsPath = "/spaces/:spaceId/incident-alerts";
+app.use(incidentAlertsPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use(incidentAlertsPath, requireSpaceMembership({ GET: "admin", PUT: "admin" }));
+app.on(["GET", "PUT"], incidentAlertsPath, async (c) => {
+  const spaceId = c.req.param("spaceId") ?? "", tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
+  if (c.req.method === "GET") return c.json({ subscribed: await readIncidentAlerts(c.env.PLATFORM_DB, tenantId, spaceId) });
+  const { subscribed } = await c.req.json<{ subscribed?: unknown }>().catch(() => ({ subscribed: undefined }));
+  if (typeof subscribed !== "boolean") return c.json({ error_code: "bad_request", message: "subscribed must be true or false" }, 400);
+  await writeIncidentAlerts(c.env.PLATFORM_DB, tenantId, spaceId, subscribed);
+  return c.json({ subscribed });
+});
 registerSpaceAuditRoutes(app, async (c, spaceId, tenantId, eventType) =>
-  forwardToSpaceDO(await spaceDoStub(c.env, spaceId, tenantId), `/agent-activity?event_type=${eventType}&limit=200`, "GET"));
+  forwardToSpaceDO(await spaceDoStub(c.env, spaceId, tenantId), `/agent-activity?event_type=${eventType}&limit=200`, "GET"),
+  async (c, spaceId, tenantId, projectId, userId) =>
+    forwardToSpaceDO(await spaceDoStub(c.env, spaceId, tenantId), `/projects/${encodeURIComponent(projectId)}/closed?user_id=${encodeURIComponent(userId)}`, "GET"));
 registerWebsiteConnectionRoutes(app);
 registerAssistantChannelRoutes(app);
 registerAssistantVoiceRoutes(app);
@@ -2160,7 +2183,7 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
     newlyInstalledDependencies.push({ extensionId, instanceId: installed.installationId });
   }
   const response = await traced(c.env.SPACE_DO.get(targetId)).fetch(await signInternalRequest(new Request("http://space-do/blueprints/instantiate", {
-    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
+    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-user-id": identity.userId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) }, body: JSON.stringify({ blueprint, target_space_id: spaceId, activation_key: blueprint.id, listing_id: listingId, setup_values: setupValues,
         ...(hasExtensionRequirements ? { extension_requirements_review: { reviewed_by: identity.userId, reviewed_at: new Date().toISOString(),
           project_knowledge_selections: projectKnowledgeSelections } } : {}) }),
@@ -2354,7 +2377,7 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
 });
 
 async function installFirstPartySpaceExtension(env: Env, tenantId: string, spaceId: string, installedBy: string, extensionId: string,
-  approvedSharedFilesystem: Array<{ path: string; access: "READ" | "READ_WRITE" }> = []): Promise<{ ok: true; installationId: string } | { ok: false; error: string }> {
+  approvedSharedFilesystem: Array<{ path: string; access: "READ" | "READ_WRITE" }> = []): Promise<{ ok: true; installationId: string } | { ok: false; error: string; reason?: string }> {
   const source = DOGFOOD_EXTENSION_BY_ID[extensionId];
   if (!source) return { ok: false, error: "first_party_extension_not_found" };
   let manifest: ReturnType<typeof validateExtensionManifest>;
@@ -2376,7 +2399,12 @@ async function installFirstPartySpaceExtension(env: Env, tenantId: string, space
   if (existing && existing.status !== "active") return { ok: false, error: "extension_installation_paused" };
   const installed = await traced(spaceStub).fetch(new Request("http://space-do/extensions", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ manifest, installedBy, tenantId, spaceId, scope: "SPACE_SHARED", approvedSharedFilesystem, gatekeeperCapabilities: manifest.capabilityRequirements }) }));
-  if (!installed.ok) return { ok: false, error: "extension_installation_rejected" };
+  if (!installed.ok) {
+    // Only the refusal's code: server logs keep no content.
+    const code = /"error(?:_code)?":"([\w.-]{1,60})/.exec(await installed.text().catch(() => ""))?.[1] ?? "unreadable";
+    console.error("first_party_extension_install_rejected", extensionId, installed.status, code);
+    return { ok: false, error: "extension_installation_rejected", reason: `${installed.status} ${code}` };
+  }
   const result = await installed.json<{ installationId?: string }>().catch(() => ({} as { installationId?: string }));
   if (!result.installationId) return { ok: false, error: "extension_installation_id_missing" };
   const html = DOGFOOD_EXTENSION_CANVASES[extensionId];
@@ -3127,7 +3155,8 @@ app.post("/spaces/:spaceId/shared-extensions/:extensionId/install", async c => {
       || result.error.includes("dependency") || result.error.includes("requires_review") ? 409
     : result.error.includes("unsupported") ? 422
     : result.error.includes("invalid") ? 400 : 503;
-  return c.json({ error_code: result.error, dependency_installations: "dependencyInstallations" in result ? result.dependencyInstallations : [] }, status);
+  return c.json({ error_code: result.error, ...("reason" in result && result.reason ? { reason: result.reason } : {}),
+    dependency_installations: "dependencyInstallations" in result ? result.dependencyInstallations : [] }, status);
 });
 
 /** Load a Space owned by the caller's tenant (ownership gate only). */
@@ -4708,6 +4737,16 @@ app.delete("/spaces/:spaceId/member-invitations/:invitationId", async (c) => {
   return changed.meta.changes ? c.json({ id: invitationId, status: "revoked" }) : c.json({ error_code: "invitation_not_pending" }, 409);
 });
 
+// A member's bot runs only if the Space DO's own list has them too. Read from D1, so a replay never restores
+// someone who was since removed or gives back an old role. Failing leaves the accepted invitation to be retried.
+async function listInvitedMember(c: Context<{ Bindings: Env }>, spaceId: string, tenantId: string, userId: string): Promise<boolean> {
+  const member = await c.env.PLATFORM_DB.prepare("SELECT role FROM space_members WHERE space_id=? AND tenant_id=? AND end_user_id=? AND suspended_at IS NULL")
+    .bind(spaceId, tenantId, userId).first<{ role: string }>();
+  // Until a member's bot can't load what is remembered for someone else, invited members get one only in listed Spaces.
+  if (!(c.env.MEMBER_BOT_SPACES ?? "").split(",").includes(spaceId)) return true;
+  return !member || projectSpaceMember(c, spaceId, tenantId, userId, member.role).catch(() => false);
+}
+const notListed = (c: Context<{ Bindings: Env }>) => c.json({ error_code: "membership_projection_failed", message: "You joined. Open the invitation again to finish." }, 503);
 app.post("/spaces/:spaceId/member-invitations/:invitationId/redeem", async (c) => {
   const identity = getCallerIdentity(c), spaceId = c.req.param("spaceId"), invitationId = c.req.param("invitationId");
   if (identity.role !== "product_end_user" || !identity.userId || !identity.tenantId) return c.json({ error_code: "product_identity_required" }, 403);
@@ -4731,6 +4770,7 @@ app.post("/spaces/:spaceId/member-invitations/:invitationId/redeem", async (c) =
       blueprint_id: string | null; artifact_sha256: string | null; business_role_id: string | null }>();
   if (!invite) return c.json({ error_code: "invitation_not_found" }, 404);
   if (invite.status === "accepted" && invite.redeemed_by === identity.userId) {
+    if (!await listInvitedMember(c, spaceId, identity.tenantId, identity.userId)) return notListed(c);
     if (!invite.business_role_id) return c.json({ id: invite.id, status: "accepted", role: invite.role, business_role_id: null, grants_applied: false, replayed: true });
     const review = await c.env.PLATFORM_DB.prepare(
       `SELECT id,status,grants_applied FROM space_business_role_reviews WHERE tenant_id=? AND space_id=?
@@ -4816,6 +4856,7 @@ app.post("/spaces/:spaceId/member-invitations/:invitationId/redeem", async (c) =
   ).bind(invitationId, identity.tenantId, spaceId).first<{ status: string; redeemed_by: string | null; role: string | null }>();
   if (accepted?.status !== "accepted" || accepted.redeemed_by !== identity.userId || !accepted.role)
     return c.json({ error_code: "invitation_redemption_conflict" }, 409);
+  if (!await listInvitedMember(c, spaceId, identity.tenantId, identity.userId)) return notListed(c);
   if (roleProposal) {
     const review = await c.env.PLATFORM_DB.prepare(
       `SELECT id,status,grants_applied FROM space_business_role_reviews WHERE tenant_id=? AND space_id=?
@@ -5927,7 +5968,7 @@ async function visibleAutomationProjectIds(c: any, spaceId: string): Promise<str
   const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
   if (!tenantId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
   const params = new URLSearchParams({ space_id: spaceId });
-  if (identity.userId) params.set("viewer_id", identity.userId);
+  if (identity.userId) { params.set("viewer_id", identity.userId); params.set("openable", "1"); }
   else params.set("space_manager", "1");
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const response = await forwardToSpaceDO(stub, `/projects?${params.toString()}`, "GET");
@@ -7849,7 +7890,26 @@ app.on(["GET", "POST"], "/spaces/:spaceId/space-bot", async (c) => {
   const space = await c.env.PLATFORM_DB.prepare("SELECT 1 AS found FROM spaces WHERE id=? AND tenant_id=? AND status IN ('active','provisioning')").bind(spaceId, tenantId).first();
   if (!space) return c.json({ error_code: "space_not_found" }, 404);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  // A member who isn't the owner or an admin gets their own bot here, not the Space bot and its memory.
+  const userId = c.req.header("x-naelao-user-id") ?? "";
+  if (userId && (c.env.MEMBER_BOT_SPACES ?? "").split(",").includes(spaceId)) {
+    const person = await c.env.PLATFORM_DB.prepare("SELECT role, display_name FROM space_members WHERE space_id=? AND tenant_id=? AND end_user_id=? AND suspended_at IS NULL")
+      .bind(spaceId, tenantId, userId).first<{ role: string; display_name: string | null }>();
+    if (person && person.role !== "owner" && person.role !== "admin") {
+      const own = await forwardToSpaceDO(stub, "/projects/member-bot", "POST",
+        JSON.stringify({ space_id: spaceId, tenant_id: tenantId, user_id: userId, label: person.display_name ?? "" }));
+      return new Response(own.body, { status: own.status, headers: { "content-type": "application/json" } });
+    }
+  }
   const res = await forwardToSpaceDO(stub, "/projects/space-bot", "POST", JSON.stringify({ space_id: spaceId, tenant_id: tenantId }));
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
+// The router asks this before passing on a request that names a bot: is it closed to this person?
+app.get("/internal/spaces/:spaceId/projects/:projectId/closed", async (c) => {
+  if (c.req.header("x-naelao-platform-secret") !== c.env.PLATFORM_SECRET) return c.json({ error_code: "forbidden" }, 403);
+  const stub = await spaceDoStub(c.env, c.req.param("spaceId"), c.req.header("x-naelao-tenant-id") ?? "");
+  const res = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(c.req.param("projectId"))}/closed?user_id=${encodeURIComponent(c.req.query("user_id") ?? "")}`, "GET");
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
@@ -9145,7 +9205,7 @@ app.post("/spaces/:spaceId/tunnels/:machineId/:action", async c => {
     await traced(c.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents-worker/internal/tunnels/revoke", {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
       body: JSON.stringify({ spaceId: c.req.param("spaceId"), machineId: c.req.param("machineId") }),
-    }), c.env.PLATFORM_SECRET)).catch((error: unknown) => console.warn("[tunnels] revoke push failed; the 60-second authority check will close it:", error instanceof Error ? error.message : String(error)));
+    }), c.env.PLATFORM_SECRET)).catch((error: unknown) => console.warn("[tunnels] revoke push failed; the 60-second authority check will close it:", errorLabel(error)));
   }
   return response;
 });
@@ -9246,6 +9306,13 @@ app.use("/spaces/:spaceId/connectors/share", requireSpaceMembership({ POST: "mem
 app.post("/spaces/:spaceId/connectors/share", async (c) => {
   const body = await c.req.json<{ connector?: unknown; shared?: unknown }>().catch(() => ({} as { connector?: unknown; shared?: unknown }));
   return proxyToAgentsWorker(c, "/connectors/share", "POST", { space_id: c.req.param("spaceId"), connector: body.connector, shared: body.shared });
+});
+
+// Naming or disconnecting an account: any member may ask; the agents worker lets only its owner.
+app.use("/spaces/:spaceId/connectors/accounts/:action", requireSpaceMembership({ POST: "member" }));
+app.post("/spaces/:spaceId/connectors/accounts/:action{rename|disconnect}", async (c) => {
+  const body = await c.req.json<{ connector?: unknown; label?: unknown }>().catch(() => ({} as { connector?: unknown; label?: unknown }));
+  return proxyToAgentsWorker(c, `/connectors/accounts/${c.req.param("action")}`, "POST", { space_id: c.req.param("spaceId"), connector: body.connector, label: body.label });
 });
 
 // Everything the platform can reach, not just the curated dozen (connectors/directory.ts).
@@ -9790,9 +9857,9 @@ app.post("/spaces/:spaceId/connectors/custom-oauth-start", async (c) => {
 // platform-in-body shape as oauth-start above (same router-corruption reasoning: never a dynamic
 // :platform URL segment on a spaces-worker route). Returns {connect_url}; the frontend does a real
 // browser navigation to it (see composio.ts's header).
-app.use("/spaces/:spaceId/connectors/provider-connect-start", requireSpaceMembership({ POST: "admin" }));
+app.use("/spaces/:spaceId/connectors/provider-connect-start", requireSpaceMembership({ POST: "member" }));
 app.post("/spaces/:spaceId/connectors/provider-connect-start", async (c) => {
-  const body = await c.req.json<{ platform?: string; return_url?: string; preferred_provider?: "composio" | "pipedream" }>().catch(() => ({}) as Record<string, never>);
+  const body = await c.req.json<{ platform?: string; return_url?: string; preferred_provider?: "composio" | "pipedream"; add_account?: boolean }>().catch(() => ({}) as Record<string, never>);
   const platform = body.platform ?? "";
   if (!platform) return c.json({ error_code: "bad_request", message: "platform is required" }, 400);
   if (!body.return_url) return c.json({ error_code: "bad_request", message: "return_url is required" }, 400);
@@ -9800,6 +9867,7 @@ app.post("/spaces/:spaceId/connectors/provider-connect-start", async (c) => {
     space_id: c.req.param("spaceId"),
     return_url: body.return_url,
     ...(body.preferred_provider ? { preferred_provider: body.preferred_provider } : {}),
+    ...(body.add_account === true ? { add_account: true } : {}),
   });
 });
 
@@ -9965,7 +10033,7 @@ async function fireScheduledJobEvent(
       })
     );
   } catch (err) {
-    console.error(`[scheduled-jobs] failed to fire ${type} for job=${jobId} space=${spaceId}:`, (err as Error).message);
+    console.error(`[scheduled-jobs] failed to fire ${type} for job=${jobId} space=${spaceId}:`, errorLabel(err));
   }
 }
 
@@ -11101,7 +11169,7 @@ async function publishActivityEvent(env: Env, headers: Headers, tenantId: string
       body: JSON.stringify({ type, space_id: spaceId, project_id: row.project_id, agent_id: row.agent_id, session_id: row.session_id, run_id: row.run_id }),
     }), env.PLATFORM_SECRET));
   } catch (error) {
-    console.error("event_publish_failed", error instanceof Error ? error.message : "unknown");
+    console.error("event_publish_failed", errorLabel(error));
   }
 }
 
@@ -12096,6 +12164,8 @@ app.get("/spaces/:spaceId/tasks", async (c) => {
   if (threadId) qs.set("thread_id", threadId);
   const status = c.req.query("status");
   if (status) qs.set("status", status);
+  const viewerId = c.req.header("x-naelao-user-id");
+  if (viewerId) qs.set("viewer_id", viewerId);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const res = await forwardToSpaceDO(stub, `/tasks?${qs.toString()}`, "GET");
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
@@ -12648,7 +12718,7 @@ app.get("/products/by-slug/:slug", async (c) => {
   const slug = c.req.param("slug");
   if (slug === "launchpad" && c.env.NAELAO_DASHBOARD_TENANT_ID) {
     try { await ensureLaunchpad(c.env); }
-    catch (error) { console.error("Launchpad bootstrap failed", error); return c.json({ error_code: "launchpad_unavailable" }, 503); }
+    catch (error) { console.error("Launchpad bootstrap failed", errorLabel(error)); return c.json({ error_code: "launchpad_unavailable" }, 503); }
   }
   const space = await c.env.PLATFORM_DB.prepare(
     "SELECT id, name, spacetype_id, config_json FROM products WHERE product_slug = ? AND status = 'active'"
@@ -13440,13 +13510,15 @@ export default traceHandlers({
     }
   },
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    try { await checkpointRecentAuditDays(env, _controller.scheduledTime); await pruneAuditLog(env, _controller.scheduledTime); }
+    catch (error) { console.error("[audit-chain]", errorLabel(error)); }
     if (env.ENVIRONMENT === "staging" && env.QA_SEED_RUN_REQUEST) {
       try { await runPrivateStagingSeedSmoke(env, _controller.scheduledTime); }
-      catch (error) { console.error("[staging-qa]", error instanceof Error && /^w0_[a-z_]+$/.test(error.message) ? error.message : "w0_unexpected_failure"); }
+      catch (error) { console.error("[staging-qa]", errorLabel(error)); }
     }
     if (env.NAELAO_DASHBOARD_TENANT_ID) {
       try { await ensureLaunchpad(env); }
-      catch (error) { console.error("Launchpad bootstrap failed", error); }
+      catch (error) { console.error("Launchpad bootstrap failed", errorLabel(error)); }
     }
     if (env.PROVISION_QUEUE) {
       const provisions = await dispatchPendingProvisioningOutbox(env.PLATFORM_DB, env.PROVISION_QUEUE);

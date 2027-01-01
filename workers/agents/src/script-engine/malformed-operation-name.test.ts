@@ -29,4 +29,20 @@ describe("malformed operation names", () => {
     expect(JSON.stringify(seen[1])).toContain("invalid_operation_name");
     expect(result.result?.output).toBe("Example Domain");
   });
+
+  it("stops a worker at the gate, so its planner keeps the request open", async () => {
+    const requestApproval = vi.fn(async () => ({ approvalId: "a1", approved: false, pending: true }));
+    const reasoner = { decide: vi.fn(async () => ({ action: "run", name: "mcp.call", params: { server: "gmail" } })) };
+    const tools = {
+      find: vi.fn(async () => []), availableOperations: () => ["mcp.call"], disclosureGroups: () => [], activeCatalog: async () => "",
+      resolveOperationAlias: (name: string, params: Record<string, unknown>) => ({ name, params }), isPlannerReadOnlyOperation: () => false,
+      run: vi.fn(), create: vi.fn(), update: vi.fn(),
+      skillLibrary: { rollback: vi.fn(), create: vi.fn(), update: vi.fn(), readMetadata: vi.fn(async () => ({ version: 2 })), exists: vi.fn(async () => false) },
+    };
+    const result = await runScriptLoop({ hitlGateway: { requestApproval, requestQuestion: vi.fn() } } as never, tools as never, reasoner as never, [],
+      { goal: "x", maxSteps: 5, suspendOnApproval: true, requiresApprovalFor: ["mcp.call"], approvalMode: "always_ask" });
+    expect(result.pending_approval).toMatchObject({ approval_id: "a1", action_name: "mcp.call" });
+    expect(tools.run).not.toHaveBeenCalled();
+    expect(reasoner.decide).toHaveBeenCalledTimes(1);
+  });
 });

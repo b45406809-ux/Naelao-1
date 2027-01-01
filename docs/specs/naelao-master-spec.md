@@ -11852,6 +11852,16 @@ Accept: a chat pinned to one Gmail cannot read another the bot is allowed to use
 **P28.15 — Sending from a shared business account.** Sends and other changes go through the D14.M1
 action gate, naming the account. The person who shared the account, or a Space admin, approves
 (confirmed 2026-12-31). **(proposed: they may also let named people approve their own requests.)**
+The sharer sees only the send itself, never the rest of the chat that asked for it (2027-01-01).
+
+**P28.15a — Whose request it is.** A request from a private chat belongs to that chat's person: only
+they see it, are told about it and decide it, so a member approves their own actions there and approval
+is not an admin check on them (2027-01-01). Anything that may use a shared account stays with the sharer
+or an admin, as do requests from shared chats. Work waiting for a person who has left or been suspended
+does not continue, and their schedules are switched off.
+
+Built (code, not yet live-checked): the sharer is offered direct app calls only. A send wrapped in a
+script or a helper's delegation goes to admins, because the sharer could not see it without the rest.
 
 ### 28.8 Extensions choose a Connection at install
 
@@ -11923,14 +11933,22 @@ names the site. Pictures from Naelao's own storage, uploads and generated images
 Accept: showing such a reply makes no request to the outside host on any of those surfaces.
 
 **P29.02 — Addresses a Bot made up.** Once a run holds private data and has read outside text, a web address the Bot put
-together itself asks before it is opened, by browser, page fetch or shell alike. An address a person
-typed, or one that came back unchanged from a search or a page, stays free unless it carries private
-data. A site's front page with nothing else in the address stays free. With nobody watching, the
-address is refused and the Bot says so. A page number up to 999 added to an address on a site the
-person typed stays free. A web address handed to a connected app, alone or in a batch, falls under
-the same rule. Helpers inherit the rule, and a parent's own text does not
-make an address trusted. Accept: each of the three routes asks in a watched run and refuses in an
-unwatched one; 20 searches of a connected mailbox and an ordinary web research task ask nothing.
+together itself is not opened, by browser, page fetch, shell or connected app alike. Nobody is asked:
+the Bot is told to search and open a link it finds, or to ask the person to paste the address. An
+address a person typed, or one that came back unchanged from a search or a page, stays free unless it
+carries private data; one with private data added counts as made up. A site's front page with nothing
+else in the address stays free, as does a page number up to 999 added to an address on a site the
+person typed. Helpers inherit the rule, and a parent's own text does not make an address trusted.
+Accept: each route refuses a made-up address; 20 searches of a connected mailbox and an ordinary web
+research task ask nothing.
+
+**P29.02b — Words sent to an outside search.** Web search runs without asking, from a tool or a
+script. Under the same condition as P29.02, a search or scraper query (the web search, or a connected
+app of that kind) that holds an email address, a number or code, or a long phrase copied from private
+data asks first, and is refused with nobody watching or inside a script. Words the person typed do not
+count. Searches of the person's own mailbox or drive are not covered. This is not complete: reworded,
+split or encoded data still gets through. Accept: a search holding an account number from an email
+asks; a search for the person's own words asks nothing.
 
 **P29.02a — Typing into a page.** Under the same condition as P29.02, typing or choosing a value in a
 page on a site no person named, with no saved login and no Space allowance, asks, or is refused with
@@ -11960,11 +11978,11 @@ To be closed or accepted by the owner, one by one:
    network and are not covered by P29.02.
 2. Clicking on a page already open can send what that page holds. Typing is covered by P29.02a.
 3. Workflow steps, extension code and voice calls that reach out on their own.
-4. Connected-app actions that send free text to an outside service, such as a web search or scraper.
+4. Private data that is reworded, split or encoded before it goes into a search (P29.02b).
 5. Outside text saved earlier in memory, files or chat history is not remembered as outside later.
 6. Apps a Bot builds and shows in a live preview can make their own requests.
 7. A choice between ready-made links can still signal a little.
-8. Web search words go to the search provider.
+8. Web search words go to the search provider; only copied private details are stopped.
 
 ### 29.5 Tests
 

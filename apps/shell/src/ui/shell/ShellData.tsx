@@ -218,7 +218,8 @@ export function ShellDataProvider({ children }: { children: (gate: ShellGate) =>
 
   const value = React.useMemo<ShellData | null>(() => {
     if (!session || !spaces) return null;
-    const bots = allBots.filter((bot) => bot.role !== "space").sort((a, b) => (b.last_activity_at ?? b.created_at).localeCompare(a.last_activity_at ?? a.created_at));
+    // A member of a shared Space has their own bot in the Space bot's place.
+    const bots = allBots.filter((bot) => bot.role !== "space" && bot.id !== spaceBot?.id).sort((a, b) => (b.last_activity_at ?? b.created_at).localeCompare(a.last_activity_at ?? a.created_at));
     const name = (me?.display_name ?? "").trim();
     return {
       slug: product.slug, rootId: product.space_id, spaceId: spaceId ?? "", session, me, firstName: name.split(/\s+/)[0] || "there", manifest, spaces, space, switchSpace, reloadSpaces, plan,

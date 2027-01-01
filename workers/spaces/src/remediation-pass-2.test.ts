@@ -58,6 +58,14 @@ describe("three-tier gadget lifecycle", () => {
     return { instance: new MicroAppDO({ storage } as never, { PLATFORM_SECRET: "secret" }), metadata, data, setAlarm, deleteAll, put };
   }
 
+  it("refuses to store data for an app that was never installed", async () => {
+    const harness = tierOneHarness();
+    const response = await harness.instance.fetch(new Request("https://app/api/data", { method: "POST", body: JSON.stringify({ key: "x", value: "record" }) }));
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "app_not_installed" });
+    expect(harness.data.size).toBe(0);
+  });
+
   it("sets a rolling 14-day alarm and rejects writes beyond the 25MB SQLite cap", async () => {
     const nearLimitPages = Math.ceil(TIER_ONE_STORAGE_LIMIT_BYTES / 4096);
     const harness = tierOneHarness(nearLimitPages);

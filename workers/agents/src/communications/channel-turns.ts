@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 /**
  * One chat-app conversation takes one turn at a time. A message that arrives while the bot is working is
  * announced to that run, which either deals with it or leaves it to run next.
@@ -26,7 +27,7 @@ export class ChannelTurns {
       let next: ChannelMessageTurn | undefined = message;
       for (let waited = false; next; waited = true, next = queue.shift()) {
         // One failed turn must not strand the messages behind it.
-        await next.run(waited).catch((error) => console.error("[channels] turn failed:", error instanceof Error ? error.message : String(error)));
+        await next.run(waited).catch((error) => console.error("[channels] turn failed:", errorLabel(error)));
       }
     } finally { this.busy.delete(conversation); }
   }

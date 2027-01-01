@@ -127,7 +127,7 @@ export async function cleanOrphanedKnowledgeChunks(
       ).bind(doc.id, doc.tenant_id, doc.space_id, doc.project_id).run();
       cleaned += result.meta.changes ?? 0;
     } catch (error) {
-      console.warn(`[sweeper] Failed to clean orphaned KB document ${doc.id}:`, error);
+      console.warn(`[sweeper] Failed to clean orphaned KB document ${doc.id}:`, (error as Error)?.name);
     }
   }
   return cleaned;
@@ -193,7 +193,7 @@ export async function cleanFailedDocs(db: D1Database, bucket: R2Bucket, vectors:
       cleaned++;
     } catch (error) {
       // best-effort, continue
-      console.warn(`[sweeper] Failed to clean failed KB document ${doc.id}:`, error);
+      console.warn(`[sweeper] Failed to clean failed KB document ${doc.id}:`, (error as Error)?.name);
     }
   }
   return cleaned;
@@ -288,7 +288,7 @@ export async function cleanDeletedSpaces(
       cleaned++;
     } catch (error) {
       // best-effort, continue with next space
-      console.warn(`[sweeper] Failed to clean deleted space ${spaceId}:`, error);
+      console.warn(`[sweeper] Failed to clean deleted space ${spaceId}:`, (error as Error)?.name);
     }
   }
   return cleaned;

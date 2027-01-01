@@ -2,8 +2,9 @@
 // build-time price snapshot) and the cached public OpenRouter catalog for "Show more models".
 // Served by GET /v1/models/catalog (router -> agents). The server is the authority on plan access;
 // evaluatePlanModelAccess here only decides what to show and which upgrade hint to give.
+import { t as st } from "@/lib/i18n/screens/words";
 import * as React from "react";
-import { evaluatePlanModelAccess, type PlanCatalogModel, type PlanModelAccess } from "@naelao/billing-core";
+import { evaluatePlanModelAccess, normalizeCatalogPlan, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, type PlanCatalogModel, type PlanModelAccess } from "@naelao/billing-core";
 import { apiFetch, type SessionCredentials } from "@/lib/api";
 
 export interface PublicCatalogModel {
@@ -53,9 +54,17 @@ export function useModelCatalog(session: SessionCredentials | null | undefined, 
 }
 
 export function formatUsdPer1M(value: number | null | undefined): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return "n/a";
-  if (value === 0) return "free";
+  if (value === null || value === undefined || !Number.isFinite(value)) return st("words.price.na");
+  if (value === 0) return st("words.price.free");
   return value < 0.1 ? `$${value.toFixed(3)}` : `$${value.toFixed(2)}`;
+}
+
+const PLAN_ORDER = ["free", "growth", "business", "enterprise"] as const;
+
+/** The lowest plan that may use this model, or null when no plan change would help (no tools, no known price). */
+export function lowestPlanFor(model: PublicCatalogModel): (typeof PLAN_ORDER)[number] | null {
+  if (model.inUsdPer1M === null || model.outUsdPer1M === null) return null;
+  return PLAN_ORDER.find((plan) => accessForCatalogModel(plan, model).allowed) ?? null;
 }
 
 /** Case-insensitive match on name or id; tool-capable models first, then newest. */
@@ -69,8 +78,15 @@ export function searchCatalogModels(models: readonly PublicCatalogModel[], query
 
 export function accessForCatalogModel(plan: string, model: PublicCatalogModel): PlanModelAccess {
   if (!model.tools) {
-    return { allowed: false, reason: "price_unknown", upgradeTo: null, message: "This model does not declare tool calling, which agents require." };
+    return { allowed: false, reason: "price_unknown", upgradeTo: null, message: st("words.access.noTools") };
   }
-  return evaluatePlanModelAccess(plan, model.model,
+  const access = evaluatePlanModelAccess(plan, model.model,
     model.inUsdPer1M === null || model.outUsdPer1M === null ? null : { inUsdPer1M: model.inUsdPer1M, outUsdPer1M: model.outUsdPer1M });
+  if (access.allowed) return access;
+  // billing-core words these in English; the same three cases are worded here in the page's language.
+  const key = normalizeCatalogPlan(plan);
+  const message = access.reason === "plan_does_not_include_extra_models" ? st("words.access.freeTen")
+    : access.reason === "price_unknown" ? st("words.access.noPrice")
+      : st("words.access.aboveCap", { plan: key, cap: String(PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[key]) });
+  return { ...access, message };
 }

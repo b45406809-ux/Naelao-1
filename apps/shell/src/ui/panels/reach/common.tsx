@@ -3,6 +3,7 @@
 import { t as st } from "@/lib/i18n/screens/bots";
 import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
+import { codeWords } from "@/lib/code-words";
 import { assistantMailApi, type SessionCredentials } from "@/lib/api";
 import { userFacingErrorMessage } from "@/lib/user-facing-errors";
 import { Button, IconButton, Note, useFeedback } from "../../kit";
@@ -87,7 +88,7 @@ export const day = (value: string | number | null | undefined): string => {
   return date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" }) : date.toLocaleDateString(dateLocale(), { day: "numeric", month: "short", ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
 };
 export const moment = (value: string | number | null | undefined): string => value == null || Number.isNaN(new Date(value).getTime()) ? "" : new Date(value).toLocaleString(dateLocale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-export const words = (code: string): string => { const text = code.replace(/[_-]+/g, " ").trim(); return text.charAt(0).toUpperCase() + text.slice(1); };
+export const words = (code: string): string => codeWords(code);
 export const credits = (count: number): string => st("bots.ncred", { count, n: count.toLocaleString(dateLocale()) });
 
 /** True when the element is at least this wide. A panel can be narrow on a wide screen, so the window's width won't do. */
