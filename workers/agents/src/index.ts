@@ -1,3 +1,5 @@
+import { withPlanRunSlot } from "./plan-run-slot.js";
+import { planLimitCheck } from "@naelao/http";
 import { errorLabel, storageAllowsUpload, STORAGE_FULL_MESSAGE } from "@naelao/http";
 import { isNaelaoAddress, receiveAssistantEmail } from "./communications/inbound.js";
 import { registerSessionMemoryRoutes } from "./session-memory.js";
@@ -2241,6 +2243,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/voice-ticket", async (c) => {
   await (await import("./communications/conversations.js")).assistantConversation(c.env,{tenantId,spaceId,userId,role:callerRole,...body.project_id?{projectId:body.project_id}:{}},sessionId);
   const voiceIdentity = new TextEncoder().encode(JSON.stringify([tenantId,spaceId,userId,sessionId,body.project_id??null]));
   const agentName = "voice-"+Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",voiceIdentity)),b=>b.toString(16).padStart(2,"0")).join("");
+  const plan = await planLimitCheck(c.env.BILLING_WORKER, c.env.PLATFORM_SECRET, tenantId, spaceId, "calls");
+  if (plan && plan.limit < 1) return c.json({ error_code: "plan_limit_reached", message: plan.message }, 402);
   const expiresAt = Math.floor(Date.now() / 1000) + 180;
   const ticket = await mintOwnerVoiceTicket({
     tenantId, spaceId, sessionId, userId, role, callerRole, agentName, expiresAt, nonce: crypto.randomUUID(),
@@ -3094,7 +3098,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
       return c.json({ error_code: code, message: "One or more attached uploads could not be indexed for this run" }, status);
     }
   }
-  const doResponse = await traced(stub).fetch(
+  const startRun = async () => traced(stub).fetch(
     await upgradeInternalRequest(new Request("http://agent-do/script/run", {
       method: "POST",
       headers: {
@@ -3149,6 +3153,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
       }),
     }), c.env.PLATFORM_SECRET)
   );
+  // A Bot calling another from inside a run is part of that run.
+  const doResponse = groupExecution || signedGroupMentionDispatch ? await startRun() : await withPlanRunSlot(c.env, tenantId, spaceId, startRun);
 
   const rawDoBody = await doResponse.json<unknown>();
   const doBody = doResponse.ok ? normalizeScriptRunResult(rawDoBody, scriptRunId) : rawDoBody;
@@ -4066,7 +4072,7 @@ async function wakeAgentGoal(
   // the host/system principal so the owner's explicit autonomous policy can apply. The wake sweep
   // has already revalidated membership, assistant access, and the standing wake grant; ordinary
   // user calls still carry their verified role through the interactive route.
-  return traced(stub).fetch(
+  const startWake = async () => traced(stub).fetch(
     new Request("http://agent-do/script/run", {
       method: "POST",
       headers: { "content-type": "application/json", ...(params.userId ? { "x-naelao-user-id": params.userId } : {}) },
@@ -4094,6 +4100,8 @@ async function wakeAgentGoal(
       }),
     })
   );
+  // Only a schedule is a workflow; a wake from the shared board is part of work already running.
+  return params.serviceIdentity ? withPlanRunSlot(env, params.tenantId, params.spaceId, startWake, {}, "workflows") : startWake();
 }
 
 // ── GET /internal/spaces/:spaceId/approval-decision-stats — Analytics "Your decisions" ──────
@@ -5895,7 +5903,7 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
 
   try {
     const stub = await getAgentDO(c.env, body.tenantId, body.agentDoKey ?? body.sessionId, c.get("requestId"));
-    const doResponse = await traced(stub).fetch(
+    const doResponse = await withPlanRunSlot(c.env, body.tenantId, body.spaceId, async () => traced(stub).fetch(
       await upgradeInternalRequest(new Request("http://agent-do/script/run", {
         method: "POST",
         headers: {
@@ -5937,7 +5945,7 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
           // explicit token/spend, tenant, approval, and cancellation controls still apply.
         }),
       }), c.env.PLATFORM_SECRET)
-    );
+    ));
     const rawResult = await doResponse.json<unknown>();
     const result = doResponse.ok ? normalizeScriptRunResult(rawResult, body.taskId) : rawResult;
     if (doResponse.ok) c.executionCtx.waitUntil(recordOpenRouterInferenceEvidence(c.env, {

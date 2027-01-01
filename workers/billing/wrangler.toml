@@ -77,7 +77,7 @@ QA_SEED_ENABLED = "false"
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
 # entirely; any var added above must be repeated per environment.
 # QUOTA_OVERAGE_PEOPLE: the owner's own two sign-ins may go past their credits (testing).
-vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "billing", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", WHOP_API_BASE = "https://sandbox-api.whop.com/api/v1", ALLOW_DEV_CHECKOUTS = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false", CREDIT_WALLET_ENABLED = "false", CREDIT_LIMITS_ENABLED = "true", NEW_PRICING_ENABLED = "true", QUOTA_OVERAGE_PEOPLE = "80be7b90-c172-483a-ad9a-86ff2f28a082,58e9f0db-5ca9-4dbb-bec6-4f1d43704b16,d498afc1-21f1-4475-a8b0-8806e13433d0,e9dc04e1-94d1-4595-85f2-79508554fda0,b111f2c2-ee8b-4a7a-a021-1f4e9286d276", QA_SEED_ENABLED = "true" }
+vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "billing", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", WHOP_API_BASE = "https://sandbox-api.whop.com/api/v1", ALLOW_DEV_CHECKOUTS = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false", CREDIT_WALLET_ENABLED = "false", CREDIT_LIMITS_ENABLED = "true", NEW_PRICING_ENABLED = "true", QUOTA_OVERAGE_PEOPLE = "80be7b90-c172-483a-ad9a-86ff2f28a082,58e9f0db-5ca9-4dbb-bec6-4f1d43704b16,d498afc1-21f1-4475-a8b0-8806e13433d0,e9dc04e1-94d1-4595-85f2-79508554fda0,b111f2c2-ee8b-4a7a-a021-1f4e9286d276,f5699f7e-2f4b-4e25-a14b-8361d4390f77", QA_SEED_ENABLED = "true" }
 
 [[env.staging.services]]
 binding = "AGENTS_WORKER"

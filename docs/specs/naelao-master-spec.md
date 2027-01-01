@@ -4690,11 +4690,15 @@ Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 
   - M11.2, M11.6 and extra usage: container, browser and web search use count as plan usage; 5-hour and weekly
     windows; 20% kept for schedules; extra usage off by default with a monthly limit.
   - M11.9 refused at the limit: active schedules, people in a Space, phone numbers, storage, Naelao Mail a day and
-    inboxes, public API calls a day. Cloud browsers wait. Containers, webhooks and Spaces were already limited.
+    inboxes, public API calls a day. Cloud browsers and runs a person started wait their turn (up to 4 minutes, then
+    refused); an account is also the most one Project can have, which covers chats at once per Project. Containers, webhooks and Spaces were already limited.
   - M11.6 screen: share used and refill time on the Plan screen and above the chat box from 80%.
-  - *Not built:* runs, chats and workflows at once, worker bots per run at the table's numbers, voice calls,
-    published sites, connected computers, the account-wide queues. A product's signed-up people cannot use or buy
-    extra credits yet: extra usage works for the organisation's own sign-ins only.
+  - Extra credits: a product's signed-up people buy and use their own, off until switched on with a monthly limit.
+  - Scheduled workflows at once wait their turn; connected computers are refused at the limit.
+  - Voice calls: a plan with none (Free) is refused; a second call at once hears "line busy". The ordinary
+    speech-to-text fallback call is checked for none only, not counted.
+  - *Not built:* published sites, the account-wide queues.
+    Worker bots in one run stop at 3 (Business should be 8).
   - *Rulings:* the window anchor is kept from first use; scheduled runs' container holds count as chat share; limit
     checks allow the request if billing cannot be reached; the storage limit refuses uploads only; use with no named
     person counts against the Space's creator.

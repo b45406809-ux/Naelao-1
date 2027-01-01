@@ -18,7 +18,9 @@ export async function saveUsageLimitReply(
   input: { tenantId: string; spaceId: string; sessionId: string; agentId?: string | undefined; runId?: string | undefined; body: unknown; status?: number | undefined },
 ): Promise<boolean> {
   const code = (input.body as { error_code?: unknown } | null)?.error_code;
-  const limit = typeof code === "string" && USAGE_LIMIT_CODES.has(code) ? code : undefined;
+  // A plan's own limit carries the words to show: which limit, and what lifts it.
+  const planWords = code === "plan_limit_reached" ? (input.body as { message?: unknown }).message : undefined;
+  const limit = typeof code === "string" && (USAGE_LIMIT_CODES.has(code) || typeof planWords === "string") ? code : undefined;
   // A delegated worker's session is internal, not a chat.
   if (!limit && !((input.status ?? 0) >= 500) || !env.SPACES_WORKER || !input.tenantId || !input.sessionId
     || input.sessionId.startsWith("subagent-")) return false;
@@ -32,7 +34,7 @@ export async function saveUsageLimitReply(
           "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId),
         },
         body: JSON.stringify({
-          role: "assistant", content: limit ? USAGE_LIMIT_REPLY : RUN_BROKE_REPLY, agent_id: input.agentId ?? "naelao-agent",
+          role: "assistant", content: typeof planWords === "string" ? planWords : limit ? USAGE_LIMIT_REPLY : RUN_BROKE_REPLY, agent_id: input.agentId ?? "naelao-agent",
           metadata: limit ? { usage_limit: limit } : { run_broke: true },
           ...(input.runId ? { client_message_id: `run:${input.runId}` } : {}),
         }),

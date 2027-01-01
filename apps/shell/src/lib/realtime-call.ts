@@ -94,7 +94,7 @@ export class RealtimeCallClient {
     url(again: boolean): Promise<string>;
     onStatus(status: VoiceStatus): void;
     onLine(role: "user" | "assistant", text: string): void;
-    onError(): void;
+    onError(reason?: string): void;
     /** Live voice cannot be used: the caller of this class starts an ordinary call instead. */
     onUnavailable(): void;
   }) {}
@@ -153,7 +153,7 @@ export class RealtimeCallClient {
     }
     else if (event.type === "ended") {
       this.ended = true;
-      if (!["done", "hangup", "silence", "time_limit"].includes(event.reason ?? "")) this.options.onError();
+      if (!["done", "hangup", "silence", "time_limit"].includes(event.reason ?? "")) this.options.onError(event.reason);
       // Let a goodbye finish before the speaker closes.
       const wait = window.setInterval(() => { if (!this.tracker?.playing) { window.clearInterval(wait); this.release(); this.show("idle"); } }, 200);
     }

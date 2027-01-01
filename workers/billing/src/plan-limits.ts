@@ -2,13 +2,17 @@
  *  is ever refused: what an account already has over a limit stays, and keeps working. */
 import { PRODUCT_PEOPLE_SQL } from "./quota.js";
 
-export type PlanLimitKind = "schedules" | "people" | "phone_numbers" | "browsers" | "mail_daily" | "mail_inboxes" | "api_calls";
+export type PlanLimitKind = "schedules" | "people" | "phone_numbers" | "browsers" | "mail_daily" | "mail_inboxes" | "api_calls" | "runs" | "workflows" | "computers" | "calls";
 
 const LIMITS: Record<PlanLimitKind, { free: number; growth: number; business: number; one: string; many: string }> = {
   schedules: { free: 2, growth: 20, business: 100, one: "active schedule", many: "active schedules" },
   people: { free: 1, growth: 5, business: 25, one: "person in a Space", many: "people in a Space" },
   phone_numbers: { free: 0, growth: 1, business: 3, one: "phone number", many: "phone numbers" },
   browsers: { free: 1, growth: 2, business: 5, one: "cloud browser at once", many: "cloud browsers at once" },
+  runs: { free: 1, growth: 3, business: 10, one: "run at once", many: "runs at once" },
+  workflows: { free: 2, growth: 10, business: 50, one: "workflow running at once", many: "workflows running at once" },
+  calls: { free: 0, growth: 1, business: 3, one: "voice call at a time", many: "voice calls at a time" },
+  computers: { free: 1, growth: 3, business: 10, one: "connected computer", many: "connected computers" },
   mail_daily: { free: 50, growth: 500, business: 2_000, one: "email a day", many: "emails a day" },
   api_calls: { free: 1_000, growth: 10_000, business: 100_000, one: "public API call a day", many: "public API calls a day" },
   mail_inboxes: { free: 1, growth: 3, business: 10, one: "mail inbox", many: "mail inboxes" },
@@ -57,7 +61,7 @@ export async function planLimitUsed(db: D1Database, kind: PlanLimitKind, orgId: 
     sql = `SELECT COUNT(*) AS n FROM nemail_inboxes i JOIN nemail_tenants t ON t.id=i.nemail_tenant_id WHERE t.org_id=? AND i.status!='deleted'`;
     bindings = [orgId];
   } else {
-    return 0; // browsers and sent mail are counted where they happen
+    return 0; // browsers, runs, workflows, connected computers and sent mail are counted where they happen
   }
   return (await db.prepare(sql).bind(...bindings).first<{ n: number }>())?.n ?? 0;
 }
