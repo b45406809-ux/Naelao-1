@@ -5,7 +5,7 @@ import { dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { getAgentRunTrace } from "@/lib/api";
 import { TerminalBlock } from "../chat/Steps";
-import { Button, Empty, Loading, Note, PanelHead, Row, Rows, Segment } from "../kit";
+import { Button, Empty, Loading, Note, PanelHead, Input, Row, Rows, Segment } from "../kit";
 import { useEngine, useSession } from "../shell/SessionContext";
 import { commandsIn, reportedUsage, words, type Command } from "./machines/machines";
 import { useBotWire } from "./machines/wire";
@@ -20,6 +20,15 @@ export default function Terminal({ spaceId, session, bot, small }: PanelProps) {
   const { lines } = useBotWire(spaceId, session, bot);
   const [tab, setTab] = React.useState<"commands" | "numbers">("commands");
   const [runs, setRuns] = React.useState(RUNS);
+  const [typed, setTyped] = React.useState("");
+  // A typed command is a message starting "$ ": it runs as written, with this bot's approvals and limits.
+  const run = (event: React.FormEvent) => {
+    event.preventDefault();
+    const command = typed.trim();
+    if (!command || engine.isLoading) return;
+    setTyped("");
+    void engine.send(`$ ${command}`);
+  };
   const [saved, setSaved] = React.useState<Record<string, Command[] | "failed">>({});
   const chat = engine.chatSessionId;
   const all = [...new Set(engine.messages.flatMap((message) => message.role !== "user" && message.metadata?.run_id ? [message.metadata.run_id] : []))].reverse();
@@ -46,7 +55,8 @@ export default function Terminal({ spaceId, session, bot, small }: PanelProps) {
         {failed.length > 0 && <Note tone="warn"><span className="n-line">{t("panelsB.term.earlierFail")}<Button size="small" tone="line" onClick={retry}>{t("panelsB.term.tryAgain")}</Button></span></Note>}
         {lines.length > 0 && <TerminalBlock output={lines.join("\n")} active />}
         {list.length === 0 && lines.length === 0 && (wanted ? <Loading /> : <Empty title={t("panelsB.term.none")}><span>{t("panelsB.term.noneText")}</span>{!small && <Button tone="line" onClick={() => draft("Run ")}>{t("panelsB.term.ask")}</Button>}</Empty>)}
-        {(small ? list.slice(0, 3) : list).map((item) => <TerminalBlock key={item.key} command={item.command} output={item.output} failed={item.failed} active={item.active} />)}
+        {!small && bot && <form className="n-line" onSubmit={run}><Input aria-label={t("panelsB.term.type")} placeholder={t("panelsB.term.type")} value={typed} onChange={(event) => setTyped(event.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} style={{ flex: 1, fontFamily: "monospace" }} /><Button tone="dark" type="submit" disabled={engine.isLoading || !typed.trim()}>{t("panelsB.term.run")}</Button></form>}
+        {(small ? list.slice(0, 3) : list).map((item) => <React.Fragment key={item.key}><TerminalBlock command={item.command} output={item.output} failed={item.failed} active={item.active} />{item.output?.includes('"actual_tier":6') && <span className="n-grey n-small">{t("panelsB.term.cloud")}</span>}</React.Fragment>)}
         {!small && all.length > ids.length && <span><Button tone="line" onClick={() => setRuns((now) => now + RUNS)}>{t("panelsB.term.earlier")}</Button></span>}
       </>}
     </div>

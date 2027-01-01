@@ -7027,6 +7027,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     // This also ignores a caller's attempted ownership override because the proxy always replaces
     // this query parameter from the verified product-session claim.
     const sessionOwnerMatch = url.pathname.match(/^\/sessions\/([^/]+)(?:\/|$)/);
+    // P28.05: a Bot reading a chat of its own choosing marks the read, and gets only what its person could open.
+    if (request.headers.has("x-naelao-bot-read") && (method !== "GET" || !sessionOwnerMatch?.[1]
+      || !(await this.personCanOpenSession(sessionOwnerMatch[1], request.headers.get("x-naelao-user-id") ?? "")))) {
+      return Response.json({ error_code: "not_found", message: "Session not found" }, { status: 404 });
+    }
     // P24.06: every member reads and writes a shared chat, not only whoever opened it; nobody truncates it.
     const member = sessionOwnerMatch?.[1] ? request.headers.get("x-naelao-user-id") : null;
     if (member && queryOne(this.ctx.storage.sql as never,
@@ -9571,6 +9576,30 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   /** Scheduled runs used to save their chat with no owner, so nobody could open it. The person who
    *  created that schedule, and only they, take it over the first time they open it. */
+  /** Whether this person could open this chat's messages in the app. A Bot's own choice of transcript is held to
+   *  it (P28.05): the thread's visibility, then whose session it is. */
+  private async personCanOpenSession(sessionId: string, userId: string): Promise<boolean> {
+    if (!userId) return false;
+    const session = queryOne<{ space_id: string; end_user_id: string | null; metadata: string | null }>(this.ctx.storage.sql as never,
+      "SELECT space_id, end_user_id, metadata FROM sessions WHERE id = ?", sessionId);
+    if (!session) return false;
+    const thread = queryOne<{ id: string; chat_kind: string | null; shared: number }>(this.ctx.storage.sql as never,
+      `SELECT t.id, t.chat_kind, p.entity_type IS 'shared_project' AS shared FROM threads t LEFT JOIN projects p ON p.id = t.project_id
+        WHERE t.session_id = ? LIMIT 1`, sessionId);
+    if (thread && !this.getThread(thread.id, userId).ok) return false;
+    // A shared Project's chat follows membership, and a customer chat belongs to the bot's owner: both just checked.
+    if (thread && (thread.shared || thread.chat_kind === "customer")) return true;
+    if (session.end_user_id === userId) return true;
+    if (thread && this.hasActiveAcceptedGroupSessionAccess(thread.id, userId)) return true;
+    if (session.end_user_id) return false;
+    let kind: { session_kind?: string; service_identity_id?: string } = {};
+    try { kind = JSON.parse(session.metadata ?? "{}") as typeof kind; } catch { /* unlabeled */ }
+    if (kind.session_kind !== "heartbeat") return false;
+    // A schedule's run opens only for whoever made it; any other wake-up is listed to every member.
+    return String(kind.service_identity_id ?? "").startsWith("scheduled_job:")
+      ? this.claimScheduledRunSession(sessionId, userId) : this.hasLiveSpaceMembership(session.space_id, userId);
+  }
+
   private async claimScheduledRunSession(sessionId: string, userId: string): Promise<boolean> {
     const session = queryOne<{ space_id: string; tenant_id: string; job_id: string | null }>(this.ctx.storage.sql as never,
       `SELECT space_id, tenant_id, substr(json_extract(metadata, '$.service_identity_id'), 15) AS job_id FROM sessions

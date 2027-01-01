@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0389_partner_releases",
+  "requiredSchemaVersion": "0391_approval_emails",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1487,8 +1487,8 @@
     {
       "filename": "0371_assistant_email_send_ledger.sql",
       "sha256": "da8f7f789a859ffa626531876c997703c581fab5aeccc1119518bd4753557f20"
-      },
-      {
+    },
+    {
       "filename": "0372_provisioner_cleanup_outbox.sql",
       "sha256": "a50e650f4bc56b0f650b8ec8226ae084eb5055262075615ecf39d56d851436c7"
     },
@@ -1559,6 +1559,10 @@
     {
       "filename": "0389_partner_releases.sql",
       "sha256": "7f90f7d468bb7de64648d6574f6c8805d371be2fb1f2433a11456ce2c3837070"
+    },
+    {
+      "filename": "0391_approval_emails.sql",
+      "sha256": "13012e23a214be64046a5c62203b5a49fcac46237278c6f56a57c6501dd80006"
     }
   ]
 }

@@ -229,7 +229,7 @@ async function read(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
   if (!ctx.env.userId || !ctx.env.spacesWorker) return { ok: false, reason: "conversation.read needs a signed-in person." };
   const base = `http://spaces-worker/spaces/${encodeURIComponent(ctx.env.spaceId)}/sessions/${encodeURIComponent(id)}`;
   const get = async (url: string) => traced(ctx.env.spacesWorker!).fetch(await upgradeInternalRequest(new Request(url, {
-    headers: readHeaders(ctx, await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId)),
+    headers: { ...readHeaders(ctx, await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId)), "x-naelao-bot-read": "1" },
   }), ctx.env.platformSecret ?? ""));
   const missing = { ok: false, reason: "No session of yours has that id." };
   const found = await get(base);

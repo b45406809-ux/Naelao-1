@@ -12,6 +12,7 @@
     "./channel": { "types": "./dist/channel.d.ts", "default": "./dist/channel.js" },
     "./testing": { "types": "./dist/testing.d.ts", "default": "./dist/testing.js" }
   },
+  "bin": { "naelao-extension": "./bin/naelao-extension.mjs" },
   "scripts": { "build": "tsc", "typecheck": "tsc --noEmit", "test": "vitest run --passWithNoTests" },
   "dependencies": { "@naelao/agent-sdk": "workspace:*" },
   "devDependencies": { "typescript": "^5.6.3", "vitest": "4.1.0" }

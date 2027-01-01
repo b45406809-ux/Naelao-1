@@ -4,18 +4,18 @@ import * as React from "react";
 import { t } from "@/lib/i18n/screens/machines";
 import { normalizeAppToolResult, parseCanvasMessage, type AppToolResult } from "@naelao/agent-sdk";
 import {
-  callProjectExtensionBusinessAction, callProjectExtensionCanvasGadgetRead, callProjectExtensionSettings, callSpaceSharedExtensionApi, callSpaceSharedExtensionBusinessAction, callSpaceSharedExtensionOperation, type SessionCredentials,
+  callProjectExtensionBusinessAction, callProjectExtensionCanvasGadgetRead, callProjectExtensionCanvasGadgetSave, callProjectExtensionSettings, callSpaceSharedExtensionApi, callSpaceSharedExtensionBusinessAction, callSpaceSharedExtensionOperation, type SessionCredentials,
 } from "@/lib/api";
 import { registerAppTools } from "@/lib/app-tools";
 import { Button, Dialog, Note } from "../../kit";
 import { useShell } from "../../shell/ShellData";
 import { isUncertainBusinessActionFailure, parseBusinessActionList } from "../work/app-actions";
-import { actionAnswer, asMessage, prepareReview, readActionAsk, readOldAction, readServerAsk, readSpaceAsk, readTableAsk, type ActionAsk, type Review, type TableGrant } from "./bridge";
+import { actionAnswer, asMessage, prepareReview, readActionAsk, readOldAction, readServerAsk, readSpaceAsk, readTableAsk, readTableSave, type ActionAsk, type Review, type TableGrant, type TableWriteGrant } from "./bridge";
 
 export interface AppSource {
   appId: string;
   /** Set for an app installed for one bot. */
-  install?: { id: string; canvasId: string; tables: TableGrant[] } | undefined;
+  install?: { id: string; canvasId: string; tables: TableGrant[]; writes?: TableWriteGrant[] } | undefined;
   oneBot: boolean;
   /** Apps whose actions this one may ask for; itself when left out. */
   actionApps?: string[] | undefined;
@@ -91,6 +91,11 @@ export function AppFrame({ spaceId, botId, session, app, send, height = "min(68v
       case "naelao.extension.gadget.read": {
         const ask = app.install && app.oneBot ? readTableAsk(data, app.install.tables) : null;
         if (ask && app.install) reply(ask.id, callProjectExtensionCanvasGadgetRead(spaceId, botId, app.install.id, app.install.canvasId, ask.gadgetId, session, ask.query), "Reading failed");
+        return;
+      }
+      case "naelao.extension.gadget.write": {
+        const save = app.install && app.oneBot ? readTableSave(data, app.install.writes ?? []) : null;
+        if (save && app.install) reply(save.id, callProjectExtensionCanvasGadgetSave(spaceId, botId, app.install.id, app.install.canvasId, save.gadgetId, session, save.body), "Saving failed");
         return;
       }
       case "naelao.extension.operation": {

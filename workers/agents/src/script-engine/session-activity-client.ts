@@ -46,7 +46,8 @@ export function boardBody(opts: BoardWriteOptions, state: BoardState): Record<st
   return {
     session_id: opts.sessionId, kind, owner_user_id: kind === "chat" ? opts.userId : null,
     visibility: kind === "chat" ? "private" : "project",
-    goal_line: opts.goal, state: state.state, pending_items: state.pendingItems ?? 0,
+    // The line is for every member; a schedule's goal is its maker's own instruction, so only its kind is shown.
+    goal_line: kind === "schedule" ? "A scheduled task" : opts.goal, state: state.state, pending_items: state.pendingItems ?? 0,
     ...(opts.branch ? { branch: opts.branch } : {}),
     touched_paths: state.trace ? changedPathsFromTrace(state.trace) : [],
     ...(state.canonicalRevisionSeen !== undefined && state.canonicalRevisionSeen !== null ? { canonical_revision_seen: state.canonicalRevisionSeen } : {}),

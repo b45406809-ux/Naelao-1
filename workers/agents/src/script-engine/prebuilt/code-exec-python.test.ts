@@ -82,8 +82,19 @@ describe("bounded lightweight Python execution", () => {
     }
     expect(() => codeExec.operations["code.execute_python"]({ code: " " }, ctx)).toThrow("code is required");
     expect(fixture.configs).toHaveLength(0);
-    await expect(codeExec.operations["code.execute_python"]({ code: "result = 1", install_deps: ["pandas"] }, ctx)).rejects.toThrow("pinned_dependency_artifact_unavailable");
+    expect(() => codeExec.operations["code.execute_python"]({ code: "result = 1", install_deps: ["pandas"] }, ctx)).toThrow("container_execution_ceiling_exceeded");
     await expect(codeExec.operations["code.execute_python"]({ code: "result = 1" }, context({ loader: fixture.loader }))).rejects.toThrow("python_wasm_unavailable");
     expect(allocate).not.toHaveBeenCalled();
+  });
+
+  it("sends a script that needs packages to the cloud computer only for a bot that may use it", async () => {
+    const run = vi.fn(async (_params: { name: string; tier: number; language?: string }) => ({ ok: true, output: { stdout: "ok" }, tier: 6, duration_ms: 0, tokens_used: 0 }));
+    const ctx = (maxTier: number) => ({ env: { tenantId: "tenant", spaceId: "space", agentId: "agent", maxTier, codeRunner: { run } }, run: async () => undefined }) as never;
+    const args = { code: "import pandas", install_deps: ["pandas"] };
+    expect(() => codeExec.operations["code.execute_python"]!(args, ctx(5))).toThrow("container_execution_ceiling_exceeded");
+    expect(run).not.toHaveBeenCalled();
+    await codeExec.operations["code.execute_python"]!(args, ctx(6));
+    expect(run.mock.calls[0]![0]).toMatchObject({ name: "code-exec.execute_python_packages", tier: 6 });
+    expect(run.mock.calls[0]![0].language).toBeUndefined();
   });
 });

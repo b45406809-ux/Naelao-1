@@ -115,7 +115,7 @@ export function appChoices(installed: readonly ContainerInstallation[], botId: s
     const actionApps = parts.flatMap((part) => part.kind === "gadget" && part.businessActions?.length && part.id ? [prefix + part.id] : []);
     const capabilities = (manifest.capabilityRequirements ?? []).filter((item) => manifest.declaredPermissions?.includes(item));
     return parts.flatMap((part) => part.kind === "canvas" && part.id && /^[a-z][a-z0-9_-]{1,63}$/.test(prefix + part.id)
-      ? [{ appId: prefix + part.id, oneBot: true, install: { id: install, canvasId: part.id, tables: part.gadgetReads ?? [] }, actionApps, capabilities, label: part.name ?? `${manifest.name ?? words(instance.extension_id)}: ${words(part.id)}`, settings: manifest.settingsSchema }] : []);
+      ? [{ appId: prefix + part.id, oneBot: true, install: { id: install, canvasId: part.id, tables: part.gadgetReads ?? [], ...(part.gadgetWrites ? { writes: part.gadgetWrites } : {}) }, actionApps, capabilities, label: part.name ?? `${manifest.name ?? words(instance.extension_id)}: ${words(part.id)}`, settings: manifest.settingsSchema }] : []);
   });
 }
 

@@ -1,0 +1,108 @@
+{
+  "id": "ext_support_desk",
+  "type": "extension",
+  "declaredPermissions": [],
+  "capabilityRequirements": [
+    "extension.project_canvas",
+    "extension.gadget.read",
+    "extension.workflow",
+    "extension.gadget.write",
+    "extension.workflow.schedule"
+  ],
+  "gadgets": [],
+  "daemons": [],
+  "commands": [],
+  "bundle": {
+    "schemaVersion": "1.0",
+    "kind": "extension_bundle",
+    "id": "ext_support_desk",
+    "version": "1.0.0",
+    "primitives": [
+      {
+        "schemaVersion": "1.0",
+        "version": "1.0.0",
+        "permissions": [],
+        "capabilityRequirements": [],
+        "lifecycle": {},
+        "kind": "gadget",
+        "id": "desk",
+        "scope": "PROJECT_BOUND",
+        "schemaSql": "CREATE TABLE tickets (id INTEGER PRIMARY KEY, title TEXT, status TEXT, hours_open INTEGER)"
+      },
+      {
+        "schemaVersion": "1.0",
+        "version": "1.0.0",
+        "permissions": [],
+        "capabilityRequirements": [
+          "extension.gadget.read",
+          "extension.gadget.write"
+        ],
+        "lifecycle": {},
+        "kind": "canvas",
+        "id": "board",
+        "component": "./board.html",
+        "layout": "CanvasMount",
+        "dynamicPage": false,
+        "gadgetReads": [
+          {
+            "gadgetId": "desk",
+            "tables": [
+              "tickets"
+            ]
+          }
+        ],
+        "gadgetWrites": [
+          {
+            "gadgetId": "desk",
+            "tables": [
+              "tickets"
+            ],
+            "operations": [
+              "insert"
+            ]
+          }
+        ]
+      },
+      {
+        "schemaVersion": "1.0",
+        "version": "1.0.0",
+        "permissions": [],
+        "capabilityRequirements": [],
+        "lifecycle": {},
+        "kind": "workflow",
+        "id": "chase",
+        "executionMode": "interactive",
+        "entry": "./chase.ts",
+        "steps": [],
+        "toolNames": [
+          "extension.gadget.list",
+          "notify.owner"
+        ],
+        "schedule": "0 */4 * * *"
+      }
+    ],
+    "workerRoles": [
+      {
+        "id": "member",
+        "principal": "project_member",
+        "invocation": "workflow_step",
+        "execution": "worker",
+        "entry": "./chase.ts",
+        "primitiveIds": [
+          "chase"
+        ],
+        "gadgetActions": [
+          {
+            "gadgetId": "desk",
+            "operations": [
+              "extension.gadget.list"
+            ],
+            "tables": [
+              "tickets"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

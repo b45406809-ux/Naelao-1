@@ -5,6 +5,7 @@ import { resolveEndUserSpaceRole } from "../space-auth.js";
 import { getDOName } from "@naelao/crypto";
 import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, requireInternalHmac, resignForwardedRequest, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { traced } from "@naelao/tracing";
+import { getPlanLimits, isPlanTier } from "@naelao/entitlements";
 
 const MAX_GADGET_REQUEST_BYTES = 1024 * 1024;
 const MAX_CANVAS_GADGET_RESPONSE_BYTES = 512 * 1024;
@@ -617,18 +618,11 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
 
   // Project canvases receive read-only access to only the Gadget tables explicitly named in
   // their signed extension release. Writes remain planner/worker operations with normal grants.
-  app.get("/spaces/:spaceId/projects/:projectId/extensions/:installationId/canvases/:canvasId/gadgets/:gadgetId/records", async c => {
-    const blocked = await projectAccess(c, false);
-    if (blocked) return blocked;
+  /** Proves this screen of this installation was granted this table operation, and finds the table's store. */
+  const canvasStore = async (c: Context<{ Bindings: Env }>, operation: string, table: string): Promise<Response | { appId: string; installationId: string }> => {
+    const write = operation === "insert" || operation === "update" || operation === "delete";
     const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-    const { spaceId = "", projectId = "" } = c.req.param();
-    const { installationId = "", canvasId = "", gadgetId = "" } = c.req.param();
-    if (!/^[A-Za-z0-9._:-]{1,160}$/.test(installationId) || !/^[a-z][a-z0-9._-]{1,63}$/.test(canvasId)
-      || !/^[a-z][a-z0-9._-]{1,63}$/.test(gadgetId)) return c.json({ error_code: "canvas_gadget_read_invalid" }, 400);
-    const operation = c.req.query("operation"), table = c.req.query("table"), rowId = c.req.query("id");
-    if (!(operation === "list" || operation === "get") || !table || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(table)
-      || operation === "get" && (!rowId || rowId.length > 256)
-      || operation === "list" && rowId !== undefined) return c.json({ error_code: "canvas_gadget_read_invalid" }, 400);
+    const { spaceId = "", projectId = "", installationId = "", canvasId = "", gadgetId = "" } = c.req.param();
     const spaceDoId = c.env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET));
     const spaceDo = c.env.SPACE_DO.get(spaceDoId);
     const installationUrl = new URL("http://space-do/workflow-installation");
@@ -637,18 +631,20 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     if (!installedResponse.ok) return c.json({ error_code: "extension_installation_unavailable" }, installedResponse.status === 404 ? 404 : 503);
     const installed = await installedResponse.json<{
       instance?: { instance_id?: string; tenant_id?: string; space_id?: string; project_id?: string | null; instance_key?: string | null; scope?: string; status?: string };
-      manifest?: { id?: string; bundle?: { id?: string; primitives?: Array<{ id?: string; kind?: string; gadgetReads?: Array<{ gadgetId: string; tables: string[] }> }> } };
+      manifest?: { id?: string; bundle?: { id?: string; primitives?: Array<{ id?: string; kind?: string; gadgetReads?: Array<{ gadgetId: string; tables: string[] }>; gadgetWrites?: Array<{ gadgetId: string; tables: string[]; operations: string[] }> }> } };
       release?: { signatureValid?: boolean; dependenciesResolved?: boolean; publisher?: { keyId?: string; revoked?: boolean } } | null;
     }>();
     const instance = installed.instance, bundle = installed.manifest?.bundle;
     const canvas = bundle?.primitives?.find(part => part.id === canvasId && part.kind === "canvas");
-    const declaredRead = canvas?.gadgetReads?.find(grant => grant.gadgetId === gadgetId && grant.tables.includes(table));
+    const declared = write
+      ? canvas?.gadgetWrites?.find(grant => grant.gadgetId === gadgetId && grant.tables.includes(table) && grant.operations.includes(operation))
+      : canvas?.gadgetReads?.find(grant => grant.gadgetId === gadgetId && grant.tables.includes(table));
     const gadgetExists = bundle?.primitives?.some(part => part.id === gadgetId && part.kind === "gadget");
     if (!instance || instance.instance_id !== installationId || instance.tenant_id !== tenantId || instance.space_id !== spaceId
       || instance.project_id !== projectId || instance.scope !== "PROJECT_BOUND" || instance.status !== "active"
-      || !installed.manifest?.id || installed.manifest.id !== bundle?.id || !canvas || !gadgetExists || !declaredRead
+      || !installed.manifest?.id || installed.manifest.id !== bundle?.id || !canvas || !gadgetExists || !declared
       || installed.release?.signatureValid !== true || installed.release.dependenciesResolved !== true || installed.release.publisher?.revoked)
-      return c.json({ error_code: installed.release?.dependenciesResolved === false ? "extension_dependency_unavailable" : "canvas_gadget_read_not_granted" }, 403);
+      return c.json({ error_code: installed.release?.dependenciesResolved === false ? "extension_dependency_unavailable" : write ? "canvas_gadget_write_not_granted" : "canvas_gadget_read_not_granted" }, 403);
     const appId = instance.instance_key && instance.instance_key !== "default" ? `${instance.instance_key}_${gadgetId}` : gadgetId;
     if (!/^[a-z][a-z0-9_-]{1,63}$/.test(appId)) return c.json({ error_code: "extension_gadget_identity_invalid" }, 400);
     const runtimeUrl = new URL("http://space-do/project-extension-runtime");
@@ -664,21 +660,22 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
         WHERE tenant_id=? AND space_id=? AND key_id=? AND status='active'`).bind(tenantId, spaceId, runtime.publisherKeyId).first();
       if (!trustedPublisher) return c.json({ error_code: "project_extension_publisher_revoked" }, 503);
     }
+    return { appId, installationId };
+  };
+  /** One table call on an extension's store, counted against the installation while it runs. */
+  const callCanvasStore = async (c: Context<{ Bindings: Env }>, store: { appId: string; installationId: string }, operation: string,
+    args: Record<string, unknown>, workKind: "gadget_read" | "gadget", headers: Record<string, string> = {}) => {
+    const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+    const { spaceId = "", projectId = "" } = c.req.param();
+    const { appId, installationId } = store;
     const workId = crypto.randomUUID();
     const admitted = await extensionRuntimeWork(c.env, { action: "acquire", tenantId, spaceId, projectId,
-      installationId, workId, workKind: "gadget_read" });
+      installationId, workId, workKind });
     if (admitted.acquired !== true) return c.json({ error_code: admitted.errorCode ?? "extension_installation_inactive" }, 409);
-    const args: Record<string, unknown> = { table };
-    if (operation === "get") args.id = rowId;
-    else {
-      const limit = Number(c.req.query("limit") ?? "25");
-      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) return c.json({ error_code: "canvas_gadget_read_limit_invalid" }, 400);
-      args.limit = limit;
-    }
     const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "PROJECT_BOUND", spaceId, projectId, appId });
     try {
       const response = await traced(c.env.MICRO_APP_DO.get(actor)).fetch(await upgradeInternalRequest(new Request("http://micro-app/mcp", {
-        method: "POST", headers: { "content-type": "application/json", "x-naelao-user-id": c.req.header("x-naelao-user-id") ?? "canvas" },
+        method: "POST", headers: { "content-type": "application/json", "x-naelao-user-id": c.req.header("x-naelao-user-id") ?? "canvas", "x-naelao-installation-id": installationId, ...headers },
         body: JSON.stringify({ jsonrpc: "2.0", id: crypto.randomUUID(), method: "tools/call", params: { name: `app_${appId}_${operation}`, arguments: args } }),
       }), c.env.PLATFORM_SECRET));
       if (!response.body) return response;
@@ -700,7 +697,62 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
       return new Response(responseBody, { status: response.status, statusText: response.statusText, headers: response.headers });
     } finally {
       await extensionRuntimeWork(c.env, { action: "release", tenantId, spaceId, projectId,
-        installationId, workId, workKind: "gadget_read" });
+        installationId, workId, workKind });
     }
+  };
+  app.get("/spaces/:spaceId/projects/:projectId/extensions/:installationId/canvases/:canvasId/gadgets/:gadgetId/records", async c => {
+    const blocked = await projectAccess(c, false);
+    if (blocked) return blocked;
+        const { installationId = "", canvasId = "", gadgetId = "" } = c.req.param();
+    if (!/^[A-Za-z0-9._:-]{1,160}$/.test(installationId) || !/^[a-z][a-z0-9._-]{1,63}$/.test(canvasId)
+      || !/^[a-z][a-z0-9._-]{1,63}$/.test(gadgetId)) return c.json({ error_code: "canvas_gadget_read_invalid" }, 400);
+    const operation = c.req.query("operation"), table = c.req.query("table"), rowId = c.req.query("id");
+    if (!(operation === "list" || operation === "get") || !table || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(table)
+      || operation === "get" && (!rowId || rowId.length > 256)
+      || operation === "list" && rowId !== undefined) return c.json({ error_code: "canvas_gadget_read_invalid" }, 400);
+    const store = await canvasStore(c, operation, table);
+    if (store instanceof Response) return store;
+    const args: Record<string, unknown> = { table };
+    if (operation === "get") args.id = rowId;
+    else {
+      const limit = Number(c.req.query("limit") ?? "25");
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) return c.json({ error_code: "canvas_gadget_read_limit_invalid" }, 400);
+      args.limit = limit;
+    }
+    return callCanvasStore(c, store, operation, args, "gadget_read");
+  });
+
+  // Saving from a screen. Off unless the host turns it on.
+  app.post("/spaces/:spaceId/projects/:projectId/extensions/:installationId/canvases/:canvasId/gadgets/:gadgetId/records", async c => {
+    if (c.env.EXTENSION_SCREEN_WRITES_ENABLED !== "true") return c.json({ error_code: "canvas_gadget_write_unavailable" }, 404);
+    const blocked = await projectAccess(c, false);
+    if (blocked) return blocked;
+    // A signed-in product user's role in this Space is looked up; the header only says they are one.
+    let role = c.req.header("x-naelao-role") ?? "viewer";
+    if (role === "product_end_user") role = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, c.req.param("spaceId") ?? "",
+      c.req.header("x-naelao-user-id") ?? "", c.req.header("x-naelao-tenant-id") ?? "") ?? "viewer";
+    if (!["owner", "admin", "member"].includes(role)) return c.json({ error_code: "forbidden", message: "Viewers cannot save" }, 403);
+    const { installationId = "", canvasId = "", gadgetId = "" } = c.req.param();
+    if (!/^[A-Za-z0-9._:-]{1,160}$/.test(installationId) || !/^[a-z][a-z0-9._-]{1,63}$/.test(canvasId)
+      || !/^[a-z][a-z0-9._-]{1,63}$/.test(gadgetId)) return c.json({ error_code: "canvas_gadget_write_invalid" }, 400);
+    const raw = await c.req.text();
+    if (raw.length > 32_768) return c.json({ error_code: "canvas_gadget_write_too_large" }, 413);
+    let body: { operation?: unknown; table?: unknown; id?: unknown; record?: unknown };
+    try { body = JSON.parse(raw) ?? {}; } catch { body = {}; }
+    const { operation, table, id, record } = body;
+    const hasRecord = Boolean(record) && typeof record === "object" && !Array.isArray(record);
+    const hasId = typeof id === "string" && id.length > 0 && id.length <= 256 || Number.isSafeInteger(id);
+    if (!(operation === "insert" || operation === "update" || operation === "delete")
+      || typeof table !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(table)
+      || (operation === "insert") === hasId || (operation === "delete") === hasRecord)
+      return c.json({ error_code: "canvas_gadget_write_invalid" }, 400);
+    const store = await canvasStore(c, operation, table);
+    if (store instanceof Response) return store;
+    const plan = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id=?")
+      .bind(c.req.header("x-naelao-tenant-id") ?? "").first<{ plan_tier: string | null }>();
+    const planName = plan?.plan_tier;
+    const limitBytes = getPlanLimits(isPlanTier(planName) ? planName : "free").extension_storage_mb * 1024 * 1024;
+    return callCanvasStore(c, store, operation, { table, ...(hasId ? { id } : {}), ...(hasRecord ? { record } : {}) }, "gadget",
+      { "x-naelao-storage-limit-bytes": String(limitBytes) });
   });
 }
