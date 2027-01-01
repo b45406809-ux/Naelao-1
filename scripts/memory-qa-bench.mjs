@@ -3,14 +3,14 @@
 // The input file is written by the nmb1/nmb2 retrieval benches in workers/spaces/src/do when NMB_QA_OUT is set.
 import { readFileSync, writeFileSync } from "node:fs";
 
-const MAX_USD = 0.15;
+const MAX_USD = Number(process.env.MAX_USD ?? 0.15);
 const [file, count, report] = process.argv.slice(2);
 const all = JSON.parse(readFileSync(file, "utf8"));
 // An even spread over the question types, always the same questions.
 const groups = Map.groupBy(all, (q) => q.type);
 const picked = [];
 for (const group of groups.values()) {
-  const n = Math.max(1, Math.round((Number(count) * group.length) / all.length));
+  const n = Math.min(group.length, Math.max(1, Math.round((Number(count) * group.length) / all.length)));
   for (let i = 0; i < n; i++) picked.push(group[Math.floor((i * group.length) / n)]);
 }
 
