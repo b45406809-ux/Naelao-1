@@ -9111,7 +9111,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // A delegated worker runs under a hidden `subagent-*` session. Its approvals and questions are
     // filed under the parent's visible chat session so the person sees them while the planner is
     // still waiting, not only after the whole run has given up.
-    const approvalSessionContext = body.context?.["approval_session_id"];
+    // A resumed helper of a schedule is not sent the chat again; the signed schedule still names it.
+    const approvalSessionContext = body.context?.["approval_session_id"] ?? delegation?.schedule?.chatSessionId;
     if (isSubAgent && typeof approvalSessionContext === "string" && approvalSessionContext.trim() && approvalSessionContext.length <= 256 && engineEnv.hitlGateway) {
       const approvalSessionId = approvalSessionContext;
       const gateway = engineEnv.hitlGateway;
