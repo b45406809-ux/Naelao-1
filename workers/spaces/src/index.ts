@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { attachBlueprintSeedFacts, blueprintSeedFacts } from "@naelao/agent-sdk";
 import { isValidRunId, STAGING_SEED_HEADER, stagingSeedAllowed } from "@naelao/auth";
 import { cleanupStagingProductPersonas, seedStagingProductPersonas, stagingTenantId } from "./staging-seed-product.js";
@@ -9178,7 +9179,7 @@ app.post("/spaces/:spaceId/tunnels/:machineId/:action", async c => {
     await traced(c.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents-worker/internal/tunnels/revoke", {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
       body: JSON.stringify({ spaceId: c.req.param("spaceId"), machineId: c.req.param("machineId") }),
-    }), c.env.PLATFORM_SECRET)).catch((error: unknown) => console.warn("[tunnels] revoke push failed; the 60-second authority check will close it:", error instanceof Error ? error.message : String(error)));
+    }), c.env.PLATFORM_SECRET)).catch((error: unknown) => console.warn("[tunnels] revoke push failed; the 60-second authority check will close it:", errorLabel(error)));
   }
   return response;
 });
@@ -10006,7 +10007,7 @@ async function fireScheduledJobEvent(
       })
     );
   } catch (err) {
-    console.error(`[scheduled-jobs] failed to fire ${type} for job=${jobId} space=${spaceId}:`, (err as Error).message);
+    console.error(`[scheduled-jobs] failed to fire ${type} for job=${jobId} space=${spaceId}:`, errorLabel(err));
   }
 }
 
@@ -11142,7 +11143,7 @@ async function publishActivityEvent(env: Env, headers: Headers, tenantId: string
       body: JSON.stringify({ type, space_id: spaceId, project_id: row.project_id, agent_id: row.agent_id, session_id: row.session_id, run_id: row.run_id }),
     }), env.PLATFORM_SECRET));
   } catch (error) {
-    console.error("event_publish_failed", error instanceof Error ? error.message : "unknown");
+    console.error("event_publish_failed", errorLabel(error));
   }
 }
 
@@ -12691,7 +12692,7 @@ app.get("/products/by-slug/:slug", async (c) => {
   const slug = c.req.param("slug");
   if (slug === "launchpad" && c.env.NAELAO_DASHBOARD_TENANT_ID) {
     try { await ensureLaunchpad(c.env); }
-    catch (error) { console.error("Launchpad bootstrap failed", error); return c.json({ error_code: "launchpad_unavailable" }, 503); }
+    catch (error) { console.error("Launchpad bootstrap failed", errorLabel(error)); return c.json({ error_code: "launchpad_unavailable" }, 503); }
   }
   const space = await c.env.PLATFORM_DB.prepare(
     "SELECT id, name, spacetype_id, config_json FROM products WHERE product_slug = ? AND status = 'active'"
@@ -13485,11 +13486,11 @@ export default traceHandlers({
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
     if (env.ENVIRONMENT === "staging" && env.QA_SEED_RUN_REQUEST) {
       try { await runPrivateStagingSeedSmoke(env, _controller.scheduledTime); }
-      catch (error) { console.error("[staging-qa]", error instanceof Error && /^w0_[a-z_]+$/.test(error.message) ? error.message : "w0_unexpected_failure"); }
+      catch (error) { console.error("[staging-qa]", errorLabel(error)); }
     }
     if (env.NAELAO_DASHBOARD_TENANT_ID) {
       try { await ensureLaunchpad(env); }
-      catch (error) { console.error("Launchpad bootstrap failed", error); }
+      catch (error) { console.error("Launchpad bootstrap failed", errorLabel(error)); }
     }
     if (env.PROVISION_QUEUE) {
       const provisions = await dispatchPendingProvisioningOutbox(env.PLATFORM_DB, env.PROVISION_QUEUE);

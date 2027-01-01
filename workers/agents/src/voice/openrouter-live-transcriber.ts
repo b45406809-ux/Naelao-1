@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import type { Transcriber, TranscriberSession, TranscriberSessionOptions } from "agents/voice";
 
 const SAMPLE_RATE = 16_000;
@@ -106,7 +107,7 @@ export class OpenRouterLiveTranscriber implements Transcriber {
         if (!closed && text.trim()) sessionOptions.onUtterance?.(text.slice(0, 2_000));
       } catch (error) {
         // The caller only hears that recognition dropped; the operator needs the refusal itself.
-        console.warn("voice transcription failed:", String((error as Error).message).slice(0, 300));
+        console.warn("voice transcription failed:", errorLabel(error));
         if (!closed) fail("openrouter_transcription_unavailable");
       }
       finally { clearTimeout(deadline); requests.delete(controller); }

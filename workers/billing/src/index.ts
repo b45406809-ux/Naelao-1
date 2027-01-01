@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { badRequest, errorResponse, internalError, notFound, requestId, readBoundedRequestText, readBoundedRequestBytes, readBoundedResponseJson, RequestBodyTooLargeError, requireInternalHmac, verifyQaSeedRequest, isQaLabTenant, mintInternalToken, signInternalRequest } from "@naelao/http";
 import { usageSummaryHandler } from "./usage-summary.js";
 import { runSpaceCreditAlerts } from "./space-credit-alerts.js";
@@ -181,7 +182,7 @@ async function recordPlanCreditWindowShadow(
     && (plan.included_credits as number) >= 0) {
     await grantPlanCycleAllowance(env.PLATFORM_DB, orgId, plan.cycle_start, plan.cycle_end, plan.included_credits as number).catch((error) => {
       console.warn(JSON.stringify({ event: "plan_credit_ledger_grant_failed", tenant_id: orgId, space_id: spaceId,
-        reason: error instanceof Error ? error.message : "unknown" }));
+        reason: errorLabel(error) }));
     });
   }
   await evaluatePlanCreditWindowShadow(env.PLATFORM_DB, orgId, spaceId, reservationId, runId, requestedMicros,
@@ -482,7 +483,7 @@ app.post("/billing/checkout", async (c) => {
       await recordCheckoutStarted(c.env.PLATFORM_DB, { tenantId: orgId, actorId: userId || null, resourceType: "org", resourceId: orgId, plan: body.plan });
       return c.json({ checkout_url, plan: body.plan, provider: "whop" });
     } catch (err) {
-      console.warn(`[billing/checkout] Whop platform-plan checkout failed, falling back to LS: ${(err as Error).message}`);
+      console.warn(`[billing/checkout] Whop platform-plan checkout failed, falling back to LS: ${errorLabel(err)}`);
     }
   }
 
@@ -1135,7 +1136,7 @@ app.post("/internal/decisions/reservations/reserve", async (c) => {
   if (c.env.SPACES_WORKER) {
     c.executionCtx.waitUntil(recordPlanCreditWindowShadow(c.env, orgId, body.space_id, body.reservation_id, body.run_id,
       body.max_credits! * 10_000).catch((error) => console.warn(JSON.stringify({ event: "plan_credit_window_shadow_failed",
-        tenant_id: orgId, space_id: body.space_id, reason: error instanceof Error ? error.message : "unknown" }))));
+        tenant_id: orgId, space_id: body.space_id, reason: errorLabel(error) }))));
   }
   return c.json({ reserved: true, reservation_id: body.reservation_id }, 201);
 });
@@ -1324,7 +1325,7 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   if (body?.max_charge_micros !== undefined && c.env.SPACES_WORKER) {
     c.executionCtx.waitUntil(recordPlanCreditWindowShadow(c.env, orgId, spaceId, id, runId, body.max_charge_micros)
       .catch((error) => console.warn(JSON.stringify({ event: "plan_credit_window_shadow_failed", tenant_id: orgId, space_id: spaceId,
-        reason: error instanceof Error ? error.message : "unknown" }))));
+        reason: errorLabel(error) }))));
   }
   return c.json({ reserved: true, reservation_id: id, estimated_tokens: tokens, max_charge_micros: body?.max_charge_micros ?? null }, 201);
 });
@@ -1469,7 +1470,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
   if (maxChargeMicros === undefined && (chargeMicros ?? 0) > 0 && (batch[2]?.meta.changes ?? 0) > 0 && c.env.SPACES_WORKER) {
     c.executionCtx.waitUntil(recordPlanCreditWindowShadow(c.env, orgId, held.space_id, `settled:${body.run_id}`, body.run_id, 0)
       .catch((error) => console.warn(JSON.stringify({ event: "plan_credit_window_shadow_failed", tenant_id: orgId, space_id: held.space_id,
-        reason: error instanceof Error ? error.message : "unknown" }))));
+        reason: errorLabel(error) }))));
   }
   return c.json({ settled: true, actual_tokens: body.actual_tokens, charge_micros: chargeMicros ?? null,
     provider_cost_micros: providerCostMicros ?? null, price_status: priceStatus ?? null, price_capped: priceCapped,
@@ -2293,7 +2294,7 @@ app.post("/internal/managed-services/credits/reserve", async (c) => {
   if (c.env.SPACES_WORKER) {
     c.executionCtx.waitUntil(recordPlanCreditWindowShadow(c.env, orgId, body.space_id, reservationId, operationId,
       credits * 10_000).catch((error) => console.warn(JSON.stringify({ event: "plan_credit_window_shadow_failed", tenant_id: orgId,
-        space_id: body.space_id, reason: error instanceof Error ? error.message : "unknown" }))));
+        space_id: body.space_id, reason: errorLabel(error) }))));
   }
   return c.json({reserved:true,reservation_id:reservationId,status:"held",credits},201);
 });
@@ -2603,7 +2604,7 @@ app.post("/webhooks/whop-platform-plan", async (c) => {
   try {
     event = parseWhopPlatformPlanEvent(rawBody);
   } catch (err) {
-    console.warn(`[billing/whop-platform-plan] failed to parse event body: ${(err as Error).message}`);
+    console.warn(`[billing/whop-platform-plan] failed to parse event body: ${errorLabel(err)}`);
     return c.json({ ok: true, skipped: true, reason: "unparseable body" });
   }
   const env = {
@@ -2705,7 +2706,7 @@ async function handleQueue(
     } catch (err) {
       console.error(
         `[billing/queue] error processing message type=${msg.type}:`,
-        err
+        errorLabel(err)
       );
       // Retry on error by NOT calling ack — CF Queues will retry up to max_retries
       message.retry();
@@ -2729,23 +2730,23 @@ export default traceHandlers({
     const dailyWalletClose = event.cron === "0 0 * * *"
       ? runCreditWalletDayCloseSchedule(env.PLATFORM_DB, event.scheduledTime, env.CREDIT_WALLET_ENABLED === "true")
         .then((report) => console.info("billing_credit_wallet_day_close", report))
-        .catch((error: unknown) => console.error("billing_credit_wallet_day_close_failed", error instanceof Error ? error.message : "unknown"))
+        .catch((error: unknown) => console.error("billing_credit_wallet_day_close_failed", errorLabel(error)))
       : Promise.resolve();
     const expiredGroupPools = expireGroupCreditPools(env.PLATFORM_DB, new Date(event.scheduledTime).toISOString())
       .then((report) => console.info("billing_group_pool_expiry", report))
-      .catch((error: unknown) => console.error("billing_group_pool_expiry_failed", error instanceof Error ? error.message : "unknown"));
+      .catch((error: unknown) => console.error("billing_group_pool_expiry_failed", errorLabel(error)));
     ctx.waitUntil(Promise.allSettled([
       reconcileDeveloperPayouts(env, Date.now(), event.cron === "0 0 * * *"),
       dispatchManagedServiceMeterOutbox(env),
       dispatchDunningOutbox(env),
       runOpenRouterReconciliationSchedule({ db: env.PLATFORM_DB, cron: event.cron, scheduledTime: event.scheduledTime })
-        .catch((error: unknown) => console.error("billing_openrouter_reconciliation_failed", error instanceof Error ? error.message : "unknown")),
+        .catch((error: unknown) => console.error("billing_openrouter_reconciliation_failed", errorLabel(error))),
       expireLlmTokenReservations(env.PLATFORM_DB),
       expiredGroupPools,
       dailyWalletClose,
       // 11.G1: hourly, tell Spaces that crossed a credit threshold.
       event.cron === "15 * * * *"
-        ? runSpaceCreditAlerts(env, new Date(event.scheduledTime)).catch((error: unknown) => console.error("billing_space_credit_alerts_failed", error instanceof Error ? error.message : "unknown"))
+        ? runSpaceCreditAlerts(env, new Date(event.scheduledTime)).catch((error: unknown) => console.error("billing_space_credit_alerts_failed", errorLabel(error)))
         : Promise.resolve(),
     ]));
   },

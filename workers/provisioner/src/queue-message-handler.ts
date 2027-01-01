@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { isProvisionMessage, type ProvisionMessage } from "./message-contract.js";
 import { PROVISION_LEASE_TTL_SECONDS, ProvisionLeaseBusyError } from "./provisioning-lease.js";
 
@@ -31,7 +32,7 @@ export async function handleProvisionQueueMessage(
       message.retry({ delaySeconds: PROVISION_LEASE_TTL_SECONDS });
       return;
     }
-    console.error("[provisioner] Error processing message:", err);
+    console.error("[provisioner] Error processing message:", errorLabel(err));
     message.retry();
   }
 }

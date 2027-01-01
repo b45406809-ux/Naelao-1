@@ -1,4 +1,5 @@
 // G-N01: Notifications worker — email + in-app notification consumer
+import { errorLabel } from "@naelao/http";
 import { safeEmailBody } from "./safe-email-body.js";
 import { telegramText } from "./telegram-text.js";
 import { localizeServerText, recipientLanguage } from "./server-text.js";
@@ -286,7 +287,7 @@ async function sendChatMessageOnce(
           localizeServerText("A WhatsApp message was not sent", owner?.preferred_language),
           localizeServerText(`The person with the number ending ${phone.slice(-4)} last wrote more than 24 hours ago, so WhatsApp allows only an approved template until they write again.`, owner?.preferred_language),
           opts.spaceId, opts.tenantId).run()
-        .catch((error: unknown) => console.warn("[notifications] window notice not saved:", error instanceof Error ? error.message : String(error)));
+        .catch((error: unknown) => console.warn("[notifications] window notice not saved:", errorLabel(error)));
       return { delivered: false, reason: "whatsapp_window_closed: this person last wrote more than 24 hours ago, so WhatsApp only allows an approved template until they write again" };
     }
   }
@@ -665,7 +666,7 @@ async function sendBrowserPush(env: NotificationsEnv, msg: NotificationMessage):
       if (status === 404 || status === 410) stale.push(row.endpoint_hash);
       else if (status >= 400) throw new Error(`Web Push service returned HTTP ${status}`);
     } catch (error) {
-      console.error("[notifications/queue] Web Push delivery failed", error);
+      console.error("[notifications/queue] Web Push delivery failed", errorLabel(error));
       throw error;
     }
   }
@@ -1089,7 +1090,7 @@ async function handleDeferredNotification(message: Message<DeferredNotification>
     if (response.status === 503) message.retry();
     else message.ack();
   } catch (error) {
-    console.error("[notifications/queue] deferred notification failed:", error instanceof Error ? error.message : "unknown");
+    console.error("[notifications/queue] deferred notification failed:", errorLabel(error));
     message.retry();
   }
 }
@@ -1123,7 +1124,7 @@ async function handleEventDelivery(message: Message<WebhookQueueMessage>, env: N
     }
     message.ack();
   } catch (error) {
-    console.error("[notifications/queue] event delivery failed:", error instanceof Error ? error.message : "unknown");
+    console.error("[notifications/queue] event delivery failed:", errorLabel(error));
     message.retry();
   }
 }

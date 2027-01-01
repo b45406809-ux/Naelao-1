@@ -5,6 +5,7 @@
  * Gap IDs fulfilled: G-B01..G-B15 (KB System)
  */
 
+import { errorLabel } from "@naelao/http";
 import { Hono } from "hono";
 import { HttpError, RequestBodyTooLargeError, requestId, errorResponse, notFound, badRequest, unauthorized, internalError, safeKvPut, requireInternalHmac, mintInternalToken, parseBoundedInteger, readBoundedRequestText, readBoundedResponseJson } from "@naelao/http";
 import { DEFAULT_EMBED_MODEL, chunkTextWithOffsets, chunkSourceCoordinates, chunkStructuredMarkdown, embedText, embedBatch, googleModeSearch, searchPermissionedKnowledge, wrapContextChunk, UNTRUSTED_CONTEXT_INSTRUCTION, verifyCitationSourceSpan, type GroundedSearchHit, type RetrievalScope, type StructuralChunk, type TextChunkWithOffsets } from "@naelao/rag";
@@ -3804,7 +3805,7 @@ app.post("/internal/semantic-cache/lookup", async (c) => {
     return c.json({ hit: true, response: cachedResponse, cache_id: cacheId, similarity: top.score });
   } catch (err) {
     // Fail open on cache errors — never block the main request
-    console.warn(`[SemanticCache] Lookup error: ${err}`);
+    console.warn(`[SemanticCache] Lookup error: ${errorLabel(err)}`);
     return c.json({ hit: false });
   }
 });
@@ -3865,7 +3866,7 @@ app.post("/internal/semantic-cache/store", async (c) => {
     console.log(`[SemanticCache] STORED spaceId=${body.spaceId} cacheId=${cacheId}`);
     return c.json({ stored: true, cache_id: cacheId });
   } catch (err) {
-    console.warn(`[SemanticCache] Store error: ${err}`);
+    console.warn(`[SemanticCache] Store error: ${errorLabel(err)}`);
     return c.json({ stored: false, reason: String(err) });
   }
 });
@@ -3919,7 +3920,7 @@ app.delete("/internal/semantic-cache", async (c) => {
     return c.json({ invalidated: true, cleanup_pending: cleanupPending,
       cache_cleanup_status: receipt?.cache_cleanup_status ?? "pending", state: result.state });
   } catch (err) {
-    console.warn(`[SemanticCache] Invalidation error: ${err}`);
+    console.warn(`[SemanticCache] Invalidation error: ${errorLabel(err)}`);
     return c.json({ error: "cache_cleanup_unavailable" }, 503);
   }
 });

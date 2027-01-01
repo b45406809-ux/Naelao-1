@@ -7,6 +7,7 @@
 //
 // Scheduling rides the hourly agent-tick cron: enqueueUserDailyDigests adds one queue message per
 // due user, and handleUserDailyDigest re-checks, claims the local day in D1, then records the item.
+import { errorLabel } from "@naelao/http";
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import {
   alertKindForActivity,
@@ -199,6 +200,6 @@ async function emailDigest(env: UserDigestEnv, msg: UserDigestMessage, headers: 
     }), env.PLATFORM_SECRET));
     if (!sent.ok) console.warn(JSON.stringify({ event: "digest_email_not_sent", space_id: msg.spaceId, status: sent.status }));
   } catch (error) {
-    console.warn(JSON.stringify({ event: "digest_email_not_sent", space_id: msg.spaceId, error: String((error as Error).message).slice(0, 120) }));
+    console.warn(JSON.stringify({ event: "digest_email_not_sent", space_id: msg.spaceId, error: errorLabel(error) }));
   }
 }

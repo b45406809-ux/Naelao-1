@@ -2,6 +2,7 @@
  * Rollback cleanup steps and their durable retry outbox (spec D21.M2.2).
  * Every step is safe to repeat. A response that is not ok is a failure.
  */
+import { errorLabel } from "@naelao/http";
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import { checkSsrf } from "@naelao/security";
 // A relative path: this worker has no @naelao/tracing link in its node_modules.
@@ -152,7 +153,7 @@ export async function deleteAgentDefinitions(
 /** Never throws: when the outbox itself cannot be written, the loss is logged. */
 export async function recordCleanupFailure(env: Env, task: CleanupTask, error: unknown): Promise<void> {
   const { tenantId, spaceId, step, target } = task;
-  console.error(`[provisioner] Rollback ${step} failed for ${spaceId}:`, error);
+  console.error(`[provisioner] Rollback ${step} failed for ${spaceId}:`, errorLabel(error));
   const now = Date.now();
   try {
     await env.PLATFORM_DB.prepare(
@@ -161,7 +162,7 @@ export async function recordCleanupFailure(env: Env, task: CleanupTask, error: u
        ON CONFLICT(tenant_id, space_id, step, target) DO UPDATE SET last_error = excluded.last_error`
     ).bind(tenantId, spaceId, step, target, now, errorText(error), now).run();
   } catch (outboxError) {
-    console.error(`[provisioner] Could not record ${step} cleanup for ${spaceId}:`, outboxError);
+    console.error(`[provisioner] Could not record ${step} cleanup for ${spaceId}:`, errorLabel(outboxError));
   }
 }
 
@@ -199,7 +200,7 @@ export async function retryCleanupOutbox(env: Env, nowMs = Date.now()): Promise<
           ).bind(...key).run();
         } catch (error) {
           const delay = Math.min(RETRY_BASE_MS * 2 ** Math.min(row.attempts, 16), RETRY_MAX_MS);
-          console.warn(`[provisioner] Cleanup retry ${row.attempts + 1} of ${step} failed for ${spaceId}: ${errorText(error)}`);
+          console.warn(`[provisioner] Cleanup retry ${row.attempts + 1} of ${step} failed for ${spaceId}: ${errorLabel(error)}`);
           await env.PLATFORM_DB.prepare(
             `UPDATE provisioner_cleanup_outbox SET attempts = attempts + 1, next_attempt_at = ?, last_error = ?
              WHERE tenant_id = ? AND space_id = ? AND step = ? AND target = ?`
@@ -209,7 +210,7 @@ export async function retryCleanupOutbox(env: Env, nowMs = Date.now()): Promise<
         await releaseProvisionLease(env.PLATFORM_DB, spaceId, tenantId, leaseToken);
       }
     } catch (error) {
-      console.error(`[provisioner] Cleanup retry could not run for ${spaceId}:`, error);
+      console.error(`[provisioner] Cleanup retry could not run for ${spaceId}:`, errorLabel(error));
     }
   }
 }

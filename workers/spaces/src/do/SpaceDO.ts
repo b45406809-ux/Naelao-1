@@ -1,3 +1,4 @@
+import { errorLabel } from "@naelao/http";
 import { changeSchedule, claimDueSchedules, createSchedule, listSchedules, nextScheduleAt, pauseBrokenSchedules, pauseSchedule, settleSchedule } from "./shared-project-schedules.js";
 import { setArchived, changePreset, suspendBotGrants, extensionAuthority, isSharedProjectThread, projectBots, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, setFunding, memberOnly, type SharedResult } from "./shared-project-members.js";
 import { listApps, removeApp, saveApp } from "./shared-project-apps.js";
@@ -6974,7 +6975,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const db = this.env.PLATFORM_DB;
     if (!db || !this.initialized) return Promise.resolve();
     this.accessMirror = this.accessMirror.then(() => mirrorBotAccess(this.ctx.storage.sql as never, db))
-      .catch((error) => console.error("[bot-access] not copied:", error instanceof Error ? error.message : String(error)));
+      .catch((error) => console.error("[bot-access] not copied:", errorLabel(error)));
     return this.accessMirror;
   }
 
@@ -8697,7 +8698,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { status: 404 }
       ), isGroupWorkspaceAuthorityRequest ? "unmatched" : isGroupWorkspaceAuthorityPath ? "path_shape_mismatch" : "unmatched");
     } catch (err) {
-      console.error({ event: "space_do_error", request_id: request.headers.get("x-request-id"), error: String(err) });
+      console.error({ event: "space_do_error", request_id: request.headers.get("x-request-id"), error: errorLabel(err) });
       return Response.json(
         { error_code: "internal_error", message: String(err) },
         { status: 500 }
@@ -10931,7 +10932,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const answer = reply.ok ? null : (await readBoundedResponseJson<{ error_code?: string }>(reply, 16 * 1024).catch(() => ({} as { error_code?: string }))).error_code ?? "no_reply";
         settleSchedule(sql, due.id, answer);
       } catch (error) {
-        console.error("[project-schedule] run failed:", error instanceof Error ? error.message : String(error));
+        console.error("[project-schedule] run failed:", errorLabel(error));
         settleSchedule(sql, due.id, "run_failed");
       }
     }
@@ -14003,7 +14004,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
             recordErasureStep(sql, due.project_id, { erasedAtMs: Date.now() });
           else more = true;
         } catch (error) {
-          console.error("[project-erasure] step failed:", error instanceof Error ? error.message : String(error));
+          console.error("[project-erasure] step failed:", errorLabel(error));
         }
         continue;
       }
@@ -14024,7 +14025,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           recordErasureStep(sql, due.project_id, { erasedAtMs: Date.now() });
         }
       } catch (error) {
-        console.error("[bot-erasure] step failed:", error instanceof Error ? error.message : String(error));
+        console.error("[bot-erasure] step failed:", errorLabel(error));
       }
     }
     return more;
@@ -19600,7 +19601,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // ANY unexpected error → DENIED. Never permit on error.
       console.error(
         "[SpaceDO] checkCrossSpace UNEXPECTED ERROR — defaulting to DENIED",
-        err
+        errorLabel(err)
       );
       return Response.json({
         permitted: false,

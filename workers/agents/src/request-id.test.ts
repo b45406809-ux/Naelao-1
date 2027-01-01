@@ -45,7 +45,7 @@ describe("agents request ids (NQA07)", () => {
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error_code: "internal_error", message: "Error: forced test error" });
     expect(log).toHaveBeenCalledWith(expect.objectContaining({
-      event: "agent_do_error", request_id: "agent-do-req-1", error: "Error: forced test error",
+      event: "agent_do_error", request_id: "agent-do-req-1", error: "Error",
     }));
     log.mockRestore();
   });
