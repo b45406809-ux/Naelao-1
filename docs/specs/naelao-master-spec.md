@@ -12477,12 +12477,12 @@ Scripted voices do not prove real speech, especially Shona or a phone line; say 
 ## Part 33 — Partner program: experts sell their own AI businesses
 
 **Owner direction · 2027-01-01 · design only, nothing built.** Naelao finds experts and forward-deployed
-engineers (FDEs) and partners them in fields such as law and finance, starting outside the United
-States. A partner builds a template with the SDK, sets their own price and runs it as their own AI-native
+engineers (FDEs) and partners them in fields such as law and finance. A partner builds a template with the SDK, sets their own price and runs it as their own AI-native
 company that helps other companies in the niche. This part adds no leaf to the wave counts, does not
-change the Part 12 wave order and authorizes no code, account, payment flow, outward message, spend,
-flag or deploy. It is built after the current work. The Whop template (business templates plan) still
-comes last.
+change the Part 12 wave order and authorizes no live payment, outward message, spend, flag or deploy.
+On 2027-01-01 the owner made it the next big build; code starts on a branch and reaches staging only
+when the current staging work is finished. The Whop template (business templates plan) still comes
+last.
 
 **Confirmed by the owner:**
 
@@ -12498,6 +12498,11 @@ comes last.
    (2027-01-01).
 9. When a partner leaves, their customers keep what they paid for, then choose a Naelao plan or Free
    (2027-01-01).
+
+10. The first partners are **AI agencies and consultants in the United States who already run AI for
+    clients**, then experts, then influencers (2027-01-01). Accounting or bookkeeping stays the first
+    field.
+11. The partner program is the next big build, after the current staging work (2027-01-01).
 
 **Everything else in this part is proposed** and not yet confirmed.
 
@@ -12546,6 +12551,9 @@ start a second marketplace.
 Start with two or three partners the owner can talk to, in different fields, and build each first
 template with them. Open applications after one of them has paying customers.
 
+Start with agencies: they have clients and know the problem. Aim first at an agency with about 10
+clients (33.4a).
+
 ### 33.4 Building and the partner's front (proposed)
 
 - **Two ways to build:** the partner uses the SDK and templates, or an FDE builds with them. Many experts
@@ -12556,6 +12564,20 @@ template with them. Open applications after one of them has paying customers.
   Business, never Free) each offer includes. The page is hosted by Naelao and says "runs on Naelao". A
   custom domain can come later.
 - A screen for this is a session with panels in `apps/shell/src/ui`, not a new page type.
+
+### 33.4a An agency with about 10 clients (audience confirmed; the design is proposed)
+
+| Need | Design |
+|---|---|
+| Clients kept apart | One Customer Space per client. No data, memory, file, secret or connected account is shared between them, and installing the same template twice shares nothing |
+| A spending cap per client | Beside the plan's own limits, the partner may set a lower monthly usage cap for each client. At 80% both are told; at the cap, runs wait. The partner can never raise a plan limit with it. The client sees the cap |
+| One place for all clients | A Clients panel: each client's state (working, needs attention, stopped), last good run, failures, approvals waiting, usage against the cap and installed version |
+| Know before the client does | Alerts to the partner in the app and by email when a run fails, **a scheduled run does not happen or finish in time**, a connected account expires or is refused, an approval waits too long, a cap is near or hit, or a payment fails |
+| Client-specific work | A private offer for one client, with its own price and version. Edits inside a client's Space need that client's invitation (33.7) |
+
+The panel and the alerts carry only facts about health: the client, the template's own item name, a
+fixed error kind and a time. They carry no message, prompt, file, result, error text or name the client
+created. The client is told this when buying. Seeing anything more needs the client's invitation (33.7).
 
 ### 33.5 What is charged (one price and the split confirmed; the other rules are proposed)
 
@@ -12620,7 +12642,7 @@ used. A chargeback's dispute fee is the partner's.
 - Buying an offer creates a new Customer Space owned by the customer, with the template installed at one
   fixed version.
 - By default the partner sees only: the customer's name, offer, plan, payment state, installed version,
-  share of usage used and error counts without content.
+  share of usage used and the content-free health facts in 33.4a.
 - The partner sees chats, files, memory or connected accounts only after the customer invites them as a
   member (Parts 24 and 28), with a role, an end date and one-tap removal. This is how FDE setup works too.
   Access is in the audit log (Part 30).
@@ -12667,7 +12689,8 @@ payment does not move to Naelao without a new yes. Steps that need the partner's
 
 ### 33.11 What is built first (proposed order)
 
-Nothing starts before the current work is done and the owner schedules it.
+P33.02 and P33.03 do not depend on Whop's answer and may be built on a branch now. Nothing is pushed to
+the default branch or staging before the current staging work is finished.
 
 1. **P33.01 Prove Whop** in the sandbox: connected account, identity check from an African test identity
    if the sandbox allows it, monthly renewal with the application fee, refund and events. Ask Whop in
@@ -12680,7 +12703,8 @@ Nothing starts before the current work is done and the owner schedules it.
 5. **P33.05 Offers and money:** partner page, price floor, checkout, setup fee, Customer Space with its
    own plan, extra usage, refunds and one idempotent ledger.
 6. **P33.06 Lifecycle:** every row of 33.8, and updates (33.9).
-7. **P33.07 Partner and customer screens** and what the partner can see (33.7).
+7. **P33.07 Partner and customer screens**: the Clients panel, per-client caps and alerts (33.4a), and what
+   the partner can see (33.7).
 8. **P33.08 First partners by hand,** then open applications.
 
 P33.02 and P33.03 come before any selling, because the program depends on them.
@@ -12690,6 +12714,9 @@ P33.02 and P33.03 come before any selling, because the program depends on them.
 - Two test organisations: one publishes, the other installs and runs a workflow with its own Connection.
 - Partner and customer cannot read each other's data through any route, including after an FDE's access
   ends.
+- A partner's extension in client A's Space cannot read or send anything of client B's, and sends
+  nothing of client A's to the partner unless an address was declared and approved at install.
+- A scheduled run that never starts alerts the partner within its grace time.
 - A renewal event delivered twice charges and grants once; the split matches 33.5 to the cent.
 - Every 33.8 event keeps the customer's data readable and exportable.
 - An update that adds a permission does nothing until approved.
