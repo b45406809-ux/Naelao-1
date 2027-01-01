@@ -2024,6 +2024,13 @@ api.all("/spaces/:spaceId/connector-aliases/*", async (c) =>
 api.all("/spaces/:spaceId/connector-aliases", async (c) =>
   proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
 );
+// Spec P32.11: a chat's Deep Solve view and Stop all live on the agents worker.
+api.all("/spaces/:spaceId/sessions/:sessionId/deep-solve", async (c) =>
+  proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
+);
+api.all("/spaces/:spaceId/sessions/:sessionId/deep-solve/stop", async (c) =>
+  proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
+);
 // Chat uploads (files attached in this conversation, read directly by the agent — see the
 // agents-worker route's own header for how this differs from knowledge-base ingestion). Same
 // explicit-before-catch-all registration as every other agents-worker sub-path above.

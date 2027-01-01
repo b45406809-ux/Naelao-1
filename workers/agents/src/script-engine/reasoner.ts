@@ -568,6 +568,9 @@ export function coerceDecision(parsed: unknown): ReasonDecision | null {
   if (!parsed || typeof parsed !== "object") return null;
   const o = parsed as Record<string, unknown>;
 
+  // Spec Part 32: a Deep Solve node's reply object is its answer, even when written as bare text.
+  if (o["deep_solve"] === "answer" || o["deep_solve"] === "split") return { action: "answer", text: JSON.stringify(o) };
+
   // Terminal answers are plain assistant output in the current tool contract, but accept the
   // legacy JSON envelope as a compatibility path for providers that still follow older prompts.
   if (o["action"] === "answer" && typeof o["text"] === "string" && o["text"].trim()) {

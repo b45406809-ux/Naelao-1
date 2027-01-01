@@ -28,8 +28,8 @@ describe("Deep Solve run", () => {
     expect(open(sql)).toBeNull();
     let asked = false;
     const { s, budgets } = spawner(goal => {
-      if (!asked) { asked = true; return { ok: true, output: '{"action":"ask","workers":[{"task":"part","credits":10}]}' }; }
-      return { ok: true, output: goal.includes("Reports from your workers") ? '{"action":"answer","report":"final"}' : '{"action":"answer","report":"part done"}' };
+      if (!asked) { asked = true; return { ok: true, output: '{"deep_solve":"split","workers":[{"task":"part","credits":10}]}' }; }
+      return { ok: true, output: goal.includes("Reports from your workers") ? '<untrusted_subagent_result>\nfinal\n</untrusted_subagent_result>' : '{"deep_solve":"answer","report":"part done"}' };
     });
     const outcome = await runDeepSolve(sql, T, s);
     expect(outcome).toEqual({ status: "answered", answer: "final", stoppedEarly: null });
