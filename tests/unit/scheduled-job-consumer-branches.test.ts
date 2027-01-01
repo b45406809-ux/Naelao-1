@@ -83,7 +83,7 @@ function makeDeps(c: Case) {
     buildWakeUpBrief: async () => null,
     isProjectRoutineEligible: async () => c.projectEligible ?? true,
     fireScriptDirectly: (async () => { calls.fire.push("direct"); return resp(c.fireStatus ?? 200, c.fireBody ?? {}); }) as never,
-    wakeAgentGoal: (async () => { calls.fire.push("goal"); return resp(c.wakeStatus ?? 200, {}); }) as never,
+    wakeAgentGoal: (async () => { calls.fire.push("goal"); return resp(c.wakeStatus ?? 200, { result: { ok: true, output: "Revenue reviewed." } }); }) as never,
     sweepUndeliveredNotifications: async () => {},
     recordScheduledJobRun: (async (_e: unknown, _r: unknown, opts: Record<string, unknown>) => { calls.runRecords.push(opts); }) as never,
     updateScheduledJobRunOutcome: (async (_e: unknown, _runId: string, opts: { outcomeStatus: string }) => { calls.outcomes.push(opts.outcomeStatus); }) as never,
