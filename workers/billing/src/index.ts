@@ -1321,11 +1321,12 @@ app.post("/internal/usage/llm-tokens/reservations/renew", async (c) => {
 
 app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
-  const body = await c.req.json<{ reservation_id?: string; run_id?: string; space_id?: string; project_id?: string; chat_id?: string; payer_id?: string; originator_user_id?: string; chain_id?: string; estimated_tokens?: number; max_charge_micros?: number; expires_in_seconds?: number; service_identity_id?: string; service_authorization_revision?: string; payer_user_id?: string; bot_owner_id?: string; group_id?: string }>().catch(() => null);
+  const body = await c.req.json<{ reservation_id?: string; run_id?: string; space_id?: string; project_id?: string; chat_id?: string; payer_id?: string; originator_user_id?: string; chain_id?: string; estimated_tokens?: number; max_charge_micros?: number; hold_micros?: number; expires_in_seconds?: number; service_identity_id?: string; service_authorization_revision?: string; payer_user_id?: string; bot_owner_id?: string; group_id?: string }>().catch(() => null);
   const id = body?.reservation_id ?? "", runId = body?.run_id ?? "", spaceId = body?.space_id ?? "", tokens = body?.estimated_tokens ?? 0;
   const expiresInSeconds = body?.expires_in_seconds ?? 15 * 60;
   if (!orgId || !id || id.length > 200 || !runId || runId.length > 128 || !spaceId || !Number.isSafeInteger(tokens) || tokens <= 0 || tokens > 10_000_000
     || (body?.max_charge_micros !== undefined && (!Number.isSafeInteger(body.max_charge_micros) || body.max_charge_micros < 1))
+    || (body?.hold_micros !== undefined && (!Number.isSafeInteger(body.hold_micros) || body.hold_micros < 1))
     || (body?.project_id !== undefined && (typeof body.project_id !== "string" || !body.project_id || body.project_id.length > 128))
     || (body?.chat_id !== undefined && (typeof body.chat_id !== "string" || !body.chat_id || body.chat_id.length > 160))
     || (body?.payer_id !== undefined && (typeof body.payer_id !== "string" || !body.payer_id || body.payer_id.length > 160 || body.payer_id !== orgId))
@@ -1372,15 +1373,15 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   const scope = await quotaScope(c.env.PLATFORM_DB, orgId, body?.originator_user_id);
   const limits = await creditLimitsFor(c.env.PLATFORM_DB, orgId, planTier, c.env.CREDIT_LIMITS_ENABLED === "true", scope,
     newPricing(c.env) ? { open: true, runId } : undefined);
-  const admission = llmReservationAdmission(orgId, tokens, limits, overageFor(allowOverage, scope, c.env.CREDIT_LIMITS_ENABLED === "true", c.env.QUOTA_OVERAGE_PEOPLE), true, scope, body?.max_charge_micros);
+  const admission = llmReservationAdmission(orgId, tokens, limits, overageFor(allowOverage, scope, c.env.CREDIT_LIMITS_ENABLED === "true", c.env.QUOTA_OVERAGE_PEOPLE), true, scope, body?.hold_micros ?? body?.max_charge_micros);
   const binds: unknown[] = [id, orgId, spaceId, runId, tokens, body?.max_charge_micros ?? null, body?.project_id ?? null, body?.chat_id ?? null, new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
     body?.service_identity_id ?? null, body?.service_authorization_revision ?? null,
-    body?.payer_user_id ?? null, body?.bot_owner_id ?? null, body?.group_id ?? null, body?.payer_id ?? orgId, body?.originator_user_id ?? null, body?.chain_id ?? null];
-  const requestMicros = body?.max_charge_micros ?? tokens * UNPRICED_TOKEN_MICROS;
+    body?.payer_user_id ?? null, body?.bot_owner_id ?? null, body?.group_id ?? null, body?.payer_id ?? orgId, body?.originator_user_id ?? null, body?.chain_id ?? null, body?.hold_micros ?? null];
+  const requestMicros = body?.hold_micros ?? body?.max_charge_micros ?? tokens * UNPRICED_TOKEN_MICROS;
   const partnerCap = partnerCapAdmission(c.env.PARTNER_RELEASES_ENABLED === "true", orgId, spaceId, requestMicros);
   binds.push(...admission.bindings, ...partnerCap.bindings);
-  const result = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO llm_token_reservations(id,org_id,space_id,run_id,estimated_tokens,max_charge_micros,project_id,chat_id,status,expires_at,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id,chain_id,created_at,updated_at)
-    SELECT ?,?,?,?,?,?,?,?,'held',?,?,?,?,?,?,?,?,?,datetime('now'),datetime('now') WHERE (${admission.predicate}) AND ${partnerCap.predicate}`).bind(...binds).run();
+  const result = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO llm_token_reservations(id,org_id,space_id,run_id,estimated_tokens,max_charge_micros,project_id,chat_id,status,expires_at,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id,chain_id,hold_micros,created_at,updated_at)
+    SELECT ?,?,?,?,?,?,?,?,'held',?,?,?,?,?,?,?,?,?,?,datetime('now'),datetime('now') WHERE (${admission.predicate}) AND ${partnerCap.predicate}`).bind(...binds).run();
   if (!result.meta.changes) {
     const raced = await c.env.PLATFORM_DB.prepare(`SELECT run_id,estimated_tokens,max_charge_micros,status,space_id,service_identity_id,service_authorization_revision,
       payer_user_id,bot_owner_id,group_id,project_id,chat_id,payer_id,originator_user_id,chain_id FROM llm_token_reservations WHERE id=? AND org_id=?`)
@@ -1401,7 +1402,7 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
     if (refused) return c.json(refused, 402);
     if (limits.windows) {
       const windows = await getWindowUse(c.env.PLATFORM_DB, orgId, limits, scope);
-      const full = fullWindow(windows, body?.max_charge_micros ?? tokens, limits.creditRoomMicros) ?? windows[0]!;
+      const full = fullWindow(windows, body?.hold_micros ?? body?.max_charge_micros ?? tokens, limits.creditRoomMicros) ?? windows[0]!;
       return c.json({ error_code: "quota_exceeded", message: windowUsedUpMessage(full.kind),
         window: full.kind, unit: "credits", used: Math.ceil(full.usedMicros / 10_000), limit: full.openMicros / 10_000,
         resets_at: full.resetsAt, price_estimate: body?.max_charge_micros ?? null }, 402);
@@ -1444,11 +1445,13 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
 // use and a free plan hit its daily cap at ~25% real usage. Only ever lowers a held reservation.
 app.post("/internal/usage/llm-tokens/reservations/trim", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
-  const body = await c.req.json<{ reservation_id?: string; actual_tokens?: number }>().catch(() => null);
-  const id = body?.reservation_id ?? "", tokens = body?.actual_tokens;
+  const body = await c.req.json<{ reservation_id?: string; actual_tokens?: number; hold_micros?: number }>().catch(() => null);
+  const id = body?.reservation_id ?? "", tokens = body?.actual_tokens, hold = body?.hold_micros;
+  if (hold !== undefined && (!Number.isSafeInteger(hold) || hold < 0)) return c.json({ error_code: "bad_request" }, 400);
   if (!orgId || !id || id.length > 200 || !Number.isSafeInteger(tokens) || (tokens as number) < 0 || (tokens as number) > 10_000_000) return c.json({ error_code: "bad_request" }, 400);
-  const result = await c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET estimated_tokens=?,updated_at=datetime('now') WHERE id=? AND org_id=? AND status='held' AND estimated_tokens>?")
-    .bind(tokens, id, orgId, tokens).run();
+  const result = await c.env.PLATFORM_DB.prepare(`UPDATE llm_token_reservations SET estimated_tokens=MIN(estimated_tokens,?),hold_micros=COALESCE(MIN(COALESCE(hold_micros,?),?),hold_micros),updated_at=datetime('now')
+    WHERE id=? AND org_id=? AND status='held' AND (estimated_tokens>? OR hold_micros>?)`)
+    .bind(tokens, hold ?? null, hold ?? null, id, orgId, tokens, hold ?? null).run();
   return c.json({ trimmed: result.meta.changes > 0 });
 });
 app.post("/internal/usage/llm-tokens/reservations/release", async (c) => {

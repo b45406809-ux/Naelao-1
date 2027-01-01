@@ -1049,6 +1049,11 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // the product session identity; the Spaces/Agents handlers still enforce project membership,
   // owner/admin policy, publisher trust, and exact installation scope.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions$/,
+  // A bot's extension draft (owner/admin) and an extension screen's own table calls (member); Spaces checks both.
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extension-drafts(\/[a-f0-9]{32}(\/install)?)?$/,
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/[^/]+\/canvases\/[^/]+\/gadgets\/[^/]+\/records$/,
+  // Publishing and taking down an extension's public forms; Spaces requires an owner or admin.
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/[^/]+\/forms(\/[a-z][a-z0-9_-]*\/[a-z][a-z0-9_-]*)?$/,
   // Canvas leases use the active Product session for identity; Spaces enforces Space membership
   // and then verifies access to the exact project before forwarding the lease.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/document-nodes\/([^/]+)\/lease$/,
@@ -1173,6 +1178,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/tunnels$/,
   /^\/spaces\/([^/]+)\/tunnels\/enrollment$/,
   /^\/spaces\/([^/]+)\/tunnels\/[^/]+\/[^/]+$/,
+  // The Project's cloud desktop; the agents worker checks the Project role.
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/desktop$/,
   // Per-business connector connect (BYO Whop account — no Naelao Platforms invite needed):
   // additionally gated by requireSpaceMembership on the spaces worker exactly like the
   // routes above (status is member-level read, connect is admin-level write).
@@ -2105,6 +2112,7 @@ for (const path of [
 api.get("/models/catalog", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.get("/spaces/:spaceId/models/catalog", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.post("/spaces/:spaceId/tunnels/:machineId/screen", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
+api.post("/spaces/:spaceId/projects/:projectId/desktop", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.post("/spaces/:spaceId/voice/transcribe", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.get("/spaces/:spaceId/voice/stt-models", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 // AgentPort registry, account grants and event delivery use the same authenticated Space and

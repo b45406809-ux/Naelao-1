@@ -1,4 +1,7 @@
 import { scheduledRunEnd } from "./scheduled-run-chat.js";
+import type { ScriptEngineEnv } from "./script-engine/types.js";
+import { checkExtensionApp } from "./workflows/extension-apps.js";
+import { scheduledAccountAccess } from "./connectors/private-run.js";
 import { withPlanRunSlot } from "./plan-run-slot.js";
 import { planLimitCheck } from "@naelao/http";
 import { errorLabel, storageAllowsUpload, STORAGE_FULL_MESSAGE } from "@naelao/http";
@@ -19,6 +22,7 @@ import { SCHEDULED_JOB_RUN_HISTORY_LIMIT } from "./scheduled-job-constants.js";
 import { insertScheduledJobRunRow, insertSeededScheduledJobRunRow } from "./scheduled-job-run-dao.js";
 import { registerCommunicationRoutes } from "./communications/routes.js";
 import { scopeAccess } from "./communications/core.js";
+import { callCloudDesktop } from "./desktop/CloudDesktopDO.js";
 import { DynamicSandboxDO } from "./do/DynamicSandboxDO.js";
 export { DynamicSandboxDO };
 import { WorkspaceCoordinatorDO } from "./workspace/WorkspaceCoordinatorDO.js";
@@ -84,6 +88,8 @@ import { LocalTunnelDO } from "./do/LocalTunnelDO.js";
 import { namedTunnelStub, createNamedTunnelGateway } from "./tunnels/host.js";
 export { CodeRpcBroker } from "./script-engine/code-rpc-broker.js";
 export { PackageEgress } from "./script-engine/package-egress.js";
+export { DesktopEgress } from "./desktop/desktop-egress.js";
+export { CloudDesktopDO } from "./desktop/CloudDesktopDO.js";
 import { resolveSpaceContext, parseSpaceConfigForContext, loadSpaceContext, type SpaceContext } from "./launchpad/space-context.js";
 import { CONNECTOR_CATALOGUE, getConnector, pollableConnectorIds } from "./connectors/catalogue.js";
 import { deployedContainerCatalogue, deployedDynamicImages } from "./script-engine/container-catalogue.js";
@@ -444,6 +450,11 @@ export interface AgentsEnv extends Cloudflare.Env {
   QA_SEED_ENABLED?: string;
   /** D09.8.9: enqueue due scheduled jobs every minute instead of in the hourly pass. Staging only so far. */
   SCHEDULE_MINUTE_SWEEP?: string;
+  /** "true" runs extension workflows on their timers. Off in production. */
+  EXTENSION_TIMERS_ENABLED?: string;
+  /** "true" offers bots the extension.draft tool. Off in production. */
+  EXTENSION_DRAFTS_ENABLED?: string;
+  EXTENSION_APPS_ENABLED?: string;
   QA_SEED_SECRET?: string;
   /** MS-18 / D8: per-goal credit ceiling and its raise route; off = the route answers not-found. */
   GOAL_CREDIT_CEILING_ENABLED?: string;
@@ -514,6 +525,8 @@ export interface AgentsEnv extends Cloudflare.Env {
   /** §A1.17 Phase M — local-machine-as-container. One DO per (spaceId, userId); optional, like
    *  every other execution-ladder binding — the local-machine prebuilt fails closed without it. */
   LOCAL_TUNNEL?: DurableObjectNamespace<LocalTunnelDO>;
+  CLOUD_DESKTOP?: DurableObjectNamespace;
+  CLOUD_DESKTOP_ENABLED?: string;
   RISK_GUARD?: DurableObjectNamespace;
   KNOWLEDGE_WORKER: Fetcher;
   SPACES_WORKER: Fetcher;
@@ -1172,7 +1185,7 @@ async function interceptWhatsappCustomerTest(
 function validateEnv(env: AgentsEnv): void {
   if (!env.PLATFORM_SECRET) throw new Error("Missing required secret: PLATFORM_SECRET");
   applyDurableObjectJurisdiction(env as unknown as Record<string, unknown>, env.DATA_JURISDICTION, [
-    "NAELAO_AGENT_DO", "OWNER_VOICE_AGENT", "HITL_APPROVAL_DO", "TASK_DO", "DYNAMIC_SANDBOX", "LOCAL_TUNNEL", "RISK_GUARD", "WORKFLOW_RUN_DO", "WORKSPACE_COORDINATOR", "LIVE_RUNTIME_CONTROL_DO",
+    "NAELAO_AGENT_DO", "OWNER_VOICE_AGENT", "HITL_APPROVAL_DO", "TASK_DO", "DYNAMIC_SANDBOX", "CLOUD_DESKTOP", "LOCAL_TUNNEL", "RISK_GUARD", "WORKFLOW_RUN_DO", "WORKSPACE_COORDINATOR", "LIVE_RUNTIME_CONTROL_DO",
   ]);
 }
 
@@ -2905,6 +2918,18 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   const agentId = requestedAgentId?.startsWith(`${spaceId}:`)
     ? requestedAgentId.slice(spaceId.length + 1)
     : (requestedAgentId || "naelao-agent");
+  // Another bot's agent needs the person's right to that bot. The Agent DO asks again when the run starts; asking here
+  // answers with a clear refusal before a task is queued or that agent's configuration is touched.
+  if (body.agent_definition_id && agentId !== "naelao-agent" && !groupExecution && !signedGroupMentionDispatch
+      && !(verifiedProjectId && (await resolveMentionRoster(c.env, tenantId, spaceId, verifiedProjectId)).defaultAgentId === agentId)) {
+    const query = new URLSearchParams({ agent_id: agentId, user_id: userId ?? "", ...(verifiedProjectId ? { project_id: verifiedProjectId } : {}) });
+    const allowed = await (async () => {
+      const response = await traced(c.env.SPACES_WORKER!).fetch(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/agent-use?${query}`,
+        { headers: { "x-naelao-platform-secret": c.env.PLATFORM_SECRET, "x-naelao-tenant-id": tenantId } }));
+      return response.ok && (await response.json<{ allowed?: boolean }>()).allowed === true;
+    })().catch(() => false);
+    if (!allowed) return c.json({ error_code: "agent_not_allowed", message: "This bot or person may not use that agent" }, 403);
+  }
 
   // §A1 Harness Excellence Phase HX2: implicit signals — cheap, regex-based frustration/
   // agent-forgot detection on the incoming goal text, alongside the existing moderation checks
@@ -3947,6 +3972,10 @@ async function runInChat(env: AgentsEnv, chat: { spaceId: string; tenantId: stri
   const post = (role: "user" | "assistant", content: string, kind: string) => postRunMessage(env, chat.spaceId, chat.tenantId, chat.sessionId,
     { role, content, client_message_id: `run:${chat.runId}:${kind}` });
   await post("user", chat.request, "ask");
+  const jobId = /^scheduled-job:([A-Za-z0-9_-]{1,128}):/.exec(chat.runId)?.[1];
+  const access = jobId ? await scheduledAccountAccess(env, { tenantId: chat.tenantId, spaceId: chat.spaceId, jobId, chatSessionId: chat.sessionId }).catch(() => null) : null;
+  if (access && "withheld" in access && access.withheld.length) await post("assistant",
+    `I'm not using your own account (${access.withheld.join(", ")}) in this run. Other people in this Space can reach this chat, so a schedule only uses accounts shared with the Space. You can share it under Apps.`, "accounts");
   let response: Response;
   try { response = await run(); } catch (error) {
     await post("assistant", "This run didn't finish: the bot could not be reached.", "note");
@@ -4766,6 +4795,26 @@ app.post("/spaces/:spaceId/tunnels/:machineId/screen", async (c) => {
   } catch (error) {
     return c.json({ ok: false, error: error instanceof Error ? error.message : "screen_unavailable" }, 409, headers);
   }
+});
+
+// ── The Project's cloud desktop: watch, turn on and off, take over ──────────────
+app.post("/spaces/:spaceId/projects/:projectId/desktop", async (c) => {
+  const spaceId = c.req.param("spaceId"), projectId = c.req.param("projectId");
+  const { tenantId, userId } = await requireProjectAccessForManagedProfile(c, spaceId, projectId, false);
+  const space = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<{ id: string }>();
+  if (!space || !c.env.SPACES_WORKER) throw notFound("Space");
+  const access = await currentProjectAssistantRole(c.env.SPACES_WORKER, { spaceId, projectId, userId, secret: c.env.PLATFORM_SECRET,
+    headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-role": getCallerIdentity(c).role,
+      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } });
+  if (!access.available || !access.role) throw forbidden("Project membership required");
+  const body = await c.req.json<{ action?: string; input?: Record<string, unknown> }>().catch(() => ({} as { action?: string; input?: Record<string, unknown> }));
+  const action = body.action ?? "status";
+  if (!["status", "screen", "start", "stop", "take", "give"].includes(action)) return c.json({ ok: false, error: "bad_request" }, 400);
+  // A viewer may watch. Turning it on or off and using the controls take a working role.
+  if (access.role === "viewer" && !(action === "status" || action === "screen" && !body.input)) throw forbidden("Viewers can only watch");
+  const control = action === "take" || action === "give" ? action : undefined;
+  return callCloudDesktop(c.env, control ? "/control" : `/${action as "status" | "screen" | "start" | "stop"}`,
+    { tenantId, spaceId, projectId, userId, by: "person", ...(control ? { control } : {}), ...(action === "screen" && body.input ? { input: body.input } : {}) });
 });
 
 // ── GET /spaces/:spaceId/sessions/:sessionId/agent/active-run ─────────────────
@@ -12123,6 +12172,19 @@ app.post("/internal/channel-extensions/validate-handler", async c => {
   } catch (error) {
     return c.json({ error_code: "channel_handler_source_invalid", message: error instanceof Error ? error.message.slice(0, 300) : "compile_failed" }, 400);
   }
+});
+
+/** Spaces asks, at install, whether a picked account fits an extension's declared app and actions. */
+app.post("/internal/extension-app-check", async c => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  const body = await c.req.json<{ spaceId?: string; projectId?: string; userId?: string; serverId?: string; app?: string; actions?: unknown }>().catch(() => ({}) as Record<string, undefined>);
+  if (c.env.EXTENSION_APPS_ENABLED !== "true" || !c.env.MCP_HUB || !c.env.PLATFORM_DB) return c.json({ ok: false, error_code: "extension_apps_unavailable" }, 404);
+  if (!body.spaceId || !body.projectId || !body.userId || !body.serverId || !body.app || !Array.isArray(body.actions) || body.actions.some(action => typeof action !== "string"))
+    return c.json({ ok: false, error_code: "extension_app_check_invalid" }, 400);
+  const env = { tenantId, spaceId: body.spaceId, projectId: body.projectId, userId: body.userId, agentId: "extension-install",
+    platformSecret: c.env.PLATFORM_SECRET, mcpHubWorker: c.env.MCP_HUB } as unknown as ScriptEngineEnv;
+  return c.json(await checkExtensionApp(env, c.env.PLATFORM_DB, { serverId: body.serverId, app: body.app, actions: body.actions as string[] }));
 });
 
 app.post("/internal/workflow-extensions/compile", async c => {

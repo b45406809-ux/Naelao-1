@@ -72,3 +72,29 @@ export async function hasLeftSpace(db: D1Database, tenantId: string, spaceId: st
   return !await db.prepare("SELECT 1 FROM space_members WHERE space_id = ? AND tenant_id = ? AND end_user_id = ? AND suspended_at IS NULL")
     .bind(spaceId, tenantId, userId).first();
 }
+
+/**
+ * Whose own accounts a scheduled run, or a helper of one, may use, and whether its creator may still have it run. It
+ * uses the creator's accounts only where nobody else could reach what it finds: a Space of one, or a chat only they
+ * see. A schedule's chat in a Space with several people is not that: others can list it and their bots can read it.
+ * `withheld` names the creator's unshared accounts that were left out. Throws when the Space cannot be read.
+ */
+export async function scheduledAccountAccess(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; jobId: string; chatSessionId?: string | undefined }):
+  Promise<{ refused: "creator_left_space" } | { accountUser: string; withheld: string[] }> {
+  const db = env.PLATFORM_DB;
+  if (!db) throw new Error("scheduled_account_access_unavailable");
+  const job = await db.prepare("SELECT created_by_user_id FROM scheduled_jobs WHERE id = ? AND tenant_id = ? AND space_id = ?")
+    .bind(input.jobId, input.tenantId, input.spaceId).first<{ created_by_user_id: string | null }>();
+  const creator = job?.created_by_user_id;
+  if (creator && await hasLeftSpace(db, input.tenantId, input.spaceId, creator)) return { refused: "creator_left_space" };
+  const user = await scheduleCreator(env, { tenantId: input.tenantId, spaceId: input.spaceId, serviceIdentityId: `scheduled_job:${input.jobId}` });
+  if (!user) return { accountUser: "", withheld: [] };
+  const others = await db.prepare("SELECT 1 FROM space_members WHERE space_id = ? AND tenant_id = ? AND suspended_at IS NULL AND end_user_id != ? LIMIT 1")
+    .bind(input.spaceId, input.tenantId, user).first();
+  if (!others || await isPrivateChatOf(env, { tenantId: input.tenantId, spaceId: input.spaceId,
+    sessionId: input.chatSessionId ?? "", userId: user, needsThread: true })) return { accountUser: user, withheld: [] };
+  const own = await db.prepare(`SELECT name FROM mcp_servers WHERE space_id = ? AND tenant_id = ? AND enabled = 1 AND connected_by = ? AND shared = 0
+      AND (connector_provider IN ('composio','pipedream') OR auth_type = 'oauth2') ORDER BY name LIMIT 5`)
+    .bind(input.spaceId, input.tenantId, user).all<{ name: string }>();
+  return { accountUser: "", withheld: (own.results ?? []).map((row) => row.name) };
+}

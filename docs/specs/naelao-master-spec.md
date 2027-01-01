@@ -2488,7 +2488,7 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
   - P2.c *Capability constraint* — `constrainRosterCapabilities` (`:65-77`). T: T0 resumed contract cannot add prebuilts; T0 unknown custom role without allowlist fails closed (NPR4).
   - P2.d *Custom worker build* — `workers.build` (`goal-planner.ts:225-236`). F: unknown tools rejected only when `ctx.commands` present. T: T0 `ctx.commands` undefined → reject (fail closed) instead of accept.
   - P2.e *Owner-defined workers per bot (missing)* — C: owner saves a custom worker (name, tools, skills, model tier) to the bot; appears in roster for that bot only; template builders can ship workers. Default: 7 built-ins + bot's own. Ruling R-B7.
-  - P2.f *One-off workers* — C: the planner names a built-in worker when one fits; only when none does, `workers.build` takes a name, tools, skills and up to 2,000 characters of extra instructions added to the standard brief (approvals and permissions stay host-enforced). A made-up role without tools is refused.
+  - P2.f *One-off workers* — C: the planner names a built-in worker when one fits; only when none does, `workers.build` takes a name, tools, skills and up to 2,000 characters of extra instructions added to the standard brief (approvals and permissions stay host-enforced). A made-up role without tools is refused. A one-off worker gets only the operations named, their companions and the shell; workflows it writes or starts use no more than that (extension workflows and retries are refused to it).
 
 - **D07.P3 Plan parsing and validation**
   - P3.a *Alias tolerance* (`parseTasks`, `taskDependencies`) — T: T0 `depends_on`, `dependsOn`, `deps`, `after`, comma string. Property test: random alias combos produce identical normalised DAG.
@@ -4751,6 +4751,8 @@ Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 
   - Voice calls: a plan with none (Free) is refused; a second call at once hears "line busy". The ordinary
     speech-to-text fallback call is checked for none only, not counted.
   - Published public pages are counted and refused at the limit; publishing one again is free.
+  - A hold counts a model call at the model's own price. It used to count each token as a millionth of a
+    dollar, about thirteen times the price of the default model, so accounts ran out long before their allowance.
   - *Not built:* the account-wide queues.
     Worker bots in one run stop at 3 (Business should be 8).
   - *Rulings:* the window anchor is kept from first use; scheduled runs' container holds count as chat share; limit

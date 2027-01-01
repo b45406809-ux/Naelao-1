@@ -182,4 +182,13 @@ describe("HITLApprovalDO request boundaries", () => {
     const pending = await call(instance, "/requests?session_id=inbox");
     expect(pending.json.approvals.map((a: any) => a.run_id)).toEqual(["scheduled-job:j1:-5"]);
   });
+
+  it("keeps only the newest ask of a repeating schedule waiting, and expires the earlier one", async () => {
+    const instance = createApprovalDO();
+    for (const run of ["scheduled-job:j1:1", "scheduled-job:j2:1", "scheduled-job:j1:2"]) {
+      await call(instance, "/requests", "POST", request("chat", { run_id: run }));
+    }
+    const pending = await call(instance, "/requests?session_id=inbox");
+    expect(pending.json.approvals.map((a: any) => a.run_id).sort()).toEqual(["scheduled-job:j1:2", "scheduled-job:j2:1"]);
+  });
 });

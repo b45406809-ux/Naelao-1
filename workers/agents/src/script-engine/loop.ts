@@ -42,6 +42,7 @@ type PushTrace = (step: Omit<TraceStep, "seq" | "ts">) => void;
 import { ScriptToolSurface } from "./tool-surface.js";
 import { runObserve } from "./observe.js";
 import { assessBudget, resolveLoopBudget, isContextOverflowError, type LoopBudget } from "./loop-budget.js";
+import { repeatedRefusal, MAX_SAME_REFUSAL } from "./repeated-refusal.js";
 import { compactSteps, stepLimitsForModel, squeezeStepLimits } from "./step-context.js";
 import { fingerprintSimilarity, isMatch, isPartial } from "./fingerprint.js";
 import { FIND_CONFIDENCE_FLOOR } from "./script-find.js";
@@ -50,6 +51,7 @@ import { applyPlanOp, planProgress, type PlanProgress } from "./prebuilt/plan.js
 import type { PlanState } from "./types.js";
 import { runAfterStep, runBeforeStep, type StepPipeline } from "./step-pipeline.js";
 import { directGoalPlanCommand, interceptPlatformCli } from "./virtual-cli.js";
+import { plainAction } from "./plain-action.js";
 import { asCommandOperation, buildRunState, SAVE_STATE_PERCENT, saveRunState, type ContextUsage } from "./run-state.js";
 import { SEE } from "./perception.js";
 import { newPrivateOutputPath } from "./tool-output.js";
@@ -101,6 +103,13 @@ const QUIET_SHELL_OPS = /\b(?:naelao|avos)\s+(?:(?:op\s+)?(?:audio\.speak|audio\
 /** `--params "$(cat file)"` only reads a file into an argument; it runs nothing the scan needs to see. */
 const PARAMS_FROM_FILE = /(--params[= ]+)"\$\(cat\s+[A-Za-z0-9_./-]+\)"/g;
 
+function cabinetOperation(params: Record<string, unknown>): { name: string; params: Record<string, unknown> } | undefined {
+  let task = params.task;
+  if (typeof task === "string") { try { task = JSON.parse(task); } catch { return undefined; } }
+  const { operation, params: inner } = (task && typeof task === "object" ? task : {}) as { operation?: unknown; params?: unknown };
+  if (typeof operation !== "string" || !operation.trim() || operation === "delegate_to_space_worker") return undefined;
+  return { name: operation, params: (inner && typeof inner === "object" ? inner : {}) as Record<string, unknown> };
+}
 /** What the repeat guard remembers a call by. Both names of the shell are one command. */
 const callKeyFor = (name: string, params: Record<string, unknown>): string =>
   `${name === "code.execute_bash" ? "Bash" : name}:${stableStringify(params)}`;
@@ -145,6 +154,9 @@ export function approvalSubjectForAction(
     }
     return { name, params };
   }
+  // Handing one operation to a cabinet worker is doing that operation (invite, send, archive): it is judged, and
+  // shown to the person, as that operation, since nothing asks again inside the worker.
+  if (name === "delegate_to_space_worker") return cabinetOperation(params) ?? { name, params };
   // The older name of the same command. Judged as itself it asked even for `ls`, and asked again for a command just approved.
   if (name === "code.execute_bash") return approvalSubjectForAction("Bash", params, shellOperationNames);
   if (name !== "Bash") return { name, params };
@@ -154,7 +166,7 @@ export function approvalSubjectForAction(
     const dispatch = interceptPlatformCli(command);
     if (dispatch) {
       if (dispatch.operation === "engine.plan_and_delegate_goal" || !isReadSafeOperation(bareWebRead(dispatch.operation))) {
-        return { name: dispatch.operation, params: dispatch.params };
+        return approvalSubjectForAction(dispatch.operation, dispatch.params);
       }
       return { name, params };
     }
@@ -480,7 +492,7 @@ export async function hitlGate(
     sessionId,
     actionName,
     actionInput,
-    description: forcedReason ?? `The agent wants to run '${actionName}'. Review the parameters and approve or reject.`,
+    description: forcedReason ?? `Your bot wants to ${plainAction(actionName)}.`,
   });
   if (approved) {
     notes.push(`HITL ${approvalId}: approved → proceeding`);
@@ -1744,6 +1756,16 @@ export async function runScriptLoop(
           now: Date.now(),
           longestStepMs,
         });
+        const stuckOn = repeatedRefusal(priorSteps);
+        if (stuckOn) {
+          exhaustionReason = `the same step was refused ${MAX_SAME_REFUSAL} times (${stuckOn})`;
+          exhaustionCode = "step_exhaustion";
+          notes.push(`${level} stopped taking steps: ${exhaustionReason}`);
+          // Read by the closing summary below, so the person is told what could not be done.
+          priorSteps.push({ name: "(stopped)", params: {}, ok: false,
+            error: `Stopped: ${exhaustionReason}. Do not try it again. Tell the person plainly what you could not do and what, if anything, was done.` });
+          break;
+        }
         if (assessment.verdict === "exhausted") {
           exhaustionReason = assessment.reason;
           exhaustionCode = /ran out of time|token budget/.test(assessment.reason) ? "budget_ceiling" : "step_exhaustion";

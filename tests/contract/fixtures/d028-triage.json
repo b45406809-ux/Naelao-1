@@ -3,16 +3,16 @@
     "defect": "D-028",
     "generated_by": "tests/contract/helpers/d028-triage.ts (static analysis; regenerate with UPDATE_D028=1)",
     "note": "Heuristic. `likely_bug` = downstream spaces/agents declares an end-user member floor but the router allowlist (PRODUCT_END_USER_PATH_PATTERNS) does not list the path. `likely_owner_only` = admin/owner floor, explicit router gate, or no end-user floor at all. Verify against the shell UI that calls it before changing the allowlist.",
-    "unique_paths": 80,
-    "call_sites": 99,
+    "unique_paths": 79,
+    "call_sites": 98,
     "by_triage": {
       "unknown": 24,
-      "likely_owner_only": 55,
+      "likely_owner_only": 54,
       "likely_bug": 1
     },
     "by_principal": {
       "unknown": 24,
-      "owner_jwt_default": 49,
+      "owner_jwt_default": 48,
       "end_user_admin": 6,
       "end_user_member": 1
     }
@@ -373,7 +373,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1470"
+        "apps/shell/src/lib/api/spaces.ts:1472"
       ],
       "shell_functions": [
         "inheritSkills"
@@ -554,7 +554,7 @@
       "shell_caller_file": [
         "apps/shell/src/lib/api/night-learning.ts:7",
         "apps/shell/src/lib/api/spaces.ts:460",
-        "apps/shell/src/lib/api/spaces.ts:1429"
+        "apps/shell/src/lib/api/spaces.ts:1431"
       ],
       "shell_functions": [
         "getNightLearning",
@@ -574,7 +574,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1385"
+        "apps/shell/src/lib/api/spaces.ts:1387"
       ],
       "shell_functions": [
         "listArtifactsPage"
@@ -612,8 +612,8 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1270",
-        "apps/shell/src/lib/api/spaces.ts:1278"
+        "apps/shell/src/lib/api/spaces.ts:1272",
+        "apps/shell/src/lib/api/spaces.ts:1280"
       ],
       "shell_functions": [
         "listGoalActivity",
@@ -670,7 +670,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1093"
+        "apps/shell/src/lib/api/spaces.ts:1095"
       ],
       "shell_functions": [
         "getSubAgentUsage"
@@ -1291,7 +1291,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1092"
+        "apps/shell/src/lib/api/spaces.ts:1094"
       ],
       "shell_functions": [
         "getSubAgentUsage"
@@ -1403,24 +1403,6 @@
       ],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
-    },
-    "/v1/spaces/:p/projects/:p/extensions/:p/canvases/:p/gadgets/:p/records": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "owner_jwt_default",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:1054"
-      ],
-      "shell_functions": [
-        "callProjectExtensionCanvasGadgetRead"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
     "/v1/spaces/:p/projects/:p/pull-request-cards/:p/decision": {
       "router_route_exists": true,

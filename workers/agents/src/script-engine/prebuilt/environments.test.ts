@@ -416,3 +416,24 @@ describe("environment tool host integration", () => {
     await expect(environments.operations["environment.screen"]!({ machine_id: "other" }, ctx)).rejects.toThrow("environment_machine_unavailable");
   });
 });
+
+describe("the cloud desktop as a computer a bot can look at", () => {
+  const list = async (ctx: PrebuiltOpContext) => ((await environments.operations!["environment.list"]!({}, ctx)) as { environments: Array<{ id: string; capabilities: string[] }> }).environments;
+  it("is offered only to a bot allowed a computer of its own, as a screen and nothing else", async () => {
+    const { ctx } = fixture();
+    ctx.env.cloudDesktop = vi.fn(async () => ({ ok: true, result: { data: "aGk=", width: 1280, height: 800 } }));
+    expect((await list(ctx)).find(card => card.id === "cloud-desktop")?.capabilities).toEqual(["screen:view", "screen:control"]);
+    ctx.env.maxTier = 5 as never;
+    expect((await list(ctx)).some(card => card.id === "cloud-desktop")).toBe(false);
+    await expect(environments.operations!["environment.screen"]!({ machine_id: "cloud-desktop" }, ctx)).rejects.toThrow("environment_machine_unavailable");
+    expect(ctx.env.cloudDesktop).not.toHaveBeenCalled();
+  });
+  it("looks and clicks on this run's own desktop, whatever else the call names", async () => {
+    const { ctx } = fixture();
+    const desktop = vi.fn(async (_input?: Record<string, unknown>) => ({ ok: true, result: { data: "aGk=", width: 1280, height: 800 } }));
+    ctx.env.cloudDesktop = desktop;
+    expect(await environments.operations!["environment.screen"]!({ machine_id: "cloud-desktop", project_id: "other" }, ctx)).toMatchObject({ ok: true, image_base64: "aGk=" });
+    await environments.operations!["environment.screen_input"]!({ machine_id: "cloud-desktop", type: "click", x: "3", y: "4", projectId: "other" }, ctx);
+    expect(desktop.mock.calls).toEqual([[undefined], [{ type: "click", x: 3, y: 4 }]]);
+  });
+});

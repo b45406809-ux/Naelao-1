@@ -40,7 +40,7 @@ describe("monthly LLM quota reservations", () => {
     const storage = createDOStorage();
     storage.sql.exec(`CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,
       schema_version INTEGER NOT NULL DEFAULT 1,payer_kind TEXT);
-      CREATE TABLE llm_token_reservations(id TEXT PRIMARY KEY,org_id TEXT,status TEXT,expires_at TEXT,estimated_tokens INTEGER,created_at TEXT DEFAULT(datetime('now')));
+      CREATE TABLE llm_token_reservations(hold_micros INTEGER,id TEXT PRIMARY KEY,org_id TEXT,status TEXT,expires_at TEXT,estimated_tokens INTEGER,created_at TEXT DEFAULT(datetime('now')));
       CREATE TABLE decision_call_reservations(org_id TEXT,status TEXT,created_at TEXT,max_tokens INTEGER);`);
     storage.sql.exec(`INSERT INTO usage_events(id,org_id,event_type,quantity,recorded_at,schema_version,payer_kind) VALUES
       ('today-plan','org-a','llm_tokens',10,datetime('now'),2,'plan_quota'),
@@ -83,7 +83,7 @@ describe("monthly LLM quota reservations", () => {
     const storage = createDOStorage();
     storage.sql.exec(`CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,
       schema_version INTEGER NOT NULL DEFAULT 1,payer_kind TEXT);
-      CREATE TABLE llm_token_reservations(id TEXT PRIMARY KEY,org_id TEXT,status TEXT,expires_at TEXT,estimated_tokens INTEGER,created_at TEXT DEFAULT(datetime('now')));
+      CREATE TABLE llm_token_reservations(hold_micros INTEGER,id TEXT PRIMARY KEY,org_id TEXT,status TEXT,expires_at TEXT,estimated_tokens INTEGER,created_at TEXT DEFAULT(datetime('now')));
       CREATE TABLE decision_call_reservations(org_id TEXT,status TEXT,created_at TEXT,max_tokens INTEGER);`);
     storage.sql.exec(`INSERT INTO usage_events(id,org_id,event_type,quantity,recorded_at,schema_version,payer_kind) VALUES
       ('before-sql','org-a','llm_tokens',100,datetime('now','-7 days','-1 second'),2,'plan_quota'),
@@ -107,7 +107,7 @@ describe("each product user has their own allowance", () => {
   it("counts a person's own use, leaves product users out of the organisation's, and keeps a product ceiling", async () => {
     const storage = createDOStorage();
     storage.sql.exec(`CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,schema_version INTEGER NOT NULL DEFAULT 1,payer_kind TEXT,originator_user_id TEXT);
-      CREATE TABLE llm_token_reservations(org_id TEXT,status TEXT,expires_at TEXT,estimated_tokens INTEGER,created_at TEXT,originator_user_id TEXT,run_id TEXT);
+      CREATE TABLE llm_token_reservations(hold_micros INTEGER,org_id TEXT,status TEXT,expires_at TEXT,estimated_tokens INTEGER,created_at TEXT,originator_user_id TEXT,run_id TEXT);
       CREATE TABLE decision_call_reservations(org_id TEXT,status TEXT,created_at TEXT,max_tokens INTEGER,originator_user_id TEXT);
       CREATE TABLE products(id TEXT,tenant_id TEXT); CREATE TABLE product_end_users(product_space_id TEXT,end_user_id TEXT);
       INSERT INTO products VALUES('p1','org-a'); INSERT INTO product_end_users VALUES('p1','heavy'),('p1','light');

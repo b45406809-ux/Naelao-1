@@ -92,7 +92,7 @@ const STATES: Record<string, [RingState, () => string]> = (() => {
   return {
     queued: ["waiting", next], pending: ["waiting", next], processing: ["running", working], running: ["running", working], verifying: ["running", () => t("bots.st.checking")], cancelling: ["running", () => t("bots.st.stopping")],
     awaiting_approval: ["waiting", needsYou], awaiting_human_input: ["waiting", needsYou], awaiting_planner_input: ["waiting", () => t("bots.st.waiting")], interrupted: ["waiting", () => t("bots.st.interrupted")], blocked: ["waiting", () => t("bots.st.blocked")],
-    needs_review: ["waiting", () => t("bots.st.check")], complete: ["done", done], completed: ["done", done], failed: ["failed", () => t("bots.st.failed")], cancelled: ["failed", stopped], stopped: ["failed", stopped],
+    needs_review: ["waiting", () => t("bots.st.check")], done: ["done", done], complete: ["done", done], completed: ["done", done], terminated: ["failed", stopped], failed: ["failed", () => t("bots.st.failed")], cancelled: ["failed", stopped], stopped: ["failed", stopped],
   };
 })();
 export function workState(status: string): { ring: RingState; label: string } {
@@ -230,7 +230,8 @@ export interface WorkTree { runId: string; status: string; nodes: WorkNode[] }
 /** A worker's own helpers name it as their parent run; everyone else hangs under the planner of that turn. */
 export function workTrees(helpers: readonly SubAgentSummary[], goals: readonly GoalActivity[]): WorkTree[] {
   const ordered = [...helpers].sort((a, b) => a.created_at.localeCompare(b.created_at));
-  const nodes = new Map<string, WorkNode>(ordered.map((one) => [one.id, { id: one.id, title: one.goal, status: one.status, note: one.error || one.progress_note || "", after: [], helper: one, children: [] }]));
+  const nodes = new Map<string, WorkNode>(ordered.map((one) => [one.id, { id: one.id, title: one.goal, status: one.status, // A progress note is only true while the worker is at it; afterwards the words and the icon both come from its status.
+    note: one.error || (canStop(one.status) ? one.progress_note : "") || "", after: [], helper: one, children: [] }]));
   const trees = new Map<string, WorkTree>();
   const treeOf = (runId: string) => { let tree = trees.get(runId); if (!tree) { tree = { runId, status: "", nodes: [] }; trees.set(runId, tree); } return tree; };
   for (const one of ordered) {
@@ -244,7 +245,7 @@ export function workTrees(helpers: readonly SubAgentSummary[], goals: readonly G
     for (const task of goal.tasks) {
       const after = task.dependencies.map((id) => goal.tasks.find((other) => other.id === id)?.title ?? "").filter(Boolean);
       const worker = workerOf(task);
-      if (worker) { worker.title = task.title; worker.after = after; }
+      if (worker) { worker.title = worker.helper?.role ? `${worker.helper.role}: ${task.title}` : task.title; worker.after = after; }
       // Steps still waiting for their turn are part of the picture; without a started sibling there is no turn to put them under.
       else if (tree && ["pending", "queued", "blocked"].includes(task.status)) tree.nodes.push({ id: `${goal.id}:${task.id}`, title: task.title, status: task.status, note: "", after, helper: null, children: [] });
     }
