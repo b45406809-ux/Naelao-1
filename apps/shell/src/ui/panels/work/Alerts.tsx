@@ -5,7 +5,7 @@
 import { t as st } from "@/lib/i18n/screens/people";
 import { t } from "@/lib/i18n/translator";
 import * as React from "react";
-import { getBrowserPushConfig, getNotificationPreferences, removeBrowserPushSubscription, saveBrowserPushSubscription, saveNotificationPreferences, type NotificationAlertKind, type NotificationPreferencesResponse, type NotificationPreferencesUpdate, type SessionCredentials } from "@/lib/api";
+import { getApprovalEmail, saveApprovalEmail, getBrowserPushConfig, getNotificationPreferences, removeBrowserPushSubscription, saveBrowserPushSubscription, saveNotificationPreferences, type NotificationAlertKind, type NotificationPreferencesResponse, type NotificationPreferencesUpdate, type SessionCredentials } from "@/lib/api";
 import { registerServiceWorker } from "@/lib/service-worker";
 import { HHMM, browserTimeZone, mergePreferences, preferenceErrorText, timeZoneOptions } from "@/lib/notification-preferences";
 import { Failed, Field, Input, Loading, Note, Row, Rows, Select, Switch, plainError, useFeedback, useLoad } from "../../kit";
@@ -58,6 +58,7 @@ function usePush({ spaceId, session }: Scope) {
 export function Alerts(scope: Scope) {
   const { spaceId, session } = scope, push = usePush(scope), { say } = useFeedback();
   const { data, error, reload, setData } = useLoad(() => getNotificationPreferences(spaceId, session), [spaceId]);
+  const mail = useLoad(() => getApprovalEmail(spaceId, session), [spaceId]);
   const turn = React.useRef(0), latest = React.useRef<NotificationPreferencesResponse | null>(null);
   latest.current = data;
   if (error) return <Failed onRetry={() => void reload()}>{st("people.alert.failed")} {error}</Failed>;
@@ -78,6 +79,7 @@ export function Alerts(scope: Scope) {
       <Rows label={st("people.alert.tellMe")}>
         {push.state === "on" || push.state === "off" ? <Row title={st("people.alert.browser")} sub={push.state === "on" ? st("people.alert.browserOn") : st("people.alert.browserOff")}><Switch label={st("people.alert.browser")} on={push.state === "on"} disabled={push.busy} onChange={() => void push.toggle()} /></Row>
           : push.state === "loading" ? null : <div style={{ padding: "10px 0" }}><Note>{push.state === "missing" ? st("people.alert.noBrowser") : st("people.alert.closed")}</Note></div>}
+        {mail.data === null ? null : <Row title={st("people.alert.approvalEmail")} sub={st("people.alert.approvalEmailSub")}><Switch label={st("people.alert.approvalEmail")} on={mail.data} onChange={(on) => { mail.setData(on); void saveApprovalEmail(spaceId, on, session).catch(() => { mail.setData(!on); say(st("people.alert.failed")); }); }} /></Row>}
         {KINDS.map(({ kind, key }) => <Row key={kind} title={st(key)}><Switch label={st(key)} on={(prefs.alerts as Partial<Record<Kind, boolean>>)[kind] ?? true} onChange={(on) => void save({ alerts: { [kind]: on } })} /></Row>)}
       </Rows>
       <Rows label={st("people.alert.quiet")}>

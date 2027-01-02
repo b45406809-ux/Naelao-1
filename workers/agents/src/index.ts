@@ -61,6 +61,7 @@ import { ACCOUNTS_PER_APP, inferWorkspaceContentType, isInlineTextContentType, r
 import { encodeWorkspaceFileContent } from "./workspace/workspace-file-response.js";
 import { routeAgentRequest } from "agents";
 import { resolveEndUserSpaceRole } from "../../spaces/src/space-auth.js";
+import { sendDueApprovalEmails } from "./approval-email.js";
 import { canAssignChannelInboxTo } from "./channel-inbox-assignee.js";
 import { roleRankFor } from "./script-engine/project-memory-client.js";
 import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES } from "./voice/dictation-stt.js";
@@ -148,7 +149,7 @@ import { accountNameFor, connectionHolder, forgetConnectionGrants, listConnected
 import { listDirectory, resolveConnectTarget, curatedLogos, type DirectoryApp } from "./connectors/directory.js";
 import { startPipedreamConnect, pipedreamConnectionActive } from "./connectors/pipedream.js";
 import { customerChatFetch, customerShardCount } from "./communications/customer-shards.js";
-import { isChannelType, getAdapter, twilioWhatsappAdapter, type ChannelType } from "./launchpad/channels.js";
+import { isChannelType, getAdapter, isGroupChat, twilioWhatsappAdapter, type ChannelType } from "./launchpad/channels.js";
 import { splitWhatsAppExtensionWebhook } from "./launchpad/whatsapp-extension-webhook.js";
 import { downloadTwilioWhatsAppAttachments, downloadWhatsAppAttachments, hasWhatsAppVoiceNote, transcribeTwilioWhatsAppVoice, transcribeWhatsAppVoiceNote } from "./launchpad/whatsapp-media.js";
 import { downloadTelegramAttachments, hasTelegramMedia } from "./launchpad/telegram-media.js";
@@ -170,6 +171,8 @@ import { disconnectChannelStatements } from "./launchpad/channel-disconnect.js";
 import { registerNightLearningRoutes, sweepNightLearning } from "./night-learning-routes.js";
 import { PREBUILT_SCRIPTS } from "./script-engine/prebuilt/index.js";
 import { projectJournal } from "./script-engine/prebuilt/project-journal.js";
+import { activityLog, botFileHistory, botFileMax, INSTRUCTION_ROLES, isBotFile, readBotFile, saveBotFile, savedNotes, type BotFile } from "./bot-files.js";
+import { journalKey, parseJournal } from "./script-engine/project-journal.js";
 import type { PrebuiltOpContext } from "./script-engine/prebuilt/index.js";
 import { customAgentToConfig } from "./agent-templates.js";
 import { writeAgentConfig, createAgentConfigLockGateway } from "./script-engine/agent-config.js";
@@ -177,7 +180,7 @@ import { actorAddress, MAX_GROUP_MENTION_DISPATCH, parseAgentSkillMarkdown, toAg
 import { agUiSseFrame, createAgUiTranslator, type RunSnapshot } from "@naelao/agent-sdk";
 import { isAppToolSource, normalizeAppToolResult, validateAppTools, type AppToolDefinition } from "@naelao/agent-sdk";
 import { applyDurableObjectJurisdiction, isSpaceNetworkEgressDenied } from "@naelao/security";
-import { deleteBytesCas, putBytesCas, readBytesWithHash, R2CasConflictError } from "./script-engine/r2-cas.js";
+import { deleteBytesCas, putBytesCas, readBytesWithHash, readTextWithHash, R2CasConflictError } from "./script-engine/r2-cas.js";
 import { workspacePrefix } from "./script-engine/types.js";
 import { approvedContainer, eligibleProjectRuntimeImageProfiles, parseApprovedContainerImages, sidecarKey, validateContainerScope,
   type ContainerInvocationScope, type EligibleProjectRuntimeImageProfile } from "./script-engine/container-policy.js";
@@ -10085,7 +10088,8 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
     }
   }
 
-  const allowWhatsappInternalRouting = channel !== "whatsapp" || channelLink.member_routing_mode !== "customer_service_only";
+  // Approvals, sign-ins and other owner actions are never taken from a group chat.
+  const allowWhatsappInternalRouting = (channel !== "whatsapp" || channelLink.member_routing_mode !== "customer_service_only") && !isGroupChat(inbound, raw);
   if(allowWhatsappInternalRouting&&(channel==="whatsapp"||channel==="telegram")&&/^ad_[a-f0-9]{48}$/.test(inbound.text.trim())){
     const result=await (await import("./communications/approval-decisions.js")).applyApprovalDecision(c.env,{tenantId:paired.tenantId,spaceId:paired.spaceId,channel,contact:inbound.channel_user_id,token:inbound.text.trim()},promise=>c.executionCtx.waitUntil(promise));
     const pressed=(raw["callback_query"] as {id?:unknown}|undefined)?.id;
@@ -13617,6 +13621,60 @@ app.get("/spaces/:spaceId/assistant/capabilities", async (c) => {
   return c.json({ prebuilts, skills, prebuilt_count: prebuilts.length, skill_count: skills.length });
 });
 
+/** Part 35: a bot's instructions and notes. The Spaces worker says who may; refuses when unsure. */
+async function requireBotFiles(c: Context<{ Bindings: AgentsEnv }>, spaceId: string, projectId: string) {
+  const tenantId = await requireVerifiedTenant(c);
+  const { userId } = getCallerIdentity(c);
+  if (!userId || !c.env.SPACES_WORKER) throw forbidden("You can't open this bot's files");
+  if (!c.env.SCRIPTS_R2) throw new HTTPException(503, { message: "Bot files are not available" });
+  const response = await traced(c.env.SPACES_WORKER).fetch(new Request(
+    `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/files-access?user_id=${encodeURIComponent(userId)}`,
+    { headers: { "x-naelao-platform-secret": c.env.PLATFORM_SECRET, "x-naelao-tenant-id": tenantId } }));
+  const access = response.ok ? await response.json() as { manage?: boolean; log?: boolean; agent_id?: string | null } : null;
+  if (!access?.manage) throw forbidden("Only the people who manage this bot can open its files");
+  return { userId, log: access.log === true, agentId: access.agent_id ?? null, bucket: c.env.SCRIPTS_R2 };
+}
+
+app.get("/spaces/:spaceId/projects/:projectId/assistant/bot-files", async (c) => {
+  const { spaceId, projectId } = c.req.param();
+  const { log, agentId, bucket } = await requireBotFiles(c, spaceId, projectId);
+  const one = async (file: BotFile) => ({ ...await readBotFile(bucket, spaceId, projectId, file), versions: (await botFileHistory(bucket, spaceId, projectId, file)).length, max: botFileMax(file) });
+  const [instructions, notes, journal, role, ...perRole] = await Promise.all([
+    one("instructions"), one("notes"),
+    log ? readTextWithHash(bucket, journalKey(spaceId, projectId)) : null,
+    // A bot with its own setup came with a role. The shared assistant's is the built-in one, which is never shown.
+    agentId && agentId !== "naelao-agent" ? bucket.get(`spaces/${spaceId}/agents/${agentId}/system-prompt.md`).then((object) => object?.text() ?? null) : null,
+    ...INSTRUCTION_ROLES.map((who) => one(`instructions-${who}`)),
+  ]);
+  const roles = Object.fromEntries(INSTRUCTION_ROLES.map((who, index) => [who, perRole[index]]));
+  return c.json({ instructions, roles, notes, log: journal ? activityLog(parseJournal(journal.text)) : null, role }, 200, { "cache-control": "no-store" });
+});
+
+// Earlier texts are asked for when wanted: twenty of them would make every open slow on a phone.
+app.get("/spaces/:spaceId/projects/:projectId/assistant/bot-files/:file", async (c) => {
+  const { spaceId, projectId, file } = c.req.param();
+  if (!isBotFile(file)) throw notFound("File");
+  const { bucket } = await requireBotFiles(c, spaceId, projectId);
+  return c.json({ history: await botFileHistory(bucket, spaceId, projectId, file) }, 200, { "cache-control": "no-store" });
+});
+
+app.post("/spaces/:spaceId/projects/:projectId/assistant/bot-files/:file", async (c) => {
+  const { spaceId, projectId, file } = c.req.param();
+  if (!isBotFile(file)) throw notFound("File");
+  const { userId, bucket } = await requireBotFiles(c, spaceId, projectId);
+  const body = await c.req.json<{ text?: unknown; base_hash?: unknown }>().catch(() => null);
+  if (!body || typeof body.text !== "string" || typeof body.base_hash !== "string") throw badRequest("text and base_hash are required");
+  // Notes have fixed headings: if anything would be dropped, show what will be kept and save nothing.
+  if (file === "notes") {
+    const kept = savedNotes(body.text);
+    if (kept.trim() !== body.text.replace(/\r\n/g, "\n").trim()) return c.json({ error_code: "text_trimmed", text: kept }, 409);
+  }
+  const result = await saveBotFile(bucket, { spaceId, projectId, file, text: body.text, baseHash: body.base_hash, by: userId });
+  if (result.ok) return c.json({ text: result.text, hash: result.hash });
+  if (result.reason === "file_changed") return c.json({ error_code: result.reason, current: result.current }, 409);
+  return c.json({ error_code: result.reason }, 400);
+});
+
 /** D17.8.7: the Space's own skills travel as SKILL.md files. A skill steers the assistant, so only owners and admins move them. */
 async function requireSkillManager(c: Context<{ Bindings: AgentsEnv }>, spaceId: string): Promise<SkillLibrary> {
   await requireVerifiedTenant(c);
@@ -13656,10 +13714,30 @@ app.get("/spaces/:spaceId/assistant/skills/:name/export", async (c) => {
   const library = await requireSkillManager(c, c.req.param("spaceId"));
   const skill = await library.read(c.req.param("name"));
   if (!skill) throw notFound("Skill");
-  const { name, description, manual_markdown: manual } = skill.metadata;
+  const { name, description, manual_markdown: manual, version } = skill.metadata;
   // A skill made of code has no instructions to hand out; its source stays where it is.
   if (!manual) return c.json({ error_code: "skill_has_no_instructions" }, 409);
-  return c.json({ name, markdown: toAgentSkillMarkdown({ name, description, body: manual }) });
+  // Part 35: words only can be edited here; where there is code too, changing the words would not change what runs.
+  return c.json({ name, markdown: toAgentSkillMarkdown({ name, description, body: manual }), version, editable: !skill.code, history: await library.manualHistory(name) });
+});
+
+app.post("/spaces/:spaceId/assistant/skills/:name/edit", async (c) => {
+  const library = await requireSkillManager(c, c.req.param("spaceId"));
+  const body = await c.req.json<{ markdown?: unknown; version?: unknown }>().catch(() => ({} as { markdown?: unknown; version?: unknown }));
+  const parsed = parseAgentSkillMarkdown(typeof body.markdown === "string" ? body.markdown : "");
+  if (!parsed.ok) return c.json({ error_code: parsed.error }, 400);
+  const skill = await library.read(c.req.param("name"));
+  if (!skill) throw notFound("Skill");
+  if (skill.code || !skill.metadata.manual_markdown) return c.json({ error_code: "skill_not_editable" }, 409);
+  if (parsed.skill.name !== skill.metadata.name) return c.json({ error_code: "skill_renamed" }, 400);
+  if (body.version !== skill.metadata.version) return c.json({ error_code: "file_changed" }, 409);
+  try {
+    const saved = await library.update(skill.metadata.name, { metadata: { description: parsed.skill.description, manual_markdown: parsed.skill.body,
+      tags: [...new Set([...(skill.metadata.tags ?? []), SPACE_INSTRUCTIONS_TAG])] } }, "edited by a Space admin", "minor_fix", true);
+    return c.json({ name: saved.name, version: saved.version });
+  } catch (error) {
+    return c.json({ error_code: error instanceof Error && /manual|too_large/.test(error.message) ? "body_too_large" : "skill_edit_failed" }, 400);
+  }
 });
 
 // Chat uploads — files a person attaches in the input bar, for the AI to use directly in THIS
@@ -14852,6 +14930,12 @@ export default traceHandlers({
       return;
     }
     if (controller.cron === "*/5 * * * *") {
+      _ctx.waitUntil(sendDueApprovalEmails(env, async (spaceId, approvalId) => {
+        const response = await traced(getHitlDo(env, spaceId)).fetch(`http://do/requests/${encodeURIComponent(approvalId)}`);
+        if (response.status === 404) return false;
+        if (!response.ok) throw new Error("approval_unavailable");
+        return (await response.json<{ status?: string }>()).status === "pending";
+      }).catch(() => { console.warn("Approval emails postponed"); }));
       const snapshotRetention = await sweepRuntimeSnapshotRetention(env.PLATFORM_DB).catch(() => -1);
       if (snapshotRetention > 0) console.log("workspace_runtime_snapshot_ttl_elapsed_unverified", { count: snapshotRetention });
       const privateStateRetention = await sweepPrivateStateBackupRetention(env.PLATFORM_DB, privateStateBackupBindings(env))

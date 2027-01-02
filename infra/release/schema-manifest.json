@@ -1487,8 +1487,8 @@
     {
       "filename": "0371_assistant_email_send_ledger.sql",
       "sha256": "da8f7f789a859ffa626531876c997703c581fab5aeccc1119518bd4753557f20"
-      },
-      {
+    },
+    {
       "filename": "0372_provisioner_cleanup_outbox.sql",
       "sha256": "a50e650f4bc56b0f650b8ec8226ae084eb5055262075615ecf39d56d851436c7"
     },
@@ -1567,6 +1567,10 @@
     {
       "filename": "0391_night_learning.sql",
       "sha256": "ac779ac397acdb0b00c516c5817a548e8057d467f5cabc19d32f6eb391fbf4bb"
+      },
+      {
+      "filename": "0392_approval_emails.sql",
+      "sha256": "13012e23a214be64046a5c62203b5a49fcac46237278c6f56a57c6501dd80006"
     },
     {
       "filename": "0393_extension_app_changes.sql",

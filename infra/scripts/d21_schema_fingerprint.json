@@ -1,4 +1,4 @@
 {
-  "lastMigration": "0391_night_learning.sql",
-  "schemaFingerprint": "f8703d5904e7fca58f6cb469030ecb62631b088f3781d4515879e38848dca07e"
+  "lastMigration": "0392_approval_emails.sql",
+  "schemaFingerprint": "8d5c37b6563ccb79b9e583fd3a00bf3e3f18a94f988c34e3d078687497c8bcaf"
 }

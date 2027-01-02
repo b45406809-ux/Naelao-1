@@ -190,7 +190,8 @@ export class SkillLibrary {
     name: string,
     patch: { code?: string; metadata?: Partial<ScriptMetadata> },
     reason: string,
-    patchType: PatchRecord["patch_type"] = "minor_fix"
+    patchType: PatchRecord["patch_type"] = "minor_fix",
+    asOwner = false
   ): Promise<ScriptMetadata> {
     this.assertName(name);
     const current = await this.read(name);
@@ -207,13 +208,13 @@ export class SkillLibrary {
     const nextVersion = prev.version + 1;
 
     const ownerWritten = prev.tags?.includes(SPACE_INSTRUCTIONS_TAG) ?? false;
-    if (ownerWritten && (patch.code !== undefined || patch.metadata?.manual_markdown !== undefined || patch.metadata?.description !== undefined)) {
+    if (ownerWritten && !asOwner && (patch.code !== undefined || patch.metadata?.manual_markdown !== undefined || patch.metadata?.description !== undefined)) {
       throw new Error("owner_instructions_read_only");
     }
     const merged: ScriptMetadata = {
       ...prev,
       ...patch.metadata,
-      tags: ownerWritten ? prev.tags : (patch.metadata?.tags ?? prev.tags ?? []).filter(tag => tag !== SPACE_INSTRUCTIONS_TAG),
+      tags: asOwner ? patch.metadata?.tags ?? prev.tags : ownerWritten ? prev.tags : (patch.metadata?.tags ?? prev.tags ?? []).filter(tag => tag !== SPACE_INSTRUCTIONS_TAG),
       name, // never let a patch rename
       version: nextVersion,
       updated_at: now,
@@ -235,6 +236,21 @@ export class SkillLibrary {
     const newCode = patch.code ?? current.code;
     await this.persistVersion(name, merged, newCode);
     return merged;
+  }
+
+  /** Earlier wordings of a written skill, newest first, so an edit can be undone. */
+  async manualHistory(name: string): Promise<Array<{ version: number; updated_at: number; description: string; body: string }>> {
+    this.assertName(name);
+    const current = await this.readMetadata(name);
+    if (!current) return [];
+    const versions = Array.from({ length: Math.min(current.version - 1, 20) }, (_, index) => current.version - 1 - index);
+    const found = await Promise.all(versions.map(async (version) => {
+      const object = await this.bucket.get(`${this.dir(name)}/versions/v${version}.meta.json`);
+      if (!object) return null;
+      const old = JSON.parse(await readSkillText(object, MAX_SKILL_METADATA_BYTES, "metadata")) as ScriptMetadata;
+      return old.manual_markdown ? { version, updated_at: old.updated_at, description: old.description, body: old.manual_markdown } : null;
+    }));
+    return found.filter((entry) => entry !== null);
   }
 
   /** Roll the current pointer back to a prior version (spec §10.3 automatic rollback). */

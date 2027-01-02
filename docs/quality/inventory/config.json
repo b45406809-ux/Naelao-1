@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 547,
+    "rows": 550,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -441,6 +441,7 @@
     {"worker":"spaces","scope":"any","kind":"secret_declared","name":"CF_API_TOKEN","source":"wrangler.toml comments (wrangler secret put)"},
     {"worker":"spaces","scope":"any","kind":"secret_declared","name":"CF_SAAS_ZONE_ID","source":"wrangler.toml comments (wrangler secret put)"},
     {"worker":"spaces","scope":"any","kind":"secret_declared","name":"NAELAO_DASHBOARD_TENANT_ID","source":"wrangler.toml comments (wrangler secret put)"},
+    {"worker":"spaces","scope":"production","kind":"var","name":"CHAT_MEANING_SEARCH","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
     {"worker":"spaces","scope":"production","kind":"var","name":"EXTENSION_APPS_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"production","kind":"var","name":"EXTENSION_CHANNEL_SAVES_ENABLED","class":"public","flag":true,"value":"false"},
@@ -464,6 +465,7 @@
     {"worker":"spaces","scope":"production","kind":"var","name":"UNIFIED_WORKSPACE_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"production","kind":"var","name":"WORKSPACE_DUAL_READ_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"production","kind":"var","name":"WORKSPACE_VERSIONS_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"spaces","scope":"staging","kind":"var","name":"CHAT_MEANING_SEARCH","class":"public","flag":true,"value":"true"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"CREDIT_LIMITS_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"EXTENSION_APPS_ENABLED","class":"public","flag":true,"value":"true"},
@@ -499,6 +501,7 @@
     {"worker":"spaces","scope":"staging","kind":"var","name":"UNIFIED_WORKSPACE_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"WORKSPACE_DUAL_READ_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"WORKSPACE_VERSIONS_ENABLED","class":"public","flag":true,"value":"true"},
+    {"worker":"spaces","scope":"top-level","kind":"var","name":"CHAT_MEANING_SEARCH","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
     {"worker":"spaces","scope":"top-level","kind":"var","name":"EXTENSION_APPS_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"top-level","kind":"var","name":"EXTENSION_CHANNEL_SAVES_ENABLED","class":"public","flag":true,"value":"false"},

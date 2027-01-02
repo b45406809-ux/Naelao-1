@@ -1147,6 +1147,8 @@ export interface ScriptEngineEnv {
   embedder?: Embedder;
   /** Embeds many texts at once, to rank a large app's tools by meaning (D11.8.14). Omitted for air-gapped runs. */
   embedTexts?: (texts: string[]) => Promise<number[][]>;
+  /** Counts what a search by meaning paid the embedding host toward the usage of the person who asked. */
+  recordSearchUsage?: (spent: { tokens: number; usd: number }) => Promise<void>;
   /** Runner for stored-code tiers (T2-T5). Optional — T1 always works without it. */
   codeRunner?: TieredCodeRunner;
   /** Set by the host tool surface; guest RPC cannot grant native execution. */

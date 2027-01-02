@@ -13061,6 +13061,63 @@ the models of managed phone and email services. These are counted against the pl
 
 Mocked tests only. A live check needs a real OpenRouter key that the owner enters in the app.
 
+## Part 35 — Bot files: instructions, notes and skills as .md (owner, 2027-01-01)
+
+A person can open, edit, import and export what they write for a bot, as Markdown files.
+
+### 35.1 The files
+
+- **Instructions** (`INSTRUCTIONS.md`, one per bot, the Space bot included). The bot reads it on every run, as its
+  own prompt layer after the built-in rules. People outside the Space never get it: they are guests, with their own
+  text (35.6). An AGENTS.md from another tool is imported here.
+- **Notes** (`PROJECT.md`, one per bot). The editable parts are Goal, Instructions, Rules, Status and Todos. The
+  activity log, the archive and the reviewed decisions are kept as they are and cannot be edited here.
+- **Skills** (SKILL.md). A skill that is written instructions only can be edited. A skill with code stays read-only.
+  A skill folder's scripts and extra files are not supported.
+- A bot with its own setup also shows the role it came with, read-only. The built-in rules are never shown or edited.
+
+### 35.2 Who can see and change
+
+- Instructions and notes: the people who manage the bot (its owner, project editors, Space owners and admins).
+  A bot that answers only its owner is closed to everyone else. The Space bot's files need a Space owner or admin.
+- The activity log is shown only to the owner of a bot that answers only them, because other bots' logs can hold
+  text from other people's chats.
+- Skills: Space owners and admins, as before.
+
+### 35.3 Safety
+
+- The text cannot grant tools, skip an approval or change a safety rule. Approvals are enforced in code.
+- An import shows what it adds, and what will be ignored, before it is saved. Nothing is saved without that step.
+
+### 35.4 Versions
+
+- The last 20 versions of each file are kept, and any one can be brought back (which is itself a new version).
+- A save names the version it started from. If the file changed since (a bot or another person), nothing is saved
+  and both texts are shown.
+
+### 35.5 Accept
+
+- D35.01 Edit, save, and the bot's next run follows it. D35.02 Import and export round trip. D35.03 Undo.
+  D35.04 A stale save is refused. D35.05 Another person's private bot is closed, including to admins.
+  D35.06 An import that asks for tools or to skip approval changes neither.
+
+### 35.6 Instructions for each role, and guests (owner, 2027-01-01)
+
+- The main instructions are for everyone in the Space. Owner, Admin, Member and Viewer can each have extra ones,
+  added after the main ones. An empty role uses the main ones alone.
+- **Guest** is anyone who is not a member: website chat, WhatsApp, email and other outside writers, and any run or
+  helper they start. A guest gets only the guest instructions: never the main or role text, the notes or the Space's
+  skills. The editor warns that guests may see anything written there.
+- The role is read from the signed-in account, never from what is said in a chat. A shared or group chat inside
+  Naelao holds members only and uses the main instructions.
+- An outside group (Telegram, Slack, Discord, mail with several people) is one conversation of its own, apart from
+  every private chat. Whoever writes there is a guest: no private accounts, memory, files or owner actions, and no
+  approvals are shown or answered there. Without a channel handler the owner or an admin is told, once a day, to
+  ask in their private chat, and other people's messages wait for a person.
+- Role text changes how a bot talks and what it focuses on. It grants nothing.
+- Scripted replies from a channel extension run no model, so no instructions apply to them.
+- D35.07 A guest cannot get other text out. D35.08 Each role gets its own extra text and no other.
+
 ## Part 36 — Business tools on Naelao: a small set of platform APIs, everything else an extension
 
 **Research and plan · 2027-01-01 · nothing built.** This part adds no leaf to the wave counts, does not change the
