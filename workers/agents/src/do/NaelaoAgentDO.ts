@@ -9089,6 +9089,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // memory recall and automatic notes must never see or store that contract.
     const userGoal = body.goal;
     body.goal = framePlannerFirstGoal(body.goal, { worker: executionTurn });
+    // A typed command keeps its own words: a run parked for approval saves the goal, and has to know it again.
+    if (typed) body.goal = userGoal.trim();
     if (!body.goal) return this.finishScriptFailure(runId, "goal requires an objective", 400, "bad_request");
 
     // Go-live monetization pass: a business that opted into revenue-cut billing (productConfig.
