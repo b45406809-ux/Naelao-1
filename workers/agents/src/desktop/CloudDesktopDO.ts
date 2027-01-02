@@ -35,6 +35,19 @@ export interface DesktopContainer {
   interceptOutboundHttps(host: string, binding: unknown): Promise<void>;
 }
 
+/** A product's signed-up person is on the plan they pay for, never the product organisation's (billing's rule). */
+async function payerTier(db: D1Database, tenantId: string, userId: string): Promise<string> {
+  const person = await db.prepare(`SELECT s.plan_tier, s.status, s.current_period_end FROM product_end_users e
+      JOIN products p ON p.id = e.product_space_id
+      LEFT JOIN product_user_subscriptions s ON s.product_id = p.id AND s.end_user_id = e.end_user_id
+        AND s.status IN ('active','trialing','cancelled','past_due')
+      WHERE p.tenant_id = ? AND e.end_user_id = ? LIMIT 1`)
+    .bind(tenantId, userId).first<{ plan_tier: string | null; status: string | null; current_period_end: string | null }>();
+  if (!person) return new EntitlementsChecker(db).getTenantTier(tenantId);
+  if (!person.plan_tier || (person.status === "cancelled" && !(Date.parse(person.current_period_end ?? "") > Date.now()))) return "free";
+  return person.plan_tier;
+}
+
 const reply = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
 export class CloudDesktopDO extends DurableObject<Env> {
@@ -113,7 +126,7 @@ export class CloudDesktopDO extends DurableObject<Env> {
     if (existing) await this.stop(); // It died on its own: settle that session before a new one.
     const scope = { tenantId: call.tenantId, spaceId: call.spaceId, projectId: call.projectId };
     if (!env.PLATFORM_DB) throw new Error("desktop_not_available");
-    const tier = await new EntitlementsChecker(env.PLATFORM_DB).getTenantTier(scope.tenantId);
+    const tier = await payerTier(env.PLATFORM_DB, scope.tenantId, call.userId);
     try { assertExecutionPlanResources(tier, SIZE); } catch { throw new Error("desktop_plan_required"); }
     if (!await this.spaceAllows(scope)) throw new Error("desktop_network_off");
     const now = Date.now();
