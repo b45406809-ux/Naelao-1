@@ -1188,6 +1188,8 @@ export interface ScriptEngineEnv {
   /** The visible chat session a delegated worker's approvals and questions are filed under, so they
    *  appear in the person's chat while the run is live instead of under the hidden worker session. */
   approvalSessionId?: string;
+  /** The person's chat a delegated helper works for. Its search across chats starts there. */
+  parentSessionId?: string;
   /** Exactly-once record of executed actions — present when the host provides one. See
    *  ActionLedger for why "the model can see it already ran" is not on its own a guarantee. */
   actionLedger?: ActionLedger;

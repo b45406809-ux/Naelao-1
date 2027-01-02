@@ -9116,6 +9116,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // filed under the parent's visible chat session so the person sees them while the planner is
     // still waiting, not only after the whole run has given up.
     const approvalSessionContext = body.context?.["approval_session_id"];
+    // D05.M4.6: a helper searches the person's other chats from the chat it works for, not from its own hidden one.
+    if (isSubAgent && typeof approvalSessionContext === "string" && approvalSessionContext.trim() && approvalSessionContext.length <= 256) {
+      engineEnv.parentSessionId = approvalSessionContext;
+    }
     if (isSubAgent && typeof approvalSessionContext === "string" && approvalSessionContext.trim() && approvalSessionContext.length <= 256 && engineEnv.hitlGateway) {
       const approvalSessionId = approvalSessionContext;
       const gateway = engineEnv.hitlGateway;
