@@ -2,6 +2,8 @@ import { errorLabel, planLimitCheck } from "@naelao/http";
 import { checkExtensionAppChoices, saveExtensionAppBindings } from "./extension-apps.js";
 import { registerExtensionFormRoutes, removePublicForms } from "./routes/extension-forms.js";
 import { registerExtensionChangeRoutes } from "./routes/extension-changes.js";
+import { eraseSpaceSites, registerExtensionSiteRoutes, removeMemberSite } from "./routes/extension-sites.js";
+import { registerExtensionSharingRoutes } from "./routes/extension-sharing.js";
 import { attachBlueprintSeedFacts, blueprintSeedFacts, attachBlueprintWorkflows, validateBlueprintRequiredApps } from "@naelao/agent-sdk";
 import { isValidRunId, STAGING_SEED_HEADER, stagingSeedAllowed } from "@naelao/auth";
 import { cleanupStagingProductPersonas, seedStagingProductPersonas, stagingTenantId } from "./staging-seed-product.js";
@@ -231,6 +233,14 @@ export interface Env {
   AUDIT_RETENTION_ENABLED?: string;
   /** F-39: agent workspace bucket (read-only file viewer). Optional so tests/dev without R2 degrade. */
   SCRIPTS_R2?: R2Bucket;
+  /** Members' sites for extensions (routes/extension-sites.ts). Staging only. */
+  EXTENSION_SITES_ENABLED?: string;
+  PUBLIC_SITES_URL?: string;
+  /** "test" takes no money; "whop" charges through a connected Whop account. */
+  SITE_CHECKOUT?: string;
+  WHOP_SITES_API_KEY?: string;
+  WHOP_SITES_WEBHOOK_SECRET?: string;
+  WHOP_API_BASE?: string;
   /** Knowledge-owned source/chunk objects captured only through the owner archive flow. */
   KB_BUCKET?: R2Bucket;
   /** Producer to the provisioning queue — consumed by naelao-provisioner. */
@@ -566,6 +576,8 @@ app.delete("/internal/tenant/:tenantId/spaces/:spaceId/data-erasure", async (c) 
   if (result.erased !== true || result.tenant_id !== tenantId || result.space_id !== spaceId || result.request_id !== body.request_id) {
     return c.json({ error_code: "space_erasure_receipt_invalid" }, 503);
   }
+  try { await eraseSpaceSites(c.env, tenantId, spaceId); }
+  catch (error) { console.error("[extensions] site erasure failed", errorLabel(error)); return c.json({ error_code: "space_erasure_incomplete" }, 503); }
   return c.json({ erased: true, tenant_id: tenantId, space_id: spaceId, request_id: body.request_id, replayed: result.replayed === true });
 });
 
@@ -574,6 +586,8 @@ registerExtensionDraftRoutes(app, (c, spaceId, projectId) => requireManageableAu
 registerExtensionGadgetRoutes(app);
 registerExtensionFormRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
 registerExtensionChangeRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
+registerExtensionSiteRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
+registerExtensionSharingRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
 registerExtensionObjectResourceRoutes(app);
 registerProductUserMicroAppRoutes(app);
 registerDynamicPageRoutes(app);
@@ -6714,6 +6728,8 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
     checkProjectInstallRules(manifest);
     if (c.env.EXTENSION_PUBLIC_FORMS_ENABLED !== "true" && manifest.capabilityRequirements.includes("extension.public.form"))
       return c.json({ error_code: "extension_public_forms_unavailable" }, 404);
+    if (c.env.EXTENSION_SITES_ENABLED !== "true" && manifest.capabilityRequirements.some(item => item === "extension.member.site" || item === "extension.member.pages"))
+      return c.json({ error_code: "extension_member_sites_unavailable" }, 404);
     if (c.env.EXTENSION_CHANNEL_SAVES_ENABLED !== "true" && manifest.capabilityRequirements.includes("extension.channel.save"))
       throw new Error("extension_channel_saves_unavailable");
     if (manifest.bundle!.primitives.some(item => item.kind === "channel" && item.attachmentAccess !== undefined) && body.attachmentAccessApproved !== true) {
@@ -7314,6 +7330,9 @@ app.delete("/spaces/:spaceId/projects/:projectId/channel-extensions/:instanceId"
   // Its public forms close at once (they would refuse anyway, and this frees the plan's form count).
   if (removed.ok) try { await removePublicForms(c.env, tenantId, spaceId, instanceId); }
   catch (error) { console.error("[extensions] form cleanup failed", errorLabel(error)); }
+  // Its members' site and the buyers' addresses go with it.
+  if (removed.ok) try { await removeMemberSite(c.env, tenantId, spaceId, instanceId); }
+  catch (error) { console.error("[extensions] site cleanup failed", errorLabel(error)); }
   return new Response(removed.body, { status: removed.status, headers: { "content-type": "application/json" } });
 });
 

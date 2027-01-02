@@ -3,7 +3,7 @@
  * install and thrown away, and send it through the ordinary install route. */
 import type { Context, Hono } from "hono";
 import {
-  canonicalExtensionManifestForPublisher, checkProjectInstallArtifacts, checkProjectInstallRules, describeExtensionAccess,
+  canonicalExtensionManifestForPublisher, COURSE_BUSINESS_EXTENSIONS, checkProjectInstallArtifacts, checkProjectInstallRules, describeExtensionAccess,
   explainExtensionError, exportExtensionPublisherPublicKey, extensionPublisherKeyId, decodeExtensionPublisherPublicKey,
   generateExtensionPublisherKeyPair, signExtensionPublisherRelease, TIMED_WORKFLOW_TOOLS, validateProjectInstallManifest,
 } from "@naelao/agent-sdk";
@@ -16,6 +16,8 @@ import type { Env } from "../index.js";
 /** The publisher of everything a Space made for itself. Never shared or sold across customers. */
 export const SELF_PUBLISHER_ID = "pub_self";
 const MAX_DRAFTS = 10;
+/** Add-ons Naelao built with this SDK. Adding one goes through the same look-then-add step as a bot's draft. */
+const BUILT_IN_DRAFTS = { "course-business": COURSE_BUSINESS_EXTENSIONS } as const;
 const ID = /^[A-Za-z0-9._:-]{1,160}$/;
 
 interface Draft { createdBy: string; createdAt: string; manifest: unknown; artifacts: Record<string, string> }
@@ -32,7 +34,8 @@ function beyondDraft(manifest: ReturnType<typeof validateProjectInstallManifest>
   const parts = manifest.bundle?.primitives ?? [];
   if (parts.some(part => part.kind === "workflow" && part.toolNames.some(name => !TIMED_WORKFLOW_TOOLS.includes(name)))) return "extension_draft_tool_not_allowed";
   if (parts.some(part => part.kind !== "canvas" && part.kind !== "gadget" && part.kind !== "workflow") || manifest.resourceRequirements?.length
-    || parts.some(part => part.kind === "gadget" && part.forms) || manifest.dependencies?.length || manifest.shared_filesystem || manifest.settingsSchema || manifest.channels?.length) return "extension_draft_part_not_allowed";
+    || parts.some(part => part.kind === "gadget" && (part.forms || part.site || part.memberPages || part.shared))
+    || parts.some(part => part.kind === "canvas" && part.gadgetReads?.some(grant => grant.from)) || manifest.dependencies?.length || manifest.shared_filesystem || manifest.settingsSchema || manifest.channels?.length) return "extension_draft_part_not_allowed";
   return null;
 }
 
@@ -75,7 +78,7 @@ export function registerExtensionDraftRoutes(app: Hono<{ Bindings: Env }>, manag
   });
 
   const root = "/spaces/:spaceId/projects/:projectId/extension-drafts";
-  for (const path of [root, `${root}/:draftId`, `${root}/:draftId/install`]) {
+  for (const path of [root, `${root}/:draftId`, `${root}/:draftId/install`, `${root}/built-in/:name`]) {
     app.use(path, requireInternalHmac(c => c.env.PLATFORM_SECRET ?? ""));
     app.use(path, requireSpaceMembership({ GET: "admin", POST: "admin", DELETE: "admin" }));
   }
@@ -110,7 +113,21 @@ export function registerExtensionDraftRoutes(app: Hono<{ Bindings: Env }>, manag
         name: manifest.id.replace(/^ext_/, "").replace(/[_-]/g, " "), created_at: draft.createdAt, access: describeExtensionAccess(manifest),
         ...(manifest.bundle?.apps?.length ? { apps: await extensionAppOptions(c.env.PLATFORM_DB, tenantId, spaceId, manifest.bundle.apps) } : {}) });
     }
-    return c.json({ drafts });
+    return c.json({ drafts, built_in: c.env.EXTENSION_SITES_ENABLED === "true" ? Object.keys(BUILT_IN_DRAFTS) : [] });
+  });
+
+  app.post(`${root}/built-in/:name`, async c => {
+    if (!on(c)) return off(c);
+    const name = c.req.param("name") ?? "";
+    if (!Object.hasOwn(BUILT_IN_DRAFTS, name) || c.env.EXTENSION_SITES_ENABLED !== "true") return c.json({ error_code: "extension_draft_not_found" }, 404);
+    const denied = await refusal(c);
+    if (denied) return denied;
+    const { tenantId, spaceId, projectId } = where(c);
+    for (const built of BUILT_IN_DRAFTS[name as keyof typeof BUILT_IN_DRAFTS]) {
+      const draft: Draft = { createdBy: c.req.header("x-naelao-user-id") ?? "", createdAt: new Date().toISOString(), manifest: built.manifest, artifacts: { ...built.artifacts } };
+      await c.env.SCRIPTS_R2!.put(`${folder(tenantId, spaceId, projectId)}${(await sha256(built.manifest.id)).slice(0, 32)}.json`, JSON.stringify(draft));
+    }
+    return c.json({ drafted: true }, 201);
   });
 
   app.delete(`${root}/:draftId`, async c => {

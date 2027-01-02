@@ -70,11 +70,11 @@ async function installedForms(env: Env, tenantId: string, spaceId: string, insta
   return { projectId: instance.project_id, instanceKey: instance.instance_key || "default", gadgets };
 }
 
-async function activeSpace(db: D1Database, tenantId: string, spaceId: string) {
+export async function activeSpace(db: D1Database, tenantId: string, spaceId: string) {
   return db.prepare(`SELECT s.name, o.plan_tier FROM spaces s JOIN orgs o ON o.id=s.tenant_id
     WHERE s.id=? AND s.tenant_id=? AND s.status='active' AND o.status='active'`).bind(spaceId, tenantId).first<{ name: string; plan_tier: string | null }>();
 }
-const limitsOf = (tier: string | null) => getPlanLimits(isPlanTier(tier ?? "") ? tier as Parameters<typeof getPlanLimits>[0] : "free");
+export const limitsOf = (tier: string | null) => getPlanLimits(isPlanTier(tier ?? "") ? tier as Parameters<typeof getPlanLimits>[0] : "free");
 
 async function published(env: Env, tenantId: string, spaceId: string, installationId: string, gadgetId: string, formId: string): Promise<PublishedForm | null> {
   const index = await env.SCRIPTS_R2!.get(indexPrefix(tenantId, spaceId, installationId) + `${gadgetId}.${formId}`);
@@ -179,9 +179,9 @@ function registerOwnerRoutes(app: Hono<{ Bindings: Env }>, manageable: ProjectGa
   });
 }
 
-const escape = (value: string) => value.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
+export const escape = (value: string) => value.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
 
-function page(title: string, body: string, status = 200): Response {
+export function page(title: string, body: string, status = 200, formTargets = ""): Response {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>${escape(title)}</title><style>
 :root{color-scheme:light dark}body{margin:0;font:16px/1.45 system-ui,sans-serif}main{max-width:26rem;margin:0 auto;padding:1.5rem 1rem 3rem}
@@ -192,7 +192,7 @@ label.check{display:flex;gap:.5rem;align-items:center;font-weight:400}button{mar
 </style></head><body><main>${body}</main></body></html>`;
   return new Response(html, { status, headers: {
     "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "x-robots-tag": "noindex",
-    "content-security-policy": "default-src 'none'; script-src https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "content-security-policy": `default-src 'none'; script-src https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'unsafe-inline'; form-action 'self'${formTargets}; base-uri 'none'; frame-ancestors 'none'`,
   } });
 }
 const message = (title: string, text: string, status: number) => page(title, `<h1>${escape(title)}</h1><p>${escape(text)}</p>`, status);
@@ -222,7 +222,7 @@ async function openForm(env: Env, key: string) {
   return now && JSON.stringify(now) === JSON.stringify(record.form) ? { record, space } : null;
 }
 
-async function within(db: D1Database, spaceId: string, bucket: string, limit: number, windowSeconds: number): Promise<boolean> {
+export async function within(db: D1Database, spaceId: string, bucket: string, limit: number, windowSeconds: number): Promise<boolean> {
   const window = Math.floor(Date.now() / 1000 / windowSeconds);
   const row = await db.prepare(`INSERT INTO website_widget_usage (space_id, bucket, count, expires_at) VALUES (?, ?, 1, ?)
     ON CONFLICT (space_id, bucket) DO UPDATE SET count = count + 1 RETURNING count`)

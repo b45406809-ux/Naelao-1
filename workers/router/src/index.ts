@@ -1050,12 +1050,14 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // owner/admin policy, publisher trust, and exact installation scope.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions$/,
   // A bot's extension draft (owner/admin) and an extension screen's own table calls (member); Spaces checks both.
-  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extension-drafts(\/[a-f0-9]{32}(\/install)?)?$/,
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extension-drafts(\/[a-f0-9]{32}(\/install)?|\/built-in\/[a-z][a-z0-9-]*)?$/,
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/[^/]+\/canvases\/[^/]+\/gadgets\/[^/]+\/records$/,
   // What an extension may send or change, and its daily allowance; Spaces requires an owner or admin.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/[^/]+\/changes$/,
   // Publishing and taking down an extension's public forms; Spaces requires an owner or admin.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/[^/]+\/forms(\/[a-z][a-z0-9_-]*\/[a-z][a-z0-9_-]*)?$/,
+  // A members' site and the switch between two add-ons; Spaces requires an owner or admin.
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/[^/]+\/(?:site(?:\/(?:preview|payments|members\/remove))?|sharing)$/,
   // Canvas leases use the active Product session for identity; Spaces enforces Space membership
   // and then verifies access to the exact project before forwarding the lease.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/document-nodes\/([^/]+)\/lease$/,

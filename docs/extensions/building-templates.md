@@ -19,6 +19,8 @@ A folder with `manifest.json` and the files it names.
 | `channel` | Replies on a chat provider | `channel.invoke` |
 | `channel` with `saves` | Also adds a row from a customer message | `extension.channel.save` |
 | `gadget` with `forms` | A public form that adds a row | `extension.public.form` |
+| `gadget` with `site` | A website where paying members get in | `extension.member.site` |
+| `gadget` with `memberPages` | Lessons or a chat on another extension's members' site | `extension.member.pages` |
 | `bundle.apps` with a `workflow` | Reads the person's apps (Gmail, calendar, accounting) | `extension.apps.read` |
 | `widgetSubscriptions` | A widget fed by events | `events.subscribe` |
 
@@ -144,11 +146,30 @@ may send 5 an hour. Draft plan limits for Free, Growth and Business: 1, 5 and 20
 answers per form per day. The host switches this on with `EXTENSION_PUBLIC_FORMS_ENABLED` (staging only). Bot drafts
 cannot declare forms.
 
+## Selling access: a members' site
+
+A gadget may declare one `site`: `{ "title": "...", "intro": "...", "tables": { "products": "...", "members": "..." } }`,
+with `extension.member.site`. Naelao draws the pages, takes payment and lets only paying members in; the extension
+supplies rows only. Staging takes no money (a test checkout). Master spec Part 35 has the limits.
+
+Another extension in the same Project can add pages for those members with
+`memberPages: { "lessons": { "lessons": "...", "progress": "..." }, "chat": { "chat": "..." } }` (either or both) and
+`extension.member.pages`. The columns each table needs are in
+[`extension-site.ts`](../../packages/agent-sdk/src/extension-site.ts).
+
+## Sharing data between extensions
+
+The owner of a table lists it in its gadget's `shared`. A screen in another extension in the same Project reads it with
+`gadgetReads: [{ "gadgetId": "store", "tables": ["products"], "from": "ext_store" }]`, and sends that `gadgetId` in its
+read messages. It cannot write there. The [course business](../../packages/agent-sdk/src/dogfood-extensions/courses.ts)
+(Store, Courses, Members chat) is a complete example of both.
+
 ## Writing screens
 
 A screen is sandboxed and asks the app by `postMessage`. To read a declared table, send
 `{ type: "naelao.extension.gadget.read", id, gadgetId, table, operation: "list" }` and wait for
-`naelao.extension.rpc.result` with the same `id`. Rows are in `result.result.structuredContent`.
+`naelao.extension.rpc.result` with the same `id`. A list returns 25 rows unless `limit` (up to 200) says otherwise, and
+`newestFirst: true` starts from the latest. Rows are in `result.result.structuredContent`.
 
 To save, send `{ type: "naelao.extension.gadget.write", id, gadgetId, table, operation, recordId?, record? }`, where
 `operation` is `insert`, `update` or `delete` and is listed in the screen's `gadgetWrites`. Only the extension's own

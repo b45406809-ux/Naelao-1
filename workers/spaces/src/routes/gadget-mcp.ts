@@ -5,6 +5,8 @@ import { resolveEndUserSpaceRole } from "../space-auth.js";
 import { getDOName } from "@naelao/crypto";
 import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, requireInternalHmac, resignForwardedRequest, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { traced } from "@naelao/tracing";
+import { sharingIsOff } from "./extension-sharing.js";
+import { projectExtensions } from "../project-extensions.js";
 import { getPlanLimits, isPlanTier } from "@naelao/entitlements";
 
 const MAX_GADGET_REQUEST_BYTES = 1024 * 1024;
@@ -631,7 +633,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     if (!installedResponse.ok) return c.json({ error_code: "extension_installation_unavailable" }, installedResponse.status === 404 ? 404 : 503);
     const installed = await installedResponse.json<{
       instance?: { instance_id?: string; tenant_id?: string; space_id?: string; project_id?: string | null; instance_key?: string | null; scope?: string; status?: string };
-      manifest?: { id?: string; bundle?: { id?: string; primitives?: Array<{ id?: string; kind?: string; gadgetReads?: Array<{ gadgetId: string; tables: string[] }>; gadgetWrites?: Array<{ gadgetId: string; tables: string[]; operations: string[] }> }> } };
+      manifest?: { id?: string; bundle?: { id?: string; primitives?: Array<{ id?: string; kind?: string; gadgetReads?: Array<{ gadgetId: string; tables: string[]; from?: string }>; gadgetWrites?: Array<{ gadgetId: string; tables: string[]; operations: string[] }> }> } };
       release?: { signatureValid?: boolean; dependenciesResolved?: boolean; publisher?: { keyId?: string; revoked?: boolean } } | null;
     }>();
     const instance = installed.instance, bundle = installed.manifest?.bundle;
@@ -639,13 +641,24 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     const declared = write
       ? canvas?.gadgetWrites?.find(grant => grant.gadgetId === gadgetId && grant.tables.includes(table) && grant.operations.includes(operation))
       : canvas?.gadgetReads?.find(grant => grant.gadgetId === gadgetId && grant.tables.includes(table));
-    const gadgetExists = bundle?.primitives?.some(part => part.id === gadgetId && part.kind === "gadget");
+    // Rows another add-on shares: read only, and only from the same Project.
+    const from = !write ? (declared as { from?: string } | undefined)?.from : undefined;
+    const gadgetExists = from ? true : bundle?.primitives?.some(part => part.id === gadgetId && part.kind === "gadget");
     if (!instance || instance.instance_id !== installationId || instance.tenant_id !== tenantId || instance.space_id !== spaceId
       || instance.project_id !== projectId || instance.scope !== "PROJECT_BOUND" || instance.status !== "active"
       || !installed.manifest?.id || installed.manifest.id !== bundle?.id || !canvas || !gadgetExists || !declared
       || installed.release?.signatureValid !== true || installed.release.dependenciesResolved !== true || installed.release.publisher?.revoked)
       return c.json({ error_code: installed.release?.dependenciesResolved === false ? "extension_dependency_unavailable" : write ? "canvas_gadget_write_not_granted" : "canvas_gadget_read_not_granted" }, 403);
-    const appId = instance.instance_key && instance.instance_key !== "default" ? `${instance.instance_key}_${gadgetId}` : gadgetId;
+    let source = { installationId, instanceKey: instance.instance_key };
+    if (from) {
+      const found = (await projectExtensions(c.env, tenantId, spaceId, projectId)).find(item => item.extensionId === from
+        && item.gadgets.some(gadget => gadget.id === gadgetId && gadget.shared?.includes(table)));
+      if (!found) return c.json({ error_code: "extension_shared_source_missing", message: `Add ${from.replace(/^ext_/, "").replaceAll("_", " ")} to this project first.` }, 409);
+      if (await sharingIsOff(c.env, tenantId, spaceId, installationId, from))
+        return c.json({ error_code: "extension_sharing_disabled", message: `Sharing with ${from.replace(/^ext_/, "").replaceAll("_", " ")} is off.` }, 409);
+      source = { installationId: found.installationId, instanceKey: found.instanceKey };
+    }
+    const appId = source.instanceKey && source.instanceKey !== "default" ? `${source.instanceKey}_${gadgetId}` : gadgetId;
     if (!/^[a-z][a-z0-9_-]{1,63}$/.test(appId)) return c.json({ error_code: "extension_gadget_identity_invalid" }, 400);
     const runtimeUrl = new URL("http://space-do/project-extension-runtime");
     runtimeUrl.search = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, project_id: projectId, app_id: appId }).toString();
@@ -660,7 +673,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
         WHERE tenant_id=? AND space_id=? AND key_id=? AND status='active'`).bind(tenantId, spaceId, runtime.publisherKeyId).first();
       if (!trustedPublisher) return c.json({ error_code: "project_extension_publisher_revoked" }, 503);
     }
-    return { appId, installationId };
+    return { appId, installationId: source.installationId };
   };
   /** One table call on an extension's store, counted against the installation while it runs. */
   const callCanvasStore = async (c: Context<{ Bindings: Env }>, store: { appId: string; installationId: string }, operation: string,
@@ -716,8 +729,9 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     if (operation === "get") args.id = rowId;
     else {
       const limit = Number(c.req.query("limit") ?? "25");
-      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) return c.json({ error_code: "canvas_gadget_read_limit_invalid" }, 400);
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) return c.json({ error_code: "canvas_gadget_read_limit_invalid" }, 400);
       args.limit = limit;
+      if (c.req.query("newest_first") === "true") args.newest_first = true;
     }
     return callCanvasStore(c, store, operation, args, "gadget_read");
   });
