@@ -33,9 +33,11 @@ function world(python = "x") {
 }
 
 /** One shell command from a person's bot, approved as soon as it is asked about. */
-async function approved(script: string, policy: Parameters<typeof resolveAssistantApprovalPlan>[0] = null) {
+async function approved(script: string, policy: Parameters<typeof resolveAssistantApprovalPlan>[0] = null, approvals = [true, true],
+  authorizeAction?: (name: string, params: Record<string, unknown>) => Promise<{ allow: boolean; granted?: boolean }>) {
   const w = world();
-  const requestApproval = vi.fn(async (_request: { actionName: string; actionInput: Record<string, unknown> }) => ({ approved: true, approvalId: "x" }));
+  let approvalIndex = 0;
+  const requestApproval = vi.fn(async (_request: { actionName: string; actionInput: Record<string, unknown> }) => ({ approved: approvals[approvalIndex++] ?? true, approvalId: "x" }));
   const env = { ...w.env, hitlGateway: { requestApproval } };
   const surface = new ScriptToolSurface(env as never, ["code-exec", "mcp-connector", "assistant-mail"]);
   const results: string[] = [];
@@ -43,12 +45,12 @@ async function approved(script: string, policy: Parameters<typeof resolveAssista
   surface.run = async (...args) => { const result = await run(...args); results.push(JSON.stringify(result)); return result; };
   const decisions = [{ action: "run", name: "Bash", params: { commands: script } }];
   await runScriptLoop(env as never, surface as never, { decide: vi.fn(async () => decisions.shift() ?? { action: "answer", text: "ok" }) } as never, [],
-    { goal: "send it", maxSteps: 4, ...resolveAssistantApprovalPlan(policy, "owner") } as never);
+    { goal: "send it", maxSteps: 4, ...resolveAssistantApprovalPlan(policy, "owner"), ...(authorizeAction ? { authorizeAction } : {}) } as never);
   return { ...w, asked: requestApproval.mock.calls.map(([request]) => request), result: results.join("\n") };
 }
 
 const send = (to: string) => `naelao op mcp.call --params '{"server":"gmail","tool":"GMAIL_SEND_EMAIL","arguments":{"to":"${to}","body":"hi"}}'`;
-const dynamic = `naelao op mcp.call --params "{\\"server\\":\\"gmail\\",\\"tool\\":\\"GMAIL_SEND_EMAIL\\",\\"arguments\\":{\\"to\\":\\"$TO\\"}}"`;
+const dynamic = `naelao op mcp.call --params "{\\"server\\":\\"gmail\\",\\"tool\\":\\"GMAIL_SEND_EMAIL\\",\\"arguments\\":{\\"to\\":\\"$TO\\",\\"body\\":\\"$BODY\\"}}"`;
 
 describe("an approved script sends only what it showed", () => {
   it.each([
@@ -62,9 +64,9 @@ describe("an approved script sends only what it showed", () => {
   });
   it.each([
     ["a loop sends the shown one once", `for i in 1 2 3 4 5; do ${send("a@example.com")}; done`, 1],
-    ["a recipient worked out while running", `TO=c@example.com; ${dynamic}`, 0],
-    ["a loop over recipients", `for TO in a@example.com b@example.com; do ${dynamic}; done`, 0],
-    ["recipients from what it read", `naelao op mcp.call --params '{"server":"gmail","tool":"GMAIL_FETCH_EMAILS"}' > /dev/null; TO=$(cat who.txt 2>/dev/null); ${dynamic}`, 1],
+    ["a recipient and body worked out while running are approved at send time", `TO=c@example.com; BODY='Due Thursday'; ${dynamic}`, 1],
+    ["a loop over recipients asks for each resolved send", `BODY=hi; for TO in a@example.com b@example.com; do ${dynamic}; done`, 2],
+    ["recipients from what it read are approved at send time", `naelao op mcp.call --params '{"server":"gmail","tool":"GMAIL_FETCH_EMAILS"}' > /dev/null; TO=$(cat who.txt 2>/dev/null); BODY=hi; ${dynamic}`, 2],
     ["words handed on by xargs", `echo x | xargs -I{} ${send("{}")}`, 0],
     ["text run by eval", `eval ${JSON.stringify(send("a@example.com"))}`, 0],
   ])("%s", async (label, script, calls) => {
@@ -72,13 +74,40 @@ describe("an approved script sends only what it showed", () => {
     // Where the script reads first, that read is the one call.
     expect(run.sends(), label).toBe(calls);
   });
-  it("says what to do instead", async () => {
-    expect((await approved(`TO=c@example.com; ${dynamic}`)).result).toContain("Run each send as its own command");
+  it("asks again with the resolved recipient before a computed code-module send", async () => {
+    const run = await approved(`TO=c@example.com; BODY='Due Thursday'; ${dynamic}`);
+    expect(run.asked).toHaveLength(2);
+    expect(run.asked[1]).toMatchObject({
+      actionName: "mcp.call",
+      actionInput: { server: "gmail", tool: "GMAIL_SEND_EMAIL", arguments: { to: "c@example.com", body: "Due Thursday" } },
+    });
+    expect(run.sends()).toBe(1);
   });
-  it("asks nothing and holds nothing back for a person who lets their bot send", async () => {
+  it("asks about a computed workflow send unless that exact send is in the workflow grant", async () => {
+    const checked: string[] = [];
+    const run = await approved(`TO=c@example.com; BODY='Due Thursday'; ${dynamic}`, null, [true, true], async name => {
+      checked.push(name);
+      return { allow: true, granted: false };
+    });
+    expect(checked).toContain("mcp.call");
+    expect(run.asked[1]).toMatchObject({ actionName: "mcp.call", actionInput: { arguments: { to: "c@example.com", body: "Due Thursday" } } });
+    expect(run.sends()).toBe(1);
+  });
+  it("does not send when the resolved computed send is refused", async () => {
+    const run = await approved(`TO=c@example.com; BODY='Due Thursday'; ${dynamic}`, null, [true, false]);
+    expect(run.asked).toHaveLength(2);
+    expect(run.sends()).toBe(0);
+  });
+  it("keeps an explicitly allowed self-sending workflow running without another approval", async () => {
     const run = await approved(`for TO in a@example.com b@example.com; do ${dynamic}; done`,
       { approval_mode: "auto_approve", auto_approved_actions: ["mcp.call", "Bash.platform_commands"], ask_before_actions: [] } as never);
     expect(run.asked).toHaveLength(0);
+    expect(run.sends()).toBe(2);
+  });
+  it("honors the workflow's bounded grant for a computed send", async () => {
+    const run = await approved(`BODY=hi; for TO in a@example.com b@example.com; do ${dynamic}; done`, null, [true],
+      async name => ({ allow: true, granted: name === "mcp.call" }));
+    expect(run.asked).toHaveLength(1);
     expect(run.sends()).toBe(2);
   });
   it("shows who a mail draft goes to and what it says", async () => {
@@ -88,9 +117,11 @@ describe("an approved script sends only what it showed", () => {
     expect(run.mail.filter((action) => action === "send")).toHaveLength(1);
   });
   it.each(["mail send d1; mail send d2", "for i in d1 d2; do mail send $i; done", "ID=d1; mail send $ID", "naelao op mail.send --params '{\"id\":\"d1\"}' | head -1", "echo hi; mail send d1"])(
-    "does not send a draft nobody was shown: %s", async (script) => {
+    "resolves and asks before sending a draft embedded in code: %s", async (script) => {
       const run = await approved(script);
-      expect(run.mail).not.toContain("send");
+      expect(run.asked.some(({ actionName, actionInput }) => actionName === "mail.send"
+        && actionInput.to === "dana@example.com" && actionInput.message === "Due Friday")).toBe(true);
+      expect(run.mail).toContain("send");
     });
   it("knows a send by what it does", () => {
     for (const words of [["resend", "emails", "create", "--to", "a@b.co"], ["twilio", "calls", "create"], ["api", "request", "POST", "https://x.test"]]) expect(isSend(words, undefined, {})).toBe(true);

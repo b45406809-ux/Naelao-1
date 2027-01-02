@@ -23,7 +23,10 @@ export function isSend(words: readonly string[], operation: string | undefined, 
 export const isWebLookup = (operation: string): boolean => WEB_LOOKUPS.test(operation);
 
 /** The commands written out in full in a script, each usable once. */
-export function writtenCommands(script: string): { take(words: readonly string[], operation?: string): boolean } {
+export function writtenCommands(script: string): {
+  listed(words: readonly string[], operation?: string): boolean;
+  take(words: readonly string[], operation?: string): boolean;
+} {
   const left = new Map<string, number>();
   for (const { name, args } of astCommands(script) ?? []) {
     if (name === undefined || args.includes(undefined)) continue;
@@ -34,6 +37,10 @@ export function writtenCommands(script: string): { take(words: readonly string[]
   let alone: string | undefined;
   try { alone = interceptPlatformCli(script)?.operation; } catch { /* Not one command. */ }
   return {
+    listed(words: readonly string[], operation?: string) {
+      if (operation && DRAFT_SENDS.has(operation) && alone !== operation) return false;
+      return left.has(JSON.stringify(words));
+    },
     take(words, operation) {
       if (operation && DRAFT_SENDS.has(operation) && alone !== operation) return false;
       const key = JSON.stringify(words);

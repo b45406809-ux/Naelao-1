@@ -861,7 +861,7 @@ export interface RunLoopOptions {
   alwaysGatedActions?: string[];
   refreshApprovalPolicy?: () => Promise<{ requiresApprovalFor: string[]; approvalMode: ApprovalMode; alwaysGatedActions?: string[]; policyVersion?: string }>;
   /** D09.8.10: a host action gate checked before every tool action; a denial is a refusal, never a run. */
-  authorizeAction?: (name: string, params: Record<string, unknown>, approved?: boolean) => { allow: boolean; reason?: string } | Promise<{ allow: boolean; reason?: string }>;
+  authorizeAction?: (name: string, params: Record<string, unknown>, approved?: boolean) => { allow: boolean; reason?: string; granted?: boolean } | Promise<{ allow: boolean; reason?: string; granted?: boolean }>;
   /**
    * Resuming a run that suspended waiting on a human: the actions a human has since approved.
    * The gate lets these through once without re-asking — otherwise every resume would open a
@@ -1328,9 +1328,34 @@ export async function runScriptLoop(
     if (typeof script !== "string" || !["Bash", "Naelao", "code.execute_bash"].includes(name)) return run();
     const written = writtenCommands(name === "Naelao" && !/^\s*(naelao|skill|tool)\b/.test(script) ? `naelao ${script.trim()}` : script.trim());
     const before = env.shellMaySend;
-    env.shellMaySend = (words, operation) => {
+    env.shellMaySend = async (words, operation, sendParams) => {
       const subject = operation ?? BASH_PLATFORM_COMMANDS_SUBJECT;
-      return !alwaysGatedActions.has(subject) && !isGated(subject, gatedActions, approvalMode) || written.take(words, operation);
+      const operationNeedsApproval = alwaysGatedActions.has(subject) || isGated(subject, gatedActions, approvalMode);
+      const scriptNeedsApproval = alwaysGatedActions.has(BASH_PLATFORM_COMMANDS_SUBJECT)
+        || isGated(BASH_PLATFORM_COMMANDS_SUBJECT, gatedActions, approvalMode);
+      if (!operationNeedsApproval && !scriptNeedsApproval) return true;
+      if (written.take(words, operation)) return true;
+      // A literal command repeated by a loop is still the same command the script showed, but its
+      // one-use approval is exhausted. Do not turn that into an unlimited series of prompts.
+      if (written.listed(words, operation)) return false;
+
+      // A code module's approval cannot cover a destination or message calculated while it runs.
+      // Stop at that send and ask about the resolved operation input before its connector is called.
+      const requested = operation
+        ? await subjectFor(operation, sendParams, [])
+        : { name: BASH_PLATFORM_COMMANDS_SUBJECT, params: { commands: words.join(" ") } };
+      if (opts.authorizeAction) {
+        const scheduled = await opts.authorizeAction(requested.name, requested.params,
+          preApproved.has(approvalEvidenceKey(requested.name, stableStringify(requested.params))));
+        if (!scheduled.allow) return false;
+        if (scheduled.granted) return true;
+      }
+      const forcedReason = scriptNeedsApproval && !operationNeedsApproval
+        ? "This send was computed while the approved code was running. Review its resolved recipient and content."
+        : undefined;
+      const outcome = await hitlGate(requested.name, requested.params, gatedActions, approvalMode, alwaysGatedActions,
+        env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, forcedReason);
+      return outcome.verdict === "proceed";
     };
     try { return await run(); } finally { if (before) env.shellMaySend = before; else delete env.shellMaySend; }
   };

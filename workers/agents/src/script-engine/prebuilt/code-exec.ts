@@ -578,7 +578,7 @@ async function runBash(
             || isWebLookup(wanted) && !written!.take(words, wanted)) throw refused();
         }
         if (!dispatch && !registered) {
-          if (ctx.env.shellMaySend && isSend(words, undefined, {}) && !ctx.env.shellMaySend(words, undefined)) throw notShown();
+          if (ctx.env.shellMaySend && isSend(words, undefined, {}) && !await ctx.env.shellMaySend(words, undefined, {})) throw notShown();
           return null;
         }
         const operation = dispatch?.operation ?? registered!.operation;
@@ -593,7 +593,7 @@ async function runBash(
           parameters = parsed as Record<string, unknown>;
         }
         const asked = dispatch?.params ?? parameters;
-        if (ctx.env.shellMaySend && isSend(words, operation, asked) && !ctx.env.shellMaySend(words, operation)) throw notShown();
+        if (ctx.env.shellMaySend && isSend(words, operation, asked) && !await ctx.env.shellMaySend(words, operation, asked)) throw notShown();
         const single = operation === "mcp.call" && !asked["params_list"];
         if (single) singleAppCalls++;
         let value = await ctx.run(operation, asked);
