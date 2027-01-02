@@ -1079,7 +1079,7 @@ export interface ScriptEngineEnv {
   /** D07.P16.b: one billed, tool-free planner call over finished worker results. */
   completePlanReview?: (input: { system: string; prompt: string; maxTokens: number }) => Promise<string>;
   /** D12.M6.1: the billed picture call, set by the host when pictures can be made. */
-  generateImage?: (prompt: string) => Promise<import("./image-generate.js").GeneratedImage>;
+  generateImage?: (prompt: string, references?: import("./image-generate.js").ReferencePicture[]) => Promise<import("./image-generate.js").GeneratedImage>;
   askModel?: (prompt: string, picture?: { base64: string; mimeType: string }) => Promise<string>;
   /** Speech to text, admitted and settled like dictation. */
   transcribeAudio?: (bytes: Uint8Array, mimeType: string) => Promise<{ ok: true; text: string } | { ok: false; reason: string }>;
@@ -1278,6 +1278,8 @@ export interface ScriptEngineEnv {
     inputUsdPerMillion?: number;
     outputUsdPerMillion?: number;
   };
+  /** Reads the worker pool's live cards, for a run that did not need them at the start. */
+  loadWorkerModelCandidates?: () => Promise<void>;
   /** Platform-payer admission evidence of THIS run; children inherit it (see inheritPlatformPayerEvidence). */
   openRouterPayerEvidence?: import("../shared/openrouter-model-catalog.js").OpenRouterModelCandidate;
   workerModelCandidates?: Array<{
@@ -1382,6 +1384,8 @@ export interface ScriptEngineEnv {
   connectedApps?: string[];
   /** One-use capability installed by the loop after the approval flow approved one asks_first
    *  connector call; consumed by the matching mcp.call. */
+  /** One use: the exact write-guard text the loop has judged as needing no grant, or that a person approved. */
+  writeCleared?: string;
   consumeAppGrantApproval?: (operation: string, params: Readonly<Record<string, unknown>>) => boolean;
   taskId?: string;
   validateWorkspaceMutation?: (input: { key: string; bytes: Uint8Array; runId?: string }) => Promise<void>;

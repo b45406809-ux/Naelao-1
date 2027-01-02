@@ -298,7 +298,8 @@ def validate_health_probe_sources(manifest: object, root: Path = ROOT) -> list[s
         env_config = router.get("env", {}).get(environment, {})
         env_services = env_config.get("services", [])
         binding_names = {service.get("binding") for service in top_services + env_services if isinstance(service, dict)}
-        if binding_names != set(expected_router_bindings.values()):
+        # WS_GATEWAY carries browser sockets only; it has no /health route, so it is bound but not probed.
+        if binding_names != set(expected_router_bindings.values()) | {"WS_GATEWAY"}:
             errors.append(f"{environment} router service binding inventory differs from the health check inventory")
         for service, binding in expected_router_bindings.items():
             if not re.search(rf'\["{re.escape(service)}", (?:c\.)?env\.{re.escape(binding)}\]', router_source):

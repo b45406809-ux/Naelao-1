@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0390_reservation_hold_micros",
+  "requiredSchemaVersion": "0391_night_learning",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1563,6 +1563,10 @@
     {
       "filename": "0390_reservation_hold_micros.sql",
       "sha256": "31976b940d90d96904e9675b271f1c5929aa414961a5bbfe0f01c3e103225e07"
+    },
+    {
+      "filename": "0391_night_learning.sql",
+      "sha256": "ac779ac397acdb0b00c516c5817a548e8057d467f5cabc19d32f6eb391fbf4bb"
     }
   ]
 }

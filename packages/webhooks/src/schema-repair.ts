@@ -1,5 +1,5 @@
 import type { ZodType } from "zod";
-import { GLM_5_3_FLASH_OPENROUTER_ID, OPENROUTER_CHEAPEST_PROVIDER_ROUTING } from "@naelao/billing-core";
+import { withPrivateHosts, GLM_5_3_FLASH_OPENROUTER_ID, OPENROUTER_CHEAPEST_PROVIDER_ROUTING } from "@naelao/billing-core";
 
 /**
  * Repair runs on OpenRouter GLM 5.3 Flash (cheapest provider) only when an OpenRouter key is
@@ -67,7 +67,7 @@ export async function repairPayloadSchema<T>(
       authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
       "content-type": "application/json",
     },
-    body: JSON.stringify({
+    body: JSON.stringify(withPrivateHosts({
       model: REPAIR_MODEL,
       provider: { ...REPAIR_PROVIDER_ROUTING, quantizations: [...REPAIR_PROVIDER_ROUTING.quantizations],
         preferred_min_throughput: { ...REPAIR_PROVIDER_ROUTING.preferred_min_throughput },
@@ -82,7 +82,7 @@ export async function repairPayloadSchema<T>(
         { role: "user", content: repairInput },
       ],
       response_format: { type: "json_object" },
-    }),
+    })),
   });
   if (!response.ok) throw new Error(`schema_repair_provider_error_${response.status}`);
   return targetZodSchema.parse(extractResponse(await response.json()));

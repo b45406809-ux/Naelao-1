@@ -1,4 +1,4 @@
 {
-  "lastMigration": "0390_reservation_hold_micros.sql",
-  "schemaFingerprint": "4e1a5f2c12efcc3de8e518056ccf3f40413927e71c44986d61f3a21790d160c4"
+  "lastMigration": "0391_night_learning.sql",
+  "schemaFingerprint": "f8703d5904e7fca58f6cb469030ecb62631b088f3781d4515879e38848dca07e"
 }

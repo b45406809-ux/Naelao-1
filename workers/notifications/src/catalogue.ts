@@ -16,6 +16,7 @@ export interface NotificationKindDescriptor {
 export const NOTIFICATION_CATALOGUE = {
   approval_requested: { severity: "warning", privacyClass: "space_admins", defaultChannels: ["in_app", "push"] },
   run_failed: { severity: "warning", privacyClass: "owner_only", defaultChannels: ["in_app", "push"] },
+  own_key_failed: { severity: "warning", privacyClass: "space_admins", defaultChannels: ["in_app"] },
   inbound_message_blocked: { severity: "warning", privacyClass: "space_admins", defaultChannels: ["in_app"] },
   channel_extension_required: { severity: "info", privacyClass: "space_admins", defaultChannels: ["in_app"] },
   channel_extension_review_required: { severity: "warning", privacyClass: "space_admins", defaultChannels: ["in_app"] },

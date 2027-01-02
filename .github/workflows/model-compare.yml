@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       models:
-        description: Comma-separated OpenRouter model ids
+        description: Comma-separated OpenRouter model ids, "picker" to check the worker picker, or "image" for one test picture
         required: true
         type: string
 
@@ -19,8 +19,25 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        if: inputs.models == 'picker'
+      - name: Check the worker picker (a few Jev calls, under one cent)
+        if: inputs.models == 'picker'
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          PICKER_LIVE: "1"
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm turbo run build --filter='./packages/*'
+          cd workers/agents && pnpm exec vitest run src/script-engine/picker-compare.live
+      - name: Make one test picture (a few cents at most)
+        if: inputs.models == 'image'
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: node scripts/qa/image-price.mjs
       - name: Run the tool tasks (stops itself at $0.10)
+        if: inputs.models != 'picker' && inputs.models != 'image'
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           MODELS: ${{ inputs.models }}

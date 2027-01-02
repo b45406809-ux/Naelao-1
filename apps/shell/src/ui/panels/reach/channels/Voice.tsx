@@ -7,6 +7,9 @@ import type { AssistantVoicePreferences } from "@naelao/agent-sdk";
 import { getAssistantVoice, getSttSettings, saveAssistantVoice, setSttModel } from "@/lib/api";
 import { Button, Failed, Field, Input, Loading, More, Row, Rows, Select, Switch, TextArea, useFeedback, useLoad } from "../../../kit";
 import { Problem, useAct, type Where } from "../common";
+import { t as panel } from "@/lib/i18n/screens/panels-a";
+import { VOICE_PRIVACY_ON } from "@/lib/voice-privacy";
+import { useShell } from "../../../shell/ShellData";
 
 const notCloudflare = (model: string) => !/(^|\/)(cloudflare\/|@cf\/)/.test(model);
 
@@ -29,6 +32,7 @@ export function Voice({ canManage, onChange, ...where }: Where & { canManage: bo
     <div className="n-stack">
       <Rows>
         <Row title={st("bots.talkCalls")} sub={st("bots.talkCalls.b")}><Switch on={data.preferences.enabled} disabled={!may || busy !== null} label={st("bots.talkCalls")} onChange={(on) => void save({ ...data.preferences, enabled: on }, on ? st("bots.voiceOn") : st("bots.voiceOff"))} /></Row>
+        <VoicePrivacyRow />
       </Rows>
       <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void save(draft, st("bots.voiceSaved")); }}>
         <fieldset disabled={!may} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }} className="n-stack">
@@ -55,6 +59,13 @@ export function Voice({ canManage, onChange, ...where }: Where & { canManage: bo
       {!projectId && <More title={st("bots.typingVoice")}><Dictation spaceId={spaceId} session={session} canManage={canManage} /></More>}
     </div>
   );
+}
+
+/** The link to what voice companies keep. Nothing outside staging. */
+export function VoicePrivacyRow() {
+  const { href } = useShell();
+  if (!VOICE_PRIVACY_ON()) return null;
+  return <Row title={st("bots.voicePrivacy")}><a className="n-btn line small" href={href("voice-privacy")} target="_blank" rel="noreferrer">{panel("panelsA.open")}</a></Row>;
 }
 
 const WINDOW = { get hour() { return st("bots.w.hour"); }, get day() { return st("bots.today"); }, get week() { return st("bots.w.week"); } };

@@ -43,7 +43,7 @@ describe("OpenRouter cheapest-provider routing in the request body", () => {
   it("always includes price-sorted routing and the stripped model id", () => {
     const body = JSON.parse(buildUniversalBody({ ctx: {} as never,
       query: { model: "z-ai/glm-5.3-flash", max_tokens: 10, system: "s", messages: [{ role: "user", content: "hi" }] } }));
-    expect(body.provider).toEqual(OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider);
+    expect(body.provider).toEqual({ ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider, data_collection: "deny", zdr: true });
     expect(body.model).toBe("z-ai/glm-5.3-flash");
   });
 });
@@ -103,14 +103,14 @@ describe("speed tiers and GLM thinking in the request body", () => {
   it("uses the caller's speed-tier routing instead of the default", () => {
     const body = JSON.parse(buildUniversalBody({ ctx: {} as never, query,
       providerRouting: { provider: { sort: "throughput", require_parameters: true, quantizations: ["fp8"] } } }));
-    expect(body.provider).toEqual({ sort: "throughput", require_parameters: true, quantizations: ["fp8"] });
+    expect(body.provider).toEqual({ sort: "throughput", require_parameters: true, quantizations: ["fp8"], data_collection: "deny", zdr: true });
   });
   it("serializes each product speed tier's routing without dropping provider caps", () => {
     for (const tier of ["standard", "fast", "very_fast", "ultra"] as const) {
       const routing = openRouterRoutingForSpeed(tier);
       const body = JSON.parse(buildUniversalBody({ ctx: {} as never, query,
         providerRouting: routing }));
-      expect(body.provider).toEqual(routing.provider);
+      expect(body.provider).toEqual({ ...routing.provider, data_collection: "deny", zdr: true });
     }
   });
   it("maps light thinking to a low effort and deep thinking to enabled reasoning", () => {

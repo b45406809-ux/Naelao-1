@@ -144,6 +144,7 @@ describe("POST /agent/run — per-run model override", () => {
       expect(res.status).toBe(400);
       expect(calls).toHaveLength(0);
       expect(fetchMock.mock.calls.map(([input]) => new URL(String(input)).pathname)).toEqual([
+        "/api/v1/endpoints/zdr",
         "/api/v1/auth/key",
         "/api/v1/models",
       ]);

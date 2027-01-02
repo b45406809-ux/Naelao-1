@@ -10,7 +10,7 @@ MANIFEST = json.loads((ROOT / "infra/release/deployment-manifest.json").read_tex
 
 
 class FakeResponse:
-    def __init__(self, status=200, payload=None, url="https://api.staging.naelao.com/health"):
+    def __init__(self, status=200, payload=None, url="https://naelao-router-staging.crzzphillip.workers.dev/health"):
         self.status = status
         self.payload = json.dumps(payload if payload is not None else {}).encode()
         self.url = url
@@ -28,10 +28,10 @@ class FakeResponse:
 
 class DeploymentHealthProbeTests(unittest.TestCase):
     def test_builds_scoped_router_dependency_and_agentport_targets(self):
-        targets = build_targets(MANIFEST, "staging", "https://api.staging.naelao.com/")
+        targets = build_targets(MANIFEST, "staging", "https://naelao-router-staging.crzzphillip.workers.dev/")
         self.assertEqual([(target.name, target.url) for target in targets], [
-            ("router", "https://api.staging.naelao.com/health"),
-            ("router-dependencies", "https://api.staging.naelao.com/health/dependencies"),
+            ("router", "https://naelao-router-staging.crzzphillip.workers.dev/health"),
+            ("router-dependencies", "https://naelao-router-staging.crzzphillip.workers.dev/health/dependencies"),
             ("agentport", "https://agentport-staging.naelao.com/health"),
         ])
         production = build_targets(MANIFEST, "production", "https://api.naelao.com")
@@ -42,7 +42,7 @@ class DeploymentHealthProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match"):
             build_targets(MANIFEST, "staging", "https://api.naelao.com")
         with self.assertRaisesRegex(ValueError, "environment must"):
-            build_targets(MANIFEST, "preview", "https://api.staging.naelao.com")
+            build_targets(MANIFEST, "preview", "https://naelao-router-staging.crzzphillip.workers.dev")
         with self.assertRaisesRegex(ValueError, "HTTPS origin"):
             build_targets(MANIFEST, "staging", "http://api.staging.naelao.com")
 
@@ -55,7 +55,7 @@ class DeploymentHealthProbeTests(unittest.TestCase):
             return responses.pop(0)
 
         result = probe_target(
-            ProbeTarget("router", "https://api.staging.naelao.com/health", "router"),
+            ProbeTarget("router", "https://naelao-router-staging.crzzphillip.workers.dev/health", "router"),
             "staging", opener=opener, sleeper=waits.append, attempts=2,
         )
         self.assertTrue(result.ok)
@@ -64,7 +64,7 @@ class DeploymentHealthProbeTests(unittest.TestCase):
 
     def test_fails_when_environment_or_dependency_inventory_is_wrong(self):
         bad_env = probe_target(
-            ProbeTarget("router", "https://api.staging.naelao.com/health", "router"),
+            ProbeTarget("router", "https://naelao-router-staging.crzzphillip.workers.dev/health", "router"),
             "staging", opener=lambda *_args, **_kwargs: FakeResponse(payload={"status": "ok", "env": "production"}),
             sleeper=lambda _seconds: None, attempts=1,
         )
@@ -72,9 +72,9 @@ class DeploymentHealthProbeTests(unittest.TestCase):
         self.assertIn("environment", bad_env.reason)
 
         bad_dependencies = probe_target(
-            ProbeTarget("router-dependencies", "https://api.staging.naelao.com/health/dependencies", "dependencies"),
+            ProbeTarget("router-dependencies", "https://naelao-router-staging.crzzphillip.workers.dev/health/dependencies", "dependencies"),
             "staging", opener=lambda *_args, **_kwargs: FakeResponse(
-                url="https://api.staging.naelao.com/health/dependencies",
+                url="https://naelao-router-staging.crzzphillip.workers.dev/health/dependencies",
                 payload={"ok": True, "checked": 1, "failed": 0},
             ),
             sleeper=lambda _seconds: None, attempts=1,
@@ -85,7 +85,7 @@ class DeploymentHealthProbeTests(unittest.TestCase):
     def test_all_three_targets_must_succeed(self):
         def opener(request, timeout):
             self.assertEqual(timeout, 4)
-            path = request.full_url.removeprefix("https://api.staging.naelao.com")
+            path = request.full_url.removeprefix("https://naelao-router-staging.crzzphillip.workers.dev")
             if path == "/health":
                 return FakeResponse(payload={"status": "ok", "env": "staging"})
             if path == "/health/dependencies":
@@ -96,7 +96,7 @@ class DeploymentHealthProbeTests(unittest.TestCase):
                 )
             return FakeResponse(payload={"status": "ok", "service": "AgentPort", "env": "staging"}, url=request.full_url)
 
-        results = run_probes(MANIFEST, "staging", "https://api.staging.naelao.com", opener, lambda _seconds: None, attempts=1)
+        results = run_probes(MANIFEST, "staging", "https://naelao-router-staging.crzzphillip.workers.dev", opener, lambda _seconds: None, attempts=1)
         self.assertEqual([result.name for result in results], ["router", "router-dependencies", "agentport"])
         self.assertTrue(all(result.ok for result in results))
 

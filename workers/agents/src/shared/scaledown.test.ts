@@ -60,7 +60,7 @@ describe("ScaleDown task-specific provider contracts", () => {
     expect(body).not.toHaveProperty("temperature");
     expect(fetcher.mock.calls[0]?.[0]).toBe("https://openrouter.ai/api/v1/chat/completions");
     expect(body.model).toBe("scaledown/summarize");
-    expect(body.provider).toEqual(OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider);
+    expect(body.provider).toEqual({ ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider, data_collection: "deny", zdr: true });
     expect(init.headers).toMatchObject({ authorization: "Bearer space-key" });
     expect(JSON.stringify(init.headers)).not.toContain("cf-aig");
   });

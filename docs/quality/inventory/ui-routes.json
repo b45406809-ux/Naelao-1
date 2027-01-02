@@ -429,6 +429,16 @@
       "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
     },
     {
+      "id": "shell:/p/[slug]/voice-privacy",
+      "app": "shell",
+      "route": "/p/[slug]/voice-privacy",
+      "ownerDomain": "D01",
+      "roles": [
+        "anonymous"
+      ],
+      "smokeTest": "tests/plan/browser/15-page-smoke.spec.ts"
+    },
+    {
       "id": "shell:/status",
       "app": "shell",
       "route": "/status",

@@ -23,6 +23,15 @@ export function getPreferredModel(spaceId: string): string | null {
   }
 }
 
+export function clearPreferredModel(spaceId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(modelStorageKey(spaceId));
+  } catch {
+    /* ignore */
+  }
+}
+
 export function storePreferredModel(spaceId: string, model: string): void {
   if (typeof window === "undefined") return;
   try {

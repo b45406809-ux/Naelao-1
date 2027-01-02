@@ -37,8 +37,9 @@ const SPACE_MEMBERS_SQL = `
   );
 `;
 
-function makeEnv() {
-  const fakeDb = createFakeD1([SPACES_TABLE_SQL, SPACE_MEMBERS_SQL, PRODUCT_END_USERS_SQL]);
+function makeEnv(plan = "pro") {
+  const fakeDb = createFakeD1([SPACES_TABLE_SQL, SPACE_MEMBERS_SQL, PRODUCT_END_USERS_SQL, "CREATE TABLE orgs (id TEXT PRIMARY KEY, plan_tier TEXT)"]);
+  fakeDb.db.prepare("INSERT INTO orgs (id, plan_tier) VALUES ('tenant-1', ?)").run(plan);
   fakeDb.db.exec("INSERT INTO spaces (id, tenant_id, status, name) VALUES ('space-1', 'tenant-1', 'active', 'Team Space')");
   fakeDb.db.exec("INSERT INTO space_members (space_id, end_user_id, role) VALUES ('space-1', 'alice', 'owner'), ('space-1', 'alice-member', 'member')");
   return {
@@ -191,6 +192,12 @@ describe("model-config PATCH — Use my own OpenRouter key (BYOK) toggle", () =>
     expect(stored(env).useOwnOpenRouterKey).toBe(false);
     await patch(env, "alice", { model: DEFAULT_WORKING_MODEL });
     expect(stored(env)).toEqual({ model: DEFAULT_WORKING_MODEL });
+  });
+
+  it("cannot be turned on with the Free plan, and can still be turned off", async () => {
+    const env = makeEnv("free");
+    expect((await patch(env, "alice", { use_own_openrouter_key: true })).status).toBe(403);
+    expect((await patch(env, "alice", { use_own_openrouter_key: false })).status).toBe(200);
   });
 
   it("is owner/admin only and rejects a non-boolean value", async () => {

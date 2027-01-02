@@ -1,9 +1,22 @@
-import { planModelReadsImages } from "@naelao/billing-core";
+import { GLM_5_3_FLASH_MODEL, isPlanCatalogModel, modelWithPrivateHost, planModelReadsImages } from "@naelao/billing-core";
 import { validatePriceSchedule, type PriceSchedule, type PriceTier } from "@naelao/billing-core";
 
 /** Bounded OpenRouter key validation and public catalog adapter. Catalog membership is a
  * candidate list only: it does not prove that a particular key can invoke every listed model. */
+/** Scores OpenRouter publishes with its model list (Artificial Analysis, 0-100). A missing field is unknown. */
+export interface PublishedScores { general?: number; coding?: number; toolUse?: number }
+
+function publishedScores(value: unknown): PublishedScores | undefined {
+  const raw = (value as { artificial_analysis?: Record<string, unknown> } | null | undefined)?.artificial_analysis;
+  const score = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100 ? n : undefined;
+  const scores = Object.fromEntries(Object.entries({ general: score(raw?.["intelligence_index"]),
+    coding: score(raw?.["coding_index"]) ?? score(raw?.["coding_agent_index"]), toolUse: score(raw?.["agentic_index"]) })
+    .filter(([, n]) => n !== undefined)) as PublishedScores;
+  return Object.keys(scores).length ? scores : undefined;
+}
+
 export interface OpenRouterModelCandidate {
+  publishedScores?: PublishedScores;
   id: string;
   model: string;
   name: string;
@@ -293,6 +306,8 @@ function parseCatalog(payload: unknown, now = Date.now(), observedAt = new Date(
       ...(Number.isSafeInteger(item.context_length) && Number(item.context_length) > 0 && Number(item.context_length) <= 10_000_000
         ? { contextLength: Number(item.context_length) } : {}),
     };
+    const scores = publishedScores(item.benchmarks);
+    if (scores) model.publishedScores = scores;
     const pricing = item.pricing && typeof item.pricing === "object" ? item.pricing as Record<string, unknown> : {};
     const prompt = optionalPrice(pricing.prompt), completion = optionalPrice(pricing.completion);
     if (prompt !== undefined) model.promptPriceUsdPerToken = prompt;
@@ -512,3 +527,46 @@ export function platformCandidateForModel(model: string, plan: string, pricing: 
   };
 }
 export interface PlatformModelPricingLike { inputUsdPerToken: number; outputUsdPerToken: number; contextLength: number; label: string }
+
+const ZDR_KV_KEY = "openrouter:zdr-models:v1";
+
+/** Chat model ids (without `openrouter/`) that have a tool-capable host keeping nothing, cached like the catalog.
+ * Undefined when the list cannot be read: nothing is hidden then, and OpenRouter itself still refuses such a call. */
+export async function fetchPrivateHostModelIds(
+  kv: Pick<KVNamespace, "get" | "put"> | undefined,
+  options: { fetch?: typeof globalThis.fetch; now?: number } = {},
+): Promise<ReadonlySet<string> | undefined> {
+  const now = options.now ?? Date.now();
+  let cached: { observedAt: number; ids: string[] } | undefined;
+  try {
+    const parsed = JSON.parse((await kv?.get(ZDR_KV_KEY)) ?? "null") as { observedAt?: number; ids?: string[] } | null;
+    if (parsed && Number.isFinite(parsed.observedAt) && Array.isArray(parsed.ids)) cached = { observedAt: parsed.observedAt!, ids: parsed.ids };
+  } catch { /* read again */ }
+  if (cached && now - cached.observedAt < PUBLIC_CATALOG_TTL_MS) return new Set(cached.ids);
+  try {
+    const response = await (options.fetch ?? globalThis.fetch)(`${API}/endpoints/zdr`, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(8_000) });
+    if (!response.ok) throw new Error(`openrouter_zdr_unavailable_${response.status}`);
+    const body = await boundedJson(response, MAX_CATALOG_BYTES) as { data?: unknown };
+    const ids = [...new Set((Array.isArray(body?.data) ? body.data as { model_id?: unknown; supported_parameters?: unknown }[] : [])
+      .flatMap((one) => typeof one?.model_id === "string" && Array.isArray(one.supported_parameters) && one.supported_parameters.includes("tools") ? [one.model_id] : []))];
+    if (!ids.length) throw new Error("openrouter_zdr_empty");
+    try { await kv?.put(ZDR_KV_KEY, JSON.stringify({ observedAt: now, ids }), { expirationTtl: PUBLIC_CATALOG_MAX_STALE_MS / 1000 }); } catch { /* cache is best effort */ }
+    return new Set(ids);
+  } catch {
+    return cached && now - cached.observedAt < PUBLIC_CATALOG_MAX_STALE_MS ? new Set(cached.ids) : undefined;
+  }
+}
+
+/** `model`, or the default model when no host for `model` keeps nothing. A run never fails for that reason. */
+export async function privateHostModel(
+  model: string,
+  kv: Pick<KVNamespace, "get" | "put"> | undefined,
+  options: { fetch?: typeof globalThis.fetch; now?: number } = {},
+): Promise<string> {
+  const known = modelWithPrivateHost(model);
+  if (known !== model || !model.startsWith("openrouter/") || isPlanCatalogModel(model)) return known;
+  const ids = await fetchPrivateHostModelIds(kv, options);
+  // Variant ids (":free", ":nitro") are listed under their base model.
+  const id = model.slice("openrouter/".length);
+  return !ids || ids.has(id) || ids.has(id.split(":")[0]!) ? model : GLM_5_3_FLASH_MODEL;
+}

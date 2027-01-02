@@ -4,6 +4,7 @@
  * turned into words here too.
  */
 import type { PrebuiltOpContext, PrebuiltScript } from "./index.js";
+import { MAX_REFERENCE_PICTURES } from "../image-generate.js";
 import { readBinaryFile, writeBinaryFile } from "./r2-workspace.js";
 
 const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
@@ -12,7 +13,18 @@ const MAX_VIEW_BYTES = 4 * 1024 * 1024;
 
 async function generate(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
   if (!ctx.env.generateImage) return { ok: false, reason: "Picture generation is not available in this run." };
-  const made = await ctx.env.generateImage(String(args["prompt"] ?? ""));
+  // What the picture model can't do is said plainly, before anything is spent.
+  const size = String(args["resolution"] ?? args["size"] ?? "").trim();
+  if (size && !/^(1k|1024(x1024)?)$/i.test(size)) return { ok: false, reason: `Pictures come out at about 1024 pixels. ${size} isn't possible.` };
+  const from = [args["from"] ?? []].flat().map((path) => String(path).trim()).filter(Boolean);
+  if (from.length > MAX_REFERENCE_PICTURES) return { ok: false, reason: `A picture can use at most ${MAX_REFERENCE_PICTURES} reference pictures, and ${from.length} were given.` };
+  const references: Array<{ base64: string; mimeType: string }> = [];
+  for (const path of from) {
+    const seen = await view({ path }, ctx);
+    if (!seen.ok) return seen;
+    references.push({ base64: seen.image_base64!, mimeType: seen.mime_type! });
+  }
+  const made = await ctx.env.generateImage(String(args["prompt"] ?? ""), references);
   const requested = typeof args["path"] === "string" ? args["path"].trim() : "";
   const path = requested || `images/${crypto.randomUUID().slice(0, 8)}.${EXT[made.contentType] ?? "png"}`;
   await writeBinaryFile(ctx, path, made.bytes, made.contentType);
@@ -85,7 +97,7 @@ export const image: PrebuiltScript = {
   domain: "filesystem",
   requires_tier: 1,
   paramHints: {
-    "image.generate": "{prompt, path?} — make a picture and save it in your files (costs about 1 cent).",
+    "image.generate": "{prompt, path?, from?} — make a picture and save it in your files (costs about 1 cent). from: up to 5 pictures in your files to work from. Pictures are about 1024 pixels: 4K isn't possible, so say that if asked.",
     "image.view": "{path} — look at a picture in your files. You see it yourself on your next step, words included: never delegate it or look for an OCR tool.",
     "model.ask": "{prompt, path?} — ask a small model one question, about words, a picture file or a video (mp4, webm or mov, up to 8 MB). Just run it: it costs a fraction of a cent and needs no permission.",
     "audio.speak": "{text, path?} — say words aloud as a voice message (up to 1500 characters). It is delivered with your answer. Just run it: it needs no permission.",
