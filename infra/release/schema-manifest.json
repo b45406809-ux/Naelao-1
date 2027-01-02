@@ -1578,7 +1578,7 @@
     },
     {
       "filename": "0394_knowledge_publication_ids_per_space.sql",
-      "sha256": "ae57a8e72dd53d67dbf379b880bd18032ef4ff8ca8319ccd669f488d9b77ddbe"
+      "sha256": "693fadabadcfd2cec8c28743f1ccf7be3c5c81d2e99a2d66591bc0902694278d"
     },
     {
       "filename": "0395_scheduled_job_notes.sql",

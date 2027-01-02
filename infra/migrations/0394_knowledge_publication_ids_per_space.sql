@@ -1,4 +1,5 @@
 -- A collection id only has to be unique within its Space: extensions ship fixed ids such as "support_articles",
+-- contract: 2027-01-02 rebuild with every row kept. Only publishing a collection uses the old key, and it fails for the moment between this migration and the knowledge worker deploy.
 -- and one Space using it must not take it from every other. The two tables keyed on the id alone are rebuilt.
 -- Children are copied before the old tables go, so the old cascade has nothing of ours left to delete.
 DROP TRIGGER IF EXISTS kb_external_publication_documents_scope_insert;
