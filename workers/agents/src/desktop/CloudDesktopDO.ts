@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { EntitlementsChecker, assertExecutionPlanResources, executionProfileCreditsPerHour, getExecutionLimits } from "@naelao/entitlements";
+import { assertExecutionPlanResources, executionProfileCreditsPerHour, getExecutionLimits, payerTier } from "@naelao/entitlements";
 import { mintInternalToken, signInternalRequest, verifyInternalRequest } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
 import { traced, traceClass } from "@naelao/tracing";
@@ -39,19 +39,6 @@ export interface DesktopContainer {
   interceptAllOutboundHttp(binding: unknown): Promise<void>;
   interceptOutboundHttps(host: string, binding: unknown): Promise<void>;
   setInactivityTimeout(durationMs: number): Promise<void>;
-}
-
-/** A product's signed-up person is on the plan they pay for, never the product organisation's (billing's rule). */
-async function payerTier(db: D1Database, tenantId: string, userId: string): Promise<string> {
-  const person = await db.prepare(`SELECT s.plan_tier, s.status, s.current_period_end FROM product_end_users e
-      JOIN products p ON p.id = e.product_space_id
-      LEFT JOIN product_user_subscriptions s ON s.product_id = p.id AND s.end_user_id = e.end_user_id
-        AND s.status IN ('active','trialing','cancelled','past_due')
-      WHERE p.tenant_id = ? AND e.end_user_id = ? LIMIT 1`)
-    .bind(tenantId, userId).first<{ plan_tier: string | null; status: string | null; current_period_end: string | null }>();
-  if (!person) return new EntitlementsChecker(db).getTenantTier(tenantId);
-  if (!person.plan_tier || (person.status === "cancelled" && !(Date.parse(person.current_period_end ?? "") > Date.now()))) return "free";
-  return person.plan_tier;
 }
 
 const reply = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -151,7 +138,7 @@ export class CloudDesktopDO extends DurableObject<Env> {
     if (existing) await this.stop(); // It died on its own: settle that session before a new one.
     const scope = { tenantId: call.tenantId, spaceId: call.spaceId, projectId: call.projectId };
     if (!env.PLATFORM_DB) throw new Error("desktop_not_available");
-    const tier = await payerTier(env.PLATFORM_DB, scope.tenantId, call.userId);
+    const tier = await payerTier(env.PLATFORM_DB, scope.tenantId, { userId: call.userId, spaceId: scope.spaceId });
     try { assertExecutionPlanResources(tier, SIZE); } catch { throw new Error("desktop_plan_required"); }
     if (!await this.spaceAllows(scope)) throw new Error("desktop_network_off");
     const now = Date.now();
@@ -229,7 +216,7 @@ export class CloudDesktopDO extends DurableObject<Env> {
       // A failed settle or release throws, and the platform retries the alarm.
       if (await this.mustStop(session)) return this.stop();
       if (Date.now() - (session.admittedAt ?? 0) >= ADMISSION_MS / 2) {
-        await this.admission("request", session, getExecutionLimits(await payerTier(this.env.PLATFORM_DB!, session.scope.tenantId, session.userId!)).concurrency, session.userId);
+        await this.admission("request", session, getExecutionLimits(await payerTier(this.env.PLATFORM_DB!, session.scope.tenantId, { userId: session.userId, spaceId: session.scope.spaceId })).concurrency, session.userId);
         session.admittedAt = Date.now();
         await this.ctx.storage.put("session", session);
       }

@@ -1,5 +1,6 @@
 import { errorLabel } from "@naelao/http";
 import { callExtensionApp } from "../workflows/extension-apps.js";
+import { requestExtensionChange, runExtensionChange, type ChangeRow } from "../workflows/extension-app-changes.js";
 import { connect } from "cloudflare:sockets";
 import { vouchedAddresses } from "../script-engine/web-addresses.js";
 import { handleSessionMemory } from "../session-memory.js";
@@ -162,7 +163,7 @@ import { renderExtensionVoiceResponse } from "../communications/voice-response.j
 import { moderateInput } from "@naelao/llm-gateway";
 import { moderateOutboundText } from "@naelao/moderation";
 import { isPlatformPaidModel, planWorkerPool, evaluatePlanModelAccess, normalizeCatalogPlan, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, tokenChargeMicrosAtPrice, tokenChargeMicros, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
-import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
+import { getExecutionLimits, getPlanLimits, payerTier } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
 import { channelAnswerBilling, channelConnectorCallUsageEvent, chargeMicrosFromCredits, meaningSearchUsageEvent, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage.js";
 import { helperSearchScope } from "./helper-search-scope.js";
@@ -954,6 +955,52 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     return auditedWorkflowWrite(actionAuditWriter(this.env.PLATFORM_DB), from, body.operation, body.params ?? {}, () => this.handleWorkflowEffect(request));
   }
 
+  /** A yes in Approvals: run the one call it was for. Everything is read again here; the caller is only believed
+   * about which request it was. */
+  private async runApprovedExtensionChange(request: Request): Promise<Response> {
+    const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
+    const input = await request.json<{ requestId: string; spaceId: string }>();
+    const db = this.env.PLATFORM_DB, bucket = this.env.SCRIPTS_R2;
+    if (!db || !bucket || !this.env.HITL_APPROVAL_DO || !this.env.SPACES_WORKER || this.env.EXTENSION_APPS_ENABLED !== "true")
+      return Response.json({ error_code: "extension_apps_unavailable" }, { status: 503 });
+    const row = await db.prepare("SELECT * FROM extension_app_changes WHERE request_id=? AND tenant_id=? AND space_id=?")
+      .bind(input.requestId, tenantId, input.spaceId).first<ChangeRow>();
+    if (!row || row.agent_do_id !== this.ctx.id.toString() || row.status !== "waiting" || !row.approval_id)
+      return Response.json({ error_code: "extension_app_change_not_waiting" }, { status: 409 });
+    const hitl = this.env.HITL_APPROVAL_DO.get(this.env.HITL_APPROVAL_DO.idFromName(`hitl:${row.space_id}`));
+    const consumed = await (await traced(hitl).fetch(`http://do/requests/${encodeURIComponent(row.approval_id)}/consume`, { method: "POST",
+      headers: { "content-type": "application/json" }, body: JSON.stringify({ run_id: `extension-change:${row.request_id}`, tool_name: "mcp.call" }) }))
+      .json<{ consumed?: boolean }>();
+    if (consumed.consumed !== true) return Response.json({ error_code: "extension_app_change_not_approved" }, { status: 409 });
+    const fail = async (code: string) => {
+      await db.prepare("UPDATE extension_app_changes SET status='failed',decided_at=? WHERE tenant_id=? AND space_id=? AND request_id=? AND status='waiting'")
+        .bind(new Date().toISOString(), row.tenant_id, row.space_id, row.request_id).run();
+      return Response.json({ status: "failed", error_code: code });
+    };
+    // Still installed and switched on, and the person it acts for is still here.
+    const response = await traced(this.env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(
+      `http://spaces-worker/spaces/${encodeURIComponent(row.space_id)}/workflow-installations/${encodeURIComponent(row.installation_id)}`,
+      { headers: await this.internalHeaders(row.tenant_id) }), this.env.PLATFORM_SECRET));
+    const installation = response.ok ? await readBoundedResponseJson<{ instance?: { status?: string; project_id?: string | null }; manifest?: unknown;
+      release?: { signatureValid?: boolean } | null }>(response, 2 * 1024 * 1024).catch(() => null) : null;
+    if (installation?.instance?.status !== "active" || installation.instance.project_id !== row.project_id || installation.release?.signatureValid !== true)
+      return fail("extension_not_active");
+    const role = await resolveEndUserSpaceRole(db, row.space_id, row.actor_id, row.tenant_id);
+    const config = await loadAgentConfig(bucket, row.space_id, row.agent_id);
+    const env = role && config ? await this.buildScriptEngineEnv(row.space_id, row.agent_id, row.tenant_id, row.actor_id, row.project_id,
+      { goal: "Approved extension change", taskId: row.request_id, threadId: row.request_id }, false, undefined, undefined, role) : null;
+    if (!env || !config) return fail("extension_app_change_no_longer_allowed");
+    env.runId = row.request_id;
+    env.taskId = row.request_id;
+    env.humanInvokerId = row.actor_id;
+    env.effectiveRole = role === "viewer" ? "viewer" : role === "owner" || role === "admin" ? "owner" : "editor";
+    env.consumeAppGrantApproval = () => true;
+    const tools = new ScriptToolSurface(env, config.scripts.prebuilt, { role: config.manifest?.role ?? "DEV_OPERATOR" });
+    const status = await runExtensionChange({ env, db, bucket, call: params => tools.run("mcp.call", params) }, row, installation.manifest);
+    return Response.json({ status });
+  }
+
   private async handleWorkflowEffect(request: Request): Promise<Response> {
     const body = await request.json<{ identity: DurableWorkflowIdentity; key: string; operation: string; params: Record<string, unknown>; idempotencyKey: string; airGappedOnly?: boolean }>();
     const identity = body.identity;
@@ -1216,6 +1263,36 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return Response.json(JSON.parse(JSON.stringify(result)), { status: result.ok ? 200 : 409 });
       } catch (error) {
         return Response.json({ error_code: (error instanceof Error ? error.message : "extension_app_failed").slice(0, 100) }, { status: 409 });
+      }
+    }
+    if (body.operation === "extension.app.request") {
+      if (this.env.EXTENSION_APPS_ENABLED !== "true" || identity.workflowClass !== "vertical_extension" || !identity.installationId || !identity.projectId
+        || !grant.installation || !this.env.PLATFORM_DB || !this.env.SCRIPTS_R2 || !this.env.HITL_APPROVAL_DO || body.airGappedOnly)
+        return Response.json({ error_code: "extension_apps_unavailable" }, { status: 403 });
+      const name = grant.installation.manifest.id;
+      const hitl = this.env.HITL_APPROVAL_DO.get(this.env.HITL_APPROVAL_DO.idFromName(`hitl:${identity.spaceId}`));
+      try {
+        const result = await requestExtensionChange({ env, db: this.env.PLATFORM_DB, bucket: this.env.SCRIPTS_R2,
+          call: params => { env.consumeAppGrantApproval = () => true; return tools.run("mcp.call", params); } }, {
+          installationId: identity.installationId, projectId: identity.projectId, manifest: grant.installation.manifest,
+          agentId: identity.agentId, agentDoId: this.ctx.id.toString(), actorId: identity.actorId, params: body.params,
+          approvalStatus: async id => (await (await traced(hitl).fetch(`http://do/requests/${encodeURIComponent(id)}`)).json<{ status?: string }>()).status,
+          ask: async request => {
+            const description = `${name}: ${request.summary}`;
+            const filed = await traced(hitl).fetch("http://do/requests", { method: "POST", headers: { "content-type": "application/json" },
+              body: JSON.stringify({ run_id: `extension-change:${request.requestId}`, session_id: "extension-changes", tool_name: "mcp.call",
+                tool_input: { server: request.server, tool: request.tool, params: request.params, extension_change: request.requestId },
+                action_description: description, ttl_ms: 7 * 86_400_000,
+                ...(request.connectedBy ? { account_owner_user_id: request.connectedBy } : {}) }) });
+            const approvalId = filed.ok ? (await filed.json<{ approval_id?: string }>()).approval_id : undefined;
+            if (!approvalId) throw new Error("extension_app_change_not_filed");
+            await this.notifyApprovalRequested(identity.spaceId, identity.tenantId, identity.agentId, approvalId, "mcp.call", description, undefined, identity.projectId);
+            return approvalId;
+          },
+        });
+        return Response.json(result);
+      } catch (error) {
+        return Response.json({ error_code: (error instanceof Error ? error.message : "extension_app_change_failed").slice(0, 100) }, { status: 409 });
       }
     }
     if (!tools.availableOperations().includes(body.operation)) return Response.json({ error: "workflow_operation_not_installed" }, { status: 403 });
@@ -2040,6 +2117,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // POST /script/resume — continue a run that suspended at a HITL gate, now that a human
       // has answered. See handleResumeRun for why re-entering the loop is the correct (and only
       // hibernation-safe) shape here.
+      if (method === "POST" && url.pathname === "/extension-change/approved") {
+        return this.runApprovedExtensionChange(request);
+      }
       if (method === "POST" && url.pathname === "/script/resume") {
         return this.handleResumeRun(request);
       }
@@ -9145,6 +9225,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // memory recall and automatic notes must never see or store that contract.
     const userGoal = body.goal;
     body.goal = framePlannerFirstGoal(body.goal, { worker: executionTurn });
+    // A typed command keeps its own words: a run parked for approval saves the goal, and has to know it again.
+    if (typed) body.goal = userGoal.trim();
     if (!body.goal) return this.finishScriptFailure(runId, "goal requires an objective", 400, "bad_request");
 
     // Go-live monetization pass: a business that opted into revenue-cut billing (productConfig.
@@ -9240,7 +9322,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     let workerPlanPool: string[] | undefined;
     if (requestedModel.startsWith("openrouter/") && !privateExecutionRoute) {
       const plan = body.openRouterCapabilityEvidence?.payerPlan
-        ?? (await this.env.PLATFORM_DB?.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>().catch(() => null))?.plan_tier;
+        ?? (this.env.PLATFORM_DB ? await payerTier(this.env.PLATFORM_DB, tenantId, { userId, spaceId }).catch(() => "free") : undefined);
       workerPlanPool = planWorkerPool(plan);
     }
     const narrowed = workerPlanPool ? ownPool.filter(model => workerPlanPool!.includes(model)) : ownPool;
@@ -9676,7 +9758,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ? {} : await this.resolveBusinessLlmOverride(spaceId, tenantId, body.model ?? DEFAULT_WORKING_MODEL);
     const openRouterRoute = meteredRoute(admittedRoute, byokOverride, Boolean(this.env.OPENROUTER_API_KEY));
     if (openRouterRoute !== admittedRoute && !engineEnv.airGappedOnly && !engineEnv.localModelMachine
-      && await modelOutsidePlan(this.env.PLATFORM_DB, tenantId, requestedModel)) {
+      && await modelOutsidePlan(this.env.PLATFORM_DB, tenantId, spaceId, requestedModel)) {
       return this.finishScriptFailure(runId, "This model is not one of your plan's models. Choose one of them or upgrade.", 409, "model_not_in_plan");
     }
     // No OpenRouter key at all (no Space BYOK key and no platform OPENROUTER_API_KEY): fail fast
@@ -9684,7 +9766,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (!requestedModel.startsWith("local/") && !engineEnv.airGappedOnly && !engineEnv.localModelMachine
       && !this.openRouterCredentials(byokOverride).openRouterApiKey) {
       if (byokOverride.ownKeyOnly) {
-        const code = await ownKeyAllowed(this.env.PLATFORM_DB, tenantId) ? "own_openrouter_key_missing" : "own_key_plan_required";
+        const code = await ownKeyAllowed(this.env.PLATFORM_DB, tenantId, spaceId) ? "own_openrouter_key_missing" : "own_key_plan_required";
         void this.notifyOwnKeyFailure(spaceId, tenantId, code);
         return this.finishScriptFailure(runId, OWN_KEY_FAILURES[code], 409, code);
       }
@@ -9878,7 +9960,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         let planReserved = false, projectReserved = false;
         if (!byok) {
           if (body.openRouterCapabilityEvidence?.payer === "platform"
-            && !await this.platformModelStillAdmitted(tenantId, requestedModel, body.openRouterCapabilityEvidence)) throw new Error("plan_review_model_not_admitted");
+            && !await this.platformModelStillAdmitted(tenantId, spaceId, requestedModel, body.openRouterCapabilityEvidence)) throw new Error("plan_review_model_not_admitted");
           const allowed = await this.reserveRunInferenceCost({ spaceId, tenantId, projectId, userId, callerRole, hasSpendCap, chatId: sessionId,
             runId: callRunId, model: requestedModel, serializedRequestBytes: new TextEncoder().encode(system + prompt).byteLength, maxOutputTokens: maxTokens,
             sequence: 1, modelPricing, payerUserId: userId,
@@ -9931,7 +10013,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           planReserved = false; projectReserved = false; sequence++;
           if (byok) return true;
           if (body.openRouterCapabilityEvidence?.payer === "platform"
-            && !await this.platformModelStillAdmitted(tenantId, requestedModel, body.openRouterCapabilityEvidence)) return false;
+            && !await this.platformModelStillAdmitted(tenantId, spaceId, requestedModel, body.openRouterCapabilityEvidence)) return false;
           return this.reserveRunInferenceCost({ spaceId, tenantId, projectId, userId, callerRole, hasSpendCap, chatId: sessionId,
             runId: `${askRunId}:${sequence}`, model: requestedModel, ...estimate, sequence: 1, modelPricing, payerUserId: userId,
             ...(groupBillingAttribution ? { botOwnerId: groupBillingAttribution.botOwnerId, groupId: groupBillingAttribution.groupId } : {}),
@@ -10010,7 +10092,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           ? body.openRouterCapabilityEvidence
           : verifiedGroupGuestFallback?.model === inference.model ? verifiedGroupGuestFallback.evidence : undefined;
         if (dispatchEvidence?.payer === "platform"
-          && !await this.platformModelStillAdmitted(tenantId, inference.model, dispatchEvidence)) return "model_not_in_plan";
+          && !await this.platformModelStillAdmitted(tenantId, spaceId, inference.model, dispatchEvidence)) return "model_not_in_plan";
         const inferencePricing = verifiedGroupGuestFallback?.model === inference.model ? fallbackModelPricing : modelPricing;
         const estimate = estimateRequestCostCredits(inference.serializedRequestBytes, inference.maxOutputTokens, inference.model,
           inference.model.startsWith("openrouter/") ? inferencePricing : undefined);
@@ -11354,12 +11436,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   /** Speech to text for a sound the bot holds, through the billed dictation path. */
   private async transcribeSound(input: { tenantId: string; spaceId: string; projectId?: string | undefined; userId?: string | undefined; bytes: Uint8Array; mimeType: string; runId?: string }) {
-    const [space, org] = await Promise.all([
+    const [space, tier] = await Promise.all([
       this.env.PLATFORM_DB!.prepare("SELECT config_json FROM spaces WHERE id = ? AND tenant_id = ? AND status != 'deleted'").bind(input.spaceId, input.tenantId).first<{ config_json: string | null }>().catch(() => null),
-      this.env.PLATFORM_DB!.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(input.tenantId).first<{ plan_tier: string | null }>().catch(() => null),
+      payerTier(this.env.PLATFORM_DB!, input.tenantId, { userId: input.userId, spaceId: input.spaceId }).catch(() => "free"),
     ]);
     return transcribeDictation(this.env, {
-      tenantId: input.tenantId, spaceId: input.spaceId, plan: normalizeCatalogPlan(org?.plan_tier), configJson: space?.config_json,
+      tenantId: input.tenantId, spaceId: input.spaceId, plan: normalizeCatalogPlan(tier), configJson: space?.config_json,
       projectId: input.projectId ?? null, originatorUserId: input.userId ?? null, bytes: input.bytes, contentType: input.mimeType,
       ...(input.runId ? { runId: input.runId } : {}),
       loadByokKey: async () => (await this.resolveBusinessLlmOverride(input.spaceId, input.tenantId, "openrouter/transcribe")).openRouterApiKey ?? null,
@@ -14004,7 +14086,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (this.env.BILLING_WORKER) {
         try {
           const quotaRes = await traced(this.env.BILLING_WORKER).fetch(await signInternalRequest(new Request(
-            "http://billing-worker/internal/usage/llm-tokens/check",
+            `http://billing-worker/internal/usage/llm-tokens/check?space_id=${encodeURIComponent(spaceId)}`,
             { headers: await this.internalHeaders(tenantId) }
           ), this.env.PLATFORM_SECRET));
           if (quotaRes.ok) {
@@ -14028,7 +14110,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // separate monthly ceiling per @naelao/entitlements' monthly_infra_credits.
         try {
           const infraQuotaRes = await traced(this.env.BILLING_WORKER).fetch(await signInternalRequest(new Request(
-            "http://billing-worker/internal/usage/infra-credits/check",
+            `http://billing-worker/internal/usage/infra-credits/check?space_id=${encodeURIComponent(spaceId)}`,
             { headers: await this.internalHeaders(tenantId) }
           ), this.env.PLATFORM_SECRET));
           if (infraQuotaRes.ok) {
@@ -17122,12 +17204,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   }
 
   /** Recheck plan admission at each actual inference reservation, since a run can outlive a plan change. */
-  private async platformModelStillAdmitted(tenantId: string, model: string, evidence: OpenRouterModelCandidate): Promise<boolean> {
+  private async platformModelStillAdmitted(tenantId: string, spaceId: string, model: string, evidence: OpenRouterModelCandidate): Promise<boolean> {
     if (!this.env.BILLING_WORKER) return false;
     return recheckPlatformModelPlan({
       creditLimitsOn: this.env.CREDIT_LIMITS_ENABLED === "true",
       fetchBilling: (request) => traced(signingFetcher(this.env.BILLING_WORKER!, this.env.PLATFORM_SECRET)).fetch(request),
       headers: await this.internalHeaders(tenantId),
+      spaceId,
       model,
       evidence,
     });
@@ -17179,7 +17262,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    */
   private async resolveBusinessLlmOverride(spaceId: string, tenantId: string, model: string): Promise<OwnKeyOverride> {
     const ownKeyOnly = await spaceRequiresOwnKey(this.env.PLATFORM_DB, tenantId, spaceId);
-    const keys = await ownKeyAllowed(this.env.PLATFORM_DB, tenantId) ? await this.resolveSpaceOpenRouterKeys(spaceId, tenantId, model) : {};
+    const keys = await ownKeyAllowed(this.env.PLATFORM_DB, tenantId, spaceId) ? await this.resolveSpaceOpenRouterKeys(spaceId, tenantId, model) : {};
     return ownKeyOnly ? { ...keys, ownKeyOnly } : keys;
   }
 

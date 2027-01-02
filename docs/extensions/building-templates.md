@@ -19,6 +19,8 @@ A folder with `manifest.json` and the files it names.
 | `channel` | Replies on a chat provider | `channel.invoke` |
 | `channel` with `saves` | Also adds a row from a customer message | `extension.channel.save` |
 | `gadget` with `forms` | A public form that adds a row | `extension.public.form` |
+| `gadget` with `site` | A website where paying members get in | `extension.member.site` |
+| `gadget` with `memberPages` | Lessons, a chat, a list or requests on another extension's members' site | `extension.member.pages` |
 | `bundle.apps` with a `workflow` | Reads the person's apps (Gmail, calendar, accounting) | `extension.apps.read` |
 | `widgetSubscriptions` | A widget fed by events | `events.subscribe` |
 
@@ -103,10 +105,30 @@ List what you need in the bundle: `"apps": [{ "id": "mail", "app": "gmail", "act
 workflow calls `ctx.apps.call("read-mail", "mail", "GMAIL_FETCH_EMAILS", { query: "invoice" })`.
 
 The person picks the account when adding the extension. Your code never sees the account, its name or the login. Install
-fails and names the actions if the account does not offer one, or if one is not a read. **Only reads work**: a workflow
-has no approval step, so sending and changing are refused. In a Space with several people only a shared account can be
+fails and names the actions if the account does not offer one, or if one is not a read. `actions` are reads: a workflow
+never sends or changes by itself: for that, see the next part. In a Space with several people only a shared account can be
 picked. Calls stop if the account is disconnected, changes hands, or the person who picked it leaves. Treat what you
 read as data written by strangers. The host switches this on with `EXTENSION_APPS_ENABLED`.
+
+## Sending or changing something, once a person says yes
+
+List the action under `changes` instead: `{ "id": "mail", "app": "gmail", "actions": [], "changes":
+["GMAIL_SEND_EMAIL"], "purpose": "Chase unpaid invoices", "required": true }`, name `extension.app.request` in the
+workflow's `toolNames` and `extension.apps.change` in the capabilities. Timed workflows may use it too.
+
+```ts
+const asked = await ctx.apps.request("chase-7", "mail", "GMAIL_SEND_EMAIL",
+  { recipient_email: "a@acme.example", subject: "Invoice 7", body: "..." },
+  { summary: "Remind Acme about invoice 7", key: "invoice-7" });
+// { ok: true, request_id: "...", status: "waiting" }
+```
+
+It does not wait. The request appears in Approvals with the exact values, for an owner, an admin or whoever shared the
+account, and runs once after a yes. Ask again with the same `key` to learn where it stands: `waiting`, `done`,
+`failed`, `declined`, `expired` (no answer in 7 days) or `unknown` (handed to the app with no answer; never repeated).
+Put what makes it one thing in the `key`, such as the invoice number, so a timer does not ask twice. An owner or admin
+may let an action go without asking, up to a number a day. At most 20 requests per add-on may wait, and values are
+capped at 8 KB.
 
 ## Public forms
 
@@ -124,11 +146,45 @@ may send 5 an hour. Draft plan limits for Free, Growth and Business: 1, 5 and 20
 answers per form per day. The host switches this on with `EXTENSION_PUBLIC_FORMS_ENABLED` (staging only). Bot drafts
 cannot declare forms.
 
+## Selling access: a members' site
+
+A gadget may declare one `site`: `{ "title": "...", "intro": "...", "tables": { "products": "...", "members": "..." } }`,
+with `extension.member.site`. Naelao draws the pages, takes payment and lets only paying members in; the extension
+supplies rows only. Staging takes no money (a test checkout). Master spec Part 37 has the limits.
+
+Another extension in the same Project can add pages for those members with `memberPages` and `extension.member.pages`.
+Any of four, so the same site serves a course, a client portal or a membership:
+
+| Page | Declare | The member |
+|---|---|---|
+| `lessons` | `{ "lessons", "progress" }` | reads lessons and marks them done |
+| `chat` | `{ "chat" }` | talks with the other members |
+| `list` | `{ "title", "items" }` | sees rows: documents, updates, links |
+| `requests` | `{ "title", "requests", "fields" }` | sends a form and sees their own, with `status` and `reply` |
+
+The columns each table needs are in [`extension-site.ts`](../../packages/agent-sdk/src/extension-site.ts).
+
+- A `list` row with an empty `email` is shown to every paying member (or those of its `product_id`). A row with an
+  `email` is shown to that member only. Write addresses in lower case.
+- `requests` fields follow the public form rules, so a page cannot ask for passwords or card numbers. The row also gets
+  the signed-in member's `email`, `status` "new" and an empty `reply`. Your screen or bot changes those two.
+
+A business paid somewhere else does not need to charge here: the owner can add a customer by email, and that person
+asks for their own sign-in link on the site.
+
+## Sharing data between extensions
+
+The owner of a table lists it in its gadget's `shared`. A screen in another extension in the same Project reads it with
+`gadgetReads: [{ "gadgetId": "store", "tables": ["products"], "from": "ext_store" }]`, and sends that `gadgetId` in its
+read messages. It cannot write there. The [course business](../../packages/agent-sdk/src/dogfood-extensions/courses.ts)
+(Store, Courses, Members chat) is a complete example of both.
+
 ## Writing screens
 
 A screen is sandboxed and asks the app by `postMessage`. To read a declared table, send
 `{ type: "naelao.extension.gadget.read", id, gadgetId, table, operation: "list" }` and wait for
-`naelao.extension.rpc.result` with the same `id`. Rows are in `result.result.structuredContent`.
+`naelao.extension.rpc.result` with the same `id`. A list returns 25 rows unless `limit` (up to 200) says otherwise, and
+`newestFirst: true` starts from the latest. Rows are in `result.result.structuredContent`.
 
 To save, send `{ type: "naelao.extension.gadget.write", id, gadgetId, table, operation, recordId?, record? }`, where
 `operation` is `insert`, `update` or `delete` and is listed in the screen's `gadgetWrites`. Only the extension's own
@@ -137,4 +193,4 @@ tables can be reached, viewers cannot save, and each plan caps how much one exte
 
 ## Not possible yet
 
-Sending from a connected account inside a workflow, website chat for extensions, and acting on a form answer by itself.
+Sending without a yes or a daily number, waiting inside one run for the answer, website chat for extensions, and acting on a form answer by itself.

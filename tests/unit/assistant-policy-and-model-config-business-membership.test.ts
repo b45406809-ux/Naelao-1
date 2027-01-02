@@ -38,7 +38,8 @@ const SPACE_MEMBERS_SQL = `
 `;
 
 function makeEnv(plan = "pro") {
-  const fakeDb = createFakeD1([SPACES_TABLE_SQL, SPACE_MEMBERS_SQL, PRODUCT_END_USERS_SQL, "CREATE TABLE orgs (id TEXT PRIMARY KEY, plan_tier TEXT)"]);
+  const fakeDb = createFakeD1([SPACES_TABLE_SQL, SPACE_MEMBERS_SQL, PRODUCT_END_USERS_SQL, "CREATE TABLE orgs (id TEXT PRIMARY KEY, plan_tier TEXT)",
+    "CREATE TABLE products (id TEXT PRIMARY KEY, tenant_id TEXT); CREATE TABLE product_user_subscriptions (product_id TEXT, end_user_id TEXT, plan_tier TEXT, status TEXT, current_period_end TEXT)"]);
   fakeDb.db.prepare("INSERT INTO orgs (id, plan_tier) VALUES ('tenant-1', ?)").run(plan);
   fakeDb.db.exec("INSERT INTO spaces (id, tenant_id, status, name) VALUES ('space-1', 'tenant-1', 'active', 'Team Space')");
   fakeDb.db.exec("INSERT INTO space_members (space_id, end_user_id, role) VALUES ('space-1', 'alice', 'owner'), ('space-1', 'alice-member', 'member')");

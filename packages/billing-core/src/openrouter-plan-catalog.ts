@@ -236,8 +236,10 @@ export function evaluatePlanModelAccess(
   const cap = planOpensAnyModel(key, options.creditLimitsOn) && price && Number.isFinite(price.inUsdPer1M) && Number.isFinite(price.outUsdPer1M)
     ? Number.POSITIVE_INFINITY : PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[key];
   if (cap === 0) {
-    return { allowed: false, reason: "plan_does_not_include_extra_models", upgradeTo: nextPlan(key),
-      message: "The free plan includes its ten listed models. Upgrade to choose from the full OpenRouter catalog." };
+    // Name the lowest plan that takes this model, when its price tells.
+    const from = CATALOG_PLANS.slice(CATALOG_PLANS.indexOf(key) + 1).find((higher) => evaluatePlanModelAccess(higher, model, price, options).allowed);
+    return { allowed: false, reason: "plan_does_not_include_extra_models", upgradeTo: from ?? nextPlan(key),
+      message: from ? `This model isn't in the Free plan. It is included from the ${from.charAt(0).toUpperCase()}${from.slice(1)} plan.` : "This model isn't in the Free plan. Upgrade to choose from more models." };
   }
   if (cap === Number.POSITIVE_INFINITY) return { allowed: true, reason: "within_plan_price_cap" };
   if (!price || !Number.isFinite(price.inUsdPer1M) || !Number.isFinite(price.outUsdPer1M)) {

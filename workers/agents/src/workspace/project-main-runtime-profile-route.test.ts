@@ -17,7 +17,8 @@ const registry = JSON.stringify([
 async function fixture(role: "owner" | "admin" | "member" = "owner") {
   const db = createFakeD1([
     `CREATE TABLE orgs(id TEXT PRIMARY KEY,plan_tier TEXT NOT NULL);
-     CREATE TABLE spaces(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL);
+     CREATE TABLE spaces(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,created_by TEXT);
+     CREATE TABLE products(id TEXT PRIMARY KEY,tenant_id TEXT); CREATE TABLE product_end_users(product_space_id TEXT,end_user_id TEXT); CREATE TABLE product_user_subscriptions(product_id TEXT,end_user_id TEXT,plan_tier TEXT,status TEXT,current_period_end TEXT);
      CREATE TABLE org_members(org_id TEXT NOT NULL,user_id TEXT NOT NULL,role TEXT NOT NULL);`,
     readFileSync(new URL("../../../../infra/migrations/0081_workflow_budget_reservations.sql", import.meta.url), "utf8"),
     readFileSync(new URL("../../../../infra/migrations/0189_project_main_runtime_registry.sql", import.meta.url), "utf8"),

@@ -1050,10 +1050,14 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // owner/admin policy, publisher trust, and exact installation scope.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions$/,
   // A bot's extension draft (owner/admin) and an extension screen's own table calls (member); Spaces checks both.
-  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extension-drafts(\/[a-f0-9]{32}(\/install)?)?$/,
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extension-drafts(\/[a-f0-9]{32}(\/install)?|\/built-in\/[a-z][a-z0-9-]*)?$/,
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/[^/]+\/canvases\/[^/]+\/gadgets\/[^/]+\/records$/,
+  // What an extension may send or change, and its daily allowance; Spaces requires an owner or admin.
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/[^/]+\/changes$/,
   // Publishing and taking down an extension's public forms; Spaces requires an owner or admin.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/[^/]+\/forms(\/[a-z][a-z0-9_-]*\/[a-z][a-z0-9_-]*)?$/,
+  // A members' site and the switch between two add-ons; Spaces requires an owner or admin.
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/[^/]+\/(?:site(?:\/(?:preview|payments|members\/(?:add|remove)))?|sharing)$/,
   // Canvas leases use the active Product session for identity; Spaces enforces Space membership
   // and then verifies access to the exact project before forwarding the lease.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/document-nodes\/([^/]+)\/lease$/,
@@ -1271,6 +1275,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // Planner/worker review previews and checked resolutions keep the project-scoped authorization
   // checks in Agents while resolving the caller through the product session.
   /^\/spaces\/([^/]+)\/assistant\/sub-agents\/[^/]+\/(stop|steer|workspace-conflicts\/(preview|resolve))$/,
+  // Web preview: whether the project's computer runs an app, and a short link to it. Agents checks access.
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/app-preview$/,
   // Project Journal reviews use current Project/Space authority in Agents and exact journal revisions.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/assistant\/project-journal\/decisions(?:\/[A-Za-z0-9._:%-]+\/review)?$/,
   // Notifications inbox — end-user-facing (a business admin reading their own business's
@@ -2137,6 +2143,9 @@ api.all("/spaces/:spaceId/projects/:projectId/extensions/:installationId/connect
 // Project runtime profiles, artifact receipts, and workspace retention are Agents-owned D1/DO
 // surfaces. They must be registered before `/spaces/*`; otherwise the generic catch-all sends the
 // Shell's profile and retention callers to Spaces, where these paths are not implemented.
+api.all("/spaces/:spaceId/projects/:projectId/app-preview", async c =>
+  proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
+);
 api.all("/spaces/:spaceId/projects/:projectId/assistant/bot-files", async c =>
   proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
 );

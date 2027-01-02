@@ -33,6 +33,7 @@ export function BotModel({ spaceId, session, bot }: Scope & { bot: Project }) {
           {data.model && !choices.some((one) => one.model === data.model) && <option value={data.model}>{t("bots.model.notInPlan", { model: String(label(data.model)) })}</option>}
         </Select>
       </Field>
+      {catalog.plan_tier === "free" && data.model && !choices.some((one) => one.model === data.model) && <Note tone="warn">{t("bots.model.usesDefault")}</Note>}
       {failed && <Note tone="bad">{failed}</Note>}
     </div>
   );

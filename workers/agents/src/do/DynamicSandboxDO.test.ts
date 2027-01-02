@@ -59,7 +59,7 @@ function runtime(options: { tier?: string; cpu?: number; memory?: number; profil
   capacityServiceUnavailable?: boolean;
   snapshots?: boolean; erased?: boolean; writerAdmissionFails?: boolean; loseMainClaimAck?: boolean; omitBudgetReservationReceipt?: boolean;
   budgetProjectId?: string; recoveryStore?: boolean; projectRuntime?: { id: string; capabilities: string[] }; projectRuntimeDeployed?: boolean;
-  imageProfileId?: string; destroyFailures?: number } = {}) {
+  imageProfileId?: string; destroyFailures?: number; person?: string } = {}) {
   const records = new Map<string, any>();
   const projectMainRegistry = new Map<string, { runtimeObjectName: string; allocationGeneration: number; allocationToken?: string;
     budgetReservationId?: string; fencingToken: number; activeBranch: string; state: string }>();
@@ -143,7 +143,9 @@ function runtime(options: { tier?: string; cpu?: number; memory?: number; profil
         return reservation && reservation.tenantId === tenantId && reservation.spaceId === spaceId
           && reservation.projectId === projectId
           && reservation.status === "held" && Date.parse(reservation.expiresAt) > Date.now() ? { id } : null;
-      })() : sql.includes("SELECT plan_tier") ? { plan_tier: options.tier ?? "free" }
+      })() : sql.includes("FROM product_end_users") ? options.person
+          ? { person: "signed-up", plan_tier: options.person === "free" ? null : options.person, status: options.person === "free" ? null : "active" } : null
+        : sql.includes("SELECT plan_tier") ? { plan_tier: options.tier ?? "free" }
         : sql.includes("SELECT profile,image_profile_id FROM project_main_runtime_profiles")
         ? configuredProfile || configuredImageProfileId ? { profile: configuredProfile ?? "standard-1", image_profile_id: configuredImageProfileId ?? "base" } : null
         : sql.includes("SELECT profile FROM project_main_runtime_profiles") ? options.profile ? { profile: options.profile } : null
@@ -417,6 +419,15 @@ describe("Cloudflare dynamic execution", () => {
     expect(r.records.get("workspace_runtime_generation")).toBe(1);
     expect(r.transport.start).toHaveBeenCalledOnce();
   });
+
+  it.each([["free", "standard-1", "standard-2"], ["growth", "standard-2", "standard-3"], ["business", "standard-3", "standard-4"]])(
+    "sizes the command computer by a signed-up %s person's own plan, not the organisation's", async (person, largest, tooBig) => {
+      const org = person === "free" ? "enterprise" : "free";
+      expect((await runtime({ tier: org, person, profile: largest }).invoke("/prewarm", { mainComputer: true })).status).toBe(200);
+      const refused = runtime({ tier: org, person, profile: tooBig });
+      expect((await refused.invoke("/prewarm", { mainComputer: true })).status).not.toBe(200);
+      expect(refused.transport.start).not.toHaveBeenCalled();
+    });
 
   it("applies a persisted project main size preference at allocation time", async () => {
     const r = runtime({ profile: "lite" });
@@ -1103,4 +1114,16 @@ describe("Cloudflare dynamic execution", () => {
     expect(r.transport.start).toHaveBeenCalledTimes(2);
   });
 
+});
+
+describe("a page of an app running in the container", () => {
+  it("never starts a container, and reaches the app once one is running", async () => {
+    const r = runtime();
+    (r.env as Record<string, unknown>).SCRIPTS_R2 = { get: async () => null, head: async () => null, put: async () => ({}), delete: async () => {},
+      list: async () => ({ objects: [], delimitedPrefixes: [], truncated: false }) };
+    expect((await r.invoke("/app/http/", { mainComputer: true })).status).toBe(410);
+    const started = await r.invoke("/app/start", { mainComputer: true });
+    expect([started.status, await started.clone().text()]).toEqual([200, expect.any(String)]);
+    expect((await r.invoke("/app/http/index.html", { mainComputer: true })).status).toBe(200);
+  });
 });

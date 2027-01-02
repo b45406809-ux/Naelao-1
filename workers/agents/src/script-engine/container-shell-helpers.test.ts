@@ -48,3 +48,16 @@ describe("a script that has to move from the quick sandbox to the cloud computer
     expect(Buffer.from(written![1]!, "base64").toString("utf8")).toContain("execSync('git --version') // é");
   });
 });
+
+describe("showing a running app", () => {
+  const run = vi.fn(async (_params: { name: string; tier: number; args: Record<string, unknown> }) => ({ ok: true, output: { running: true }, tier: 6, duration_ms: 0, tokens_used: 0 }));
+  const ctx = (env: Record<string, unknown>) => ({ env: { tenantId: "tenant", spaceId: "space", agentId: "agent", projectId: "project", maxTier: 6, codeRunner: { run }, ...env }, run: async () => undefined }) as never;
+
+  it("starts it on the project's computer, only for a bot that may use one", async () => {
+    expect(() => codeExec.operations["app.preview"]!({ commands: "npm run dev", port: 3000 }, ctx({ maxTier: 5 }))).toThrow("container_execution_ceiling_exceeded");
+    expect(() => codeExec.operations["app.preview"]!({ commands: "npm run dev", port: 8080 }, ctx({}))).toThrow("port is required");
+    expect(run).not.toHaveBeenCalled();
+    await codeExec.operations["app.preview"]!({ commands: "npm run dev", port: 3000 }, ctx({}));
+    expect(run.mock.calls[0]![0]).toMatchObject({ name: "app.start", tier: 6, args: { commands: "npm run dev", port: 3000 } });
+  });
+});

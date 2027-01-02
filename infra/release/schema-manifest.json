@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0392_approval_emails",
+  "requiredSchemaVersion": "0393_extension_app_changes",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1571,6 +1571,10 @@
       {
       "filename": "0392_approval_emails.sql",
       "sha256": "13012e23a214be64046a5c62203b5a49fcac46237278c6f56a57c6501dd80006"
+    },
+    {
+      "filename": "0393_extension_app_changes.sql",
+      "sha256": "2c785907a46a4b4da500fd463ebb2ada1d7dc122b56c09e52d657c93d440e6bd"
     }
   ]
 }

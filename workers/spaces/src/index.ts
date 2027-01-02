@@ -1,6 +1,9 @@
 import { errorLabel, planLimitCheck } from "@naelao/http";
 import { checkExtensionAppChoices, saveExtensionAppBindings } from "./extension-apps.js";
 import { registerExtensionFormRoutes, removePublicForms } from "./routes/extension-forms.js";
+import { registerExtensionChangeRoutes } from "./routes/extension-changes.js";
+import { eraseSpaceSites, registerExtensionSiteRoutes, removeMemberSite } from "./routes/extension-sites.js";
+import { registerExtensionSharingRoutes } from "./routes/extension-sharing.js";
 import { attachBlueprintSeedFacts, blueprintSeedFacts, attachBlueprintWorkflows, validateBlueprintRequiredApps } from "@naelao/agent-sdk";
 import { isValidRunId, STAGING_SEED_HEADER, stagingSeedAllowed } from "@naelao/auth";
 import { cleanupStagingProductPersonas, seedStagingProductPersonas, stagingTenantId } from "./staging-seed-product.js";
@@ -124,7 +127,7 @@ import { readIncidentAlerts, writeIncidentAlerts } from "./space-incident-alerts
 import { sweepDataExports } from "./data-export-job.js";
 import { deletionIsDue, sweepAccountDeletions } from "./account-deletion.js";
 import { loadTemplateCostEstimate, selectedTemplateListingId, validateTemplateExpectedUsage } from "./template-cost-estimate.js";
-import { assertExecutionPlanResources, EntitlementsChecker, getExecutionLimits, isPlanTierAtLeast } from "@naelao/entitlements";
+import { assertExecutionPlanResources, getExecutionLimits, isPlanTierAtLeast, payerTier } from "@naelao/entitlements";
 import { findUnsafeProjectExtensionUpgrade } from "./extension-upgrade-guard.js";
 import { summarizeExtensionForActivation, type ExtensionActivationSummary } from "./extension-activation-summary.js";
 import { applyPublisherKeyRegistry, extensionReleaseAccessExpansion, isTrustedPublisherRelease, retainActivePublisherInstallations, type PublisherTaggedRelease } from "./extension-release-trust.js";
@@ -232,6 +235,14 @@ export interface Env {
   AUDIT_RETENTION_ENABLED?: string;
   /** F-39: agent workspace bucket (read-only file viewer). Optional so tests/dev without R2 degrade. */
   SCRIPTS_R2?: R2Bucket;
+  /** Members' sites for extensions (routes/extension-sites.ts). Staging only. */
+  EXTENSION_SITES_ENABLED?: string;
+  PUBLIC_SITES_URL?: string;
+  /** "test" takes no money; "whop" charges through a connected Whop account. */
+  SITE_CHECKOUT?: string;
+  WHOP_SITES_API_KEY?: string;
+  WHOP_SITES_WEBHOOK_SECRET?: string;
+  WHOP_API_BASE?: string;
   /** Knowledge-owned source/chunk objects captured only through the owner archive flow. */
   KB_BUCKET?: R2Bucket;
   /** Producer to the provisioning queue — consumed by naelao-provisioner. */
@@ -569,6 +580,8 @@ app.delete("/internal/tenant/:tenantId/spaces/:spaceId/data-erasure", async (c) 
   if (result.erased !== true || result.tenant_id !== tenantId || result.space_id !== spaceId || result.request_id !== body.request_id) {
     return c.json({ error_code: "space_erasure_receipt_invalid" }, 503);
   }
+  try { await eraseSpaceSites(c.env, tenantId, spaceId); }
+  catch (error) { console.error("[extensions] site erasure failed", errorLabel(error)); return c.json({ error_code: "space_erasure_incomplete" }, 503); }
   return c.json({ erased: true, tenant_id: tenantId, space_id: spaceId, request_id: body.request_id, replayed: result.replayed === true });
 });
 
@@ -576,6 +589,9 @@ registerGadgetMcpRoutes(app);
 registerExtensionDraftRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
 registerExtensionGadgetRoutes(app);
 registerExtensionFormRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
+registerExtensionChangeRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
+registerExtensionSiteRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
+registerExtensionSharingRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
 registerExtensionObjectResourceRoutes(app);
 registerProductUserMicroAppRoutes(app);
 registerDynamicPageRoutes(app);
@@ -813,12 +829,12 @@ interface RuntimeCatalogueRecord { id: string; name: string; available: boolean;
 function projectMainRuntimeImage(image: Pick<RuntimeCatalogueRecord, "available" | "project_runtime_capabilities">): boolean {
   return image.available && image.project_runtime_capabilities?.includes("extension.native_execute") === true;
 }
-async function getPlanAwareRuntimeCatalogue(env: Env, tenantId: string): Promise<{ plan: string; images: RuntimeCatalogueRecord[] } | null> {
+async function getPlanAwareRuntimeCatalogue(env: Env, tenantId: string, spaceId: string): Promise<{ plan: string; images: RuntimeCatalogueRecord[] } | null> {
   if (!env.AGENTS_WORKER) return null;
   const response = await traced(env.AGENTS_WORKER).fetch(new Request("http://agents-worker/container-images"));
   if (!response.ok) return null;
   const catalogue = await response.json<{ images: Array<Omit<RuntimeCatalogueRecord, "plan_available" | "plan_reason">> }>();
-  const plan = await new EntitlementsChecker(env.PLATFORM_DB).getTenantTier(tenantId);
+  const plan = await payerTier(env.PLATFORM_DB, tenantId, { spaceId });
   const images = catalogue.images.map(image => {
     const requirements = (image.install_manifest as { containers?: Array<{ resources?: { cpuCores?: number; memoryMb?: number } }> } | undefined)?.containers ?? [];
     let planAvailable = image.available;
@@ -1941,7 +1957,7 @@ app.get("/spaces/:spaceId/blueprints/:blueprintId/activation-preview", async c =
   try { instantiateBlueprint(blueprint, spaceId); }
   catch (error) { return c.json({ error_code: "blueprint_invalid", message: (error as Error).message.slice(0, 240) }, 422); }
   const hasRuntimeRequirements = blueprint.projects.some(project => project.runtimeRequirements?.length);
-  const runtimeCatalogue = hasRuntimeRequirements ? await getPlanAwareRuntimeCatalogue(c.env, tenantId) : null;
+  const runtimeCatalogue = hasRuntimeRequirements ? await getPlanAwareRuntimeCatalogue(c.env, tenantId, spaceId) : null;
   const runtimeReadiness = runtimeCatalogue ? blueprintRuntimeInstallability(blueprint, runtimeCatalogue.images, runtimeCatalogue.plan) : undefined;
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const result = await traced(stub).fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-installations?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, extension_id: "__all__" })}`), c.env.PLATFORM_SECRET));
@@ -1992,7 +2008,7 @@ app.get("/spaces/:spaceId/blueprints/:blueprintId/activation-preview", async c =
     try { expectedUsage = validateTemplateExpectedUsage(blueprint.expectedUsage); usageSource = "template_author"; }
     catch { return c.json({ error_code: "blueprint_expected_usage_invalid" }, 422); }
   }
-  const costEstimate = await loadTemplateCostEstimate(c.env.PLATFORM_DB, tenantId, blueprint.id, listingId, new Date(), expectedUsage, usageSource);
+  const costEstimate = await loadTemplateCostEstimate(c.env.PLATFORM_DB, tenantId, blueprint.id, listingId, new Date(), expectedUsage, usageSource, spaceId);
   // Mapping options are only the child subspaces the caller can manage right now; nothing is created here.
   let subspaceMappingOptions: Array<{ id: string; name: string }> = [];
   if (preview.subspace_roles.length) {
@@ -2006,7 +2022,7 @@ app.get("/spaces/:spaceId/blueprints/:blueprintId/activation-preview", async c =
     ? await buildResourceRequirementPreview(c.env, { tenantId, spaceId, userId: identity.userId, role: identity.role }, blueprint) : null;
   // MS-51: what the template's runtime would cost and need on this Space's plan. Nothing is selected or billed here.
   const runtimeProfiles = templateRuntimeProfileEnabled(c.env) && blueprint.projects.some(project => project.runtime)
-    ? evaluateTemplateRuntimeProfiles(blueprint, await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId), await loadApprovedImageProfiles(c.env) ?? []) : null;
+    ? evaluateTemplateRuntimeProfiles(blueprint, await payerTier(c.env.PLATFORM_DB, tenantId, { spaceId }), await loadApprovedImageProfiles(c.env) ?? []) : null;
   // Whether this Space has each app the template asks for. The customer connects their own account.
   const appNames = preview.required_apps.length ? (await c.env.PLATFORM_DB.prepare("SELECT name FROM mcp_servers WHERE tenant_id=? AND space_id=? AND enabled=1")
     .bind(tenantId, spaceId).all<{ name: string }>()).results?.map(row => row.name) ?? [] : [];
@@ -2216,7 +2232,7 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
   try { instantiateBlueprint(blueprint, spaceId); }
   catch (error) { return c.json({ error_code: "blueprint_invalid", message: (error as Error).message.slice(0, 240) }, 422); }
   const hasRuntimeRequirements = blueprint.projects.some(project => project.runtimeRequirements?.length);
-  const runtimeCatalogue = hasRuntimeRequirements ? await getPlanAwareRuntimeCatalogue(c.env, tenantId) : null;
+  const runtimeCatalogue = hasRuntimeRequirements ? await getPlanAwareRuntimeCatalogue(c.env, tenantId, spaceId) : null;
   const runtimeReadiness = runtimeCatalogue ? blueprintRuntimeInstallability(blueprint, runtimeCatalogue.images, runtimeCatalogue.plan) : undefined;
   const targetId = c.env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET));
   const dependenciesResponse = await traced(c.env.SPACE_DO.get(targetId)).fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-installations?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, extension_id: "__all__" })}`), c.env.PLATFORM_SECRET));
@@ -2236,7 +2252,7 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
   // MS-51: admit the template's runtime before any side effect. A required runtime the plan or the approved registry cannot satisfy
   // refuses activation; an optional one keeps the default runtime and says why. Nothing is selected or billed until the Project exists.
   const runtimeDecisions = templateRuntimeProfileEnabled(c.env) && blueprint.projects.some(project => project.runtime)
-    ? evaluateTemplateRuntimeProfiles(blueprint, await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId), await loadApprovedImageProfiles(c.env) ?? []) : [];
+    ? evaluateTemplateRuntimeProfiles(blueprint, await payerTier(c.env.PLATFORM_DB, tenantId, { spaceId }), await loadApprovedImageProfiles(c.env) ?? []) : [];
   const blockedRuntime = runtimeDecisions.find(decision => decision.status === "blocked");
   if (blockedRuntime) return c.json({ error_code: blockedRuntime.reason === "plan_required" ? "template_runtime_plan_required" : "template_runtime_profile_unavailable",
     runtime_profiles: runtimeDecisions }, blockedRuntime.reason === "plan_required" ? 402 : 422);
@@ -2284,7 +2300,7 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
     })) : [];
   // Dictation defaults: resolved against the buyer's plan (fallback to the plan default with a reason), then stored on the Space.
   const sttDecisions = blueprint.stt || blueprint.projects.some(project => project.stt)
-    ? evaluateTemplateStt(blueprint, await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId)) : [];
+    ? evaluateTemplateStt(blueprint, await payerTier(c.env.PLATFORM_DB, tenantId, { spaceId })) : [];
   const sttApplied = sttDecisions.length ? await applyTemplateStt(c.env.PLATFORM_DB, tenantId, spaceId, sttDecisions, activation.projectIds ?? []) : [];
   // D17 T1.g: each new bot starts with the facts its template states. A repeat activation updates them in place.
   for (const [index, project] of blueprint.projects.entries()) {
@@ -5662,7 +5678,7 @@ app.get("/spaces/:spaceId/runtime-catalog", async c => {
   const response = await traced(c.env.AGENTS_WORKER).fetch(new Request("http://agents-worker/container-images"));
   if (!response.ok) return c.json({ error_code: "runtime_catalog_unavailable" }, 503);
   const catalogue = await response.json<{ images: Array<{ id: string; available: boolean; image?: string; project_runtime_capabilities?: string[]; billing_tier?: string; install_manifest?: unknown; plan_available?: boolean; plan_reason?: string }> }>();
-  const plan = await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(identity.tenantId);
+  const plan = await payerTier(c.env.PLATFORM_DB, identity.tenantId, { spaceId: c.req.param("spaceId") });
   const scopedImages = projectId ? catalogue.images.filter(projectMainRuntimeImage) : catalogue.images;
   const images = scopedImages.map(image => {
     const requirements = (image.install_manifest as { containers?: Array<{ resources?: { cpuCores?: number; memoryMb?: number } }> } | undefined)?.containers ?? [];
@@ -5717,7 +5733,7 @@ app.post("/spaces/:spaceId/runtime-installations", async c => {
   if (!candidate) return c.json({ error_code: "runtime_not_deployed_or_approved" }, 409);
   if (body.scope === "PROJECT_SHARED" && !projectMainRuntimeImage(candidate))
     return c.json({ error_code: "project_runtime_image_not_eligible" }, 409);
-  const plan = await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId);
+  const plan = await payerTier(c.env.PLATFORM_DB, tenantId, { spaceId: c.req.param("spaceId") });
   if (candidate.billing_tier && !isPlanTierAtLeast(plan, candidate.billing_tier))
     return c.json({ error_code: "subscription_plan_required" }, 403);
   let manifest: ReturnType<typeof validateExtensionManifest>;
@@ -6717,6 +6733,8 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
     checkProjectInstallRules(manifest);
     if (c.env.EXTENSION_PUBLIC_FORMS_ENABLED !== "true" && manifest.capabilityRequirements.includes("extension.public.form"))
       return c.json({ error_code: "extension_public_forms_unavailable" }, 404);
+    if (c.env.EXTENSION_SITES_ENABLED !== "true" && manifest.capabilityRequirements.some(item => item === "extension.member.site" || item === "extension.member.pages"))
+      return c.json({ error_code: "extension_member_sites_unavailable" }, 404);
     if (c.env.EXTENSION_CHANNEL_SAVES_ENABLED !== "true" && manifest.capabilityRequirements.includes("extension.channel.save"))
       throw new Error("extension_channel_saves_unavailable");
     if (manifest.bundle!.primitives.some(item => item.kind === "channel" && item.attachmentAccess !== undefined) && body.attachmentAccessApproved !== true) {
@@ -7310,9 +7328,16 @@ app.delete("/spaces/:spaceId/projects/:projectId/channel-extensions/:instanceId"
     await c.env.PLATFORM_DB.prepare(`DELETE FROM scheduled_jobs WHERE tenant_id=? AND space_id=? AND script_name='extension.workflow'
       AND json_extract(params,'$.installation_id')=?`).bind(tenantId, spaceId, instanceId).run();
   } catch (error) { console.error("[extensions] timer cleanup failed", errorLabel(error)); }
+  // Its allowances go too, so a later install asks again.
+  if (removed.ok) try { await c.env.PLATFORM_DB.prepare("DELETE FROM extension_app_allowances WHERE tenant_id=? AND space_id=? AND installation_id=?")
+    .bind(tenantId, spaceId, instanceId).run(); }
+  catch (error) { console.error("[extensions] allowance cleanup failed", errorLabel(error)); }
   // Its public forms close at once (they would refuse anyway, and this frees the plan's form count).
   if (removed.ok) try { await removePublicForms(c.env, tenantId, spaceId, instanceId); }
   catch (error) { console.error("[extensions] form cleanup failed", errorLabel(error)); }
+  // Its members' site and the buyers' addresses go with it.
+  if (removed.ok) try { await removeMemberSite(c.env, tenantId, spaceId, instanceId); }
+  catch (error) { console.error("[extensions] site cleanup failed", errorLabel(error)); }
   return new Response(removed.body, { status: removed.status, headers: { "content-type": "application/json" } });
 });
 
@@ -11062,8 +11087,8 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
   if (body.stt_model !== undefined && !body.model) {
     if (body.stt_model !== null && !isKnownSttModel(body.stt_model)) return c.json({ error_code: "bad_request", message: "stt_model must be an OpenRouter speech-to-text model id or null" }, 400);
     if (typeof body.stt_model === "string") {
-      const sttPlanRow = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(owned.tenantId).first<{ plan_tier: string | null }>().catch(() => null);
-      if (!isSttModelAllowedForPlan(sttPlanRow?.plan_tier ?? "free", body.stt_model)) {
+      const sttPlan = await payerTier(c.env.PLATFORM_DB, owned.tenantId, { spaceId: c.req.param("spaceId") }).catch(() => "free");
+      if (!isSttModelAllowedForPlan(sttPlan, body.stt_model)) {
         return c.json({ error_code: "stt_model_not_in_plan", message: "That dictation model is not included in your plan. Choose one from your plan's list or upgrade." }, 403);
       }
     }
@@ -11080,8 +11105,8 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
   // it on needs no key here (the run prompts for one); the key check happens at admission.
   // Own keys are for Growth and Business; turning the setting off is always possible.
   if (body.use_own_openrouter_key === true) {
-    const ownPlan = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(owned.tenantId).first<{ plan_tier: string | null }>().catch(() => null);
-    if (normalizeCatalogPlan(ownPlan?.plan_tier) === "free") return c.json({ error_code: "own_key_plan_required", message: "Your own OpenRouter key needs the Growth or Business plan." }, 403);
+    const ownPlan = await payerTier(c.env.PLATFORM_DB, owned.tenantId, { spaceId: c.req.param("spaceId") }).catch(() => "free");
+    if (normalizeCatalogPlan(ownPlan) === "free") return c.json({ error_code: "own_key_plan_required", message: "Your own OpenRouter key needs the Growth or Business plan." }, 403);
   }
   if (!body.model && typeof body.use_own_openrouter_key === "boolean") {
     let toggleConfig: { productConfig?: Partial<SpaceTypeProductConfig> } & Record<string, unknown> = {};
@@ -11097,13 +11122,14 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
   if (!body.model || (!isCustomModel && !isOpenRouterSelection && !isAllowedModel(body.model))) {
     return c.json({ error_code: "bad_request", message: `model must be one of ${ALLOWED_MODELS.join(", ")}, or an OpenRouter catalog model` }, 400);
   }
-  if (isOpenRouterSelection) {
+  // Built-in OpenRouter ids are held to the plan too, so a choice a run would refuse is never saved.
+  if (body.model.startsWith("openrouter/")) {
     // OpenRouter catalog selection is plan-gated: the plan's ten always, others within the plan's
     // price ceiling (free: none). The agents worker still validates the Space key and the live
     // catalog card at run time.
-    const planRow = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(owned.tenantId).first<{ plan_tier: string | null }>().catch(() => null);
+    const planRow = await payerTier(c.env.PLATFORM_DB, owned.tenantId, { spaceId: c.req.param("spaceId") }).then((plan_tier) => ({ plan_tier: plan_tier as string })).catch(() => null);
     let price: { inUsdPer1M: number; outUsdPer1M: number } | null = null;
-    if (planRow && !isAllowedModel(body.model)) {
+    if (planRow && !evaluatePlanModelAccess(planRow.plan_tier, body.model, null).allowed) {
       try {
         const res = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(10_000), redirect: "manual" });
         const rows = res.ok ? ((await res.json()) as { data?: Array<{ id?: string; pricing?: { prompt?: string; completion?: string }; supported_parameters?: string[] }> }).data ?? [] : [];

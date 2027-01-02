@@ -56,14 +56,15 @@ export function readTableSave(data: Rec, grants: readonly TableWriteGrant[]): Ta
   if (operation === "delete" ? record !== undefined : !isRecord(record) || bytes(record) > 30_000) return null;
   return { id, gadgetId, body: { operation, table, ...(hasId ? { id: recordId as string | number } : {}), ...(isRecord(record) ? { record } : {}) } };
 }
-export interface TableAsk { id: string; gadgetId: string; query: { operation: "list" | "get"; table: string; id?: string; limit?: number } }
+export interface TableAsk { id: string; gadgetId: string; query: { operation: "list" | "get"; table: string; id?: string; limit?: number; newestFirst?: boolean } }
 export function readTableAsk(data: Rec, grants: readonly TableGrant[]): TableAsk | null {
-  const { id, gadgetId, table, operation, recordId, limit } = data;
+  const { id, gadgetId, table, operation, recordId, limit, newestFirst } = data;
   if (!isId(id) || typeof gadgetId !== "string" || typeof table !== "string" || !grants.some((grant) => grant.gadgetId === gadgetId && grant.tables.includes(table))) return null;
   if (operation !== "list" && operation !== "get") return null;
   if (operation === "get" ? typeof recordId !== "string" || recordId.length > 256 : recordId !== undefined) return null;
-  if (limit !== undefined && (!Number.isSafeInteger(limit) || Number(limit) < 1 || Number(limit) > 25)) return null;
-  return { id, gadgetId, query: { operation, table, ...(typeof recordId === "string" ? { id: recordId } : {}), ...(typeof limit === "number" ? { limit } : {}) } };
+  if (limit !== undefined && (!Number.isSafeInteger(limit) || Number(limit) < 1 || Number(limit) > 200)) return null;
+  if (newestFirst !== undefined && (operation !== "list" || typeof newestFirst !== "boolean")) return null;
+  return { id, gadgetId, query: { operation, table, ...(typeof recordId === "string" ? { id: recordId } : {}), ...(typeof limit === "number" ? { limit } : {}), ...(newestFirst === true ? { newestFirst } : {}) } };
 }
 
 const SPACE_CALLS: readonly SpaceExtensionHostCapability[] = ["blueprint.dependencies", "blueprint.export", "blueprint.status", "marketplace.graduate", "blackboard.read", "blackboard.policy", "blackboard.sharing"];

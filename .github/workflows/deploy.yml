@@ -271,6 +271,8 @@ jobs:
           # D19.8.6: the synthetics probe runs on staging only; it binds to the router deployed above.
           if [ "$TARGET" = staging ]; then
             npx wrangler deploy --env staging --config workers/synthetics/wrangler.toml
+            # Running apps are shown on an address of their own; it binds to the agents Worker deployed above.
+            npx wrangler deploy --env staging --config workers/preview/wrangler.toml
           fi
 
       # Public forms for extensions, on their own pages.dev project. Staging only; a problem here is a warning and
@@ -282,6 +284,13 @@ jobs:
           FORMS_TURNSTILE_SITE_KEY: ${{ secrets.FORMS_TURNSTILE_SITE_KEY }}
           FORMS_TURNSTILE_SECRET_KEY: ${{ secrets.FORMS_TURNSTILE_SECRET_KEY }}
         run: node infra/scripts/deploy-forms-staging.mjs
+
+      - name: Check Whop seller accounts (staging, sandbox)
+        if: env.TARGET == 'staging'
+        continue-on-error: true
+        env:
+          WHOP_API_KEY: ${{ secrets.WHOP_API_KEY }}
+        run: node infra/scripts/probe-whop-sellers.mjs
 
       - name: Deploy shell and dashboard (Pages)
         if: github.event_name == 'push' || inputs.frontends

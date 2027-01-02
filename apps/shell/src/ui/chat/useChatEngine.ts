@@ -185,8 +185,12 @@ export function useChatEngine({
   }, [spaceId, session, projectId]);
   // A saved choice that can no longer be used moves to the default, and the person is told why.
   const [replacedModel, setReplacedModel] = React.useState<string | null>(null);
+  const [replacedByPlan, setReplacedByPlan] = React.useState(false);
   React.useEffect(() => {
-    if (!planCatalog?.unavailable_models?.includes(selectedModel)) return;
+    // Moving down to Free leaves a saved model outside the plan's list; only that list is free of charge there.
+    const outsidePlan = planCatalog?.plan_tier === "free" && selectedModel.startsWith("openrouter/") && !planCatalog.plan_models.some((one) => one.model === selectedModel);
+    if (!planCatalog || !(outsidePlan || planCatalog.unavailable_models?.includes(selectedModel))) return;
+    setReplacedByPlan(!planCatalog.unavailable_models?.includes(selectedModel));
     setReplacedModel(selectedModel);
     if (!projectId) { clearPreferredModel(spaceId); setModelIsExplicit(false); }
     setSelectedModel(planCatalog.default_model);
@@ -1715,7 +1719,7 @@ export function useChatEngine({
     temporary, setTemporary,
     /** Only a chat with one person may use that person's own accounts; the server refuses it elsewhere. */
     ownAccounts: !group && !sharedProject,
-    model: { selected: selectedModel, set: handleModelChange, effort: selectedEffort, setEffort: handleEffortChange, speed: selectedSpeed, setSpeed: handleSpeedChange, catalog: planCatalog, replaced: replacedModel, recentAverageCredits: recentModelAverageCredits, estimatedCredits: estimatedRequestCredits },
+    model: { selected: selectedModel, set: handleModelChange, effort: selectedEffort, setEffort: handleEffortChange, speed: selectedSpeed, setSpeed: handleSpeedChange, catalog: planCatalog, replaced: replacedModel, replacedByPlan, recentAverageCredits: recentModelAverageCredits, estimatedCredits: estimatedRequestCredits },
     agents: { options: agentOptions, selected: selectedAgentId, set: setSelectedAgentId },
   };
 }

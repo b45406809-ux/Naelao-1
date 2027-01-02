@@ -923,6 +923,7 @@ export const SYSTEM = {
   "panelsB.web.app": ["App", "التطبيق", "App", "Application", "App", "Приложение", "应用", "ऐप", "অ্যাপ", "ایپ"],
   "panelsB.web.appSettings": ["App settings", "إعدادات التطبيق", "Ajustes de la app", "Réglages de l'application", "Configurações do app", "Настройки приложения", "应用设置", "ऐप सेटिंग", "অ্যাপ সেটিংস", "ایپ کی ترتیبات"],
   "panelsB.web.reload": ["Load again", "إعادة التحميل", "Cargar de nuevo", "Recharger", "Carregar de novo", "Загрузить снова", "重新加载", "फिर लोड करें", "আবার লোড করুন", "دوبارہ لوڈ کریں"],
+  "panelsB.web.running": ["Running app", "تطبيق قيد التشغيل", "Aplicación en marcha", "Application en cours", "Aplicativo em execução", "Запущенное приложение", "正在运行的应用", "चल रहा ऐप", "চলমান অ্যাপ", "چلتی ہوئی ایپ"],
   "panelsB.web.newTab": ["Open in a new tab", "فتح في علامة تبويب جديدة", "Abrir en una pestaña nueva", "Ouvrir dans un nouvel onglet", "Abrir em nova aba", "Открыть в новой вкладке", "在新标签页打开", "नए टैब में खोलें", "নতুন ট্যাবে খুলুন", "نئے ٹیب میں کھولیں"],
   "panelsB.week.title": ["This week", "هذا الأسبوع", "Esta semana", "Cette semaine", "Esta semana", "Эта неделя", "本周", "इस हफ़्ते", "এ সপ্তাহ", "اس ہفتے"],
   "panelsB.worked.title": ["Who worked when", "من عمل ومتى", "Quién trabajó cuándo", "Qui a travaillé quand", "Quem trabalhou quando", "Кто и когда работал", "工作时间记录", "किसने कब काम किया", "কে কখন কাজ করেছে", "کس نے کب کام کیا"],

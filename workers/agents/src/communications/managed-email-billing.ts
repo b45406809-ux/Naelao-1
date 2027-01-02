@@ -11,6 +11,7 @@
 //
 // Direct (non-Managed) Naelao Email tenants never get a subscription row and the email worker refuses to report their usage.
 // Everything is behind MANAGED_SUBSCRIPTIONS_ENABLED (enrollment and sweep) and MANAGED_OFFERINGS_ENABLED (the adapter).
+import { payerTier } from "@naelao/entitlements";
 import { releaseManagedServiceCredits, reserveManagedServiceCredits, settleManagedServiceCredits } from "./managed-service-billing.js";
 import { enrollManagedSubscription, managedSubscriptionsEnabled, resolveOfferingGraceDays, sweepManagedSubscriptions, type ManagedSubscription,
   type RenewalResult, type SubscriptionSweepResult, type SubscriptionTypeHandler } from "./managed-subscriptions.js";
@@ -83,8 +84,9 @@ type ChargeRow = { id: string; status: "pending" | "settled" | "skipped"; usage_
 type ChargeOutcome = { ok: true } | { ok: false; code: string } | { busy: true };
 
 /** Entitlement Billing will demand for this plan, provider operation and region (same predicate the AgentMail resolver uses). */
-async function resolveEntitlement(db: Db, tenantId: string, operation: "renew" | "usage", region: string, now: Date) {
-  const org = await db.prepare("SELECT plan_tier FROM orgs WHERE id=? AND status='active'").bind(tenantId).first<{ plan_tier: string }>();
+async function resolveEntitlement(db: Db, tenantId: string, spaceId: string, operation: "renew" | "usage", region: string, now: Date) {
+  const active = await db.prepare("SELECT 1 AS ok FROM orgs WHERE id=? AND status='active'").bind(tenantId).first<{ ok: number }>();
+  const org = active ? { plan_tier: await payerTier(db as D1Database, tenantId, { spaceId }) as string } : null;
   if (!org) throw new Error("managed_service_tenant_unavailable");
   const e = await db.prepare(`SELECT e.capability_version,e.price_version FROM managed_service_plan_entitlements e JOIN managed_service_capability_versions c
       ON c.provider=e.provider AND c.service_id=e.service_id AND c.version=e.capability_version
@@ -122,7 +124,7 @@ async function chargeRow(env: AgentsEnv, sub: ManagedSubscription, commit: Commi
     return { ok: false, code };
   };
   let entitlement;
-  try { entitlement = await resolveEntitlement(db, sub.tenant_id, operationName, commit.region, now); }
+  try { entitlement = await resolveEntitlement(db, sub.tenant_id, commit.space_id, operationName, commit.region, now); }
   catch (error) { return fail(error instanceof Error && /^[a-z][a-z0-9_]{1,80}$/.test(error.message) ? error.message : "managed_service_price_unconfigured", false, false); }
   // A rental is priced by the offering (the pinned quote is the price authority); a metered settlement by the entitlement's price version.
   const priceVersion = kind === "rental" ? pricing.priceVersion : entitlement.priceVersion;
