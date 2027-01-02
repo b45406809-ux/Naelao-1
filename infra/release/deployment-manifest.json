@@ -65,6 +65,7 @@
             "mcp-hub",
             "notifications",
             "portal-router",
+            "preview",
             "provisioner",
             "sandboxes",
             "sweeper",
@@ -207,7 +208,8 @@
             "sweeper",
             "synthetics",
             "workflows",
-            "ws-gateway"
+            "ws-gateway",
+            "preview"
           ]
         },
         {
