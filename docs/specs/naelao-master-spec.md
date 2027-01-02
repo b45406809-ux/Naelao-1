@@ -13115,3 +13115,9 @@ A person can open, edit, import and export what they write for a bot, as Markdow
 - Scripted replies from a channel extension run no model, so no instructions apply to them.
 - D35.07 A guest cannot get other text out. D35.08 Each role gets its own extra text and no other.
 
+### Collection ids (2027-01-02)
+
+A published knowledge collection id is unique within its Space, not across the platform (migration 0394), so any
+number of Spaces can publish an extension's fixed id such as `support_articles`. Two projects of one Space still
+cannot use the same id. Every read and write was already limited to the caller's Space and project; the old
+platform-wide key could only refuse a second Space's publish, and so showed that the id was taken.

@@ -578,14 +578,14 @@ app.put("/spaces/:spaceId/kb/projects/:projectId/external-publications/:publicat
     "SELECT id,revision,archived_at FROM kb_external_publications WHERE id=? AND tenant_id=? AND space_id=? AND project_id=?"
   ).bind(publicationId, access.tenantId, spaceId, projectId).first<{ id: string; revision: number; archived_at: string | null }>();
   const retired = existing ? null : await c.env.PLATFORM_DB.prepare(
-    "SELECT tenant_id,space_id,project_id FROM kb_external_publication_tombstones WHERE publication_id=?"
-  ).bind(publicationId).first<{ tenant_id: string; space_id: string; project_id: string }>();
+    "SELECT tenant_id,space_id,project_id FROM kb_external_publication_tombstones WHERE publication_id=? AND space_id=?"
+  ).bind(publicationId, spaceId).first<{ tenant_id: string; space_id: string; project_id: string }>();
   if (retired) {
     if (retired.tenant_id !== access.tenantId || retired.space_id !== spaceId || retired.project_id !== projectId)
       throw notFound("Knowledge publication");
     return c.json({ error_code: "knowledge_publication_id_retired" }, 409);
   }
-  const collision = existing ? null : await c.env.PLATFORM_DB.prepare("SELECT id FROM kb_external_publications WHERE id=?").bind(publicationId).first();
+  const collision = existing ? null : await c.env.PLATFORM_DB.prepare("SELECT id FROM kb_external_publications WHERE id=? AND space_id=?").bind(publicationId, spaceId).first();
   if (collision) throw notFound("Knowledge publication");
   const currentRevision = existing?.revision ?? 0;
   if (body.expected_revision !== currentRevision) {
@@ -600,7 +600,7 @@ app.put("/spaces/:spaceId/kb/projects/:projectId/external-publications/:publicat
     AND p.project_id=? AND p.revision=? AND p.mutation_token=?)`;
   const statements = [c.env.PLATFORM_DB.prepare(
     `INSERT INTO kb_external_publications(id,tenant_id,space_id,project_id,name,created_by,created_at,updated_at,revision,mutation_token)
-     VALUES(?,?,?,?,?,?,?,?,1,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at,
+     VALUES(?,?,?,?,?,?,?,?,1,?) ON CONFLICT(space_id,id) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at,
        revision=kb_external_publications.revision+1,mutation_token=excluded.mutation_token
      WHERE kb_external_publications.tenant_id=excluded.tenant_id AND kb_external_publications.space_id=excluded.space_id
        AND kb_external_publications.project_id=excluded.project_id AND kb_external_publications.revision=?

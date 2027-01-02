@@ -27,7 +27,7 @@ function harness(options: { duringVectorQuery?: (db: ReturnType<typeof createFak
     migration("0228_kb_document_deletion_tombstones.sql"),
     migration("0265_knowledge_publication_revisions.sql"),
     migration("0268_knowledge_publication_archive.sql"),
-    ...(options.applyAuditMigration === false ? [] : [migration("0269_knowledge_publication_audit_and_tombstones.sql")]),
+    ...(options.applyAuditMigration === false ? [] : [migration("0269_knowledge_publication_audit_and_tombstones.sql"), migration("0394_knowledge_publication_ids_per_space.sql")]),
   ]);
   db.db.exec(`INSERT INTO orgs VALUES('tenant-a','active');
     INSERT INTO spaces VALUES('space-a','tenant-a','active',NULL);

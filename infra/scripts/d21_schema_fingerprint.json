@@ -1,4 +1,4 @@
 {
-  "lastMigration": "0392_approval_emails.sql",
-  "schemaFingerprint": "8d5c37b6563ccb79b9e583fd3a00bf3e3f18a94f988c34e3d078687497c8bcaf"
+  "lastMigration": "0394_knowledge_publication_ids_per_space.sql",
+  "schemaFingerprint": "1f351ba75ed63cb69ff4fc9556f1f340f25e33cc1a6ff156535fff088070d729"
 }
