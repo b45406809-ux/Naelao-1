@@ -7,7 +7,7 @@ import { planLimitCheck } from "@naelao/http";
 import { errorLabel, storageAllowsUpload, STORAGE_FULL_MESSAGE } from "@naelao/http";
 import { isNaelaoAddress, receiveAssistantEmail } from "./communications/inbound.js";
 import { registerSessionMemoryRoutes } from "./session-memory.js";
-import { explicitRunModel, readBotModel } from "./bot-model.js";
+import { explicitRunModel, freePlanSavedModel, readBotModel } from "./bot-model.js";
 import { keyedRunId } from "./agent-run-key.js";
 import { normalizeOrigin, websiteWidgetRoutes } from "./channels/website-widget.js";
 import { recordWhatsAppStatuses, twilioStatuses, whatsAppStatuses } from "./communications/whatsapp-statuses.js";
@@ -2739,9 +2739,10 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   }
   const implicitDefaultModel = implicitSpaceDefaultModel(c.env);
   // A choice with no host that keeps nothing runs on the default model; the app tells the person.
-  const wantedModel = resolveRunModel(body.model, configuredModel ?? implicitDefaultModel);
+  const askedModel = resolveRunModel(body.model, configuredModel ?? implicitDefaultModel);
+  const wantedModel = askedModel === configuredModel ? freePlanSavedModel(askedModel, (await planRowP)?.plan_tier, implicitDefaultModel) : askedModel;
   const policyModel = await privateHostModel(wantedModel, c.env.AGENT_CACHE);
-  if (policyModel !== wantedModel) body.model = policyModel;
+  if (policyModel !== askedModel) body.model = policyModel;
   let dynamicModelCandidate: OpenRouterModelCandidate | null = null;
   let dynamicFallbackModelCandidate: OpenRouterModelCandidate | null = null;
   const policyResult = validateModelForSpacePolicy(policyModel, spacePolicy);

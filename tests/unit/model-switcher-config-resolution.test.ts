@@ -89,12 +89,12 @@ describe("PATCH /spaces/:spaceId/model-config — model allowlist", () => {
     const env = makeSpacesEnv();
     const spaceId = seedModelConfigSpace(env);
     const ok = await spacesWorker.fetch(
-      await req(`/spaces/${spaceId}/model-config`, { method: "PATCH", tenant: "tenant-1", body: { model: "openrouter/anthropic/claude-opus-5.5" } }),
+      await req(`/spaces/${spaceId}/model-config`, { method: "PATCH", tenant: "tenant-1", body: { model: "openrouter/anthropic/claude-haiku-5.5" } }),
       env as never, execCtx
     );
     expect(ok.status).toBe(200);
     const fetched = env.fakeDb.db.prepare("SELECT config_json FROM spaces WHERE id=?").get(spaceId) as { config_json: string };
-    expect(JSON.parse(fetched.config_json).productConfig.modelConfig.model).toBe("openrouter/anthropic/claude-opus-5.5");
+    expect(JSON.parse(fetched.config_json).productConfig.modelConfig.model).toBe("openrouter/anthropic/claude-haiku-5.5");
   });
 });
 

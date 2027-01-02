@@ -1,6 +1,6 @@
 // 11.G9: the model a bot's owner chose, read by every run of that bot (written by the Spaces worker).
 import { payerTier } from "@naelao/entitlements";
-import { planModelCatalog, planOpensAnyModel } from "@naelao/billing-core";
+import { evaluatePlanModelAccess, normalizeCatalogPlan, planModelCatalog, planOpensAnyModel } from "@naelao/billing-core";
 
 /** Undefined means "use the Space default": no choice, a model the plan has since dropped, or a failed read. */
 export async function readBotModel(db: D1Database, tenantId: string, spaceId: string, projectId: string | null | undefined, creditLimitsOn = false): Promise<string | undefined> {
@@ -15,6 +15,13 @@ export async function readBotModel(db: D1Database, tenantId: string, spaceId: st
   } catch {
     return undefined;
   }
+}
+
+/** A saved Space model the Free plan no longer includes (after moving down) gives way to the default. Paid plans and a
+ *  plan that could not be read keep the choice; the run's own plan check still applies. */
+export function freePlanSavedModel(model: string, plan: string | null | undefined, fallback: string): string {
+  return plan !== undefined && normalizeCatalogPlan(plan) === "free" && model.startsWith("openrouter/")
+    && !evaluatePlanModelAccess("free", model, null).allowed ? fallback : model;
 }
 
 /** A member's one-off model never replaces the bot's own. A group guest's choice and builder evals still do. */
