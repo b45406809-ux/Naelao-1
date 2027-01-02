@@ -267,6 +267,11 @@ export function interceptPlatformCli(command: string): CliDispatch | null {
   const tree = parseShell(command);
   if (tree.length !== 1 || tree[0]!.commands.length !== 1 || tree[0]!.commands[0]!.redirects.length) return null;
   const words = tree[0]!.commands[0]!.argv;
+  return interceptPlatformWords(words, command);
+}
+
+export function interceptPlatformWords(words: string[], command?: string): CliDispatch | null {
+  // Here, not only for a command on its own, so that `mail inbox | grep …` reads the mail it says it does.
   if(words[0]==="phone"){
     const operation=({status:"phone.status",inbox:"phone.inbox",read:"phone.read",actions:"phone.actions",draft:"phone.draft",send:"phone.send"} as Record<string,string>)[words[1]??"status"];
     if(!operation)throw new Error("usage: phone status|inbox|read|actions|draft|send");
@@ -277,10 +282,6 @@ export function interceptPlatformCli(command: string): CliDispatch | null {
     if(!operation)throw new Error("usage: mail identity|inbox|read|draft|send");
     const {body,positional}=bodyAndFlags(words.slice(2));return{operation,params:{...body,...positional[0]?{id:positional[0]}:{}}};
   }
-  return interceptPlatformWords(words, command);
-}
-
-export function interceptPlatformWords(words: string[], command?: string): CliDispatch | null {
   const plannerCommand = plannerCoordinationCli(words, command);
   if (plannerCommand) return plannerCommand;
   if (words[0] === "conversation") {

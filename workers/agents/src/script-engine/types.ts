@@ -1048,9 +1048,11 @@ export interface ScriptEngineEnv {
   runOrigin?: import("./web-addresses.js").RunOrigin;
   /** Where this run stands: what it has read and which addresses it saw. Created by the loop. */
   webAddresses?: import("./web-addresses.js").AddressState;
-  /** Shell commands the loop let run unasked because they only read connected apps. The shell holds each to
-   *  that: no other platform command, no network, no container. */
+  /** Shell commands the loop let run unasked because they only read. The shell holds each to that: no other
+   *  platform command, no network, no container. */
   readsOnlyShellCommands?: Set<string>;
+  /** False for a lookup the person asked to approve: a command that ran unasked may not make it either. */
+  heldShellMayRun?: (operation: string) => boolean;
   /** `JUST_BASH_ENABLED === "true"`, resolved by the host. Tier 1 `Bash` then runs in the real just-bash interpreter
    * (heredocs, `mkdir -p`, full redirection, coreutils); anything it cannot run still escalates as before. */
   justBashEnabled?: boolean;

@@ -19,6 +19,32 @@ function literal(parts: unknown): string | undefined {
   return text;
 }
 
+export interface ShellCommand { name: string | undefined; args: Array<string | undefined> }
+
+/** Every command in the script with its words; a word only known at run time is undefined. */
+export function astCommands(source: string): ShellCommand[] | undefined {
+  let tree: unknown;
+  try {
+    parser ??= new Bash();
+    tree = parser.transform(source).ast;
+  } catch { return undefined; }
+  const commands: ShellCommand[] = [];
+  const pending: unknown[] = [tree];
+  while (pending.length) {
+    const node = pending.pop();
+    if (!node || typeof node !== "object") continue;
+    const record = node as Node;
+    if (record.type === "SimpleCommand" && record.name) {
+      commands.push({
+        name: literal((record.name as Node).parts)?.split("/").at(-1),
+        args: ((record.args ?? []) as Node[]).map((arg) => literal(arg.parts)),
+      });
+    }
+    pending.push(...Object.values(record));
+  }
+  return commands;
+}
+
 /**
  * Every command name in the script, however deeply nested (substitutions, functions, heredocs, conditions).
  * `dynamic` when a name is computed at run time; undefined when the parser cannot read the script.

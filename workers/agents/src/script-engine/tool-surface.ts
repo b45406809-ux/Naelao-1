@@ -1212,6 +1212,16 @@ export class ScriptToolSurface {
     return { name, params };
   }
 
+  /** True when `run` would turn this away whatever anyone answers, so nobody should be asked about it. */
+  refusesAnyway(name: string): boolean {
+    return this.withheld.has(name) || this.outsidePlanner(name);
+  }
+
+  private outsidePlanner(name: string): boolean {
+    const approvedGroupConnector = this.env.groupGuestOwnerApprovalRequired === true && name === "mcp.call";
+    return Boolean(this.plannerScope) && !approvedGroupConnector && !this.plannerAllows(name);
+  }
+
   /** Every operation a run performs, from any caller, passes here (P30.04). */
   run(
     name: string,
@@ -1261,8 +1271,7 @@ export class ScriptToolSurface {
     // A planner tool may read through a read-safe operation on the planner's behalf (Read of a
     // spilled tool result); nothing that changes state crosses the planner boundary this way.
     const plannerInternalRead = invocation.plannerInternal === true && isReadSafeOperation(name);
-    const approvedGroupConnector = this.env.groupGuestOwnerApprovalRequired === true && name === "mcp.call";
-    if (this.plannerScope && !invocation.delegatedByCabinet && !plannerInternalRead && !approvedGroupConnector && !this.plannerAllows(name)) {
+    if (!invocation.delegatedByCabinet && !plannerInternalRead && this.outsidePlanner(name)) {
       return {
         ok: false,
         // A Project bot has no space workers: "delegate it" sent it looking for one until its allowance ran out.
