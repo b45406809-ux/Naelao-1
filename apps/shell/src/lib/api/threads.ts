@@ -1088,6 +1088,18 @@ export function removePublicForm(spaceId: string, projectId: string, installatio
   return apiFetch<unknown>(`${formsPath(spaceId, projectId, installationId)}/${form.gadget_id}/${form.form_id}`, { method: "DELETE", session, body: "{}" });
 }
 
+export type ChangeStatus = "waiting" | "done" | "failed" | "declined" | "expired" | "unknown";
+export interface ExtensionChanges { actions: Array<{ entry_id: string; app: string; purpose: string; action: string; per_day: number }>;
+  recent: Array<{ request_id: string; action: string; summary: string; status: ChangeStatus; created_at: string }> }
+const changesPath = (spaceId: string, projectId: string, installationId: string) =>
+  `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/extensions/${encodeURIComponent(installationId)}/changes`;
+export function getExtensionChanges(spaceId: string, projectId: string, installationId: string, session: SessionCredentials) {
+  return apiFetch<ExtensionChanges>(changesPath(spaceId, projectId, installationId), { session, cache: "no-store" });
+}
+export function setExtensionChangeAllowance(spaceId: string, projectId: string, installationId: string, entryId: string, action: string, perDay: number, session: SessionCredentials) {
+  return apiFetch<unknown>(changesPath(spaceId, projectId, installationId), { method: "PUT", session, body: JSON.stringify({ entry_id: entryId, action, per_day: perDay }) });
+}
+
 /** AVOS plan step 5 — the capability-firewall archetype presets a custom agent can opt into. */
 export interface ArchetypePreset {
   role: string;
