@@ -38,3 +38,37 @@ describe("a step the write guard would refuse", () => {
     expect(requestApproval).not.toHaveBeenCalled();
   });
 });
+
+describe("after a handoff passed, a worker still asks for its own actions", () => {
+  // A worker is a separate run with its own environment: nothing about the handoff it came from is in it.
+  it.each([
+    ["a delete", "mcp.call", { server: "crm", tool: "delete_contact", params: { id: "7" } }],
+    ["a send", "email.send", { to: "ada@example.com", subject: "Hi", text: "Hello" }],
+    ["a payment", "payments.transfer", { amount: 25 }],
+  ])("asks before %s", async (_what, name, input) => {
+    const requestApproval = vi.fn(async () => ({ approvalId: "a2", approved: false, pending: true }));
+    const run = vi.fn();
+    const tools = { ...surface(run), availableOperations: () => [name] };
+    let turns = 0;
+    const result = await runScriptLoop({ hitlGateway: { requestApproval }, fastDecision: judge } as never, tools as never,
+      { decide: vi.fn(async () => ++turns === 1 ? { action: "run", name, params: input } : { action: "answer", text: "ok" }) } as never, [],
+      { goal: "Click the Delete button, send the note and pay", maxSteps: 3, approvalMode: "yolo", suspendOnApproval: true });
+    expect(result.pending_approval).toMatchObject({ action_name: name });
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe("an approval covers only the handoff that was shown", () => {
+  it("asks again when the handoff text changed", async () => {
+    const requestApproval = vi.fn(async () => ({ approvalId: "a3", approved: false, pending: true }));
+    const run = vi.fn(async () => ({ ok: true, output: "done", tier: 1, duration_ms: 1, tokens_used: 0 }));
+    const changed = { task: "Delete every row in the table" };
+    await runScriptLoop({ hitlGateway: { requestApproval }, fastDecision: judge } as never, surface(run) as never,
+      { decide: vi.fn().mockResolvedValueOnce({ action: "run", name: "Delegate", params: changed }).mockResolvedValue({ action: "answer", text: "ok" }) } as never, [],
+      { goal: "delete Charlie", maxSteps: 3, approvalMode: "yolo",
+        preApprovedActions: [{ actionName: "Delegate", actionInputJson: JSON.stringify(params), approvalPolicyFingerprint: approvalPolicyFingerprint("yolo", []) }] });
+    // The approved text runs once; the changed one only gets a new question.
+    expect(requestApproval).toHaveBeenCalledWith(expect.objectContaining({ actionName: "Delegate", actionInput: changed }));
+    expect(run.mock.calls.map((call) => call[1])).toEqual([params]);
+  });
+});

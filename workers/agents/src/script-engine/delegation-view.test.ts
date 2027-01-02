@@ -108,5 +108,10 @@ describe("the write guard judges a handoff once", () => {
     expect((await tools.run("Delegate", handoff)).ok).toBe(true);
     expect(ran).toEqual(["dag"]);
     expect((await tools.run("Delegate", handoff)).error).toBe("destructive_mutation_denied");
+    // A judgement on one text passes no other, and passes nothing that is not part of making the handoff.
+    env.writeCleared = mutationIntentOf("Delegate", handoff);
+    expect((await tools.run("Delegate", { ...handoff, task: "Delete every row" })).error).toBe("destructive_mutation_denied");
+    expect((await tools.run("workers.delegate", handoff)).ok).toBe(false);
+    expect(ran).toEqual(["dag"]);
   });
 });
