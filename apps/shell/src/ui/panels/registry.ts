@@ -50,12 +50,14 @@ export const PANELS = {
   hire: panel(() => t("bots.p.hire"), () => t("bots.p.hire.b"), "hire", "work", SPACE, () => import("./Hire")),
   projects: panel(() => t("bots.p.projects"), () => t("bots.p.projects.b"), "folder", "work", SPACE, () => import("./Projects")),
   discover: panel(() => t("bots.p.discover"), () => t("bots.p.discover.b"), "compass", "work", SPACE, () => import("./Discover")),
+  // Off until partner releases are on for this deployment (spec Part 33).
   // Everyday
   brief: panel(() => t("bots.p.brief"), () => t("bots.p.brief.b"), "file", "everyday", ["bot", "project"], () => import("./Brief")),
   files: panel(() => t("bots.p.files"), () => t("bots.p.files.b"), "folder", "everyday", ALL, () => import("./Files")),
   tasks: panel(() => t("bots.p.tasks"), () => t("bots.p.tasks.b"), "tasks", "everyday", BOTS, () => import("./Tasks")),
   memory: panel(() => t("bots.p.memory"), () => t("bots.p.memory.b"), "memory", "everyday", BOTS, () => import("./Memory")),
   knowledge: panel(() => t("bots.p.knowledge"), () => t("bots.p.knowledge.b"), "book", "everyday", ALL, () => import("./Knowledge")),
+  instructions: panel(() => t("bots.p.instructions"), () => t("bots.p.instructions.b"), "file", "everyday", BOTS, () => import("./Instructions")),
   apps: panel(() => t("bots.p.apps"), () => t("bots.p.apps.b"), "plug", "everyday", ALL, () => import("./Apps")),
   inbox: panel(() => t("bots.p.inbox"), () => t("bots.p.inbox.b"), "inbox", "everyday", BOTS, () => import("./Inbox")),
   activity: panel(() => t("bots.p.activity"), () => t("bots.p.activity.b"), "bell", "everyday", BOTS, () => import("./Activity")),
@@ -64,7 +66,7 @@ export const PANELS = {
   // Automate
   sched: panel(() => t("bots.p.sched"), () => t("bots.p.sched.b"), "clock", "automate", ALL, () => import("./Schedules")),
   workflows: panel(() => t("bots.p.workflows"), () => t("bots.p.workflows.b"), "flow", "automate", BOTS, () => import("./Workflows")),
-  deepsolve: panel(() => t("bots.p.deepsolve"), () => t("bots.p.deepsolve.b"), "helpers", "automate", BOTS, () => import("./DeepSolve")),
+  deepsolve: panel(() => t("bots.p.deepsolve"), () => t("bots.p.deepsolve.b"), "helpers", null, BOTS, () => import("./DeepSolve")),
   helpers: panel(() => t("bots.p.helpers"), () => t("bots.p.helpers.b"), "helpers", "automate", BOTS, () => import("./Helpers")),
   skills: panel(() => t("bots.p.skills"), () => t("bots.p.skills.b"), "spark", "automate", BOTS, () => import("./Skills")),
   channels: panel(() => t("bots.p.channels"), () => t("bots.p.channels.b"), "channels", "automate", BOTS, () => import("./Channels")),

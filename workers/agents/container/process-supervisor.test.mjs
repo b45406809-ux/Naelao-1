@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { killProcessesForUid, runGuest } from "./process-supervisor.mjs";
+import { guestEnvironment, killProcessesForUid, runGuest } from "./process-supervisor.mjs";
 
 let root;
 afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); root = undefined; });
@@ -55,4 +55,8 @@ describe("guest process cleanup", () => {
       .rejects.toThrow("guest_process_cleanup_unverified");
     expect(kill).toHaveBeenCalledTimes(5);
   });
+});
+
+it("node in the guest trusts the system certificates", () => {
+  expect(guestEnvironment().NODE_EXTRA_CA_CERTS).toBe("/etc/ssl/certs/ca-certificates.crt");
 });

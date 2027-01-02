@@ -1049,6 +1049,11 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // the product session identity; the Spaces/Agents handlers still enforce project membership,
   // owner/admin policy, publisher trust, and exact installation scope.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions$/,
+  // A bot's extension draft (owner/admin) and an extension screen's own table calls (member); Spaces checks both.
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extension-drafts(\/[a-f0-9]{32}(\/install)?)?$/,
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/[^/]+\/canvases\/[^/]+\/gadgets\/[^/]+\/records$/,
+  // Publishing and taking down an extension's public forms; Spaces requires an owner or admin.
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/[^/]+\/forms(\/[a-z][a-z0-9_-]*\/[a-z][a-z0-9_-]*)?$/,
   // Canvas leases use the active Product session for identity; Spaces enforces Space membership
   // and then verifies access to the exact project before forwarding the lease.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/document-nodes\/([^/]+)\/lease$/,
@@ -1127,6 +1132,14 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // (the Project history requires read access to that Project), so only the product session is resolved here.
   /^\/spaces\/([^/]+)\/shared-extensions\/[^/]+\/(?:install|install-review)$/,
   /^\/spaces\/([^/]+)\/shared-extension-imports(?:\/review)?$/,
+  // Part 33 P33.02: a partner submits a release; a customer admin reads the catalog and imports. Spaces requires a Space admin.
+  /^\/spaces\/([^/]+)\/partner-releases$/,
+  /^\/spaces\/([^/]+)\/partner-(?:clients|links)(?:\/[^/]+)?$/,
+  /^\/spaces\/([^/]+)\/partner-clients\/[^/]+\/limit$/,
+  // 33.15: add a Project from a pattern a template brought (a client's Project). Spaces requires Space membership.
+  /^\/spaces\/([^/]+)\/project-templates\/[^/]+\/stamp$/,
+  /^\/spaces\/([^/]+)\/partner-account(?:\/leave)?$/,
+  /^\/spaces\/([^/]+)\/partner-catalog(?:\/[^/]+\/import)?$/,
   // Publishing a Space as a template; Spaces requires Space owner or admin on each.
   /^\/spaces\/([^/]+)\/export-template(?:\/[^/]+)?$/,
   /^\/spaces\/([^/]+)\/export-template-artifact\/[^/]+$/,
@@ -1165,6 +1178,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/tunnels$/,
   /^\/spaces\/([^/]+)\/tunnels\/enrollment$/,
   /^\/spaces\/([^/]+)\/tunnels\/[^/]+\/[^/]+$/,
+  // The Project's cloud desktop; the agents worker checks the Project role.
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/desktop$/,
   // Per-business connector connect (BYO Whop account — no Naelao Platforms invite needed):
   // additionally gated by requireSpaceMembership on the spaces worker exactly like the
   // routes above (status is member-level read, connect is admin-level write).
@@ -1249,7 +1264,9 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/assistant\/memory\/[^/]+\/[^/]+$/,
   /^\/spaces\/([^/]+)\/assistant\/files\/.+$/,
   // Skills as SKILL.md files; owners and admins only, checked on the agents worker.
-  /^\/spaces\/([^/]+)\/assistant\/skills\/(import|[^/]+\/export)$/,
+  /^\/spaces\/([^/]+)\/assistant\/skills\/(import|[^/]+\/(export|edit))$/,
+  // Part 35: a bot's instructions and notes; the agents worker asks the spaces worker who may.
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/assistant\/bot-files(?:\/(notes|instructions(?:-(?:owner|admin|member|viewer|guest))?))?$/,
   /^\/spaces\/([^/]+)\/assistant\/artifacts(\/[^/]+)?$/,
   // Planner/worker review previews and checked resolutions keep the project-scoped authorization
   // checks in Agents while resolving the caller through the product session.
@@ -2097,6 +2114,7 @@ for (const path of [
 api.get("/models/catalog", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.get("/spaces/:spaceId/models/catalog", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.post("/spaces/:spaceId/tunnels/:machineId/screen", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
+api.post("/spaces/:spaceId/projects/:projectId/desktop", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.post("/spaces/:spaceId/voice/transcribe", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.get("/spaces/:spaceId/voice/stt-models", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 // AgentPort registry, account grants and event delivery use the same authenticated Space and
@@ -2119,6 +2137,12 @@ api.all("/spaces/:spaceId/projects/:projectId/extensions/:installationId/connect
 // Project runtime profiles, artifact receipts, and workspace retention are Agents-owned D1/DO
 // surfaces. They must be registered before `/spaces/*`; otherwise the generic catch-all sends the
 // Shell's profile and retention callers to Spaces, where these paths are not implemented.
+api.all("/spaces/:spaceId/projects/:projectId/assistant/bot-files", async c =>
+  proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
+);
+api.all("/spaces/:spaceId/projects/:projectId/assistant/bot-files/:file", async c =>
+  proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
+);
 api.all("/spaces/:spaceId/projects/:projectId/assistant/project-journal/decisions", async c =>
   proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
 );
@@ -2345,6 +2369,9 @@ for (const path of ["/builder/operator/incidents", "/builder/operator/incidents/
   async () => proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(new URL("/v1/builder/operator/whoami", c.req.url), { headers: c.req.raw.headers }), c.env.PLATFORM_SECRET),
   (update) => c.executionCtx.waitUntil(notifyIncidentSubscribers(c.env, update))));
 // Platform plan classes (usage billing v3): dashboard JWT read/edit; the Spaces worker decides who may edit.
+// Part 33: partner and release review. Spaces admits only a platform operator's owner or admin.
+for (const path of ["/platform/partners", "/platform/partners/*", "/platform/partner-releases", "/platform/partner-releases/*"])
+  api.all(path, async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/platform/plan-classes", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/platform/plan-classes/*", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/builder/*", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));

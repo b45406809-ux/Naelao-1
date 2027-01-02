@@ -46,18 +46,28 @@ enabled = true
 invocation_logs = false
 
 [vars]
+# Part 33 partner program: staging only until the owner accepts it.
+PARTNER_RELEASES_ENABLED = "false"
 PLATFORM_APEX = "naelao.com"
 ENVIRONMENT = "development"
 UNIFIED_WORKSPACE_ENABLED = "false"
 WORKSPACE_DUAL_READ_ENABLED = "false"
 WORKSPACE_VERSIONS_ENABLED = "false"
 PROJECT_MEMORY_RETENTION_ENABLED = "false"
+# Search across chats by meaning as well as by words. Sends chat text to a zero-retention embedding host; owner decision.
+CHAT_MEANING_SEARCH = "false"
 SUBSPACE_RESOURCE_LINKS_ENABLED = "false"
 TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED = "false"
 TEMPLATE_RUNTIME_PROFILE_ENABLED = "false"
 REFERENCE_TEMPLATES_ENABLED = "false"
 PLAN_GATING_ENFORCED = "false"
 PLAN_CHANGE_SELF_SERVE_ENABLED = "false"
+EXTENSION_SCREEN_WRITES_ENABLED = "false"
+EXTENSION_CHANNEL_SAVES_ENABLED = "false"
+EXTENSION_APPS_ENABLED = "false"
+EXTENSION_PUBLIC_FORMS_ENABLED = "false"
+EXTENSION_TIMERS_ENABLED = "false"
+EXTENSION_DRAFTS_ENABLED = "false"
 # Comma list of tenant (org) ids whose owners/admins may edit plan classes. Empty = nobody can edit.
 PLATFORM_OPERATOR_ORG_IDS = ""
 # Public base URL of apps/shell, used to build a clickable email-verification link
@@ -227,7 +237,7 @@ service = "naelao-knowledge"
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
 # entirely, so PRODUCT_SHELL_URL must be repeated here or it's undefined in staging. Override
 # with the real staging shell URL once one is deployed.
-vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "spaces", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", MEMBER_BOT_SPACES = "73f3f5be-cd2d-46d0-8715-d05af5e80b52", RETIRE_PUBLIC_BOTS = "true", SHARED_PROJECT_CREATE_ENABLED = "true", GROUP_CONVERSION_ENABLED = "true", QA_SEED_ENABLED = "true", GOOGLE_OAUTH_REDIRECT_URI = "https://naelao-shell-staging.pages.dev/auth/google/callback", PRODUCT_SHELL_URL = "https://naelao-shell-staging.pages.dev", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false", WORKSPACE_VERSIONS_ENABLED = "true", PROJECT_MEMORY_RETENTION_ENABLED = "false", SUBSPACE_RESOURCE_LINKS_ENABLED = "false", TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED = "false", TEMPLATE_RUNTIME_PROFILE_ENABLED = "false", REFERENCE_TEMPLATES_ENABLED = "true", PLAN_GATING_ENFORCED = "false", PLAN_CHANGE_SELF_SERVE_ENABLED = "false", PLATFORM_OPERATOR_ORG_IDS = "2201442e-6e71-404f-834b-6add4fe8d84b" }
+vars = { CHAT_MEANING_SEARCH = "true", PARTNER_RELEASES_ENABLED = "true", INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "spaces", PLATFORM_APEX = "naelao.com", EXTENSION_SCREEN_WRITES_ENABLED = "true", EXTENSION_CHANNEL_SAVES_ENABLED = "true", EXTENSION_APPS_ENABLED = "true", EXTENSION_PUBLIC_FORMS_ENABLED = "true", PUBLIC_FORMS_URL = "https://naelao-forms-staging.pages.dev", EXTENSION_TIMERS_ENABLED = "true", EXTENSION_DRAFTS_ENABLED = "true", ENVIRONMENT = "staging", MEMBER_BOT_SPACES = "73f3f5be-cd2d-46d0-8715-d05af5e80b52", RETIRE_PUBLIC_BOTS = "true", SHARED_PROJECT_CREATE_ENABLED = "true", GROUP_CONVERSION_ENABLED = "true", QA_SEED_ENABLED = "true", GOOGLE_OAUTH_REDIRECT_URI = "https://naelao-shell-staging.pages.dev/auth/google/callback", PRODUCT_SHELL_URL = "https://naelao-shell-staging.pages.dev", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false", WORKSPACE_VERSIONS_ENABLED = "true", PROJECT_MEMORY_RETENTION_ENABLED = "false", SUBSPACE_RESOURCE_LINKS_ENABLED = "false", TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED = "false", TEMPLATE_RUNTIME_PROFILE_ENABLED = "false", REFERENCE_TEMPLATES_ENABLED = "true", PLAN_GATING_ENFORCED = "false", PLAN_CHANGE_SELF_SERVE_ENABLED = "false", PLATFORM_OPERATOR_ORG_IDS = "2201442e-6e71-404f-834b-6add4fe8d84b", CREDIT_LIMITS_ENABLED = "true" }
 
 [[env.staging.services]]
 binding = "BILLING_WORKER"
@@ -250,7 +260,7 @@ service = "naelao-knowledge-staging"
 # worker use bare `wrangler deploy` (top-level [vars]), not --env production (item 83's own
 # documented convention for naelao-agents applies here too) — kept in sync anyway so a future
 # --env production deploy doesn't silently regress to an empty PRODUCT_SHELL_URL.
-vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "production", QA_SEED_ENABLED = "false", PRODUCT_SHELL_URL = "https://app.naelao.com", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false", WORKSPACE_VERSIONS_ENABLED = "false", PROJECT_MEMORY_RETENTION_ENABLED = "false", SUBSPACE_RESOURCE_LINKS_ENABLED = "false", TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED = "false", TEMPLATE_RUNTIME_PROFILE_ENABLED = "false", REFERENCE_TEMPLATES_ENABLED = "false", PLAN_GATING_ENFORCED = "false", PLAN_CHANGE_SELF_SERVE_ENABLED = "false", PLATFORM_OPERATOR_ORG_IDS = "2201442e-6e71-404f-834b-6add4fe8d84b" }
+vars = { CHAT_MEANING_SEARCH = "false", PARTNER_RELEASES_ENABLED = "false", PLATFORM_APEX = "naelao.com", EXTENSION_SCREEN_WRITES_ENABLED = "false", EXTENSION_CHANNEL_SAVES_ENABLED = "false", EXTENSION_APPS_ENABLED = "false", EXTENSION_PUBLIC_FORMS_ENABLED = "false", EXTENSION_TIMERS_ENABLED = "false", EXTENSION_DRAFTS_ENABLED = "false", ENVIRONMENT = "production", QA_SEED_ENABLED = "false", PRODUCT_SHELL_URL = "https://app.naelao.com", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false", WORKSPACE_VERSIONS_ENABLED = "false", PROJECT_MEMORY_RETENTION_ENABLED = "false", SUBSPACE_RESOURCE_LINKS_ENABLED = "false", TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED = "false", TEMPLATE_RUNTIME_PROFILE_ENABLED = "false", REFERENCE_TEMPLATES_ENABLED = "false", PLAN_GATING_ENFORCED = "false", PLAN_CHANGE_SELF_SERVE_ENABLED = "false", PLATFORM_OPERATOR_ORG_IDS = "2201442e-6e71-404f-834b-6add4fe8d84b" }
 
 [[env.production.services]]
 binding = "BILLING_WORKER"

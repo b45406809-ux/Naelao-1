@@ -64,3 +64,9 @@ describe("goal plan with apostrophes in its JSON", () => {
     expect(scripted("naelao op environment.status --params '{}'; naelao op environment.execute --params '{}'")).toBe("Bash.platform_commands");
   });
 });
+
+describe("code.execute_bash is the same command as Bash", () => {
+  it.each(["ls -la", "git clone https://github.com/octocat/Hello-World.git", "curl -d a=1 https://example.com/x", "mail send --to a@example.com"])("judged alike: %s", (commands) => {
+    expect(approvalSubjectForAction("code.execute_bash", { commands })).toEqual(approvalSubjectForAction("Bash", { commands }));
+  });
+});

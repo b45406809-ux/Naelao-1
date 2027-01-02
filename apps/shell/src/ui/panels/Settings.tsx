@@ -20,10 +20,12 @@ import { useThemeMode } from "../theme";
 import ImportChats from "./ImportChats";
 import { MyData } from "./people/MyData";
 import { OwnKeys } from "./people/OwnKeys";
+import { PartnerAccess } from "./people/PartnerAccess";
 import { Problem, SpaceFace, errorText, statusOf, useAct, type Scope } from "./people/parts";
 import { SafeCopies } from "./people/SafeCopies";
 import { plainName } from "./people/words";
 import type { PanelProps } from "./registry";
+import { VoicePrivacyRow } from "./reach/channels/Voice";
 import { Alerts } from "./work/Alerts";
 import { shortDate } from "./work/format";
 import { Limits } from "./work/Limits";
@@ -146,7 +148,7 @@ function Ai({ edit, ...scope }: Scope & { edit: boolean }) {
   const { go } = useShell();
   return (
     <>
-      <Rows>{([["model", st("panelsB.set.model"), st("panelsB.set.modelSub")], ["channels", st("panelsB.set.voice"), st("panelsB.set.voiceSub")], ["files", st("panelsB.set.scans"), st("panelsB.set.scansSub")], ["memory", st("panelsB.set.words"), st("panelsB.set.wordsSub")]] as const).map(([to, title, sub]) => <Row key={title} title={title} sub={sub} onOpen={() => go(to)}><Icon name="chevronRight" size={16} /></Row>)}</Rows>
+      <Rows>{([["model", st("panelsB.set.model"), st("panelsB.set.modelSub")], ["channels", st("panelsB.set.voice"), st("panelsB.set.voiceSub")], ["files", st("panelsB.set.scans"), st("panelsB.set.scansSub")], ["memory", st("panelsB.set.words"), st("panelsB.set.wordsSub")]] as const).map(([to, title, sub]) => <Row key={title} title={title} sub={sub} onOpen={() => go(to)}><Icon name="chevronRight" size={16} /></Row>)}<VoicePrivacyRow /></Rows>
       <div><span className="n-label">{st("panelsB.set.ownKey")}</span><OwnKeys {...scope} edit={edit} /></div>
     </>
   );
@@ -167,6 +169,7 @@ function Data({ spaceId, session, edit }: Scope & { edit: boolean }) {
       {!spaceId ? null : keep.error ? <Failed onRetry={() => void keep.reload()}>{st("panelsB.set.oldFail")}</Failed> : keep.loading && keep.data === undefined ? <Loading rows={1} /> : keep.data === undefined ? <Note>{st("panelsB.set.ownersChoose")}</Note>
         : <Rows label={st("panelsB.set.thisSpace")}><Row title={st("panelsB.set.keep")} sub={st("panelsB.set.keepSub")}>{edit ? <Select aria-label={st("panelsB.set.keep")} style={{ width: "auto" }} value={keep.data === null ? "forever" : String(keep.data)} onChange={(event) => change(CHAT_RETENTION_OPTIONS.find((option) => String(option.value ?? "forever") === event.target.value)?.value ?? null)}>{CHAT_RETENTION_OPTIONS.map((option) => <option key={option.label} value={option.value ?? "forever"}>{retentionWords(option.value)}</option>)}</Select> : <Pill>{retentionWords(keep.data)}</Pill>}</Row></Rows>}
       <MyData spaceId={spaceId} session={session} />
+      {process.env.NEXT_PUBLIC_PARTNER_CLIENTS === "true" && spaceId && edit ? <PartnerAccess spaceId={spaceId} session={session} /> : null}
       {spaceId && edit ? <details className="n-details" onToggle={(event) => { if (event.currentTarget.open) setCopies(true); }}><summary>{st("panelsB.set.copies")}</summary>{copies ? <div style={{ paddingBottom: 12 }}><SafeCopies spaceId={spaceId} session={session} /></div> : null}</details> : null}
     </>
   );

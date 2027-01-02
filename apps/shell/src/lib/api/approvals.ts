@@ -40,6 +40,12 @@ export async function listApprovals(spaceId: string, session: SessionCredentials
   return (res.approvals ?? []).filter((a) => a.status === "pending");
 }
 
+/** The ids still waiting in this space, or null when there are more than one page of them. */
+export async function openApprovalIds(spaceId: string, session: SessionCredentials): Promise<Set<string> | null> {
+  const res = await apiFetch<{ approvals?: PendingApproval[]; has_more?: boolean }>(`/v1/spaces/${spaceId}/sessions/inbox/approvals`, { session });
+  return res.has_more || !res.approvals ? null : new Set(res.approvals.filter((a) => a.status === "pending").map((a) => a.id));
+}
+
 /** An approval tagged with its Space — see listAllApprovals's own header for
  *  why this exists. */
 export interface PendingApprovalWithSpace extends PendingApproval {
@@ -210,6 +216,17 @@ export async function saveNotificationPreferences(
 ): Promise<NotificationPreferencesResponse> {
   return apiFetch<NotificationPreferencesResponse>(`/v1/spaces/${spaceId}/notification-preferences`, {
     method: "PUT", body: JSON.stringify(update), session,
+  });
+}
+
+/** Whether a waiting approval is also emailed: the person's own channels for that kind of notice. On unless they chose otherwise. */
+export async function getApprovalEmail(spaceId: string, session: SessionCredentials): Promise<boolean> {
+  const { preferences } = await apiFetch<{ preferences: Array<{ kind: string; channels: string[] }> }>(`/v1/spaces/${spaceId}/notification-kinds`, { session });
+  return preferences.find((item) => item.kind === "approval_requested")?.channels.includes("email") ?? true;
+}
+export async function saveApprovalEmail(spaceId: string, on: boolean, session: SessionCredentials): Promise<void> {
+  await apiFetch(`/v1/spaces/${spaceId}/notification-kinds`, {
+    method: "PUT", body: JSON.stringify({ kind: "approval_requested", channels: on ? ["in_app", "push", "email"] : ["in_app", "push"] }), session,
   });
 }
 

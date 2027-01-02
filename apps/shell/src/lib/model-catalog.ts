@@ -28,7 +28,11 @@ export interface ModelCatalogResponse {
   catalog_available: boolean;
   catalog_observed_at: string | null;
   catalog_stale: boolean;
+  /** AI use is limited by the plan's money here, so paid plans may pick any model. */
+  credit_limits_on?: boolean;
   models: PublicCatalogModel[];
+  /** Models no longer offered because no host keeps nothing. */
+  unavailable_models?: string[];
 }
 
 /** Product end-user sessions are only accepted on Space-scoped routes, so pass the Space (or the
@@ -62,9 +66,9 @@ export function formatUsdPer1M(value: number | null | undefined): string {
 const PLAN_ORDER = ["free", "growth", "business", "enterprise"] as const;
 
 /** The lowest plan that may use this model, or null when no plan change would help (no tools, no known price). */
-export function lowestPlanFor(model: PublicCatalogModel): (typeof PLAN_ORDER)[number] | null {
+export function lowestPlanFor(model: PublicCatalogModel, creditLimitsOn?: boolean): (typeof PLAN_ORDER)[number] | null {
   if (model.inUsdPer1M === null || model.outUsdPer1M === null) return null;
-  return PLAN_ORDER.find((plan) => accessForCatalogModel(plan, model).allowed) ?? null;
+  return PLAN_ORDER.find((plan) => accessForCatalogModel(plan, model, creditLimitsOn).allowed) ?? null;
 }
 
 /** Case-insensitive match on name or id; tool-capable models first, then newest. */
@@ -76,12 +80,12 @@ export function searchCatalogModels(models: readonly PublicCatalogModel[], query
     .slice(0, limit);
 }
 
-export function accessForCatalogModel(plan: string, model: PublicCatalogModel): PlanModelAccess {
+export function accessForCatalogModel(plan: string, model: PublicCatalogModel, creditLimitsOn?: boolean): PlanModelAccess {
   if (!model.tools) {
     return { allowed: false, reason: "price_unknown", upgradeTo: null, message: st("words.access.noTools") };
   }
   const access = evaluatePlanModelAccess(plan, model.model,
-    model.inUsdPer1M === null || model.outUsdPer1M === null ? null : { inUsdPer1M: model.inUsdPer1M, outUsdPer1M: model.outUsdPer1M });
+    model.inUsdPer1M === null || model.outUsdPer1M === null ? null : { inUsdPer1M: model.inUsdPer1M, outUsdPer1M: model.outUsdPer1M }, { creditLimitsOn });
   if (access.allowed) return access;
   // billing-core words these in English; the same three cases are worded here in the page's language.
   const key = normalizeCatalogPlan(plan);

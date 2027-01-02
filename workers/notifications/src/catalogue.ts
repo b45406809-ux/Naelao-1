@@ -14,8 +14,10 @@ export interface NotificationKindDescriptor {
 
 /** Kinds emitted today. Adding a kind means adding it here first; emitters must use a literal kind. */
 export const NOTIFICATION_CATALOGUE = {
-  approval_requested: { severity: "warning", privacyClass: "space_admins", defaultChannels: ["in_app", "push"] },
+  // Email is for app users: sent a few minutes late, once, and they can switch it off.
+  approval_requested: { severity: "warning", privacyClass: "space_admins", defaultChannels: ["in_app", "push", "email"] },
   run_failed: { severity: "warning", privacyClass: "owner_only", defaultChannels: ["in_app", "push"] },
+  own_key_failed: { severity: "warning", privacyClass: "space_admins", defaultChannels: ["in_app"] },
   inbound_message_blocked: { severity: "warning", privacyClass: "space_admins", defaultChannels: ["in_app"] },
   channel_extension_required: { severity: "info", privacyClass: "space_admins", defaultChannels: ["in_app"] },
   channel_extension_review_required: { severity: "warning", privacyClass: "space_admins", defaultChannels: ["in_app"] },

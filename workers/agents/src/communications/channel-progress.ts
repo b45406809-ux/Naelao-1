@@ -36,3 +36,8 @@ export function channelProgressReporter(send: (text: string, index: number) => v
     send(text.slice(0, 1_000), sent.size);
   };
 }
+
+/** A Telegram group has a negative id (a bot's own chat reads '<bot>:<chat>'). */
+export function isOutsideGroupChat(updates: Pick<ChannelUpdates, "to">): boolean {
+  return /(^|:)-\d/.test(updates.to);
+}

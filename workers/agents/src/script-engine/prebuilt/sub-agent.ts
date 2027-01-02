@@ -9,6 +9,7 @@
 
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import type { OrchestrationHooks } from "../types.js";
+import { GENERAL_ROLES, WORKER_ROSTER, findRosterWorker } from "../worker-roster.js";
 import {
   ALLOWED_MODELS,
   DEFAULT_WORKING_MODEL,
@@ -39,7 +40,7 @@ export const subAgent: PrebuiltScript = {
       "tasks (array, required) — each {goal, worker_model?, maxTokens?, model_requirements?:{inputModalities:[text|image|audio|video],minContextTokens:16000..2000000}}. worker_model is accepted only when the owner configured planner selection and the exact model appears in agent.list_models. In automatic mode omit it; System One selects from live-card-verified candidates. Use a " +
       "stable sub_agent_id to address a worker session; use resume:true only to continue that session.",
     "agent.list_models":
-      "No arguments. Returns every model a spawn may name, with its context window, whether it " +
+      "No arguments. Returns the built-in models and the worker pool, with its context window, whether it " +
       "supports a thinking budget, and its cost tier — call this before guessing a model id.",
     "agent.resume":
       "id (string, required) — an existing worker session id; answer (string) or task (string) explains the clarification/follow-up. Resumes the same worker session and branch.",
@@ -126,6 +127,13 @@ export const subAgent: PrebuiltScript = {
           ok: false,
           reason: "sub-agent spawning not available in this environment",
         };
+      // A made-up role would get every tool the bot has.
+      for (const t of Array.isArray(args["tasks"]) ? args["tasks"] as Array<Record<string, unknown>> : []) {
+        const role = typeof t?.["role"] === "string" ? t["role"] as string : "";
+        if (role && !GENERAL_ROLES.includes(role) && !t["agent_id"] && !findRosterWorker(role)
+            && !(role.startsWith("custom:") && Array.isArray(t["worker_tools"]) && t["worker_tools"].length))
+          return { ok: false, error: `unknown worker '${role}'. Use one of ${WORKER_ROSTER.map(w => w.id).join(", ")}, or build one with: naelao workers build --name <name> --tools <op,op> --task <text>` };
+      }
       // Validate any explicitly-named model BEFORE delegating. A wrong id must get a real
       // "not available / did you mean" answer, not a silent clamp (which read as a misleading
       // "too expensive for your Effort" reason, since resolveEscalationModel can't tell an

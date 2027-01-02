@@ -239,7 +239,8 @@ describe("host delegation admission", () => {
     expect(f.active.size).toBe(0);
   });
   it("signs each child's actor, billing identity and local-only placement without the parent's thread", async () => {
-    const f = fixture(), run = f.spawn(f.host(), [{ goal: "isolated task", agent_id: "own-worker", role: "custom-reviewer", workspace_branch: "task/isolated" }]);
+    const spaces = { fetch: async () => Response.json({ allowed: true }) };
+    const f = fixture(), run = f.spawn(f.host(true, { SPACES_WORKER: spaces }), [{ goal: "isolated task", agent_id: "own-worker", role: "custom-reviewer", workspace_branch: "task/isolated" }]);
     await vi.waitFor(() => expect(f.requests).toHaveLength(1));
     const body = f.requests[0]!;
     expect(body).toMatchObject({ agentId: "own-worker", userId: "person", airGappedOnly: true, localMachineId: "authorized-machine" });
@@ -251,6 +252,25 @@ describe("host delegation admission", () => {
       model: body.model, role: "custom-reviewer", callerRole: "product_end_user", workspaceBranch: "task/isolated",
       maxTier: 6, localOnly: true, localModelMachine: "authorized-machine" }, body.context.delegation_token, "test-signing-key");
     f.finishes.forEach(finish => finish()); await run;
+  });
+  it("does not run a worker as an agent this person may not use", async () => {
+    const f = fixture(), asked: string[] = [];
+    const spaces = { fetch: async (request: Request) => { asked.push(new URL(request.url).search); return Response.json({ allowed: false }); } };
+    const result = await f.spawn(f.host(true, { SPACES_WORKER: spaces }), [{ goal: "isolated task", agent_id: "someone-elses-bot" }]);
+    expect(result.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("agent_id_not_allowed") });
+    expect(asked).toEqual(["?agent_id=someone-elses-bot&user_id=person&project_id=project"]);
+    expect(f.requests).toHaveLength(0);
+  });
+  it("signs a one-off worker with only the operations it was given", async () => {
+    const f = fixture();
+    f.runtime.workerPrebuiltCapabilities = ["assistant-mail", "web-search", "code-exec"];
+    const run = f.spawn(f.host(), [{ goal: "read my mail", role: "custom:inbox", worker_tools: ["mail.read"], worker_skills: [] }]);
+    await vi.waitFor(() => expect(f.requests).toHaveLength(1));
+    const capabilities = f.requests[0]!.context.worker_capabilities;
+    expect(capabilities.enabledPrebuilts).toEqual(["assistant-mail", "code-exec"]);
+    expect(capabilities.operations).toContain("mail.read");
+    expect(capabilities.operations).not.toContain("mail.send");
+    f.finishes[0]!(); await run;
   });
   it("inherits the assigned task budget as a delegated planner's child budget ceiling", async () => {
     const f = fixture();
@@ -319,7 +339,7 @@ describe("host delegation admission", () => {
     expect(f.requests).toHaveLength(0);
     expect(f.workers.get(workerId)).toMatchObject({ status: "failed", attempt: 2, tokens_used: 100 });
   });
-  it("does not change a resumed BYOK worker route when its planner model has changed", async () => {
+  it("keeps a resumed worker on its saved model, not the planner's current one", async () => {
     const f = fixture(), workerId = "byok-route-worker";
     f.runtime.airGappedOnly = false;
     f.runtime.localModelMachine = undefined;
@@ -329,11 +349,11 @@ describe("host delegation admission", () => {
     row.configuration_json = JSON.stringify({ actorId: "person", agentId: "parent", tenantId: "tenant", spaceId: "space",
       projectId: "project", model: "openrouter/vendor/pinned-worker", role: "worker", maxTier: 6 });
 
-    const result = await f.spawn(f.host(), [{ sub_agent_id: workerId, goal: "continue with its pinned route", resume: true }]);
-
-    expect(result.results[0]).toMatchObject({ id: workerId, ok: false, status: "failed", error: "byok_worker_model_route_changed_on_resume" });
-    expect(f.requests).toHaveLength(0);
-    expect(f.workers.get(workerId)).toMatchObject({ status: "failed", attempt: 2, tokens_used: 100 });
+    const run = f.spawn(f.host(), [{ sub_agent_id: workerId, goal: "continue with its pinned route", resume: true }]);
+    await vi.waitFor(() => expect(f.requests).toHaveLength(1));
+    expect(f.requests[0]!.model).toBe("openrouter/vendor/pinned-worker");
+    f.finishes[0]!();
+    await run;
   });
   it.each([
     { label: "revision", revision: 8, manifestHash: "a".repeat(64) },

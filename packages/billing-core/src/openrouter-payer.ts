@@ -19,8 +19,8 @@ import { chargeMicrosFromProviderCost, providerCostMicrosFromUsd } from "./rate-
  * that has its own key still uses it for extras. Free plans have no extras.
  */
 import {
-  CATALOG_PLANS, OPENROUTER_MODEL_PREFIX, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M,
-  isInPlanOrLowerCatalog, normalizeCatalogPlan, planModelCatalog, type PlanCatalogModel,
+  OPENROUTER_MODEL_PREFIX, catalogEntry, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M,
+  isInPlanOrLowerCatalog, normalizeCatalogPlan,
 } from "./openrouter-plan-catalog.js";
 
 export type OpenRouterPayer = "platform" | "byok";
@@ -107,11 +107,7 @@ export function resolveDeferredOpenRouterPrice(input: DeferredOpenRouterPriceInp
 
 /** Per-token fallback price (list × headroom, never below the floor) for a curated platform model. */
 export function platformModelPricing(model: string): PlatformModelPricing | undefined {
-  let hit: PlanCatalogModel | undefined;
-  for (const plan of CATALOG_PLANS) {
-    hit = planModelCatalog(plan).find((entry) => entry.model === model);
-    if (hit) break;
-  }
+  const hit = model.startsWith(OPENROUTER_MODEL_PREFIX) ? catalogEntry(model) : undefined;
   if (!hit) return undefined;
   const perToken = (list: number, floor: number) => Math.max(list * PLATFORM_FALLBACK_PRICE_HEADROOM, floor) / 1_000_000;
   return {

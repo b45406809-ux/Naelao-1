@@ -41,6 +41,17 @@ describe("on-demand code compiler", () => {
     expect(harness).toContain("channel_answer_attachments_invalid");
     expect(harness).toContain("attachmentIds:[...attachmentIds]");
   });
+  it("lets a channel handler save one row of declared fields only", async () => {
+    const harness = buildChannelGuestHarness(8192).replace(/^import .*$/gm, "").replace("export default", "return");
+    const load = new Function("run", "encode", "parse", "freeze", "jsonResponse", "byteLength", harness) as (...args: unknown[]) => { fetch(request: Request): Promise<Response> };
+    const invoke = async (run: (ctx: any) => Promise<unknown>, saves: unknown = { fields: ["title"] }) => (await load((_args: unknown, ctx: unknown) => run(ctx), JSON.stringify, JSON.parse,
+      Object.freeze, Response.json, (text: string) => new TextEncoder().encode(text).byteLength)
+      .fetch(new Request("http://script/run", { method: "POST", body: JSON.stringify({ args: {}, channel: { provider: "telegram", event: {}, conversation: { id: "c" }, ...(saves ? { saves } : {}) } }) }))).json() as Record<string, unknown>;
+    expect(await invoke(ctx => ctx.channel.save({ title: "Help" }))).toMatchObject({ ok: true, saves: [{ title: "Help" }] });
+    expect(await invoke(ctx => ctx.channel.save({ title: "Help", other: 1 }))).toMatchObject({ ok: false, error: "channel_save_invalid" });
+    expect(await invoke(async ctx => { await ctx.channel.save({ title: "a" }); await ctx.channel.save({ title: "b" }); })).toMatchObject({ ok: false, error: "channel_save_limit" });
+    expect(await invoke(ctx => ctx.channel.save({ title: "Help" }), null)).toMatchObject({ ok: false, error: "channel_save_unavailable" });
+  });
   it("compiles the published mentor channel starter script", async () => {
     const source = readFileSync(new URL("../../../../packages/agent-sdk/examples/trading-mentor-channel/student-answer.ts", import.meta.url), "utf8");
     const compiled = await compileDynamicCode(source);

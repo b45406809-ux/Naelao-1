@@ -16,7 +16,8 @@ import { createRequire } from "node:module";
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
 
 export interface DOSqlStorage {
-  exec<T = unknown>(query: string, ...params: unknown[]): { toArray(): T[]; rowsWritten: number };
+  /** `changes` (writes only) is what D1 reports as meta.changes, for tests that stand a D1 on this double. */
+  exec<T = unknown>(query: string, ...params: unknown[]): { toArray(): T[]; rowsWritten: number; changes?: number };
   /** Allocated bytes, as Cloudflare reports it; the page pragmas are refused there. */
   readonly databaseSize: number;
 }
@@ -43,6 +44,18 @@ function buildStorage(db: InstanceType<typeof DatabaseSync>): DOStorage {
     let statement = statements.get(query);
     if (!statement) statements.set(query, statement = db.prepare(query));
     return statement;
+  };
+  // Real DO SQLite's rowsWritten counts index writes too (measured on workerd: a row inserted under a TEXT
+  // primary key writes 2, each further index 1 more; an update adds 1 per index it changes; a delete writes 1).
+  // Reporting changed rows instead hid `rowsWritten !== 1` checks that failed every successful write.
+  const indexWrites = (query: string) => {
+    const write = /^(?:(insert|replace)(?:\s+or\s+\w+)?\s+into|(update)(?:\s+or\s+\w+)?)\s+["`]?(\w+)["`]?([\s\S]*)/i.exec(query);
+    if (!write) return 0;
+    const [, , update, table, rest] = write;
+    const set = update ? /\bset\b([\s\S]*?)(?:\bwhere\b|\breturning\b|$)/i.exec(rest!)?.[1] ?? "" : "";
+    return (db.prepare(`PRAGMA index_list("${table}")`).all() as Array<{ name: string }>).filter(index =>
+      !update || (db.prepare(`PRAGMA index_info("${index.name}")`).all() as Array<{ name: string }>)
+        .some(column => new RegExp(`(?:^|,)\\s*["\`]?${column.name}["\`]?\\s*=`, "i").test(set))).length;
   };
   const pragma = (name: string) => Number(Object.values(db.prepare(`PRAGMA ${name}`).get() as Record<string, number>)[0] ?? 0);
   const sql: DOSqlStorage = {
@@ -81,7 +94,8 @@ function buildStorage(db: InstanceType<typeof DatabaseSync>): DOStorage {
       }
       const stmt = prepared(trimmed);
       const result = stmt.run(...(params as never[]));
-      return { toArray: () => [], rowsWritten: Number(result.changes ?? 0) };
+      const changed = Number(result.changes ?? 0);
+      return { toArray: () => [], changes: changed, rowsWritten: changed && changed * (1 + indexWrites(trimmed)) };
     },
   };
   return {

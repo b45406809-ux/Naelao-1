@@ -47,6 +47,8 @@ async function requestEmbeddings(client: EmbedClient, input: string[]): Promise<
     body: JSON.stringify({
       model: model.startsWith(OPENROUTER_PREFIX) ? model.slice(OPENROUTER_PREFIX.length) : model,
       input,
+      // Owner decision (2027-01-01): only hosts that neither store nor train on the text.
+      provider: { data_collection: "deny", zdr: true },
     }),
   });
   if (!response.ok) throw new Error(`embed: OpenRouter returned HTTP ${response.status}`);

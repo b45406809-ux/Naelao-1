@@ -97,6 +97,7 @@ export default {
     const answerRequests = [];
     const sessionUpdates = [];
     const namedSessionUpdates = [];
+    const saves = [];
     const channelSession = channel.session ? freeze({
       get: async()=>parse(encode(channel.session.state)),
       set: async(value)=>{
@@ -140,6 +141,17 @@ export default {
         answerRequests.push({question:input.question.trim(), ...(attachmentIds?.length ? {attachmentIds:[...attachmentIds]} : {})});
         return freeze({answerId:'queued'});
       },
+      save:async(record)=>{
+        if (!channel.saves) throw new Error('channel_save_unavailable');
+        if (saves.length >= 1) throw new Error('channel_save_limit');
+        const entries = record && typeof record === 'object' && !Array.isArray(record) ? Object.entries(record) : [];
+        if (!entries.length || entries.some(([key,value]) => !channel.saves.fields.includes(key)
+          || !(value === null || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && value.length <= 2000)))) throw new Error('channel_save_invalid');
+        const copy = Object.fromEntries(entries);
+        if (byteLength(encode(copy)) > 6000) throw new Error('channel_save_size_limit');
+        saves.push(copy);
+        return freeze({saved:'queued'});
+      },
       reply:async(message)=>{
         if (!message || typeof message.text !== 'string' || !message.text.trim() || message.text.length > 2000) throw new Error('channel_reply_invalid');
         if (replies.length >= 1) throw new Error('channel_reply_limit');
@@ -149,7 +161,7 @@ export default {
     })});
     try {
       const result = await run(args, ctx);
-      const body = {ok:true,result:result == null ? null : result,replies,answerRequests,...(sessionUpdates.length ? {sessionUpdate:sessionUpdates[0]} : {}),...(namedSessionUpdates.length ? {sessionUpdates:namedSessionUpdates} : {})};
+      const body = {ok:true,result:result == null ? null : result,replies,answerRequests,...(saves.length ? {saves} : {}),...(sessionUpdates.length ? {sessionUpdate:sessionUpdates[0]} : {}),...(namedSessionUpdates.length ? {sessionUpdates:namedSessionUpdates} : {})};
       const encoded = encode(body);
       if (byteLength(encoded) > ${outputBytes}) throw new Error('code_output_limit');
       return jsonResponse(body);

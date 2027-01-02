@@ -17,3 +17,4 @@ export * from "./api/api-keys";
 export * from "./api/audit";
 export * from "./api/data-export";
 export * from "./api/import";
+export * from "./api/partner-clients";

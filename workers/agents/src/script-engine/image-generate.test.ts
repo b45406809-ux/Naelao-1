@@ -42,6 +42,21 @@ describe("image.generate billing", () => {
   });
 });
 
+describe("image.generate with the picture model", () => {
+  it("sends reference pictures to a private host and refuses more than five before spending", async () => {
+    let sent: Record<string, unknown> = {};
+    const f = setup(picture());
+    const provider = f.ports.fetch!;
+    f.ports.fetch = (async (url: string, init: RequestInit) => { sent = JSON.parse(String(init.body)); return provider(url, init); }) as unknown as typeof fetch;
+    const reference = { base64: btoa("png"), mimeType: "image/png" };
+    await generateImage(f.ports, "the same in blue", [reference]);
+    expect(sent).toMatchObject({ model: "microsoft/mai-image-2.7-flash", provider: { data_collection: "deny", zdr: true },
+      input_references: [{ type: "image_url", image_url: { url: `data:image/png;base64,${reference.base64}` } }] });
+    await expect(generateImage(f.ports, "x", Array(6).fill(reference))).rejects.toThrow("at most 5");
+    expect(f.billing.map(([action]) => action)).toEqual(["reserve", "settle"]);
+  });
+});
+
 describe("model.ask billing", () => {
   it("holds first, asks a fixed model and charges the provider's cost", async () => {
     let sent: Record<string, unknown> = {};

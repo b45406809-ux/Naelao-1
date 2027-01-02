@@ -42,6 +42,7 @@ import { isLegacyShellSyntaxError } from "./shell-parser.js";
 import { validProviderUsage, type UniversalAgentRole } from "@naelao/agent-sdk";
 import { appToolHint, appToolOperation, splitUiBlocks } from "@naelao/agent-sdk";
 import { isToolAllowedForRole } from "./agent-firewall.js";
+import { workerKeeps } from "./worker-operations.js";
 import { isPlannerOperationAllowed, type AssistantInteractionRole, type PlannerScope } from "./agent-topology.js";
 import { WORKER_ROSTER, type RosterWorker } from "./worker-roster.js";
 import { isAppOfferedToBot } from "../connectors/bot-app-grants.js";
@@ -98,7 +99,9 @@ export const PLANNER_SHELL_COMMANDS: ReadonlySet<string> = new Set([
   "awk", "cut", "tr", "column", "stat", "file", "basename", "dirname", "nl", "tac", "rev", "md5sum", "sha256sum", "date", "seq",
 ]);
 
-export interface ToolSurfaceContext { roomType?: RoomType; role?: UniversalAgentRole; plannerScope?: PlannerScope; assistantRole?: AssistantInteractionRole; defaultSkills?: string[]; skillAllowlist?: string[] }
+export interface ToolSurfaceContext { roomType?: RoomType; role?: UniversalAgentRole; plannerScope?: PlannerScope; assistantRole?: AssistantInteractionRole; defaultSkills?: string[]; skillAllowlist?: string[];
+  /** A one-off worker: inside these tool groups, only these operations exist. */
+  narrowed?: { groups: string[]; operations: string[] } }
 const PRIVATE_SCRIPT_NAMES = new Set(["schedule", "local-machine", "file-manager", "r2-workspace", "code-exec"]);
 const HIGH_PRIVILEGE_OPERATIONS = /(?:^|\.)(?:send|delete|write|edit|bash|execute|provision|add_destination|transfer|payout)(?:$|\.)/i;
 const MEDIA_AND_CODE_MANUAL = `# Media, files and writing your own code
@@ -482,6 +485,14 @@ function stablePlanKey(value: unknown): string {
   return JSON.stringify(value) ?? "undefined";
 }
 
+/** The text the write guard judges for one call. */
+export function mutationIntentOf(name: string, params: Record<string, unknown>): string {
+  const manifestPath = typeof params.path === "string" ? params.path.replaceAll("\\", "/").split("/").pop()!.toLowerCase() : "";
+  if (["Edit", "Write"].includes(name) && /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|requirements(?:-[a-z0-9_.-]+)?\.txt|pyproject\.toml|poetry\.lock|pipfile(?:\.lock)?|cargo\.(?:toml|lock))$/.test(manifestPath))
+    return `dependency_manifest_edit ${JSON.stringify(params)}`;
+  return name === "Bash" ? String(params["commands"] ?? params["command"] ?? params["cmd"] ?? "") : `${name} ${JSON.stringify(params)}`;
+}
+
 export class ScriptToolSurface {
   private readonly library: SkillLibrary;
   private readonly ops: Map<string, { op: PrebuiltOp; prebuilt: PrebuiltScript }>;
@@ -528,6 +539,10 @@ export class ScriptToolSurface {
     return result;
   }
 
+  /** Operations a one-off worker was not given. */
+  private readonly withheld = new Set<string>();
+  private narrowedTo: ReadonlySet<string> | undefined;
+
   constructor(
     private readonly env: ScriptEngineEnv,
     /** Enabled prebuilt scripts from the agent's scripts.json `prebuilt` list. */
@@ -547,6 +562,13 @@ export class ScriptToolSurface {
       // list includes the worker's workspace tools. Coordination operations remain installed
       // for typed delegation; domain actions are still guarded at invocation.
       if (this.plannerScope && ["Edit", "Write"].includes(name)) this.ops.delete(name);
+    }
+    if (context.narrowed) {
+      const groups = new Set(context.narrowed.groups), allowed = new Set(context.narrowed.operations);
+      this.narrowedTo = allowed;
+      for (const [name, { prebuilt }] of this.ops) {
+        if (groups.has(prebuilt.name) && !workerKeeps(prebuilt.name, name, allowed)) { this.ops.delete(name); this.withheld.add(name); }
+      }
     }
     if (isPublicRoom(context.roomType)) {
       for (const [name, { prebuilt }] of this.ops) {
@@ -644,6 +666,7 @@ export class ScriptToolSurface {
   private allowsProjectBoard(name: string): boolean {
     if (name === "project.shell") return this.env.projectShell === true;
     if (name === "project.apps" || name === "project.app_tools" || name === "project.app_call") return Boolean(this.env.projectApps);
+    if (name === "extension.draft") return this.env.extensionDrafts === true && Boolean(this.env.projectId);
     if (name === "knowledge.search") return Boolean(this.env.knowledgeProjectId);
     if (!this.env.projectTasks) return false;
     return name === "project.tasks" || Boolean(this.env.groupGuestFileAccess) && (name === "project.add_task" || name === "project.finish_task");
@@ -1206,6 +1229,23 @@ export class ScriptToolSurface {
     return auditedRun(this.env, name, params, () => this.dispatch(name, params, invocation));
   }
 
+  /** A workflow runs outside this surface, so a narrowed worker may only write or start one that uses what it was
+   *  given. One whose uses cannot be read here is refused. */
+  private async beyondWorker(name: string, params: Record<string, unknown>): Promise<string | undefined> {
+    const starts = name === "workflow.run" || name === "workflow.schedule";
+    if (name === "workflow.retry") return "retrying a run is not open to a one-off worker; start the workflow again";
+    if (name !== "workflow.create" && !starts) return undefined;
+    let uses: unknown = params["capabilities"] ?? [];
+    if (starts) {
+      if (params["extension_id"] || params["installation_id"]) return "an installed extension's workflow is not open to a one-off worker; delegate it to a predefined worker";
+      const stored = await this.library.readMetadata(String(params["name"] ?? "")).catch(() => null);
+      if (!stored) return "what that workflow uses cannot be read, so it cannot be started here";
+      uses = stored.code_capabilities ?? [];
+    }
+    const extra = (Array.isArray(uses) ? uses : [uses]).filter((item) => typeof item !== "string" || !this.narrowedTo!.has(item));
+    return extra.length ? `the workflow uses ${extra.map(String).join(", ")}` : undefined;
+  }
+
   private async dispatch(
     name: string,
     params: Record<string, unknown>,
@@ -1214,6 +1254,10 @@ export class ScriptToolSurface {
     const started = Date.now();
     // "web-search.search" is how it is often written in a script; without this the script could not search at all.
     name = name.replace(/^web-search[.:](?=(?:search|fetch_page|extract_content|download_file)$)/, "");
+
+    if (this.withheld.has(name)) return { ok: false, error: `not_given_to_this_worker: '${name}' is not one of the tools this worker was given; say what you need in your answer`, tier: 1, duration_ms: 0, tokens_used: 0 };
+    const beyond = this.narrowedTo ? await this.beyondWorker(name, params) : undefined;
+    if (beyond) return { ok: false, error: `not_given_to_this_worker: ${beyond}`, tier: 1, duration_ms: 0, tokens_used: 0 };
 
     // Spec P29.02, for web operations called from inside a script, which the loop's gate does not see one by one.
     const addresses = this.env.webAddresses;
@@ -1229,7 +1273,10 @@ export class ScriptToolSurface {
     if (this.plannerScope && !invocation.delegatedByCabinet && !plannerInternalRead && !approvedGroupConnector && !this.plannerAllows(name)) {
       return {
         ok: false,
-        error: `planner_capability_boundary: delegate '${name}' to a worker instead of running it from the ${this.plannerScope} planner`,
+        // A Project bot has no space workers: "delegate it" sent it looking for one until its allowance ran out.
+        error: `planner_capability_boundary: delegate '${name}' to a worker instead of running it from the ${this.plannerScope} planner`
+          + (name === "delegate_to_space_worker" && this.plannerScope === "project"
+            ? ". A Project bot has no space workers: if the operation was named to you, run it yourself with `naelao op <operation> --params '<JSON object>'`" : ""),
         tier: 1,
         duration_ms: Date.now() - started,
         tokens_used: 0,
@@ -1248,13 +1295,7 @@ export class ScriptToolSurface {
       }
       this.goalPlanKeys.add(key);
     }
-    const manifestPath = typeof params.path === "string" ? params.path.replaceAll("\\", "/").split("/").pop()!.toLowerCase() : "";
-    const dependencyManifestEdit = ["Edit", "Write"].includes(name) && /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|requirements(?:-[a-z0-9_.-]+)?\.txt|pyproject\.toml|poetry\.lock|pipfile(?:\.lock)?|cargo\.(?:toml|lock))$/.test(manifestPath);
-    const mutationIntent = dependencyManifestEdit
-      ? `dependency_manifest_edit ${JSON.stringify(params)}`
-      : name === "Bash"
-        ? String(params["commands"] ?? params["command"] ?? params["cmd"] ?? "")
-        : `${name} ${JSON.stringify(params)}`;
+    const mutationIntent = mutationIntentOf(name, params);
     const groupOwnerApprovedCall = this.env.effectiveRole === "viewer" && name === "mcp.call" &&
       this.env.groupGuestOwnerApprovalRequired === true && this.env.consumeGroupGuestOwnerApproval
         ? await Promise.resolve(this.env.consumeGroupGuestOwnerApproval(name, params)).catch(() => false)
@@ -1262,7 +1303,10 @@ export class ScriptToolSurface {
     try {
       // A confirmed owner approval is the one-use human authorization for this exact group
       // connector call. Other actions still pass the independent mutation-grant guard.
-      const mutationGrantRequired = groupOwnerApprovedCall ? false : await enforceWriteGuardWithSentry(mutationIntent, this.env.mutationGrant, this.env.platformSecret ?? "", {
+      // The loop has already judged this exact call: either it needs no grant, or a person approved it.
+      const judged = this.env.writeCleared === mutationIntent;
+      if (judged) delete this.env.writeCleared;
+      const mutationGrantRequired = groupOwnerApprovedCall || judged ? false : await enforceWriteGuardWithSentry(mutationIntent, this.env.mutationGrant, this.env.platformSecret ?? "", {
         subject: this.env.humanInvokerId ?? "system",
         resource: this.env.projectId ?? this.env.spaceId,
       }, this.env.fastDecision);
@@ -1498,7 +1542,7 @@ export class ScriptToolSurface {
         Read: "path (required); line_start/line_end optional; query optional: a jq/yq expression for .json/.yaml/.yml/.toml files",
         Glob: "pattern (required, e.g. src/**/*.ts or *.md); path optional base directory",
         Grep: "pattern (required regex); path optional (default whole workspace); glob optional file filter; ignore_case optional",
-        Delegate: "task (required); worker (coder|researcher|data|browser|comms|writer) OR tools (op names) + skills + name for a one-off worker",
+        Delegate: "task (required); worker (coder|researcher|data|browser|apps|comms|writer) when one fits. Only when none fits: tools (op names) + name, with optional instructions and skills, for a one-off worker",
         Discover: "kind (workers|tools|skills, required); query optional; id optional (a worker id or tool name for details)",
         Naelao: "command (required): one coordination command such as `project agents list` or `goal plan --json '{...}'`",
       },
@@ -1615,7 +1659,7 @@ export class ScriptToolSurface {
       // file pointer whose contents pointed at further spilled files, and never saw the worker's
       // answer (staging, 2026-12-20). delegationView keeps the result small enough to deliver.
       const result = tools.length
-        ? await this.run("workers.build", { name: args["name"] ?? "custom", tools, skills: args["skills"] ?? [], task }, { codeResult: true })
+        ? await this.run("workers.build", { name: args["name"] ?? "custom", tools, skills: args["skills"] ?? [], task, instructions: args["instructions"] }, { codeResult: true })
         : await this.run("workers.delegate", { worker: args["worker"] ?? "coder", task }, { codeResult: true });
       // Lead with what the worker said: the raw dispatch receipt is mostly the plan, ids and timing,
       // and the step budget truncates observations (~2k chars), which cut the results off (staging).

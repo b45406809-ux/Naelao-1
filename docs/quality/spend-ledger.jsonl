@@ -356,3 +356,4 @@
 {"type": "settlement", "id": "w6-speech-latency-and-languages-2026-12-30", "date": "2026-12-30T06:30:00Z", "actual_usd": 0.03, "note": "speech model latency and multilingual recognition check, direct OpenRouter (estimate)"}
 {"type": "settlement", "id": "w6-b14-after-fix-2026-12-30", "date": "2026-12-30T07:00:00Z", "actual_usd": 0.04, "note": "B14, 20 short spoken turns on staging after the wait fix (estimate)"}
 {"type": "settlement", "id": "w6-b2-meaning-rank-2026-12-30", "date": "2026-12-30T07:30:00Z", "actual_usd": 0.033, "note": "B2 rerun with bge-m3 ranking plus offline ranking check (bench-reported cost)"}
+{"type": "settlement", "id": "bench-2027-01-01", "date": "2027-01-01T18:35:00Z", "actual_usd": 0.74, "note": "bge-m3 embeddings of LoCoMo and LongMemEval, BFCL on 10 models, memory answers (bench-reported cost)"}

@@ -31,3 +31,28 @@ describe("a node's reply through the agent loop", () => {
     expect(coerceDecision(JSON.parse(text))).toEqual({ action: "answer", text });
   });
 });
+
+// Seen on staging 2027-01-01: the model put the number where "answer" belongs, and the person was shown the JSON.
+describe("a reply with the wrong word under deep_solve", () => {
+  it("still gives the report", () => {
+    expect(parseTurnReply('{"deep_solve":129,"report":"129 chairs"}')).toEqual({ kind: "done", report: "129 chairs" });
+  });
+});
+
+describe("splitting and plain answers", () => {
+  const turn = { nodeId: "root", goal: "compare these", level: 0, allotMicros: 1e6, turn: 1, reports: [], refused: [], mayPlan: true, finishing: false, tried: [], signal: new AbortController().signal };
+
+  it("tells a first turn when to split, and not a turn that has reports or may not plan", () => {
+    expect(buildTurnPrompt(turn)).toContain("count the documents, files or sources");
+    expect(buildTurnPrompt({ ...turn, mayPlan: false })).not.toContain("count the documents, files or sources");
+  });
+
+  it("gives a worker the whole request as material", () => {
+    expect(buildTurnPrompt({ ...turn, nodeId: "w", level: 1, mayPlan: false, request: "eight files" })).toContain("eight files");
+  });
+
+  it("takes plain words as the answer, and reads a dead end", () => {
+    expect(parseTurnReply("DEAD END: nothing to go on")).toEqual({ kind: "done", report: "DEAD END: nothing to go on", deadEnd: "nothing to go on" });
+    expect(parseTurnReply("The total is 5.")).toEqual({ kind: "done", report: "The total is 5." });
+  });
+});

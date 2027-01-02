@@ -1,3 +1,4 @@
+import type { SkillFile } from "./projects";
 import { ApiError } from "../request";
 import { apiFetch } from "./core";
 import type { SessionCredentials } from "./core";
@@ -1058,7 +1059,11 @@ export async function setAssistantChannelMemberRoutingMode(
 
 export interface SubAgentSummary {
   id: string;
+  /** The planner turn that started it, or the worker that did, which is what makes the list a tree. */
+  parent_run_id?: string;
+  /** The worker's plain name, its role and task. */
   goal: string;
+  role?: string;
   status: string;
   progress_note: string | null;
   result?: string | null;
@@ -1488,6 +1493,6 @@ export async function importSkill(spaceId: string, markdown: string, session: Se
   return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/assistant/skills/import`, { method: "POST", body: JSON.stringify({ markdown }), session });
 }
 
-export async function exportSkill(spaceId: string, name: string, session: SessionCredentials): Promise<{ name: string; markdown: string }> {
+export async function exportSkill(spaceId: string, name: string, session: SessionCredentials): Promise<SkillFile> {
   return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/assistant/skills/${encodeURIComponent(name)}/export`, { session });
 }

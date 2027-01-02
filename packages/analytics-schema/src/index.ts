@@ -398,6 +398,9 @@ export const FAILURE_ERROR_CODE_KINDS = {
   unsupported_base_model: "model_unavailable",
   voice_transcription_not_available_for_selected_model: "model_unavailable",
   user_cancelled: "user_cancelled",
+  // Refused edits of a bot's files (Part 35).
+  text_trimmed: "tool_error",
+  skill_renamed: "tool_error",
 } as const satisfies Record<string, FailureKindName>;
 
 export type FailureErrorCode = keyof typeof FAILURE_ERROR_CODE_KINDS;
@@ -433,7 +436,8 @@ const ERROR_CODE_FAMILIES: ReadonlyArray<readonly [RegExp, FailureKindName]> = [
 const INDETERMINATE_CODE = /(^|_)(unavailable|failed|failure|error|busy|timeout|timed_out|uncertain|incomplete|unknown|progress|pending|lost|cancelled|required_retry|unhandled|exception|not_ready|unreachable|interrupted|aborted|exhausted)$/;
 
 /** Refusals whose names fit none of the shapes above, listed one by one (all tool_error). */
-const REFUSED_CODES: ReadonlySet<string> = new Set(`agent37_image_digest_unconfirmed business_action_quantity_overflow price_below_wholesale_floor paused
+const REFUSED_CODES: ReadonlySet<string> = new Set(`partner_extension_id_in_use partner_publisher_revoked_here
+agent37_image_digest_unconfirmed business_action_quantity_overflow price_below_wholesale_floor paused
 channel_extension_event_in_flight extension_resource_grant_operation_in_flight managed_service_model_entitlement_outlives_capability
 SLOT_ALREADY_BOOKED action_receipt_contention app_tool_call_resolved archive_contains_foreign_space_row
 archive_contains_foreign_tenant_row archive_schema_from_future archive_write_failed_retry_same_request_id artifact_output_changed_since_transfer

@@ -13,6 +13,7 @@ export interface ParsedCloudflareEmail {
   text: string;
   links?: string[];
   attachments: Array<{ filename: string; mimeType: string; bytes: Uint8Array }>;
+  addressed?: string[];
 }
 
 async function boundedEmailBytes(raw: ReadableStream<Uint8Array>): Promise<Uint8Array> {
@@ -57,7 +58,7 @@ export async function parseCloudflareEmail(raw: ReadableStream<Uint8Array>): Pro
   });
   // Stored and replied-to Message-IDs keep their angle brackets.
   const messageId = parsed.messageIdFromHeader ? `<${parsed.messageId}>` : `naelao-${parsed.messageId}@local`;
-  return { from: parsed.from, subject: parsed.subject || "(no subject)", messageId, text, attachments,
+  return { from: parsed.from, subject: parsed.subject || "(no subject)", messageId, text, attachments, addressed: parsed.addressed,
     ...(parsed.links.length ? { links: parsed.links } : {}) };
 }
 

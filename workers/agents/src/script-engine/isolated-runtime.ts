@@ -169,6 +169,7 @@ async function runIsolateInternal(opts: CodeRunnerOptions, params: CodeRunParams
     const body = JSON.parse(await raceAbort(readBoundedResponse(response, outputBytes + 4096), controller.signal)) as {
       ok?: boolean; result?: unknown; error?: string; capability_error?: ScriptRunResult["capability_error"]; replies?: string[];
       answerRequests?: Array<{ question?: unknown; attachmentIds?: unknown }>; sessionUpdate?: unknown; sessionUpdates?: Array<{ sessionId: string; value: unknown }>;
+      saves?: Array<Record<string, unknown>>;
     };
     return { ok: response.ok && body.ok === true,
       ...(response.ok && body.ok ? { output: redactCodeValue(body.result, outputBytes, opts.platformSecret ? [opts.platformSecret] : []) } : { error: redactCodeValue(body.error ?? "isolate_http_" + response.status, outputBytes, opts.platformSecret ? [opts.platformSecret] : []) as string }),
@@ -178,6 +179,7 @@ async function runIsolateInternal(opts: CodeRunnerOptions, params: CodeRunParams
         && (request.attachmentIds === undefined || Array.isArray(request.attachmentIds) && request.attachmentIds.length <= 3 && request.attachmentIds.every(id => typeof id === "string" && /^ca_[a-f0-9]{40}$/.test(id)) && new Set(request.attachmentIds).size === request.attachmentIds.length))
         ? { channel_answers: body.answerRequests.map(request => ({ question: request.question as string,
           ...(Array.isArray(request.attachmentIds) && request.attachmentIds.length ? { attachmentIds: request.attachmentIds as string[] } : {}) })) } : {}),
+      ...(channel && Array.isArray(body.saves) && body.saves.length === 1 && body.saves[0] && typeof body.saves[0] === "object" ? { channel_save: body.saves[0] } : {}),
       ...(channel && Object.hasOwn(body, "sessionUpdate") ? { channel_session_update: body.sessionUpdate } : {}),
       ...(channel && Array.isArray(body.sessionUpdates) && body.sessionUpdates.length <= 16 && body.sessionUpdates.every(update => update && typeof update.sessionId === "string" && /^[a-z][a-z0-9_-]{0,47}$/.test(update.sessionId)) ? { channel_session_updates: body.sessionUpdates } : {}),
       tier: params.tier, actual_tier: params.tier, engine: "isolate", duration_ms: Date.now() - started, tokens_used: 0,

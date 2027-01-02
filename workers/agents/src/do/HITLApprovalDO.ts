@@ -203,6 +203,13 @@ export class HITLApprovalDO extends DurableObject {
       const ttlMs = body.ttl_ms === undefined ? AUTO_REJECT_MS : body.ttl_ms as number;
       const expiresAt = Date.now() + ttlMs;
 
+      // A repeating schedule asks the same thing every time. Only its newest ask waits; earlier ones expire, unanswered.
+      const schedule = /^scheduled-job:[A-Za-z0-9_-]+:/.exec(body.run_id)?.[0];
+      if (schedule) this.ctx.storage.sql.exec(
+        `UPDATE approvals SET status = 'timeout', reject_reason = ?, resolved_at = ?
+          WHERE status = 'pending' AND tool_name = ? AND substr(run_id, 1, ?) = ? AND run_id != ?`,
+        "superseded: a later run of this schedule asked again.", now, body.tool_name, schedule.length, schedule, body.run_id);
+
       this.ctx.storage.sql.exec(
         `INSERT INTO approvals (id, run_id, session_id, tool_name, tool_input, action_description, status, created_at, expires_at, resume_do_id, kind, question, options_json, questions_json, approver_user_id, approval_group_thread_id, approval_guest_bot_id, account_owner_user_id)
          VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
