@@ -13115,6 +13115,13 @@ A person can open, edit, import and export what they write for a bot, as Markdow
 - Scripted replies from a channel extension run no model, so no instructions apply to them.
 - D35.07 A guest cannot get other text out. D35.08 Each role gets its own extra text and no other.
 
+### Guests, checked live (2027-01-02)
+
+Sent to staging as signed Telegram updates to a made-up Space (`scripts/staging-guest-channel-check.mjs`), once in a
+private chat and once in an outside group, through the example customer handler: both replies followed the guest
+instructions and published knowledge, and neither gave the main instructions or the code written in them. Without a
+handler, and on the website chat (which asks visitors for a human check), this is covered by tests only.
+
 ### Collection ids (2027-01-02)
 
 A published knowledge collection id is unique within its Space, not across the platform (migration 0394), so any
