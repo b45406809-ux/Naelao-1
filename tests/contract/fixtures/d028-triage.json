@@ -373,7 +373,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1473"
+        "apps/shell/src/lib/api/spaces.ts:1472"
       ],
       "shell_functions": [
         "inheritSkills"
@@ -394,9 +394,9 @@
         "apps/shell/src/lib/api/businesses.ts:595",
         "apps/shell/src/lib/api/core.ts:265",
         "apps/shell/src/lib/api/spaces.ts:176",
-        "apps/shell/src/lib/api/threads.ts:116",
-        "apps/shell/src/lib/api/threads.ts:398",
-        "apps/shell/src/lib/api/threads.ts:411"
+        "apps/shell/src/lib/api/threads.ts:118",
+        "apps/shell/src/lib/api/threads.ts:400",
+        "apps/shell/src/lib/api/threads.ts:413"
       ],
       "shell_functions": [
         "listLocalGrants",
@@ -424,7 +424,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:382"
+        "apps/shell/src/lib/api/threads.ts:384"
       ],
       "shell_functions": [
         "createCustomAgent"
@@ -442,7 +442,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:980"
+        "apps/shell/src/lib/api/threads.ts:982"
       ],
       "shell_functions": [
         "callSpaceSharedExtensionBusinessAction"
@@ -460,7 +460,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:944"
+        "apps/shell/src/lib/api/threads.ts:946"
       ],
       "shell_functions": [
         "callSpaceSharedExtensionApi"
@@ -478,7 +478,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:944"
+        "apps/shell/src/lib/api/threads.ts:946"
       ],
       "shell_functions": [
         "callSpaceSharedExtensionApi"
@@ -496,8 +496,8 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:952",
-        "apps/shell/src/lib/api/threads.ts:957"
+        "apps/shell/src/lib/api/threads.ts:954",
+        "apps/shell/src/lib/api/threads.ts:959"
       ],
       "shell_functions": [
         "listSpaceSharedDynamicPages",
@@ -516,7 +516,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:968"
+        "apps/shell/src/lib/api/threads.ts:970"
       ],
       "shell_functions": [
         "unpublishSpaceSharedDynamicPage"
@@ -534,7 +534,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:963"
+        "apps/shell/src/lib/api/threads.ts:965"
       ],
       "shell_functions": [
         "publishReviewedSpaceSharedDynamicPage"
@@ -553,8 +553,8 @@
       "downstream": null,
       "shell_caller_file": [
         "apps/shell/src/lib/api/night-learning.ts:7",
-        "apps/shell/src/lib/api/spaces.ts:461",
-        "apps/shell/src/lib/api/spaces.ts:1432"
+        "apps/shell/src/lib/api/spaces.ts:460",
+        "apps/shell/src/lib/api/spaces.ts:1431"
       ],
       "shell_functions": [
         "getNightLearning",
@@ -574,7 +574,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1388"
+        "apps/shell/src/lib/api/spaces.ts:1387"
       ],
       "shell_functions": [
         "listArtifactsPage"
@@ -612,8 +612,8 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1273",
-        "apps/shell/src/lib/api/spaces.ts:1281"
+        "apps/shell/src/lib/api/spaces.ts:1272",
+        "apps/shell/src/lib/api/spaces.ts:1280"
       ],
       "shell_functions": [
         "listGoalActivity",
@@ -670,7 +670,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1096"
+        "apps/shell/src/lib/api/spaces.ts:1095"
       ],
       "shell_functions": [
         "getSubAgentUsage"
@@ -688,7 +688,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:929"
+        "apps/shell/src/lib/api/threads.ts:931"
       ],
       "shell_functions": [
         "callSpaceSharedExtensionOperation"
@@ -706,7 +706,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:926"
+        "apps/shell/src/lib/api/threads.ts:928"
       ],
       "shell_functions": [
         "callSpaceSharedExtensionOperation"
@@ -724,7 +724,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:920"
+        "apps/shell/src/lib/api/threads.ts:922"
       ],
       "shell_functions": [
         "callSpaceSharedExtensionOperation"
@@ -742,7 +742,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:915"
+        "apps/shell/src/lib/api/threads.ts:917"
       ],
       "shell_functions": [
         "callSpaceSharedExtensionOperation"
@@ -922,8 +922,8 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:763",
-        "apps/shell/src/lib/api/threads.ts:766"
+        "apps/shell/src/lib/api/threads.ts:765",
+        "apps/shell/src/lib/api/threads.ts:768"
       ],
       "shell_functions": [
         "createCrossSpaceGrant",
@@ -942,7 +942,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:769"
+        "apps/shell/src/lib/api/threads.ts:771"
       ],
       "shell_functions": [
         "revokeCrossSpaceGrant"
@@ -1031,7 +1031,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:585"
+        "apps/shell/src/lib/api/spaces.ts:584"
       ],
       "shell_functions": [
         "getExtensionPublisherRevocation"
@@ -1049,7 +1049,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:940"
+        "apps/shell/src/lib/api/threads.ts:942"
       ],
       "shell_functions": [
         "callSpaceSharedExtensionOperation"
@@ -1255,7 +1255,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:988"
+        "apps/shell/src/lib/api/threads.ts:990"
       ],
       "shell_functions": [
         "callProjectExtensionBusinessAction"
@@ -1273,7 +1273,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:973"
+        "apps/shell/src/lib/api/threads.ts:975"
       ],
       "shell_functions": [
         "callProjectExtensionStorageUsage"
@@ -1291,7 +1291,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1095"
+        "apps/shell/src/lib/api/spaces.ts:1094"
       ],
       "shell_functions": [
         "getSubAgentUsage"
@@ -1309,7 +1309,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:727"
+        "apps/shell/src/lib/api/spaces.ts:726"
       ],
       "shell_functions": [
         "listChannelExtensionInbox"
@@ -1350,7 +1350,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:654"
+        "apps/shell/src/lib/api/spaces.ts:653"
       ],
       "shell_functions": [
         "recoverStagedProjectExtensionUpdate"
@@ -1373,7 +1373,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:645"
+        "apps/shell/src/lib/api/spaces.ts:644"
       ],
       "shell_functions": [
         "getProjectExtensionUpdateReceipt"
@@ -1396,7 +1396,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:627"
+        "apps/shell/src/lib/api/spaces.ts:626"
       ],
       "shell_functions": [
         "reviewProjectExtensionUpdate"
@@ -1432,7 +1432,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:435"
+        "apps/shell/src/lib/api/threads.ts:437"
       ],
       "shell_functions": [
         "getSidecarArtifactTransfers"
@@ -1450,7 +1450,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:458"
+        "apps/shell/src/lib/api/threads.ts:460"
       ],
       "shell_functions": [
         "sidecarRuntimeExecutionProfilePath"
@@ -1468,7 +1468,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:440"
+        "apps/shell/src/lib/api/threads.ts:442"
       ],
       "shell_functions": [
         "managedRuntimeProfilePath"
@@ -1491,7 +1491,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:405"
+        "apps/shell/src/lib/api/spaces.ts:404"
       ],
       "shell_functions": [
         "reconcileScheduledJobRun"
@@ -1509,7 +1509,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:911"
+        "apps/shell/src/lib/api/threads.ts:913"
       ],
       "shell_functions": [
         "callSpaceSharedExtensionOperation"

@@ -16345,8 +16345,15 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       return project.visibility !== "private" || Boolean(viewerId &&
         (this.getProjectMemberRole(rowProjectId, viewerId) !== null || this.isSpaceOwnerOrAdmin(viewerId, spaceId)));
     });
+    // A scheduled run's chat says which schedule it belongs to, so a list can show one row for each schedule.
+    const scheduleByThread = new Map(queryAll<{ thread_id: string; job_id: string }>(this.ctx.storage.sql as never,
+      `SELECT t.id AS thread_id, substr(json_extract(s.metadata, '$.service_identity_id'), 15) AS job_id
+       FROM sessions s JOIN threads t ON t.session_id = s.id
+       WHERE json_valid(s.metadata) AND substr(json_extract(s.metadata, '$.service_identity_id'), 1, 14) = 'scheduled_job:'`,
+    ).map((found) => [found.thread_id, found.job_id]));
     const data = visibleRows.map((row) => {
-      const decorated = withGroupProjectIds(row);
+      const jobId = scheduleByThread.get(String(row.id ?? ""));
+      const decorated = { ...withGroupProjectIds(row), ...(jobId ? { schedule_id: jobId } : {}) };
       const threadId = String(row.id ?? "");
       if (!modernGroupThreadIds.has(threadId)) return decorated;
       const memberships = groupMembershipsByThread.get(threadId) ?? [];

@@ -1,4 +1,4 @@
 {
-  "lastMigration": "0394_knowledge_publication_ids_per_space.sql",
-  "schemaFingerprint": "1f351ba75ed63cb69ff4fc9556f1f340f25e33cc1a6ff156535fff088070d729"
+  "lastMigration": "0395_scheduled_job_notes.sql",
+  "schemaFingerprint": "b22e20885785641cbd066076a3cb1eeb403c57197c0cb1a98b702c10ebb6c39f"
 }

@@ -36,3 +36,13 @@ export function Shut({ title, children }: { title: string; children?: React.Reac
   const { go } = useShell();
   return <div className="n-page" style={{ minHeight: "100%" }}><div className="n-page-card"><Empty title={title}>{children}<Button tone="dark" onClick={() => go("")}>{t("shell.goHome")}</Button></Empty></div></div>;
 }
+
+/** One row for each schedule: its newest chat stands for it. The older ones stay reachable from the schedule. */
+export function onePerSchedule<T extends { id: string; updated_at: string; schedule_id?: string | undefined }>(list: readonly T[], keep?: string | null): T[] {
+  const newest = new Map<string, T>();
+  for (const item of list) {
+    const held = item.schedule_id ? newest.get(item.schedule_id) : undefined;
+    if (item.schedule_id && (!held || item.updated_at > held.updated_at)) newest.set(item.schedule_id, item);
+  }
+  return list.filter((item) => !item.schedule_id || item.id === keep || newest.get(item.schedule_id) === item);
+}

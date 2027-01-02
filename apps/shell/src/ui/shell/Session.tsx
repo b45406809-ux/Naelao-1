@@ -26,7 +26,7 @@ import { HelpersRunning } from "./HelpersRunning";
 import { Canvas, CanvasControls, PhoneBar, useCanvas, type Accent } from "./Canvas";
 import { SessionProviders, type SessionTools } from "./SessionContext";
 import { useShell, useThreadStates } from "./ShellData";
-import { SessionSkeleton, Shut, TODAY, isHash, opening, sessionName, threadPath } from "./session-common";
+import { SessionSkeleton, Shut, TODAY, isHash, onePerSchedule, opening, sessionName, threadPath } from "./session-common";
 
 const titleFrom = (words: string) => { const line = words.replace(/\s+/g, " ").trim(); return line.length > 44 ? `${line.slice(0, 43).trimEnd()}…` : line || "New session"; };
 
@@ -152,7 +152,7 @@ function SessionView({ bot, thread, createThread: make, hash, today, rest, group
   // The person whose bot leads a session of several bots may bring in more.
   const leads = thread?.group_host_bot_id && thread.viewer_group_bot_ids?.includes(thread.group_host_bot_id);
   const [inviting, setInviting] = React.useState(false);
-  const siblings = threads.filter((item) => item.project_id === bot.id && !(isSpace && item.title === TODAY)).slice(0, 8);
+  const siblings = onePerSchedule(threads, thread?.id).filter((item) => item.project_id === bot.id && !(isSpace && item.title === TODAY)).slice(0, 8);
   const shown = thread && !siblings.some((item) => item.id === thread.id) && !hash && !today ? [thread, ...siblings.slice(0, 7)] : siblings;
   const strip: Strip[] = [
     ...(isSpace ? [{ key: "today", label: st("shell.today"), path: "tickets", on: Boolean(today) }] : []),

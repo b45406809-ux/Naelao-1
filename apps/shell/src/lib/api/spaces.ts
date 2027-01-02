@@ -350,7 +350,6 @@ export async function rehearseBot(
   return apiFetch(`/v1/spaces/${spaceId}/rehearsals`, { method: "POST", session, body: JSON.stringify(input), timeoutMs: 150_000 });
 }
 
-/** Recent fires for one job (migration 0071), newest first. */
 export async function listScheduledJobRuns(
   spaceId: string,
   jobId: string,

@@ -235,6 +235,8 @@ import { templateBotAgentConfig } from "../script-engine/profiles.js";
 import { createTracer, currentTraceId, traced, traceClass, currentTrace } from "@naelao/tracing";
 import { emitWorkflowReceiptCard, resolveOperatingMode, SystemOneDecisionClient, decisionTokenBound, verifyCapabilityGrant, validateExtensionManifest, validateWidgetHostEvent, validateExtensionWidgetView, type WidgetHostEvent, type ExtensionWidgetView } from "@naelao/agent-sdk";
 import { scrubSecrets, secretValuesOf, isSpaceNetworkEgressDenied } from "@naelao/security";
+import { scheduledRunJobId } from "@naelao/types";
+import { saveRunNote, takeScheduleNote } from "../schedule-note.js";
 import { actionAuditWriter, auditedWorkflowWrite } from "../script-engine/action-audit.js";
 import { RUN_RECORD_DAYS, spaceRetentionPlan } from "@naelao/billing-core";
 import { applyDurableObjectJurisdiction, issueDelegationClaim, verifyDelegationClaim, readSpaceEgressPolicy } from "@naelao/security";
@@ -10658,6 +10660,17 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         containerLifecycleTerminal = "blocked";
         this.finishLiveRun(runId, { status: "awaiting_approval", final_answer: message, pending_budget_approval: pendingBudgetApproval });
         return Response.json({ ...result, status: "awaiting_budget_approval", pending_budget_approval: pendingBudgetApproval, result: undefined });
+      }
+
+      // A scheduled run's note for the next run is taken out of its answer here, so nothing downstream shows it.
+      const noteJobId = scheduledRunJobId(runId);
+      if (noteJobId && typeof result.result?.output === "string") {
+        const taken = takeScheduleNote(result.result.output);
+        result.result.output = taken.output;
+        if (taken.note !== undefined && result.result.ok && this.env.PLATFORM_DB) {
+          await saveRunNote(this.env.PLATFORM_DB, { tenantId, spaceId, jobId: noteJobId }, taken.note, this.env)
+            .catch(() => { console.warn(JSON.stringify({ event: "schedule_note_save_failed", runId })); });
+        }
       }
 
       let workspacePublication: TaskPublication | undefined;

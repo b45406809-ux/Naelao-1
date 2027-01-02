@@ -97,7 +97,8 @@ import { deployedContainerCatalogue, deployedDynamicImages } from "./script-engi
 import { cronDueAtInZone } from "@naelao/events";
 import { oneTimeSchedule, sweepDueScheduledJobs } from "./scheduled-job-sweep.js";
 import { handleScheduledJobMessage, type ScheduledJobRow } from "./scheduled-job-consumer.js";
-import { isWithinScheduledQuietHours } from "@naelao/types";
+import { isWithinScheduledQuietHours, scheduleChatId, scheduledRunJobId } from "@naelao/types";
+import { readScheduleNote, scheduleNotePrompt } from "./schedule-note.js";
 import { activeScheduledJobDispatch, claimScheduledJobDispatch, manualScheduledJobClaimCurrent, manualScheduledJobSweepKey, markScheduledJobDispatchOutcomeUnknown, readScheduledJobDispatch, releaseScheduledJobDispatch, scheduledJobDispatchSnapshotCurrent, scheduledJobExecutionIdentity } from "./scheduled-job-dispatch.js";
 import { claimProjectStewardRun, finishProjectStewardRun } from "./project-steward-dispatch.js";
 import { enqueueExtensionJobOutbox, handleExtensionJobTick, type ExtensionJobEnvironment } from "./workflows/extension-jobs.js";
@@ -3929,6 +3930,14 @@ async function createHeartbeatSession(env: AgentsEnv, spaceId: string, tenantId:
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
       ...(userId ? { "x-naelao-user-id": userId, "x-naelao-role": "product_end_user" } : {}),
     };
+    // A schedule keeps one chat for all its runs; a chat that already exists is used as it is.
+    if (sessionId) {
+      const existing = await traced(env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(
+        `http://spaces-worker/spaces/${spaceId}/sessions/${encodeURIComponent(sessionId)}`,
+        { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": headers["x-naelao-internal-token"] } },
+      ), env.PLATFORM_SECRET));
+      if (existing.ok && (await existing.json<{ id?: string }>().catch(() => null))?.id === sessionId) return sessionId;
+    }
     let threadId: string | undefined;
     if (projectId) {
       // A project routine is Project Bot work. Give it a structural project thread and link the
@@ -4102,7 +4111,9 @@ async function wakeAgentGoal(
     serviceIdentity?: { id: string; authorizationRevision: string }; trigger?: "scheduled_job" | "blackboard_wake";
     sessionOwnerId?: string;
     /** The schedule's own words, shown in its chat as what was asked. */
-    request?: string },
+    request?: string;
+    /** The schedule's name: the title of the one chat its runs share. */
+    title?: string },
   reqId?: string
 ): Promise<Response> {
   const agentId = params.agentId ?? "naelao-agent";
@@ -4125,11 +4136,12 @@ async function wakeAgentGoal(
     );
   }
 
+  const jobId = scheduledRunJobId(params.runId);
   const heartbeatSessionId = await createHeartbeatSession(
     env, params.spaceId, params.tenantId,
-    `${params.projectId ? "Project routine" : "Heartbeat"} — ${new Date().toISOString().slice(0, 16).replace("T", " ")}`,
+    params.title || `${params.projectId ? "Project routine" : "Heartbeat"} — ${new Date().toISOString().slice(0, 16).replace("T", " ")}`,
     params.projectId,
-    undefined,
+    jobId ? scheduleChatId(jobId) : undefined,
     params.userId,
     params.serviceIdentity,
     params.sessionOwnerId,
@@ -4161,6 +4173,13 @@ async function wakeAgentGoal(
   // the host/system principal so the owner's explicit autonomous policy can apply. The wake sweep
   // has already revalidated membership, assistant access, and the standing wake grant; ordinary
   // user calls still carry their verified role through the interactive route.
+  // The run limit counts from zero for each run, not across the shared chat.
+  if (jobId && params.sessionCreditCeiling) await traced(env.SPACES_WORKER!).fetch(await signInternalRequest(new Request(
+    `http://spaces-worker/internal/spaces/${params.spaceId}/session-spend/${heartbeatSessionId}`,
+    { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": params.tenantId,
+      "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, params.tenantId) }, body: JSON.stringify({ action: "continue" }) },
+  ), env.PLATFORM_SECRET)).catch(() => {});
+  const note = jobId ? await readScheduleNote(env.PLATFORM_DB, { tenantId: params.tenantId, spaceId: params.spaceId, jobId }).catch(() => null) : null;
   const startWake = async () => traced(stub).fetch(
     new Request("http://agent-do/script/run", {
       method: "POST",
@@ -4168,7 +4187,7 @@ async function wakeAgentGoal(
       body: JSON.stringify({
         // Scheduled work is intentionally pristine: no wake-up brief and no prior transcript.
         // The AgentDO also enforces the 2k context window from this attested trigger marker.
-        goal: params.goal,
+        goal: note ? `${params.goal}\n\n${scheduleNotePrompt(note.text)}` : params.goal,
         spaceId: params.spaceId,
         agentId,
         tenantId: params.tenantId,

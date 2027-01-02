@@ -13421,3 +13421,17 @@ Naelao takes **no fee** on a seller's sales (owner, 2027-01-01). The payment com
 - Phone and desktop, light and dark.
 
 Room left for later: a Whop template is another source of grants and another adapter; the records do not change.
+
+
+## Part 38 — Schedules remember, in one chat (owner, 2027-01-01)
+
+- D38.01 Each schedule with a written goal keeps one short Markdown note. A run gets it with its instructions and
+  ends with the new one. It is at most 1,000 characters. A failed run leaves it as it was; a run cannot empty it.
+- D38.02 Whoever made the schedule (a Space owner or admin when nobody is recorded) can read, change, clear and
+  bring back any of the last 20 versions. Nobody else can. Secrets are removed before saving.
+- D38.03 The note grants nothing: tools, approvals and the schedule itself are decided in code.
+- D38.04 Every run still starts without the earlier chat. All runs of one schedule write into one chat, named after
+  the schedule, and `conversation search` looks through them. The run credit limit counts for each run.
+- D38.05 Lists show one row for each schedule. Chats from before stay, open by their old links and are listed on the
+  schedule.
+- Not covered yet: shared Project schedules (already in the Project chat, no note) and the Space bot's check-ins.

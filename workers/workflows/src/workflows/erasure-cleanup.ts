@@ -33,7 +33,7 @@ export const SPACE_ERASURE_TABLES = [
   "kb_external_publications", "fde_graduations", "llm_token_reservations",
   "mcp_servers", "oauth_sessions", "oauth_providers",
   "project_access", "project_agent_email_addresses", "project_steward_decisions", "project_steward_runs",
-  "recipe_installations", "scheduled_job_outbound_counts", "scheduled_job_runs", "scheduled_jobs", "space_compliance_policy",
+  "recipe_installations", "scheduled_job_notes", "scheduled_job_outbound_counts", "scheduled_job_runs", "scheduled_jobs", "space_compliance_policy",
   "space_credential_keys", "space_credentials", "space_members", "triggers", "virtual_cli_commands",
   "webhook_subscriptions", "workflow_budget_reservations", "workflow_executions_v2",
   // Assistant communication and provisioning D1 rows contain identity and message metadata.

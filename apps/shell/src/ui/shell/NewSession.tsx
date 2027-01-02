@@ -14,7 +14,7 @@ import { Icon } from "../icons";
 import { IconButton, useDismiss, useFeedback, useIsPhone } from "../kit";
 import { Starters } from "../panels/work/setup";
 import { ConfirmEmail } from "./NoSpace";
-import { opening, sessionName, threadPath } from "./session-common";
+import { onePerSchedule, opening, sessionName, threadPath } from "./session-common";
 import { useShell } from "./ShellData";
 
 export function NewSession() {
@@ -45,7 +45,7 @@ export function NewSession() {
   const hello = hour < 5 ? "shell.new.hello.late" : hour < 12 ? "shell.new.hello.morning" : hour < 18 ? "shell.new.hello.afternoon" : "shell.new.hello.evening";
   // Panels compare firstName with "there", so it is worded here, on screen only.
   const greeted = firstName === "there" ? st("shell.there") : firstName;
-  const recent = threads.filter((item) => item.project_id && botById(item.project_id)).slice(0, 4);
+  const recent = onePerSchedule(threads).filter((item) => item.project_id && botById(item.project_id)).slice(0, 4);
   const need = approvals.slice(0, 3);
   return (
     <div className="n-new">

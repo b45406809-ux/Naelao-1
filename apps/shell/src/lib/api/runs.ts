@@ -149,3 +149,15 @@ export async function listLearnings(spaceId: string, projectId: string, session:
 export async function decideLearning(spaceId: string, projectId: string, suggestionId: string, decision: "approve" | "reject", session: SessionCredentials): Promise<{ id: string; status: string }> {
   return apiFetch(`/v1/spaces/${spaceId}/projects/${projectId}/learnings/${suggestionId}/${decision}`, { method: "POST", session });
 }
+
+export interface ScheduledJobNote {
+  version: number; text: string; max: number;
+  earlier: Array<{ version: number; text: string; author: "bot" | "person"; created_at: number }>;
+}
+const notePath = (spaceId: string, jobId: string) => `/v1/spaces/${spaceId}/scheduled-job-note?job_id=${encodeURIComponent(jobId)}`;
+export const getScheduledJobNote = (spaceId: string, jobId: string, session: SessionCredentials) =>
+  apiFetch<ScheduledJobNote>(notePath(spaceId, jobId), { session });
+export const saveScheduledJobNote = (spaceId: string, jobId: string, session: SessionCredentials, text: string, version: number) =>
+  apiFetch<ScheduledJobNote>(notePath(spaceId, jobId), { method: "PUT", body: JSON.stringify({ text, version }), session });
+
+/** Recent fires for one job (migration 0071), newest first. */

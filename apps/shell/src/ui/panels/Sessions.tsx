@@ -9,6 +9,7 @@ import { Button, Empty, Failed, Loading, PanelHead, Pill, Ring, Row, Rows, Searc
 import { useShell, useThreadStates } from "../shell/ShellData";
 import { byDay, sessionBots, shortTime } from "./bots/logic";
 import type { PanelProps } from "./registry";
+import { onePerSchedule } from "../shell/session-common";
 
 type Kind = "all" | "you" | "together" | "clients" | "auto";
 const PAGE = 40;
@@ -28,7 +29,7 @@ export default function Sessions({ spaceId, session, bot, small }: PanelProps) {
   const items = React.useMemo<Item[]>(() => {
     const known = new Set(threads.map((thread) => thread.session_id));
     const nameOf = (id: string, given?: string) => { const found = botById(id); return found?.role === "space" ? t("panelsB.sess.spaceBot") : found?.name ?? given ?? t("panelsB.sess.aBot"); };
-    const fromThreads = threads.filter((thread) => !thread.system_internal).map((thread): Item => {
+    const fromThreads = onePerSchedule(threads).filter((thread) => !thread.system_internal).map((thread): Item => {
       const bots = sessionBots(thread), project = projects.find((one) => one.thread_id === thread.id), names = Object.fromEntries(bots.map((id) => [id, nameOf(id, thread.bot_group_members?.find((one) => one.bot_id === id)?.bot_name)]));
       const lead = thread.viewer_group_bot_ids?.[0] ?? thread.group_host_bot_id ?? thread.project_id;
       const kindOf = project || bots.length > 1 ? "together" : chatKind(thread) === "customer" ? "clients" : "own";
@@ -72,7 +73,7 @@ export default function Sessions({ spaceId, session, bot, small }: PanelProps) {
       {kind !== "auto" && items.length > 6 && <div className="n-line" style={{ flexWrap: "nowrap" }}><div style={{ flex: 1, minWidth: 0 }}><SearchField value={search} onChange={setSearch} placeholder={t("panelsB.sess.search")} /></div>
         {!own && choices.length > 1 && <Select aria-label={t("panelsB.sess.bot")} value={botId} style={{ width: "auto", maxWidth: 150, minHeight: 38 }} onChange={(event) => setBotId(event.target.value)}><option value="">{t("panelsB.sess.allBots")}</option>{choices.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</Select>}</div>}
       {kind === "auto" ? auto.error ? <Failed onRetry={() => void auto.reload()}>{auto.error}</Failed> : !auto.data ? <Loading /> : auto.data.length === 0 ? <Empty title={t("panelsB.sess.nothing")}><span>{t("panelsB.sess.wakes")}</span></Empty>
-        : byDay(auto.data).map((day) => <Rows key={day.label} label={day.label}>{day.items.map((one) => <Row key={one.id} lead={<BotTile id="space" name={t("panelsB.sess.spaceBot")} space size={30} />} title={one.title ?? t("panelsB.sess.checkedIn")} onOpen={() => go(`sessions/${one.id}`)}><span className="n-small n-grey">{shortTime(one.updated_at)}</span></Row>)}</Rows>)
+        : byDay(onePerSchedule(auto.data)).map((day) => <Rows key={day.label} label={day.label}>{day.items.map((one) => <Row key={one.id} lead={<BotTile id="space" name={t("panelsB.sess.spaceBot")} space size={30} />} title={one.title ?? t("panelsB.sess.checkedIn")} onOpen={() => go(`sessions/${one.id}`)}><span className="n-small n-grey">{shortTime(one.updated_at)}</span></Row>)}</Rows>)
         : !threadsReady ? <Loading rows={5} /> : found.length === 0 ? empty : <div>{byDay(shown).map((day) => <Rows key={day.label} label={day.label}>{day.items.map(row)}</Rows>)}</div>}
       {kind !== "auto" && found.length > drawn && <span><Button tone="line" onClick={() => setDrawn(drawn + PAGE)}>{t("panelsB.sess.showMore")}</Button></span>}
     </div>

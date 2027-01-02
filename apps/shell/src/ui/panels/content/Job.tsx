@@ -7,11 +7,13 @@ import * as React from "react";
 import { detectRuntimeAnomaly, isJobOverdue } from "@naelao/events";
 import { isWithinScheduledQuietHours } from "@naelao/types";
 import {
-  createScheduledJob, decideScheduledJobChange, deleteScheduledJob, listScheduledJobRevisions, listScheduledJobRuns, listScheduledJobs, reconcileScheduledJobRun, runScheduledJobNow, toggleScheduledJob, updateScheduledJob,
+  createScheduledJob, decideScheduledJobChange, deleteScheduledJob, getScheduledJobNote, saveScheduledJobNote, listScheduledJobRevisions, listScheduledJobRuns, listScheduledJobs, listSessions, reconcileScheduledJobRun, runScheduledJobNow, toggleScheduledJob, updateScheduledJob,
   type Project, type ScheduledJob, type ScheduledJobRevision, type ScheduledJobRun,
 } from "@/lib/api";
 import { Button, Failed, Field, Input, Loading, Menu, More, Note, Row, Rows, Segment, Select, Switch, TextArea, useFeedback, useLoad } from "../../kit";
 import { useShell } from "../../shell/ShellData";
+import { threadPath } from "../../shell/session-common";
+import { Versions } from "../bots/BotFile";
 import { useAct, useRights, type Scope } from "../bots/parts";
 import { ago, whenNext } from "../work/format";
 import { Face, nameOf } from "../work/parts";
@@ -174,9 +176,48 @@ export function JobPage({ spaceId, session, job, jobs, part = "all", linkTo, onE
       </div>
       {run.error && <Note tone="bad">{run.error}</Note>}
       {runs.error ? <Failed onRetry={() => void runs.reload()}>{runs.error}</Failed> : !runs.data ? <Loading rows={2} /> : <Runs spaceId={spaceId} session={session} job={job} runs={runs.data} canCheck={edit} onChecked={() => void runs.reload()} />}
+      {part === "all" && job.goal && <RunNote spaceId={spaceId} session={session} jobId={job.id} runs={runs.data?.length ?? 0} />}
+      {part === "all" && job.goal && <JobChats spaceId={spaceId} session={session} jobId={job.id} runs={runs.data?.length ?? 0} />}
       <Changes key={job.id + job.updated_at} spaceId={spaceId} session={session} job={job} />
     </div>
   );
+}
+
+/** What one run leaves for the next. Only whoever made the schedule gets it; for anyone else nothing is shown. */
+function RunNote({ spaceId, session, jobId, runs }: Scope & { jobId: string; runs: number }) {
+  const note = useLoad(() => getScheduledJobNote(spaceId, jobId, session), [spaceId, jobId, runs]);
+  const { busy, error, act } = useAct();
+  const [draft, setDraft] = React.useState<string | null>(null);
+  if (!note.data) return null;
+  const { text, version, max, earlier } = note.data, value = draft ?? text;
+  const save = (next: string) => void act("note", async () => {
+    try { note.setData(await saveScheduledJobNote(spaceId, jobId, session, next, version)); }
+    catch (cause) { if ((cause as { status?: number }).status !== 409) throw cause; void note.reload(); setDraft(null); throw new Error(st("content.job.noteChanged")); }
+    setDraft(null);
+  }, st("content.saved"));
+  return (
+    <More title={st("content.job.note")}>
+      <Field label={st("content.job.note")} hint={st("content.job.noteHint")}><TextArea rows={4} maxLength={max} value={value} onChange={(event) => setDraft(event.target.value)} /></Field>
+      <div className="n-line">
+        <Button tone="line" busy={busy === "note"} disabled={value === text} onClick={() => save(value)}>{st("content.save")}</Button>
+        {text && <Button tone="quiet" disabled={busy === "note"} onClick={() => save("")}>{st("content.job.noteClear")}</Button>}
+      </div>
+      {error && <Note tone="bad">{error}</Note>}
+      <Versions versions={earlier.map((one) => ({ id: String(one.version), at: new Date(one.created_at).toISOString(), text: one.text }))} busy={busy === "note"} onRestore={save} />
+    </More>
+  );
+}
+
+/** Every chat this schedule has run in: the one it keeps now, and any from before it kept one. */
+function JobChats({ spaceId, session, jobId, runs }: Scope & { jobId: string; runs: number }) {
+  const { threads, spaceBot, go } = useShell();
+  const loose = useLoad(async () => (await listSessions(spaceId, session, 100, "heartbeat")).filter((one) => one.schedule_id === jobId), [spaceId, jobId, runs]);
+  const chats = [
+    ...threads.filter((thread) => thread.schedule_id === jobId).map((thread) => ({ id: thread.id, at: thread.updated_at, path: threadPath(thread, spaceBot?.id) })),
+    ...(loose.data ?? []).map((one) => ({ id: one.id, at: one.updated_at, path: `sessions/${one.id}` })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  if (!chats.length) return null;
+  return <More title={st("content.job.chats")}><Rows>{chats.map((chat) => <Row key={chat.id} title={new Date(chat.at).toLocaleString(dateLocale(), { dateStyle: "medium", timeStyle: "short" })} onOpen={() => go(chat.path)} />)}</Rows></More>;
 }
 
 function Pending({ spaceId, session, job, onDone }: Scope & { job: ScheduledJob; onDone: () => void }) {
