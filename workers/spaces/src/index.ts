@@ -1,6 +1,7 @@
 import { errorLabel, planLimitCheck } from "@naelao/http";
 import { checkExtensionAppChoices, saveExtensionAppBindings } from "./extension-apps.js";
 import { registerExtensionFormRoutes, removePublicForms } from "./routes/extension-forms.js";
+import { registerExtensionChangeRoutes } from "./routes/extension-changes.js";
 import { attachBlueprintSeedFacts, blueprintSeedFacts, attachBlueprintWorkflows, validateBlueprintRequiredApps } from "@naelao/agent-sdk";
 import { isValidRunId, STAGING_SEED_HEADER, stagingSeedAllowed } from "@naelao/auth";
 import { cleanupStagingProductPersonas, seedStagingProductPersonas, stagingTenantId } from "./staging-seed-product.js";
@@ -572,6 +573,7 @@ registerGadgetMcpRoutes(app);
 registerExtensionDraftRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
 registerExtensionGadgetRoutes(app);
 registerExtensionFormRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
+registerExtensionChangeRoutes(app, (c, spaceId, projectId) => requireManageableAutomationProject(c, spaceId, projectId));
 registerExtensionObjectResourceRoutes(app);
 registerProductUserMicroAppRoutes(app);
 registerDynamicPageRoutes(app);
@@ -7305,6 +7307,10 @@ app.delete("/spaces/:spaceId/projects/:projectId/channel-extensions/:instanceId"
     await c.env.PLATFORM_DB.prepare(`DELETE FROM scheduled_jobs WHERE tenant_id=? AND space_id=? AND script_name='extension.workflow'
       AND json_extract(params,'$.installation_id')=?`).bind(tenantId, spaceId, instanceId).run();
   } catch (error) { console.error("[extensions] timer cleanup failed", errorLabel(error)); }
+  // Its allowances go too, so a later install asks again.
+  if (removed.ok) try { await c.env.PLATFORM_DB.prepare("DELETE FROM extension_app_allowances WHERE tenant_id=? AND space_id=? AND installation_id=?")
+    .bind(tenantId, spaceId, instanceId).run(); }
+  catch (error) { console.error("[extensions] allowance cleanup failed", errorLabel(error)); }
   // Its public forms close at once (they would refuse anyway, and this frees the plan's form count).
   if (removed.ok) try { await removePublicForms(c.env, tenantId, spaceId, instanceId); }
   catch (error) { console.error("[extensions] form cleanup failed", errorLabel(error)); }

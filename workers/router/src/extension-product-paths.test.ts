@@ -5,6 +5,7 @@ describe("product session routes for composed project extensions", () => {
   const paths = [
     "/spaces/s/projects/p/extensions",
     "/spaces/s/projects/p/extension-drafts",
+    "/spaces/s/projects/p/extensions/install-a/changes",
     "/spaces/s/projects/p/extensions/install-a/forms",
     "/spaces/s/projects/p/extensions/install-a/forms/desk/signup",
     "/spaces/s/projects/p/extension-drafts/0123456789abcdef0123456789abcdef/install",

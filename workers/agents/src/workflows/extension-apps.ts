@@ -30,14 +30,14 @@ const listTools = async (env: ScriptEngineEnv, serverId: string): Promise<Listed
 export type AppCheck = { ok: true; connectedBy: string | null } | { ok: false; error_code: string; missing?: string[] };
 
 /** At install: is this an account of the named app that may be used, and does it offer every action as a read? */
-export async function checkExtensionApp(env: ScriptEngineEnv, db: D1Database, input: { serverId: string; app: string; actions: readonly string[] }): Promise<AppCheck> {
+export async function checkExtensionApp(env: ScriptEngineEnv, db: D1Database, input: { serverId: string; app: string; actions: readonly string[]; changes?: readonly string[] }): Promise<AppCheck> {
   const row = await account(db, env.tenantId, env.spaceId, input.serverId);
   if (!row || (row.app ?? row.name) !== input.app) return { ok: false, error_code: "extension_app_account_mismatch" };
   let tools: ListedTool[];
   try { tools = await listTools(env, row.id); }
   catch { return { ok: false, error_code: "extension_app_account_unavailable" }; }
   const byName = new Map(tools.map(tool => [String(tool.slug ?? tool.name), tool]));
-  const missing = input.actions.filter(action => !byName.has(action));
+  const missing = [...input.actions, ...input.changes ?? []].filter(action => !byName.has(action));
   if (missing.length) return { ok: false, error_code: "extension_app_actions_missing", missing };
   const writes = input.actions.filter(action => !reads(row, action, byName.get(action)));
   if (writes.length) return { ok: false, error_code: "extension_app_actions_not_read_only", missing: writes };

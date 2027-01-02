@@ -5,7 +5,7 @@ import { traced } from "@naelao/tracing";
 import { canUseConnection, isSignInConnection } from "@naelao/types";
 import type { Env } from "./index.js";
 
-interface AppEntry { id: string; app: string; actions: readonly string[]; purpose: string; required: boolean }
+interface AppEntry { id: string; app: string; actions: readonly string[]; changes?: readonly string[]; purpose: string; required: boolean }
 export interface AppBinding { serverId: string; app: string; connectedBy: string | null; boundBy: string }
 type Status = 400 | 404 | 409 | 503;
 
@@ -24,7 +24,7 @@ export async function checkExtensionAppChoices(env: Env, input: { tenantId: stri
     const response = await traced(env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents-worker/internal/extension-app-check", {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId) },
-      body: JSON.stringify({ spaceId: input.spaceId, projectId: input.projectId, userId: input.userId, serverId, app: entry.app, actions: entry.actions }),
+      body: JSON.stringify({ spaceId: input.spaceId, projectId: input.projectId, userId: input.userId, serverId, app: entry.app, actions: entry.actions, changes: entry.changes ?? [] }),
     }), env.PLATFORM_SECRET));
     const checked = await response.json<{ ok?: boolean; connectedBy?: string | null; error_code?: string; missing?: string[] }>().catch(() => null);
     if (!response.ok || !checked) return { refusal: { error_code: "extension_app_check_unavailable" }, status: 503 };

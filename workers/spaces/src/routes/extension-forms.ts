@@ -38,7 +38,7 @@ const publicUrl = (env: Env, key: string) => `${env.PUBLIC_FORMS_URL!.replace(/\
 
 interface Installed { projectId: string; instanceKey: string; gadgets: Array<{ id: string; forms: ExtensionForm[] }> }
 
-async function installation(env: Env, tenantId: string, spaceId: string, installationId: string, includeDisabled = false) {
+export async function installation(env: Env, tenantId: string, spaceId: string, installationId: string, includeDisabled = false) {
   const name = await getDOName("space", spaceId, tenantId, env.PLATFORM_SECRET);
   const stub = env.SPACE_DO.get(env.SPACE_DO.idFromName(name));
   const query = new URLSearchParams({ instance_id: installationId, tenant_id: tenantId, space_id: spaceId, ...(includeDisabled ? { include_disabled: "1" } : {}) });
