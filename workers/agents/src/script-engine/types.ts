@@ -1192,6 +1192,8 @@ export interface ScriptEngineEnv {
   approvalSessionId?: string;
   /** The person's chat a delegated helper works for. Its search across chats starts there. */
   parentSessionId?: string;
+  /** Search across chats stays in this one: others can read it, or a schedule fired the run. */
+  searchThisChatOnly?: boolean;
   /** Exactly-once record of executed actions — present when the host provides one. See
    *  ActionLedger for why "the model can see it already ran" is not on its own a guarantee. */
   actionLedger?: ActionLedger;

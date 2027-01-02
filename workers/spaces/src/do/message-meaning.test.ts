@@ -125,4 +125,17 @@ describe("search by meaning", () => {
     await searchByMeaning(sql, "key", "now", "me", "vehicle", 5, questionFails, again);
     expect(again.tokens).toBe(10);
   });
+
+  it("reaches only the current chat from a group, an outsider, or with no person named", async () => {
+    const { sql, storage, chat } = await space();
+    await chat("now", "me", "hello there");
+    await chat("old", "me", "my car is a blue Volvo");
+    const sessions = async (session: string, user: string) => [...new Set(((await searchByMeaning(sql, "key", session, user, "vehicle", 10, fake())) as Array<Record<string, unknown>>).map((row) => row["session_id"]))];
+    expect(await sessions("now", "me")).toContain("old");
+    // Someone else in this chat, or nobody: never the owner's other chats.
+    expect(await sessions("now", "guest")).toEqual(["now"]);
+    expect(await sessions("now", "")).toEqual(["now"]);
+    storage.sql.exec("UPDATE threads SET chat_kind='group' WHERE id='t-now'");
+    expect(await sessions("now", "me")).toEqual(["now"]);
+  });
 });

@@ -250,7 +250,7 @@ async function read(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
 async function searchBot(query: string, sessionId: string, limit: number, ctx: PrebuiltOpContext) {
   if (!ctx.env.spacesWorker) return { ok: false, reason: "Search across chats is unavailable. An empty result does not mean this was never discussed." };
   const url = new URL(`http://spaces-worker/spaces/${encodeURIComponent(ctx.env.spaceId)}/projects/${encodeURIComponent(ctx.env.projectId ?? "_assistant")}/memory/messages`);
-  url.search = new URLSearchParams({ session_id: ctx.env.parentSessionId ?? sessionId, user_id: ctx.env.userId ?? "", q: query, limit: String(limit),
+  url.search = new URLSearchParams({ session_id: ctx.env.parentSessionId ?? sessionId, user_id: ctx.env.searchThisChatOnly ? "" : ctx.env.userId ?? "", q: query, limit: String(limit),
     // Only a run that may embed (a key, and not air-gapped) lets the Space send chat text to OpenRouter.
     ...(ctx.env.embedTexts ? { meaning: "1" } : {}) }).toString();
   const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);

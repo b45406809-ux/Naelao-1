@@ -425,4 +425,16 @@ describe("search across chats from a delegated helper", () => {
     await conversation.operations["conversation.search"]({ query: "car", scope: "bot" }, ctx);
     expect(asked).toEqual(["chat-1", "subagent-t1"]);
   });
+  it("names no person when the search must stay in one chat, so the Space reaches nothing else", async () => {
+    const asked: string[] = [];
+    const ctx = context(async (request) => {
+      asked.push(new URL(request.url).searchParams.get("user_id")!);
+      return Response.json({ data: [] });
+    });
+    ctx.env.userId = "me";
+    await conversation.operations["conversation.search"]({ query: "car", scope: "bot" }, ctx);
+    ctx.env.searchThisChatOnly = true;
+    await conversation.operations["conversation.search"]({ query: "car", scope: "bot" }, ctx);
+    expect(asked).toEqual(["me", ""]);
+  });
 });
