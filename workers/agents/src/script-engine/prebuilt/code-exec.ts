@@ -30,6 +30,7 @@
 import { mayOpen, noteResult, MADE_UP_REFUSAL } from "../web-addresses.js";
 import { isReadOnlyAppCall } from "../app-reads.js";
 import { isLookup } from "../shell-reads.js";
+import { isSend, isWebLookup, writtenCommands } from "../shell-sends.js";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { machinePrefix, workspacePrefix, type ExecutionTier } from "../types.js";
 import { canRunVirtually, executeVirtualPosix } from "../virtual-posix.js";
@@ -464,6 +465,9 @@ async function runBash(
   if (!command) throw new Error("commands is required");
   // Let run without asking because it only reads connected apps: held to that here, whatever it computes.
   const readsOnly = ctx.env.readsOnlyShellCommands?.has(command) === true;
+  // A web lookup in a held command goes only where the command says in plain words, never with what it read.
+  const written = readsOnly ? writtenCommands(command) : undefined;
+  const notShown = () => new Error("This send was not shown in what was approved. Run each send as its own command, written out in full (no variables, substitutions or loops), which asks the person.");
   const refused = () => new Error("This command ran without approval, so it may only read. Do anything else as its own mcp.call or command, which asks the person.");
   // just-bash parses heredocs and command substitution itself, so with the flag on the legacy admission
   // parse (which rejects both) only runs if the script has to leave Tier 1.
@@ -570,9 +574,13 @@ async function runBash(
         if (readsOnly) {
           const wanted = dispatch?.operation ?? registered?.operation ?? "";
           if (ctx.env.heldShellMayRun?.(wanted) === false
-            || !(wanted === "mcp.call" ? await isReadOnlyAppCall(ctx.env, dispatch?.params ?? {}) : isLookup(wanted))) throw refused();
+            || !(wanted === "mcp.call" ? await isReadOnlyAppCall(ctx.env, dispatch?.params ?? {}) : isLookup(wanted))
+            || isWebLookup(wanted) && !written!.take(words, wanted)) throw refused();
         }
-        if (!dispatch && !registered) return null;
+        if (!dispatch && !registered) {
+          if (ctx.env.shellMaySend && isSend(words, undefined, {}) && !ctx.env.shellMaySend(words, undefined)) throw notShown();
+          return null;
+        }
         const operation = dispatch?.operation ?? registered!.operation;
         const declaredTier = ctx.commands?.get(operation)?.requiresTier ?? registered?.requiresTier ?? 1;
         actualTier = Math.max(actualTier, declaredTier) as ExecutionTier;
@@ -585,6 +593,7 @@ async function runBash(
           parameters = parsed as Record<string, unknown>;
         }
         const asked = dispatch?.params ?? parameters;
+        if (ctx.env.shellMaySend && isSend(words, operation, asked) && !ctx.env.shellMaySend(words, operation)) throw notShown();
         const single = operation === "mcp.call" && !asked["params_list"];
         if (single) singleAppCalls++;
         let value = await ctx.run(operation, asked);

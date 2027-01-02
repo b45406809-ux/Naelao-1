@@ -31,7 +31,7 @@ export function shellOnlyReads(command: string, shellOperationNames: ReadonlySet
   const commands = astCommands(command);
   if (!commands) return false;
   // A tool written out as a send or a change asks.
-  if ([...command.matchAll(/["']tool["']\s*:\s*\\?["']([A-Za-z0-9_.-]+)/g)].some((match) => namesAnEffect(match[1]!))) return false;
+  if ([...command.matchAll(/["']tool\\*["']\s*:\s*\\*["']([A-Za-z0-9_.-]+)/g)].some((match) => namesAnEffect(match[1]!))) return false;
   const platform = (name: string) => PLATFORM_COMMAND_NAMES.includes(name) || /^(?:ext|auto):/.test(name) || shellOperationNames?.has(name) === true;
   return commands.every(({ name, args }: ShellCommand) => {
     if (name === undefined || UNJUDGEABLE.has(name) || NOT_A_READ.has(name)) return false;

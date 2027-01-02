@@ -1053,6 +1053,8 @@ export interface ScriptEngineEnv {
   readsOnlyShellCommands?: Set<string>;
   /** False for a lookup the person asked to approve: a command that ran unasked may not make it either. */
   heldShellMayRun?: (operation: string) => boolean;
+  /** Set while a shell call runs: whether the person is not asked about this send, or was shown it. */
+  shellMaySend?: (words: readonly string[], operation: string | undefined) => boolean;
   /** `JUST_BASH_ENABLED === "true"`, resolved by the host. Tier 1 `Bash` then runs in the real just-bash interpreter
    * (heredocs, `mkdir -p`, full redirection, coreutils); anything it cannot run still escalates as before. */
   justBashEnabled?: boolean;

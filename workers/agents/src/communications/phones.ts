@@ -1266,6 +1266,14 @@ export async function handlePhoneAction(
     if (!r.ok) throw new Error("credential_store_failed");
     return { configured: true };
   }
+  // One saved draft with its words, so an approval to send it can show them.
+  if (action === "phone-actions" && typeof body.id === "string") {
+    const row = await env.PLATFORM_DB.prepare("SELECT * FROM assistant_phone_actions WHERE id=? AND binding_id=?")
+      .bind(body.id, binding?.id ?? "").first<Record<string, unknown> & { body_key: string }>();
+    if (!row) return { data: [], next_cursor: null };
+    const { body_key, ...draft } = row;
+    return { data: [{ ...draft, ...await readBody(env, identity, body.id, body_key) }], next_cursor: null };
+  }
   if (action === "phone-actions" || action === "phone-events") {
     const raw = body.before;
     let cursor: { at: string; id: string } | undefined;

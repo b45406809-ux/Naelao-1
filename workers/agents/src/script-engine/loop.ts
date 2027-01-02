@@ -61,6 +61,8 @@ import { beginConsultation, restoreDeliberationState } from "./deliberation-stat
 import { botAppDecision, hasAsksFirstGrant } from "../connectors/bot-app-grants.js";
 import { resolveServer } from "./prebuilt/mcp-connector.js";
 import { shellOnlyReads } from "./shell-reads.js";
+import { writtenCommands } from "./shell-sends.js";
+import { draftShown } from "./draft-shown.js";
 import { APP_LISTINGS, APP_READ_ACTION, isReadOnlyAppCall, namesAnEffect } from "./app-reads.js";
 import { desktopUnasked, isDesktopInput } from "./desktop-approval.js";
 import { traced } from "@naelao/tracing";
@@ -1133,6 +1135,9 @@ export async function runScriptLoop(
   /** `approvalSubjectForAction`, plus D14-05: a shell address carrying private text always asks. */
   const subjectFor = async (name: string, params: Record<string, unknown>, steps: ReadonlyArray<{ output?: unknown }>) => {
     const subject = approvalSubjectForAction(name, params, shellOperationNames);
+    // "Send draft 12" tells the person nothing: they are shown who it goes to and what it says.
+    if ((subject.name === "mail.send" || subject.name === "phone.send") && typeof subject.params.id === "string")
+      return { name: subject.name, params: { ...subject.params, ...await draftShown(env, subject.name, subject.params.id) } };
     const command = subject.params.commands ?? subject.params.command ?? subject.params.cmd;
     if (subject.name !== "Bash" || typeof command !== "string") return subject;
     const text = (value: unknown) => typeof value === "string" ? value : JSON.stringify(value) ?? "";
@@ -1317,13 +1322,25 @@ export async function runScriptLoop(
     }
     return outcome;
   };
+  /** While a shell call runs, it may make only the sends its person was shown, unless they are not asked about sends. */
+  const shownOnly = async <T>(name: string, params: Record<string, unknown>, run: () => Promise<T>): Promise<T> => {
+    const script = params.commands ?? params.command ?? params.cmd;
+    if (typeof script !== "string" || !["Bash", "Naelao", "code.execute_bash"].includes(name)) return run();
+    const written = writtenCommands(name === "Naelao" && !/^\s*(naelao|skill|tool)\b/.test(script) ? `naelao ${script.trim()}` : script.trim());
+    const before = env.shellMaySend;
+    env.shellMaySend = (words, operation) => {
+      const subject = operation ?? BASH_PLATFORM_COMMANDS_SUBJECT;
+      return !alwaysGatedActions.has(subject) && !isGated(subject, gatedActions, approvalMode) || written.take(words, operation);
+    };
+    try { return await run(); } finally { if (before) env.shellMaySend = before; else delete env.shellMaySend; }
+  };
   const runOnce = async (name: string, params: Record<string, unknown>): Promise<ScriptRunResult> => {
     const refused = await heldByRule(name, params);
     if (refused.length && (env.webAddresses!.unattended || !asksPerson(refused))) {
       notes.push(`Action ${name} was not run: the rule for data that could leak refused it`);
       return { ok: false, error: refusalFor(refused), tier: 1, duration_ms: 0, tokens_used: 0 };
     }
-    const result = await runLedgered(name, params);
+    const result = await shownOnly(name, params, () => runLedgered(name, params));
     if (result.ok && env.webAddresses && !rehearsal) noteResult(env.webAddresses, name, params, result.output);
     const judge = env.toolResultJudge;
     if (rehearsal || !judge || !result.ok || result.output === undefined) return result;

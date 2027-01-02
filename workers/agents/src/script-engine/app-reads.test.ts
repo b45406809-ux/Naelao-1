@@ -102,6 +102,7 @@ describe("a shell script that only reads", () => {
     "for op in mail.send mail.inbox; do naelao op $op; done", "C=mail; $C send", "naelao $VERB", "mail $VERB", "eval \"$X\"", "bash -c 'mail send'", "sh script.sh", "source x.sh", ". ./x.sh",
     "trap 'mail send' EXIT", "alias m='mail send'", "echo a@b.co | xargs mail send --to", "ls | xargs $CMD", "find . -exec mail send {} \\;", "env mail send", "timeout 5 naelao op mail.send",
     "awk 'BEGIN{system(\"x\")}'", "naelao op \"mail.send\" --params '{}'", "browse https://example.com", "api request GET https://example.com --credential K", "unterminated '",
+    `T=a; naelao op mcp.call --params "{\\"server\\":\\"gmail\\",\\"tool\\":\\"GMAIL_SEND_EMAIL\\",\\"arguments\\":{\\"to\\":\\"$T\\"}}"`,
   ])("asks: %s", (script) => {
     expect(reads(script)).toBe(false);
   });
