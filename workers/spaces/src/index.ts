@@ -7572,7 +7572,7 @@ async function forwardProjectExtensionResourceGrants(c: any) {
   if (c.req.method === "GET") return traced(stub).fetch(await signInternalRequest(new Request(`http://space-do/extension-resource-grants?${query}`, {
     headers: { "x-naelao-tenant-id": identity.tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
   }), c.env.PLATFORM_SECRET));
-  let body: { requirement_id?: unknown; expected_revision?: unknown; operations?: unknown; tables?: unknown };
+  let body: { requirement_id?: unknown; expected_revision?: unknown; operations?: unknown; tables?: unknown; source_installation_id?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 32 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "extension_resource_grant_request_invalid" }, 400); }
   const targetPath = c.req.method === "DELETE" ? "/extension-resource-grants/revoke" : "/extension-resource-grants";
@@ -7582,7 +7582,7 @@ async function forwardProjectExtensionResourceGrants(c: any) {
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
     body: JSON.stringify({ tenantId: identity.tenantId, spaceId, projectId, instanceId, actorId: identity.userId,
       requirementId: body.requirement_id, expectedRevision: body.expected_revision,
-      ...(c.req.method === "PUT" ? { operations: body.operations, tables: body.tables } : {}) }),
+      ...(c.req.method === "PUT" ? { operations: body.operations, tables: body.tables, sourceInstallationId: body.source_installation_id } : {}) }),
   }), c.env.PLATFORM_SECRET));
 }
 app.get(projectExtensionResourceGrantsPath, forwardProjectExtensionResourceGrants);

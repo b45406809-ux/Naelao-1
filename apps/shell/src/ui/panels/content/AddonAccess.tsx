@@ -56,7 +56,10 @@ function Allow({ spaceId, session, botId, installId, name, item, grant, limits, 
   const before = grant?.status === "approved" ? grant : undefined;
   const [doing, setDoing] = React.useState<string[]>(before?.operations ?? []);
   const [tables, setTables] = React.useState<string[]>(before?.tables ?? []);
-  const needsTables = item.kind === "structured_data", others = [...item.requested_workflows, ...item.requested_publications ?? []];
+  const providerCandidates = item.shared_record_candidates ?? [];
+  const [providerInstallationId, setProviderInstallationId] = React.useState(providerCandidates.some(candidate => candidate.instanceId === before?.shared_provider_instance_id)
+    ? before?.shared_provider_instance_id ?? "" : providerCandidates[0]?.instanceId ?? "");
+  const needsTables = item.kind === "structured_data" || item.kind === "shared_records", others = [...item.requested_workflows, ...item.requested_publications ?? []];
   const ticks = (label: string, ids: string[], on: string[], set: (next: string[]) => void, word: (id: string) => string) => (
     <fieldset className="n-stack" style={{ gap: 6, border: 0, padding: 0, margin: 0 }}><legend className="n-label">{label}</legend>
       {ids.map((id) => <label key={id} className="n-line"><input type="checkbox" checked={on.includes(id)} onChange={(event) => set(event.target.checked ? [...on, id] : on.filter((one) => one !== id))} />{word(id)}</label>)}</fieldset>);
@@ -66,11 +69,20 @@ function Allow({ spaceId, session, botId, installId, name, item, grant, limits, 
         <p className="n-lead">{st("content.access.tick", { name })}</p>
         {ticks(st("content.access.itMay"), item.requested_operations.map((one) => one.id), doing, setDoing, operationWord)}
         {needsTables && ticks(st("content.access.inTables"), item.requested_tables, tables, setTables, niceName)}
+        {item.kind === "shared_records" && <label className="n-stack" style={{ gap: 6 }}><span className="n-label">Provider installation</span>
+          <select className="n-input" value={providerInstallationId} onChange={(event) => setProviderInstallationId(event.target.value)}>
+            {providerCandidates.map((candidate) => <option key={candidate.instanceId} value={candidate.instanceId}>
+              {candidate.instanceKey || "default"} · {candidate.instanceId}
+            </option>)}
+          </select>
+        </label>}
         {others.length > 0 && <p className="n-small n-grey">{st("content.access.onlyFor", { list: others.map((id) => niceName(id).toLowerCase()).join(", ") })}</p>}
         {limits && <p className="n-small n-grey">{limits}</p>}
         {error && <Note tone="bad">{error}</Note>}
-        <div className="n-dialog-end"><Button size="big" onClick={onClose}>{st("content.notNow")}</Button><Button size="big" tone="dark" busy={busy === "allow"} disabled={!doing.length || (needsTables && !tables.length)} onClick={() => void act("allow", async () => {
-          await explain(approveProjectExtensionResourceGrant(spaceId, botId, installId, session, { requirement_id: item.requirement_id, expected_revision: grant?.revision ?? 0, operations: doing, tables }));
+        <div className="n-dialog-end"><Button size="big" onClick={onClose}>{st("content.notNow")}</Button><Button size="big" tone="dark" busy={busy === "allow"} disabled={!doing.length || (needsTables && !tables.length)
+          || item.kind === "shared_records" && !providerInstallationId} onClick={() => void act("allow", async () => {
+          await explain(approveProjectExtensionResourceGrant(spaceId, botId, installId, session, { requirement_id: item.requirement_id,
+            expected_revision: grant?.revision ?? 0, operations: doing, tables, ...(item.kind === "shared_records" ? { source_installation_id: providerInstallationId } : {}) }));
           await onDone();
         })}>{st("content.access.allow")}</Button></div>
       </div>

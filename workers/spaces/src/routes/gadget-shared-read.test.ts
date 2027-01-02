@@ -6,7 +6,12 @@ import { registerGadgetMcpRoutes } from "./gadget-mcp.js";
 
 /** Reading another add-on's table from a screen: only what its owner shares, only while it is there, never writing. */
 function world() {
-  const state = { store: "project-a" as string | null, shared: ["products"] as string[], reads: ["products"], events: true, readerType: "naelao.product@1" };
+  const state = { store: "project-a" as string | null, shared: ["products"] as string[], reads: ["products"], events: true,
+    readerType: "naelao.product@1", approved: true, revokeDuringSource: false, generation: 1,
+    providerInstallationId: "install-store", providerGeneration: 1, approvedProviderGeneration: 1, additionalStore: false };
+  const sharedRequirement = { id: "store_records", kind: "shared_records", apiVersion: "1.0", scope: "project",
+    binding: { from: "ext_store", gadgetId: "store", typeId: "naelao.product@1", table: "products", fields: ["id", "name"] },
+    operations: [{ id: "read" }, { id: "events" }], limits: { requestsPerMinute: 60, maxConcurrent: 4, maxBytesPerOperation: 32768 } };
   const calls: string[] = [];
   const rpcCalls: Array<{ name?: string; arguments?: Record<string, unknown> }> = [];
   const manifest = (id: string) => {
@@ -17,6 +22,7 @@ function world() {
       for (const grant of part.gadgetReads ?? []) if (grant.from) { grant.tables = state.reads; grant.events = state.events;
         grant.recordTypes = [{ typeId: state.readerType, table: "products", fields: ["id", "name"] }]; }
     }
+    if (id === "ext_courses") value.resourceRequirements = [JSON.parse(JSON.stringify(sharedRequirement))];
     return value;
   };
   const off = new Set<string>();
@@ -28,20 +34,33 @@ function world() {
       const url = new URL(request.url);
       if (url.pathname === "/extension-runtime-work") return Response.json({ acquired: true, released: true });
       if (url.pathname === "/project-extension-runtime") return Response.json({ active: true, releaseValid: true, dependenciesResolved: true });
+      if (url.pathname === "/extension-resource-grants") {
+        const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(sharedRequirement))))]
+          .map(byte => byte.toString(16).padStart(2, "0")).join("");
+        return Response.json({ installation: { status: "active", generation: state.generation, manifest_sha256: "manifest-courses" },
+          requirements: [{ requirement_id: "store_records", kind: "shared_records", shared_record: { from: "ext_store", gadget_id: "store",
+            type_id: "naelao.product@1", table: "products", fields: ["id", "name"] } }],
+          grants: state.approved ? [{ requirement_id: "store_records", status: "approved", revision: 1, installation_generation: 1,
+            manifest_sha256: "manifest-courses", resource_sha256: digest, operations: ["read", "events"], tables: ["products"],
+            shared_provider_instance_id: state.providerInstallationId, shared_provider_generation: state.approvedProviderGeneration }] : [] });
+      }
       if (url.pathname.startsWith("/projects/")) return Response.json({});
       if (url.pathname === "/extension-installations") return Response.json({ installations: [
         { instance_id: "install-courses", project_id: "project-a", status: "active", scope: "PROJECT_BOUND" },
         ...(state.store ? [{ instance_id: "install-store", project_id: state.store, status: "active", scope: "PROJECT_BOUND" }] : []),
+        ...(state.additionalStore ? [{ instance_id: "install-store-2", project_id: state.store, status: "active", scope: "PROJECT_BOUND" }] : []),
       ] });
       const instanceId = url.searchParams.get("instance_id")!;
-      return Response.json({ instance: { instance_id: instanceId, tenant_id: "tenant-a", space_id: "space-a", project_id: "project-a", instance_key: "default", status: "active", scope: "PROJECT_BOUND" },
-        release: { signatureValid: true, dependenciesResolved: true }, manifest: manifest(instanceId === "install-store" ? "ext_store" : "ext_courses") });
+      const isStore = instanceId.startsWith("install-store");
+      return Response.json({ instance: { instance_id: instanceId, tenant_id: "tenant-a", space_id: "space-a", project_id: "project-a", instance_key: "default", status: "active", scope: "PROJECT_BOUND", generation: isStore ? state.providerGeneration : state.generation },
+        release: { signatureValid: true, dependenciesResolved: true }, manifest: manifest(isStore ? "ext_store" : "ext_courses") });
     } }) },
     MICRO_APP_DO: { idFromName: (name: string) => name, get: (name: string) => ({ fetch: async (request: Request) => {
       calls.push(`${name} ${request.headers.get("x-naelao-installation-id")}`);
       if (new URL(request.url).pathname === "/mcp") {
         const rpc = await request.clone().json() as { params?: { name?: string; arguments?: Record<string, unknown> } };
         rpcCalls.push({ name: rpc.params?.name, arguments: rpc.params?.arguments });
+        if (state.revokeDuringSource) state.approved = false;
         if (rpc.params?.name?.endsWith("_events")) return Response.json({ events: [{ sequence: 1, eventId: "event-1", typeId: "naelao.product@1", table: "products", recordId: "p-1", operation: "created", createdAt: 1 }], nextCursor: 1 });
       }
       return Response.json({ result: { structuredContent: [] } });
@@ -66,6 +85,42 @@ describe("a screen reading another add-on's shared table", () => {
     expect((await w.read()).status).toBe(200);
     expect(w.calls).toEqual([expect.stringContaining("install-store")]);
     expect(w.calls[0]).toContain("project-a");
+  });
+
+  it("denies shared reads and polls without the current host-owned install receipt", async () => {
+    const w = world(); w.state.approved = false;
+    expect((await w.read()).status).toBe(403);
+    expect((await w.readEvents()).status).toBe(403);
+    expect(w.calls).toEqual([]);
+  });
+
+  it("fences a provider response when the reader grant is revoked during the call", async () => {
+    const w = world(); w.state.revokeDuringSource = true;
+    const response = await w.readEvents();
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error_code: "extension_shared_record_install_revoked" });
+    expect(w.calls).toHaveLength(1);
+  });
+
+  it("does not carry an approval into a new consumer installation generation", async () => {
+    const w = world(); w.state.generation = 2;
+    expect((await w.read()).status).toBe(403);
+    expect(w.calls).toEqual([]);
+  });
+
+  it("does not carry an approval to another provider installation or provider generation", async () => {
+    const w = world(); w.state.providerInstallationId = "another-store-install";
+    expect((await w.read()).status).toBe(403);
+    expect(w.calls).toEqual([]);
+    const reinstalled = world(); reinstalled.state.providerGeneration = 2;
+    expect((await reinstalled.readEvents()).status).toBe(403);
+    expect(reinstalled.calls).toEqual([]);
+  });
+
+  it("uses the exact provider installation selected by the owner when two are active", async () => {
+    const w = world(); w.state.additionalStore = true; w.state.providerInstallationId = "install-store-2";
+    expect((await w.read()).status).toBe(200);
+    expect(w.calls).toEqual([expect.stringContaining("install-store-2")]);
   });
 
   it("reads the provider's ordered shared-record events through the same Project grant", async () => {

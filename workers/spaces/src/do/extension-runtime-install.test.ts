@@ -29,6 +29,61 @@ function manifest(binary = "ffmpeg") {
 }
 
 describe("runtime extension installation", () => {
+  it("pins a shared-record approval to one provider installation and audit revision", async () => {
+    const storage = createDOStorage(), secret = "shared-record-grant-secret";
+    const space = new SpaceDO({ storage } as never, { PLATFORM_DB: planDb, PLATFORM_SECRET: secret } as never);
+    await space.fetch(new Request("http://space/container-installations?tenant_id=tenant&space_id=space&user_id=user&project_id=project-a"));
+    storage.sql.exec("INSERT INTO projects(id,space_id,name,status) VALUES('project-a','space','A','active')");
+    const recordType = { typeId: "naelao.product@1", table: "products", fields: ["id", "name"] };
+    const providerManifest = validateExtensionManifest({ id: "ext_store", type: "extension", declaredPermissions: [], capabilityRequirements: ["extension.gadget.read"],
+      gadgets: [], daemons: [], commands: [], bundle: { schemaVersion: "1.0", kind: "extension_bundle", id: "ext_store", version: "1.0.0",
+        primitives: [{ schemaVersion: "1.0", kind: "gadget", id: "store", version: "1.0.0", permissions: [], capabilityRequirements: [], lifecycle: {},
+          scope: "PROJECT_BOUND", schemaSql: "CREATE TABLE products(id TEXT PRIMARY KEY,name TEXT NOT NULL)", shared: ["products"], recordTypes: [recordType] }] } });
+    const sharedRequirement = { id: "shared_products", kind: "shared_records", apiVersion: "1.0", scope: "project",
+      binding: { from: "ext_store", gadgetId: "store", typeId: recordType.typeId, table: recordType.table, fields: recordType.fields },
+      operations: ["read", "events"].map(id => ({ id, input: { schemaVersion: "1.0", fields: {} }, output: { schemaVersion: "1.0", fields: {} },
+        idempotency: "none", meteringUnit: "request" })), limits: { requestsPerMinute: 60, maxConcurrent: 4, maxBytesPerOperation: 32768 } };
+    const consumerManifest = validateExtensionManifest({ id: "ext_reader", type: "extension", declaredPermissions: ["extension.gadget.read"],
+      capabilityRequirements: ["extension.gadget.read"], gadgets: [], daemons: [], commands: [], resourceRequirements: [sharedRequirement],
+      bundle: { schemaVersion: "1.0", kind: "extension_bundle", id: "ext_reader", version: "1.0.0", primitives: [
+        { schemaVersion: "1.0", kind: "canvas", id: "catalog", version: "1.0.0", permissions: [], capabilityRequirements: ["extension.gadget.read"], lifecycle: {},
+          layout: "DualPane.DataGrid", component: "./catalog.tsx", dynamicPage: false, gadgetReads: [{ gadgetId: "store", from: "ext_store",
+            tables: ["products"], events: true, recordTypes: [recordType] }] }], workerRoles: [] } });
+    const publisher = { artifactSha256: "a".repeat(64), publisherId: "pub_example", publisherKeyId: "b".repeat(64),
+      publisherSignature: "signed-release", publisherPayloadSha256: "c".repeat(64) };
+    const install = (manifest: unknown, deferActivation = false, instanceKey = "default") => space.fetch(new Request("http://space/extensions", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ manifest, installedBy: "owner", tenantId: "tenant", spaceId: "space", projectId: "project-a", scope: "PROJECT_BOUND",
+        instanceKey, gatekeeperCapabilities: ["extension.gadget.read"], ...publisher, ...(deferActivation ? { deferActivation: true } : {}) }) }));
+    const providerResponse = await install(providerManifest);
+    expect(providerResponse.status, await providerResponse.clone().text()).toBe(201);
+    await providerResponse.json();
+    const alternateProviderResponse = await install(providerManifest, false, "other_store");
+    expect(alternateProviderResponse.status, await alternateProviderResponse.clone().text()).toBe(201);
+    const providerId = (await alternateProviderResponse.json() as { installationId: string }).installationId;
+    const readerResponse = await install(consumerManifest, true);
+    expect(readerResponse.status, await readerResponse.clone().text()).toBe(201);
+    const readerId = (await readerResponse.json() as { installationId: string }).installationId;
+    const token = await mintInternalToken(secret, "tenant"), headers = { "content-type": "application/json", "x-naelao-tenant-id": "tenant", "x-naelao-internal-token": token };
+    const approve = (operations: string[], tables: string[], sourceInstallationId = providerId) => space.fetch(new Request("http://space/extension-resource-grants", { method: "POST", headers,
+      body: JSON.stringify({ tenantId: "tenant", spaceId: "space", projectId: "project-a", instanceId: readerId, requirementId: "shared_products",
+        actorId: "owner", expectedRevision: 0, operations, tables, sourceInstallationId }) }));
+    expect((await approve(["read"], ["private_records"])).status).toBe(400);
+    expect((await approve(["read"], ["products"], "removed_provider")).status).toBe(409);
+    const approved = await approve(["read", "events"], ["products"]);
+    expect(approved.status, await approved.clone().text()).toBe(200);
+    expect(await approved.json()).toMatchObject({ shared_provider_instance_id: providerId, shared_provider_generation: 1, revision: 1 });
+    const snapshotUrl = "http://space/extension-resource-grants?" + new URLSearchParams({ tenant_id: "tenant", space_id: "space", project_id: "project-a", instance_id: readerId });
+    const snapshot = await space.fetch(new Request(snapshotUrl, { headers }));
+    expect(await snapshot.json()).toMatchObject({ grants: [expect.objectContaining({ requirement_id: "shared_products", status: "approved",
+      shared_provider_instance_id: providerId, shared_provider_generation: 1, operations: ["events", "read"], tables: ["products"] })] });
+    const revoked = await space.fetch(new Request("http://space/extension-resource-grants/revoke", { method: "POST", headers,
+      body: JSON.stringify({ tenantId: "tenant", spaceId: "space", projectId: "project-a", instanceId: readerId, requirementId: "shared_products",
+        actorId: "owner", expectedRevision: 1 }) }));
+    expect(revoked.status, await revoked.clone().text()).toBe(200);
+    expect(storage.sql.exec("SELECT shared_provider_instance_id,shared_provider_generation,action FROM extension_resource_grant_events WHERE instance_id=? ORDER BY revision", readerId).toArray())
+      .toEqual([{ shared_provider_instance_id: providerId, shared_provider_generation: 1, action: "approved" },
+        { shared_provider_instance_id: providerId, shared_provider_generation: 1, action: "revoked" }]);
+  });
   it("fails closed when a manifest declares resource operations without a host broker", async () => {
     const storage = createDOStorage();
     const space = new SpaceDO({ storage } as never, { PLATFORM_DB: planDb, PLATFORM_SECRET: "resource-admission-secret" } as never);

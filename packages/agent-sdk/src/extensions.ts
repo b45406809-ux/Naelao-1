@@ -25,7 +25,7 @@ export type { AdjustStockInput, AdjustStockOutput, ListLowStockInput, ListLowSto
 
 export interface ExtensionSettingsSchema { schemaVersion: 1 | 2; fields: BlueprintSetupField[] }
 /** Manifest requests are declarations only; the host binds grants to the active caller and scope. */
-export type ExtensionResourceKind = "objects" | "structured_data" | "jobs" | "knowledge";
+export type ExtensionResourceKind = "objects" | "structured_data" | "jobs" | "knowledge" | "shared_records";
 export type ExtensionResourceScope = "installation" | "project" | "space";
 export type ExtensionResourceValueType = "string" | "number" | "boolean";
 export interface ExtensionResourceFieldSchema { type: ExtensionResourceValueType; required?: boolean; maxLength?: number; minimum?: number; maximum?: number }
@@ -66,11 +66,12 @@ export interface ExtensionStructuredDataBinding { gadgetId: string; tables: read
 /** A jobs declaration can target only signed workflows from the same package. */
 export interface ExtensionJobsBinding { workflowIds: readonly string[] }
 export interface ExtensionKnowledgeBinding { publicationIds: readonly string[] }
+export interface ExtensionSharedRecordsBinding { from: string; gadgetId: string; typeId: string; table: string; fields: readonly string[] }
 export interface ExtensionResourceRequirement {
   id: string; kind: ExtensionResourceKind; apiVersion: "1.0"; scope: ExtensionResourceScope;
   operations: readonly ExtensionResourceOperation[];
   limits: { requestsPerMinute: number; maxConcurrent: number; maxBytesPerOperation: number };
-  binding?: ExtensionStructuredDataBinding | ExtensionJobsBinding | ExtensionKnowledgeBinding;
+  binding?: ExtensionStructuredDataBinding | ExtensionJobsBinding | ExtensionKnowledgeBinding | ExtensionSharedRecordsBinding;
 }
 export interface ExtensionResourceCapabilityDescriptor {
   kind: ExtensionResourceKind; apiVersion: "1.0"; status: "unavailable" | "available"; operations: readonly string[];
@@ -81,6 +82,7 @@ export const EXTENSION_RESOURCE_CAPABILITIES = Object.freeze([
   Object.freeze({ kind: "structured_data" as const, apiVersion: "1.0" as const, status: "unavailable" as const, operations: Object.freeze([] as string[]) }),
   Object.freeze({ kind: "jobs" as const, apiVersion: "1.0" as const, status: "unavailable" as const, operations: Object.freeze([] as string[]) }),
   Object.freeze({ kind: "knowledge" as const, apiVersion: "1.0" as const, status: "unavailable" as const, operations: Object.freeze([] as string[]) }),
+  Object.freeze({ kind: "shared_records" as const, apiVersion: "1.0" as const, status: "available" as const, operations: Object.freeze(["read", "events"]) }),
 ]);
 export function findUnsupportedExtensionResources(requirements: readonly ExtensionResourceRequirement[],
   capabilities: readonly ExtensionResourceCapabilityDescriptor[] = EXTENSION_RESOURCE_CAPABILITIES): Array<{ requirementId: string; kind: ExtensionResourceKind; operations: string[] }> {
@@ -304,9 +306,9 @@ function parseResourceRequirements(value: unknown): ExtensionResourceRequirement
     assert(Number.isInteger(limits.requestsPerMinute) && Number(limits.requestsPerMinute) >= 1 && Number(limits.requestsPerMinute) <= 1000
       && Number.isInteger(limits.maxConcurrent) && Number(limits.maxConcurrent) >= 1 && Number(limits.maxConcurrent) <= 64
       && Number.isInteger(limits.maxBytesPerOperation) && Number(limits.maxBytesPerOperation) >= 1 && Number(limits.maxBytesPerOperation) <= 10 * 1024 * 1024, "invalid_resource_limits");
-    let binding: ExtensionStructuredDataBinding | ExtensionJobsBinding | ExtensionKnowledgeBinding | undefined;
+    let binding: ExtensionStructuredDataBinding | ExtensionJobsBinding | ExtensionKnowledgeBinding | ExtensionSharedRecordsBinding | undefined;
     if (raw.binding !== undefined) {
-      assert((raw.kind === "structured_data" || raw.kind === "jobs" || raw.kind === "knowledge") && raw.binding !== null && typeof raw.binding === "object" && !Array.isArray(raw.binding), "resource_binding_kind_mismatch");
+      assert((raw.kind === "structured_data" || raw.kind === "jobs" || raw.kind === "knowledge" || raw.kind === "shared_records") && raw.binding !== null && typeof raw.binding === "object" && !Array.isArray(raw.binding), "resource_binding_kind_mismatch");
       const bindingRaw = raw.binding as Record<string, unknown>;
       if (raw.kind === "structured_data") {
         assert(Object.keys(bindingRaw).every(key => key === "gadgetId" || key === "tables"), "invalid_resource_binding_field");
@@ -321,17 +323,29 @@ function parseResourceRequirements(value: unknown): ExtensionResourceRequirement
           && new Set(bindingRaw.workflowIds).size === bindingRaw.workflowIds.length
           && bindingRaw.workflowIds.every(id => typeof id === "string" && /^[a-z][a-z0-9._-]{1,63}$/.test(id)), "invalid_resource_binding_workflows");
         binding = Object.freeze({ workflowIds: Object.freeze([...(bindingRaw.workflowIds as string[])].sort()) });
-      } else {
+      } else if (raw.kind === "knowledge") {
         assert(Object.keys(bindingRaw).every(key => key === "publicationIds"), "invalid_resource_binding_field");
         assert(Array.isArray(bindingRaw.publicationIds) && bindingRaw.publicationIds.length > 0 && bindingRaw.publicationIds.length <= 16
           && new Set(bindingRaw.publicationIds).size === bindingRaw.publicationIds.length
           && bindingRaw.publicationIds.every(id => typeof id === "string" && /^[a-z][a-z0-9_-]{2,63}$/.test(id)), "invalid_resource_binding_publications");
         binding = Object.freeze({ publicationIds: Object.freeze([...(bindingRaw.publicationIds as string[])].sort()) });
+      } else {
+        assert(Object.keys(bindingRaw).every(key => ["from", "gadgetId", "typeId", "table", "fields"].includes(key)), "invalid_resource_binding_field");
+        assert(typeof bindingRaw.from === "string" && /^[a-z][a-z0-9_-]{1,63}$/.test(bindingRaw.from)
+          && typeof bindingRaw.gadgetId === "string" && /^[a-z][a-z0-9_-]{1,63}$/.test(bindingRaw.gadgetId)
+          && typeof bindingRaw.typeId === "string" && /^[a-z][a-z0-9_-]{1,63}\.[a-z][a-z0-9_-]{0,63}@[1-9][0-9]{0,4}$/.test(bindingRaw.typeId)
+          && typeof bindingRaw.table === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(bindingRaw.table)
+          && Array.isArray(bindingRaw.fields) && bindingRaw.fields.length > 0 && bindingRaw.fields.length <= 64
+          && new Set(bindingRaw.fields).size === bindingRaw.fields.length
+          && bindingRaw.fields.every(field => typeof field === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(field)), "invalid_shared_records_binding");
+        binding = Object.freeze({ from: bindingRaw.from, gadgetId: bindingRaw.gadgetId, typeId: bindingRaw.typeId, table: bindingRaw.table,
+          fields: Object.freeze([...(bindingRaw.fields as string[])].sort()) });
       }
     }
     assert(raw.kind !== "structured_data" || (raw.scope === "project" && binding !== undefined && "gadgetId" in binding), "structured_data_project_gadget_binding_required");
     assert(raw.kind !== "jobs" || (raw.scope === "project" && binding !== undefined && "workflowIds" in binding), "jobs_project_workflow_binding_required");
     assert(raw.kind !== "knowledge" || (raw.scope === "project" && binding !== undefined && "publicationIds" in binding), "knowledge_project_publication_binding_required");
+    assert(raw.kind !== "shared_records" || (raw.scope === "project" && binding !== undefined && "typeId" in binding), "shared_records_project_type_binding_required");
     assert(raw.kind !== "objects" || binding === undefined, "resource_binding_kind_mismatch");
     if (raw.kind === "structured_data") {
       const allowedOperations = new Set(["list", "get", "insert", "update", "delete"]);
@@ -440,6 +454,11 @@ function parseResourceRequirements(value: unknown): ExtensionResourceRequirement
       assert(Object.keys(outputFields).length === 1 && outputFields.resultJson?.type === "string"
         && outputFields.resultJson.required === true && outputFields.resultJson.maxLength !== undefined
         && outputFields.resultJson.maxLength <= 32_768, "knowledge_search_output_schema_invalid");
+    } else if (raw.kind === "shared_records") {
+      assert(operations.length >= 1 && operations.length <= 2 && operations.some(operation => operation.id === "read")
+        && operations.every(operation => ["read", "events"].includes(operation.id) && operation.idempotency === "none"
+          && operation.meteringUnit === "request" && Object.keys(operation.input.fields).length === 0
+          && Object.keys(operation.output.fields).length === 0), "shared_records_operation_unsupported");
     }
     return Object.freeze({ id: raw.id, kind: raw.kind, apiVersion: "1.0", scope: raw.scope,
       operations: Object.freeze(operations), limits: Object.freeze({ ...limits }), ...(binding ? { binding } : {}) }) as ExtensionResourceRequirement;
@@ -477,7 +496,7 @@ export function resolveExtensionStructuredDataRequest(input: {
   try { value = validateExtensionResourceValue(operation.input, input.input, "input"); } catch { return null; }
   if (new TextEncoder().encode(JSON.stringify(value)).byteLength > requirement.limits.maxBytesPerOperation) return null;
   const table = value.table;
-  if (typeof table !== "string" || !binding.tables.includes(table)) return null;
+  if (typeof table !== "string" || !("tables" in binding) || !binding.tables.includes(table)) return null;
   const bundle = input.manifest.bundle;
   const workflow = bundle?.primitives.find((part): part is WorkflowContract => part.kind === "workflow" && part.id === input.workflowId);
   const gadgetOperation = `extension.gadget.${operation.id}`;
@@ -815,7 +834,7 @@ export function validateExtensionManifest(value: unknown, context?: ExtensionVal
           && ["workflow_step", "tool"].includes(role.invocation) && role.entry === workflow.entry
           && role.primitiveIds.includes(workflow.id)
           && role.gadgetActions?.some(grant => grant.gadgetId === binding.gadgetId
-            && grant.operations.includes(toolName) && binding.tables.every(table => grant.tables.includes(table)))));
+            && grant.operations.includes(toolName) && "tables" in binding && binding.tables.every(table => grant.tables.includes(table)))));
       assert(authorized, "structured_data_binding_exceeds_installed_workflow_grant");
     }
   }
@@ -856,6 +875,18 @@ export function validateExtensionManifest(value: unknown, context?: ExtensionVal
       && roles.filter(role => role.principal === "project_member" && role.execution === "worker"
         && ["workflow_step", "tool"].includes(role.invocation) && role.entry === workflow.entry && role.primitiveIds.includes(workflow.id)).length === 1);
     assert(authorized, "knowledge_resource_workflow_role_required");
+  }
+  for (const requirement of resourceRequirements ?? []) {
+    if (requirement.kind !== "shared_records") continue;
+    const binding = requirement.binding;
+    assert(requirement.scope === "project" && binding !== undefined && "typeId" in binding && canonicalBundle !== undefined,
+      "shared_records_project_bundle_required");
+    const declared = canonicalBundle.primitives.filter((item): item is CanvasContract => item.kind === "canvas")
+      .flatMap(canvas => canvas.gadgetReads ?? []).some(read => read.from === binding.from && read.gadgetId === binding.gadgetId
+        && read.tables.includes(binding.table) && read.recordTypes?.some(type => type.typeId === binding.typeId
+          && type.table === binding.table && JSON.stringify([...type.fields].sort()) === JSON.stringify([...binding.fields].sort()))
+        && (requirement.operations.some(operation => operation.id === "events") ? read.events === true : true));
+    assert(declared, "shared_records_binding_exceeds_signed_canvas_read");
   }
   const scopes = new Set<GadgetScope>(["SPACE_WIDE", "PROJECT_BOUND", "USER_PRIVATE", "PROJECT_SHARED", "PROJECT_USER", "SPACE_SHARED", "SPACE_USER"]);
   const ids = new Set<string>();

@@ -668,13 +668,13 @@ export function setProjectExtensionEnabled(spaceId: string, projectId: string, i
   return apiFetch<{ instance_id: string; status: "active" | "disabled" }>(`/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/extension-installations/${encodeURIComponent(instanceId)}/lifecycle`, { method: "PATCH", session, body: JSON.stringify({ action: enabled ? "enable" : "disable" }) });
 }
 export interface ProjectExtensionResourceRequirement {
-  id: string; kind: "structured_data" | "objects" | "jobs" | "knowledge"; apiVersion?: string; scope: string;
-  binding?: { gadgetId: string; tables: string[] } | { workflowIds: string[] } | { publicationIds: string[] };
+  id: string; kind: "structured_data" | "objects" | "jobs" | "knowledge" | "shared_records"; apiVersion?: string; scope: string;
+  binding?: { gadgetId: string; tables: string[] } | { workflowIds: string[] } | { publicationIds: string[] } | { from: string; gadgetId: string; typeId: string; table: string; fields: string[] };
   operations: Array<{ id: string; input?: unknown; output?: unknown; idempotency?: string; meteringUnit?: string }>;
 }
 /** Requirements with an owner grant-review flow. A declaration alone never enables a host adapter. */
 export function hasReviewableProjectExtensionResources(requirements: ProjectExtensionResourceRequirement[] | undefined): boolean {
-  return (requirements ?? []).some(requirement => requirement.kind === "structured_data" || requirement.kind === "objects" || requirement.kind === "jobs" || requirement.kind === "knowledge");
+  return (requirements ?? []).some(requirement => requirement.kind === "structured_data" || requirement.kind === "objects" || requirement.kind === "jobs" || requirement.kind === "knowledge" || requirement.kind === "shared_records");
 }
 export function projectExtensionSetupStatusLabel(status: string, requirements: ProjectExtensionResourceRequirement[] | undefined) {
   if (status === "active") return "enabled" as const;
@@ -683,6 +683,7 @@ export function projectExtensionSetupStatusLabel(status: string, requirements: P
 }
 export interface ProjectExtensionResourceGrant {
   requirement_id: string; manifest_sha256: string; resource_sha256: string; installation_generation: number;
+  shared_provider_instance_id?: string | null; shared_provider_generation?: number | null;
   operations: string[]; tables: string[]; status: "approved" | "revoked"; revision: number;
   installed_by?: string; approved_by?: string; approved_at?: string; updated_by?: string; updated_at?: string;
   revoked_by?: string | null; revoked_at?: string | null;
@@ -690,8 +691,10 @@ export interface ProjectExtensionResourceGrant {
 export interface ProjectExtensionResourceGrantSnapshot {
   installation: { instance_id: string; extension_id: string; tenant_id: string; space_id: string; project_id: string;
     scope: "PROJECT_BOUND"; status: string; generation: number; installed_by: string; manifest_sha256: string; release_version: string };
-  requirements: Array<{ requirement_id: string; kind: "structured_data" | "objects" | "jobs" | "knowledge"; scope: string; gadget_id: string | null;
+  requirements: Array<{ requirement_id: string; kind: "structured_data" | "objects" | "jobs" | "knowledge" | "shared_records"; scope: string; gadget_id: string | null;
     requested_tables: string[]; requested_workflows: string[]; requested_publications?: string[];
+    shared_record?: { from: string; gadget_id: string; type_id: string; table: string; fields: string[] } | null;
+    shared_record_candidates?: Array<{ instanceId: string; generation: number; instanceKey: string | null }>;
     requested_operations: Array<{ id: string; input: unknown; output: unknown; idempotency: string; metering_unit: string }> }>;
   budget: { max_run_credits: number; monthly_credits: number; revision: number; installation_generation: number;
     approved_by: string; approved_at: string; updated_by: string; updated_at: string } | null;
@@ -735,7 +738,7 @@ export function getProjectExtensionResourceUsage(spaceId: string, projectId: str
   return apiFetch<ProjectExtensionResourceUsageSnapshot>(`${projectExtensionResourceGrantsPath(spaceId, projectId, instanceId)}/usage`, { session, cache: "no-store" });
 }
 export function approveProjectExtensionResourceGrant(spaceId: string, projectId: string, instanceId: string, session: SessionCredentials,
-  input: { requirement_id: string; expected_revision: number; operations: string[]; tables: string[] }) {
+  input: { requirement_id: string; expected_revision: number; operations: string[]; tables: string[]; source_installation_id?: string }) {
   return apiFetch<ProjectExtensionResourceGrant>(projectExtensionResourceGrantsPath(spaceId, projectId, instanceId),
     { method: "PUT", session, body: JSON.stringify(input) });
 }

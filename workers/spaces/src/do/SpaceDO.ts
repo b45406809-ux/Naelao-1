@@ -4311,6 +4311,11 @@ const MIGRATIONS: Migration[] = [
     up: `ALTER TABLE projects ADD COLUMN private_to_owner INTEGER NOT NULL DEFAULT 0;` },
   // The triggers drop a saved embedding with its message, whichever path deletes or rewrites it.
   { version: 211, description: "D05.M4.5: saved message embeddings for search by meaning", up: MESSAGE_VECTORS_MIGRATION_SQL },
+  { version: 212, description: "bind shared record approvals to one provider installation generation",
+    up: `ALTER TABLE extension_resource_grants ADD COLUMN shared_provider_instance_id TEXT;
+      ALTER TABLE extension_resource_grants ADD COLUMN shared_provider_generation INTEGER;
+      ALTER TABLE extension_resource_grant_events ADD COLUMN shared_provider_instance_id TEXT;
+      ALTER TABLE extension_resource_grant_events ADD COLUMN shared_provider_generation INTEGER;` },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -22532,8 +22537,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private listExtensionResourceGrantRows(instanceId: string): Array<Record<string, unknown>> {
     const rows = queryAll<{ requirement_id: string; manifest_sha256: string; resource_sha256: string; installation_generation: number;
       operations_json: string; tables_json: string; status: string; revision: number; installed_by: string; approved_by: string;
-      approved_at: string; updated_by: string; updated_at: string; revoked_by: string | null; revoked_at: string | null }>(this.ctx.storage.sql as never,
+      approved_at: string; updated_by: string; updated_at: string; revoked_by: string | null; revoked_at: string | null;
+      shared_provider_instance_id: string | null; shared_provider_generation: number | null }>(this.ctx.storage.sql as never,
       `SELECT requirement_id,manifest_sha256,resource_sha256,installation_generation,operations_json,tables_json,status,revision,
+        shared_provider_instance_id,shared_provider_generation,
         installed_by,approved_by,approved_at,updated_by,updated_at,revoked_by,revoked_at
        FROM extension_resource_grants WHERE instance_id=? ORDER BY requirement_id LIMIT 32`, instanceId);
     return rows.map(row => {
@@ -22542,6 +22549,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       try { const parsed: unknown = JSON.parse(row.tables_json); if (Array.isArray(parsed) && parsed.every(item => typeof item === "string")) tables = parsed; } catch { /* deny on malformed stored data */ }
       return { requirement_id: row.requirement_id, manifest_sha256: row.manifest_sha256, resource_sha256: row.resource_sha256,
         installation_generation: row.installation_generation, operations, tables, status: row.status, revision: row.revision,
+        shared_provider_instance_id: row.shared_provider_instance_id, shared_provider_generation: row.shared_provider_generation,
         installed_by: row.installed_by, approved_by: row.approved_by, approved_at: row.approved_at, updated_by: row.updated_by,
         updated_at: row.updated_at, revoked_by: row.revoked_by, revoked_at: row.revoked_at };
     });
@@ -22556,10 +22564,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
   private async extensionResourceGrantTarget(tenantId: string, spaceId: string, projectId: string, instanceId: string) {
-    const row = queryOne<{ instance_id: string; extension_id: string; tenant_id: string; space_id: string; project_id: string | null;
+    const row = queryOne<{ instance_id: string; instance_key: string | null; extension_id: string; tenant_id: string; space_id: string; project_id: string | null;
       scope: string; status: string; generation: number; installed_by: string; release_version: string | null; manifest_json: string;
       artifact_sha256: string | null; host_signature: string | null } & PublisherReleaseFields>(this.ctx.storage.sql as never,
-      `SELECT i.instance_id,i.extension_id,i.tenant_id,i.space_id,i.project_id,i.scope,i.status,i.generation,i.installed_by,
+      `SELECT i.instance_id,i.instance_key,i.extension_id,i.tenant_id,i.space_id,i.project_id,i.scope,i.status,i.generation,i.installed_by,
         i.release_version,i.manifest_json,r.artifact_sha256,r.host_signature,r.publisher_id,r.publisher_key_id,r.publisher_signature,
         r.publisher_payload_sha256,r.publisher_revoked_at
        FROM extension_installation_manifests i LEFT JOIN extension_releases r ON r.extension_id=i.extension_id AND r.version=i.release_version
@@ -22576,6 +22584,21 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     return { row, manifest, manifestSha256: await digestExtensionManifest(manifest) };
   }
 
+  private async sharedRecordProviderInstall(tenantId: string, spaceId: string, projectId: string, extensionId: string, selectedInstanceId: string) {
+    const active = await this.sharedRecordProviderCandidates(tenantId, spaceId, projectId, extensionId);
+    return active.find(item => item.instanceId === selectedInstanceId) ?? null;
+  }
+
+  private async sharedRecordProviderCandidates(tenantId: string, spaceId: string, projectId: string, extensionId: string) {
+    const rows = queryAll<{ instance_id: string }>(this.ctx.storage.sql as never,
+      `SELECT instance_id FROM extension_installation_manifests WHERE tenant_id=? AND space_id=? AND project_id=?
+       AND extension_id=? AND scope='PROJECT_BOUND' AND status='active' ORDER BY instance_id LIMIT 64`,
+      tenantId, spaceId, projectId, extensionId);
+    const active = (await Promise.all(rows.map(row => this.extensionResourceGrantTarget(tenantId, spaceId, projectId, row.instance_id))))
+      .filter((target): target is NonNullable<typeof target> => target?.row.status === "active");
+    return active.map(target => ({ instanceId: target.row.instance_id, generation: target.row.generation, instanceKey: target.row.instance_key }));
+  }
+
   private async getExtensionResourceGrants(request: Request, params: URLSearchParams): Promise<Response> {
     const tenantId = params.get("tenant_id") ?? "", spaceId = params.get("space_id") ?? "";
     const projectId = params.get("project_id") ?? "", instanceId = params.get("instance_id") ?? "";
@@ -22585,19 +22608,24 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const target = await this.extensionResourceGrantTarget(tenantId, spaceId, projectId, instanceId);
     if (!target) return Response.json({ error_code: "extension_resource_installation_untrusted" }, { status: 404 });
-    const requirements = (target.manifest.resourceRequirements ?? []).filter(item => item.kind === "structured_data" || item.kind === "objects" || item.kind === "jobs" || item.kind === "knowledge").map(item => {
+    const requirements = await Promise.all((target.manifest.resourceRequirements ?? []).filter(item => item.kind === "structured_data" || item.kind === "objects" || item.kind === "jobs" || item.kind === "knowledge" || item.kind === "shared_records").map(async item => {
       const binding = item.binding;
       return {
         requirement_id: item.id, kind: item.kind, scope: item.scope,
-        gadget_id: item.kind === "structured_data" && binding && "gadgetId" in binding ? binding.gadgetId : null,
-        requested_tables: item.kind === "structured_data" && binding && "tables" in binding ? [...binding.tables] : [],
+        gadget_id: binding && "gadgetId" in binding ? binding.gadgetId : null,
+        requested_tables: item.kind === "structured_data" && binding && "tables" in binding ? [...binding.tables]
+          : item.kind === "shared_records" && binding && "table" in binding ? [binding.table] : [],
+        shared_record: item.kind === "shared_records" && binding && "typeId" in binding ? { from: binding.from, gadget_id: binding.gadgetId,
+          type_id: binding.typeId, table: binding.table, fields: [...binding.fields] } : null,
+        shared_record_candidates: item.kind === "shared_records" && binding && "from" in binding
+          ? await this.sharedRecordProviderCandidates(tenantId, spaceId, projectId, binding.from) : [],
         requested_workflows: item.kind === "jobs" && binding && "workflowIds" in binding ? [...binding.workflowIds] : [],
         requested_publications: item.kind === "knowledge" && binding && "publicationIds" in binding ? [...binding.publicationIds] : [],
         requested_operations: item.operations.map(operation => ({
           id: operation.id, input: operation.input, output: operation.output, idempotency: operation.idempotency, metering_unit: operation.meteringUnit,
         })),
       };
-    });
+    }));
     const operation_usage = this.ctx.storage.sql.exec<{ lease_id: string; requirement_id: string; operation_id: string; table_name: string;
       grant_revision: number; status: string; created_at: string; updated_at: string }>(
       `SELECT lease_id,requirement_id,operation_id,table_name,grant_revision,status,created_at,updated_at
@@ -22687,7 +22715,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   private async mutateExtensionResourceGrant(request: Request, action: "approved" | "revoked"): Promise<Response> {
     let body: { tenantId?: unknown; spaceId?: unknown; projectId?: unknown; instanceId?: unknown; requirementId?: unknown;
-      actorId?: unknown; expectedRevision?: unknown; operations?: unknown; tables?: unknown };
+      actorId?: unknown; expectedRevision?: unknown; operations?: unknown; tables?: unknown; sourceInstallationId?: unknown };
     try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(await readBoundedRequestBytes(request.clone() as Request, 32 * 1024))) as typeof body; }
     catch { return Response.json({ error_code: "extension_resource_grant_request_invalid" }, { status: 400 }); }
     const tenantId = typeof body.tenantId === "string" ? body.tenantId : "", spaceId = typeof body.spaceId === "string" ? body.spaceId : "";
@@ -22702,7 +22730,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const target = await this.extensionResourceGrantTarget(tenantId, spaceId, projectId, instanceId);
     if (!target) return Response.json({ error_code: "extension_resource_installation_untrusted" }, { status: 404 });
     const requirement = target.manifest.resourceRequirements?.find(item => item.id === requirementId
-      && (item.kind === "structured_data" || item.kind === "objects" || item.kind === "jobs" || item.kind === "knowledge"));
+      && (item.kind === "structured_data" || item.kind === "objects" || item.kind === "jobs" || item.kind === "knowledge" || item.kind === "shared_records"));
     const structuredTables = requirement?.kind === "structured_data" && requirement.binding && "tables" in requirement.binding
       ? requirement.binding.tables : undefined;
     const projectObjectRequirement = requirement?.kind === "objects" && requirement.scope === "project";
@@ -22710,10 +22738,18 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       && "workflowIds" in requirement.binding;
     const projectKnowledgeRequirement = requirement?.kind === "knowledge" && requirement.scope === "project" && requirement.binding !== undefined
       && "publicationIds" in requirement.binding;
+    const projectSharedRecordsRequirement = requirement?.kind === "shared_records" && requirement.scope === "project" && requirement.binding !== undefined
+      && "typeId" in requirement.binding;
     if (!requirement || requirement.scope !== "project" || requirement.kind === "structured_data" && !structuredTables
       || requirement.kind === "objects" && !projectObjectRequirement || requirement.kind === "jobs" && !projectJobsRequirement
-      || requirement.kind === "knowledge" && !projectKnowledgeRequirement)
+      || requirement.kind === "knowledge" && !projectKnowledgeRequirement || requirement.kind === "shared_records" && !projectSharedRecordsRequirement)
       return Response.json({ error_code: "extension_resource_requirement_not_found" }, { status: 404 });
+    const selectedProviderId = typeof body.sourceInstallationId === "string" ? body.sourceInstallationId : "";
+    const sharedProvider = action === "approved" && requirement.kind === "shared_records" && requirement.binding && "from" in requirement.binding
+      && /^[A-Za-z0-9._:-]{1,768}$/.test(selectedProviderId)
+      ? await this.sharedRecordProviderInstall(tenantId, spaceId, projectId, requirement.binding.from, selectedProviderId) : null;
+    if (action === "approved" && requirement.kind === "shared_records" && !sharedProvider)
+      return Response.json({ error_code: "extension_shared_record_provider_missing_or_ambiguous" }, { status: 409 });
     let operations: string[], tables: string[];
     if (action === "approved") {
       if (target.row.status === "active") return Response.json({ error_code: "extension_resource_review_requires_staged_install" }, { status: 409 });
@@ -22724,6 +22760,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         || requirement.kind === "structured_data" && (!body.tables.length || body.tables.length > structuredTables!.length
           || body.tables.some(item => typeof item !== "string" || !structuredTables!.includes(item)))
         || (requirement.kind === "objects" || requirement.kind === "jobs" || requirement.kind === "knowledge") && body.tables.length !== 0
+        || requirement.kind === "shared_records" && (!requirement.binding || !("table" in requirement.binding)
+          || body.tables.length !== 1 || body.tables[0] !== requirement.binding.table)
         || new Set(body.tables).size !== body.tables.length)
         return Response.json({ error_code: "extension_resource_grant_selection_invalid" }, { status: 400 });
       operations = [...body.operations as string[]].sort();
@@ -22748,8 +22786,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     let revision = expectedRevision + 1;
     this.ctx.storage.transactionSync(() => {
       const current = queryOne<{ manifest_sha256: string; resource_sha256: string; installation_generation: number; operations_json: string;
-        tables_json: string; status: string; revision: number; updated_by: string }>(this.ctx.storage.sql as never,
-        `SELECT manifest_sha256,resource_sha256,installation_generation,operations_json,tables_json,status,revision,updated_by
+        tables_json: string; status: string; revision: number; updated_by: string; shared_provider_instance_id: string | null;
+        shared_provider_generation: number | null }>(this.ctx.storage.sql as never,
+        `SELECT manifest_sha256,resource_sha256,installation_generation,operations_json,tables_json,status,revision,updated_by,
+          shared_provider_instance_id,shared_provider_generation
          FROM extension_resource_grants WHERE instance_id=? AND requirement_id=?`, instanceId, requirementId);
       if (action === "revoked" && !current) { outcome.value = "grant_not_found"; return; }
       if (action === "revoked" && current?.status === "approved" && queryOne(this.ctx.storage.sql as never,
@@ -22762,21 +22802,27 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         if (current.revision === expectedRevision + 1 && current.updated_by === actorId && current.status === action
           && (action === "revoked" || current.manifest_sha256 === target.manifestSha256 && current.resource_sha256 === resourceSha256
             && current.installation_generation === target.row.generation) && current.operations_json === JSON.stringify(operations)
-          && current.tables_json === JSON.stringify(tables)) outcome.value = "replayed";
+          && current.tables_json === JSON.stringify(tables) && (requirement.kind !== "shared_records"
+            || current.shared_provider_instance_id === sharedProvider?.instanceId && current.shared_provider_generation === sharedProvider?.generation)) outcome.value = "replayed";
         return;
       }
       if (!current && expectedRevision !== 0) return;
       revision = (current?.revision ?? 0) + 1;
+      const providerInstanceId = action === "approved" ? sharedProvider?.instanceId ?? null : current?.shared_provider_instance_id ?? null;
+      const providerGeneration = action === "approved" ? sharedProvider?.generation ?? null : current?.shared_provider_generation ?? null;
       if (action === "approved") execute(this.ctx.storage.sql as never, `INSERT INTO extension_resource_grants
         (tenant_id,space_id,project_id,instance_id,extension_id,requirement_id,manifest_sha256,resource_sha256,installation_generation,
-         operations_json,tables_json,status,revision,installed_by,approved_by,approved_at,updated_by,updated_at,revoked_by,revoked_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,'approved',?,?,?,?,?,?,NULL,NULL)
+         operations_json,tables_json,status,revision,installed_by,approved_by,approved_at,updated_by,updated_at,revoked_by,revoked_at,
+         shared_provider_instance_id,shared_provider_generation)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,'approved',?,?,?,?,?,?,NULL,NULL,?,?)
         ON CONFLICT(instance_id,requirement_id) DO UPDATE SET manifest_sha256=excluded.manifest_sha256,resource_sha256=excluded.resource_sha256,
           installation_generation=excluded.installation_generation,operations_json=excluded.operations_json,tables_json=excluded.tables_json,
           status='approved',revision=excluded.revision,installed_by=excluded.installed_by,approved_by=excluded.approved_by,
-          approved_at=excluded.approved_at,updated_by=excluded.updated_by,updated_at=excluded.updated_at,revoked_by=NULL,revoked_at=NULL`,
+          approved_at=excluded.approved_at,updated_by=excluded.updated_by,updated_at=excluded.updated_at,revoked_by=NULL,revoked_at=NULL,
+          shared_provider_instance_id=excluded.shared_provider_instance_id,shared_provider_generation=excluded.shared_provider_generation`,
         tenantId, spaceId, projectId, instanceId, target.row.extension_id, requirementId, target.manifestSha256, resourceSha256,
-        target.row.generation, JSON.stringify(operations), JSON.stringify(tables), revision, target.row.installed_by, actorId, now, actorId, now);
+        target.row.generation, JSON.stringify(operations), JSON.stringify(tables), revision, target.row.installed_by, actorId, now, actorId, now,
+        providerInstanceId, providerGeneration);
       else execute(this.ctx.storage.sql as never, `UPDATE extension_resource_grants SET status='revoked',revision=?,updated_by=?,updated_at=?,revoked_by=?,revoked_at=?
         WHERE instance_id=? AND requirement_id=? AND revision=? AND status='approved'`, revision, actorId, now, actorId, now,
         instanceId, requirementId, expectedRevision);
@@ -22786,9 +22832,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       execute(this.ctx.storage.sql as never, `INSERT INTO extension_resource_grant_events
         (event_id,tenant_id,space_id,project_id,instance_id,requirement_id,manifest_sha256,resource_sha256,installation_generation,
-         revision,action,operations_json,tables_json,actor_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         revision,action,operations_json,tables_json,actor_id,created_at,shared_provider_instance_id,shared_provider_generation)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         crypto.randomUUID(), tenantId, spaceId, projectId, instanceId, requirementId, target.manifestSha256, resourceSha256,
-        target.row.generation, revision, action, JSON.stringify(operations), JSON.stringify(tables), actorId, now);
+        target.row.generation, revision, action, JSON.stringify(operations), JSON.stringify(tables), actorId, now, providerInstanceId, providerGeneration);
       execute(this.ctx.storage.sql as never, `DELETE FROM extension_resource_grant_events WHERE rowid IN (
         SELECT rowid FROM extension_resource_grant_events WHERE tenant_id=? AND space_id=? AND instance_id=?
         ORDER BY created_at DESC,rowid DESC LIMIT -1 OFFSET 100)`, tenantId, spaceId, instanceId);
@@ -22800,7 +22847,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (outcome.value === "revision_conflict") return Response.json({ error_code: "extension_resource_grant_revision_conflict" }, { status: 409 });
     return Response.json({ instance_id: instanceId, requirement_id: requirementId, status: action, revision,
       operations, tables, manifest_sha256: target.manifestSha256, resource_sha256: resourceSha256,
-      installation_generation: target.row.generation, updated_by: actorId, updated_at: now, replayed: outcome.value === "replayed" },
+      installation_generation: target.row.generation, shared_provider_instance_id: sharedProvider?.instanceId ?? null,
+      shared_provider_generation: sharedProvider?.generation ?? null, updated_by: actorId, updated_at: now, replayed: outcome.value === "replayed" },
     { headers: { "cache-control": "private, no-store" } });
   }
 
@@ -22844,7 +22892,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       || objectResource && requirement.binding !== undefined
       || jobsResource && (!requirement.binding || !("workflowIds" in requirement.binding))
       || knowledgeResource && (!requirement.binding || !("publicationIds" in requirement.binding) || !requirement.binding.publicationIds.includes(table))
-      || !objectResource && !jobsResource && !knowledgeResource && (!requirement.binding || !("gadgetId" in requirement.binding)
+      || !objectResource && !jobsResource && !knowledgeResource && (requirement.kind !== "structured_data" || !requirement.binding || !("tables" in requirement.binding)
         || requirement.binding.gadgetId !== gadgetId || !requirement.binding.tables.includes(table))
       || !requirement.operations.some(item => item.id === operationId))
       return Response.json({ error_code: "extension_resource_operation_not_declared" }, { status: 403 });
@@ -23324,7 +23372,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const unsupportedResources = findUnsupportedExtensionResources(manifest.resourceRequirements ?? []);
     const hasResourceRequirements = (manifest.resourceRequirements?.length ?? 0) > 0;
     const reviewableProjectResources = hasResourceRequirements && manifest.resourceRequirements!.every(item =>
-      item.scope === "project" && (item.kind === "structured_data" || item.kind === "objects" || item.kind === "jobs" || item.kind === "knowledge"))
+      item.scope === "project" && (item.kind === "structured_data" || item.kind === "objects" || item.kind === "jobs" || item.kind === "knowledge" || item.kind === "shared_records"))
       && manifest.bundle !== undefined && body.scope === "PROJECT_BOUND" && body.projectId !== undefined && body.deferActivation === true
       && typeof body.publisherKeyId === "string" && typeof body.publisherSignature === "string" && typeof body.publisherPayloadSha256 === "string";
     if (unsupportedResources.length && !reviewableProjectResources) return Response.json({ error_code: "extension_resource_capability_unavailable",
@@ -23738,13 +23786,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           .map(byte => byte.toString(16).padStart(2, "0")).join("");
         const declaredOperations = new Set(requirement.operations.map(operation => operation.id));
         const declaredTables = new Set(requirement.kind === "structured_data" && requirement.binding && "tables" in requirement.binding
-          ? requirement.binding.tables : []);
+          ? requirement.binding.tables : requirement.kind === "shared_records" && requirement.binding && "table" in requirement.binding
+            ? [requirement.binding.table] : []);
         const grant = grants.find(item => {
           if (item.requirement_id !== requirement.id || item.status !== "approved" || item.manifest_sha256 !== manifestSha256
             || item.resource_sha256 !== resourceSha256 || item.installation_generation !== row.generation
             || !Array.isArray(item.operations) || item.operations.length === 0 || !Array.isArray(item.tables)) return false;
           const operations = item.operations as unknown[], tables = item.tables as unknown[];
-          const validTableApproval = requirement.kind === "structured_data"
+          const validTableApproval = requirement.kind === "structured_data" || requirement.kind === "shared_records"
             ? requirement.binding !== undefined && tables.length > 0 && tables.every(table => typeof table === "string" && declaredTables.has(table))
             : (requirement.kind === "objects" && requirement.scope === "project" && tables.length === 0)
               || (requirement.kind === "jobs" && requirement.scope === "project" && requirement.binding !== undefined

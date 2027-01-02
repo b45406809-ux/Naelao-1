@@ -4945,3 +4945,41 @@ not complete:** owner/admin per-record-type installation selection and revocatio
 provider removal behavior, and outside-system ownership remain for later A substeps. Next exact action: implement
 and test a host-owned per-install shared-record selection/revocation receipt that scopes type and read mode to
 tenant/Space/Project/provider installation/consumer installation; keep ask-to-change writes out of that slice.
+
+**A2 — host-owned per-install shared-record selection and revocation:** the consumer's signed Project-bound manifest
+declares one exact publisher extension, gadget, table and versioned record type, with read and optional events access.
+The existing owner-reviewed `extension_resource_grants` authority records the selected read/event operations and table
+against the consumer installation, tenant, Space, Project, manifest digest, resource digest, installation generation,
+revision and actor. The shared-read route must check that current receipt before contacting the provider and again after
+the provider response before returning data, so a revocation or removal racing a poll denies visibility. Reinstall gets
+a new installation generation and requires a fresh approval. Reuse this audited installation resource grant surface;
+do not add another grant database, mutation rights, broader scopes, or owner actions in A2.
+
+**A2 acceptance:** malformed or mismatched source/type/table/field/operation requests are rejected at manifest admission;
+owner selection cannot exceed the exact request; read and event calls are denied before source access without a current
+approved grant; revocation during a source response fences returned data; cross-tenant, cross-Space, cross-Project,
+wrong-installation and stale-generation receipts deny with no source call; removal/reinstall does not inherit approval.
+Use synthetic local SDK/SpaceDO/Hono fixtures only and verify both read and event paths, including denied polls and
+source-call counts. Record exact tests, inventory and local evidence before committing A2. A2 does not close Part A:
+owner-approved ask-to-change actions, provider-removal behavior and outside-system ownership remain pending.
+
+**A2 checkpoint:** added `shared_records` as a strict Project-bound read/events-only resource declaration pinned to one exact
+publisher extension, Gadget, versioned type, table and field set. The existing owner review UI now shows that declaration,
+lets the owner choose an active provider installation candidate, and records the selection against the consumer installation
+in the existing audited resource grant. Migration 212 stores the exact provider instance and generation on both current
+receipt and audit history. The route checks consumer and provider installation generations, Project, manifest/resource
+digests, selected operations/table and exact type before reaching the provider, then rechecks both receipt and provider
+installation after the response before returning data. Revoke/removal/reinstall therefore fences future reads and polls;
+no shared-record write operation or second grant authority was added. If a source is ambiguous, the owner selects its exact
+install; stale or removed provider installs are refused.
+
+Local synthetic evidence: agent-sdk build passed using pinned pnpm 9.12.0 and fresh writable store
+`/tmp/naelao-a2-pnpm-store`; SDK `extensions.test.ts` passed 41/41; Spaces `extension-runtime-install.test.ts` and
+`gadget-shared-read.test.ts` passed 51/51 combined (37 and 14); agent-sdk and Spaces TypeScript checks passed; the three
+changed shell TypeScript files passed a targeted TypeScript check (full shell project check remains blocked by pre-existing
+broken generated `.next/types` imports); quality inventory check passed for 9 files; `git diff --check` passed. Tests
+include invalid selection, exact provider choice among two installs, consumer/provider generation mismatch, denied read
+and event poll with zero source calls, and revocation during an event response. Vitest continued to print the existing
+missing generated `template-stt.js.map` source-map warning; suites passed. No live systems, provider calls, checkout,
+model, staging or external effects. A remains open for owner-approved ask-to-change actions and provider removal behavior;
+outside-system ownership remains in its later listed order. A2 commit and push SHA recorded below after push verification.

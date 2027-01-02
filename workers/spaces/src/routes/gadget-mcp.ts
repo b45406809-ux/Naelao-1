@@ -622,7 +622,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
   // Project canvases receive read-only access to only the Gadget tables explicitly named in
   // their signed extension release. Writes remain planner/worker operations with normal grants.
   /** Proves this screen of this installation was granted this table operation, and finds the table's store. */
-  const canvasStore = async (c: Context<{ Bindings: Env }>, operation: string, table: string): Promise<Response | { appId: string; installationId: string; typeId?: string }> => {
+  const canvasStore = async (c: Context<{ Bindings: Env }>, operation: string, table: string): Promise<Response | { appId: string; installationId: string; typeId?: string; sharedGrant?: { requirementId: string; revision: number; generation: number; manifestSha256: string; resourceSha256: string; providerInstallationId: string; providerGeneration: number } }> => {
     const write = operation === "insert" || operation === "update" || operation === "delete";
     const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
     const { spaceId = "", projectId = "", installationId = "", canvasId = "", gadgetId = "" } = c.req.param();
@@ -633,8 +633,15 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     const installedResponse = await traced(spaceDo).fetch(await signInternalRequest(new Request(installationUrl, { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }), c.env.PLATFORM_SECRET));
     if (!installedResponse.ok) return c.json({ error_code: "extension_installation_unavailable" }, installedResponse.status === 404 ? 404 : 503);
     const installed = await installedResponse.json<{
-      instance?: { instance_id?: string; tenant_id?: string; space_id?: string; project_id?: string | null; instance_key?: string | null; scope?: string; status?: string };
-      manifest?: { id?: string; bundle?: { id?: string; primitives?: Array<{ id?: string; kind?: string; gadgetReads?: Array<{ gadgetId: string; tables: string[]; from?: string }>; gadgetWrites?: Array<{ gadgetId: string; tables: string[]; operations: string[] }> }> } };
+      instance?: { instance_id?: string; tenant_id?: string; space_id?: string; project_id?: string | null; instance_key?: string | null; scope?: string; status?: string; generation?: number };
+      manifest?: {
+        id?: string;
+        resourceRequirements?: Array<{ id: string; kind: string; scope: string; operations: Array<{ id: string }>;
+          binding?: { from?: string; gadgetId?: string; typeId?: string; table?: string; fields?: string[] } }>;
+        bundle?: { id?: string; primitives?: Array<{ id?: string; kind?: string;
+          gadgetReads?: Array<{ gadgetId: string; tables: string[]; from?: string; events?: boolean; recordTypes?: ExtensionRecordTypeV1[] }>;
+          gadgetWrites?: Array<{ gadgetId: string; tables: string[]; operations: string[] }> }> };
+      };
       release?: { signatureValid?: boolean; dependenciesResolved?: boolean; publisher?: { keyId?: string; revoked?: boolean } } | null;
     }>();
     const instance = installed.instance, bundle = installed.manifest?.bundle;
@@ -652,18 +659,76 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
       return c.json({ error_code: installed.release?.dependenciesResolved === false ? "extension_dependency_unavailable" : write ? "canvas_gadget_write_not_granted" : "canvas_gadget_read_not_granted" }, 403);
     let source = { installationId, instanceKey: instance.instance_key }, typeId: string | undefined;
     if (from) {
-      const found = (await projectExtensions(c.env, tenantId, spaceId, projectId)).find(item => item.extensionId === from
+      const foundCandidates = (await projectExtensions(c.env, tenantId, spaceId, projectId)).filter(item => item.extensionId === from
         && item.gadgets.some(gadget => gadget.id === gadgetId && gadget.shared?.includes(table)));
+      let found = foundCandidates[0];
       if (!found) return c.json({ error_code: "extension_shared_source_missing", message: `Add ${from.replace(/^ext_/, "").replaceAll("_", " ")} to this project first.` }, 409);
-      const recordType = found.gadgets.flatMap(gadget => gadget.recordTypes ?? []).find(item => item.table === table);
       const requestedType = (declared as { recordTypes?: ExtensionRecordTypeV1[] } | undefined)?.recordTypes?.find(item => item.table === table);
-      if (operation === "events" && (!(declared as { events?: boolean } | undefined)?.events || !recordType || !requestedType
-        || JSON.stringify(requestedType) !== JSON.stringify(recordType)))
+      if (operation === "events" && (!(declared as { events?: boolean } | undefined)?.events || !requestedType))
         return c.json({ error_code: "extension_shared_record_events_not_granted" }, 403);
       if (await sharingIsOff(c.env, tenantId, spaceId, installationId, from))
         return c.json({ error_code: "extension_sharing_disabled", message: `Sharing with ${from.replace(/^ext_/, "").replaceAll("_", " ")} is off.` }, 409);
+      const recordRequirement = installed.manifest.resourceRequirements?.find(item => item.kind === "shared_records" && item.scope === "project"
+        && item.binding?.from === from && item.binding.gadgetId === gadgetId && item.binding.table === table
+        && item.binding.typeId === requestedType?.typeId && JSON.stringify([...(item.binding.fields ?? [])].sort()) === JSON.stringify([...(requestedType?.fields ?? [])].sort())
+        && item.operations.some(resourceOperation => resourceOperation.id === (operation === "events" ? "events" : "read")));
+      if (!recordRequirement || !requestedType) return c.json({ error_code: "extension_shared_record_install_approval_required" }, 403);
+      const grantsUrl = new URL("http://space-do/extension-resource-grants");
+      grantsUrl.search = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, project_id: projectId, instance_id: installationId }).toString();
+      const grantResponse = await traced(spaceDo).fetch(await signInternalRequest(new Request(grantsUrl, {
+        headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+      }), c.env.PLATFORM_SECRET));
+      if (!grantResponse.ok) return c.json({ error_code: "extension_shared_record_install_approval_unavailable" }, 503);
+      const grantSnapshot = await grantResponse.json<{ installation?: { generation?: number; manifest_sha256?: string; status?: string };
+        requirements?: Array<{ requirement_id?: string; kind?: string; shared_record?: { from?: string; gadget_id?: string; type_id?: string; table?: string; fields?: string[] } | null }>;
+        grants?: Array<{ requirement_id?: string; status?: string; revision?: number; installation_generation?: number; manifest_sha256?: string; resource_sha256?: string;
+          operations?: string[]; tables?: string[]; shared_provider_instance_id?: string | null; shared_provider_generation?: number | null }> }>();
+      const ownerRequirement = grantSnapshot.requirements?.find(item => item.requirement_id === recordRequirement.id && item.kind === "shared_records");
+      const ownerGrant = grantSnapshot.grants?.find(item => item.requirement_id === recordRequirement.id && item.status === "approved"
+        && item.installation_generation === instance.generation
+        && item.manifest_sha256 === grantSnapshot.installation?.manifest_sha256
+        && foundCandidates.some(candidate => candidate.installationId === item.shared_provider_instance_id)
+        && item.operations?.includes(operation === "events" ? "events" : "read") && item.tables?.includes(table));
+      found = foundCandidates.find(candidate => candidate.installationId === ownerGrant?.shared_provider_instance_id);
+      if (!found) return c.json({ error_code: "extension_shared_record_install_not_approved" }, 403);
+      const recordType = found.gadgets.flatMap(gadget => gadget.recordTypes ?? []).find(item => item.table === table);
+      const providerUrl = new URL("http://space-do/workflow-installation");
+      providerUrl.search = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, project_id: projectId, instance_id: found.installationId }).toString();
+      const providerResponse = await traced(spaceDo).fetch(await signInternalRequest(new Request(providerUrl, {
+        headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+      }), c.env.PLATFORM_SECRET));
+      if (!providerResponse.ok) return c.json({ error_code: "extension_shared_record_provider_unavailable" }, 409);
+      const providerSnapshot = await providerResponse.json<{ instance?: { instance_id?: string; generation?: number; status?: string; project_id?: string | null } }>();
+      const resourceSha256 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(recordRequirement))))]
+        .map(byte => byte.toString(16).padStart(2, "0")).join("");
+      if (grantSnapshot.installation?.status !== "active" || !grantSnapshot.installation.manifest_sha256
+        || providerSnapshot.instance?.instance_id !== found.installationId || providerSnapshot.instance.status !== "active"
+        || providerSnapshot.instance.project_id !== projectId || !providerSnapshot.instance.generation
+        || ownerGrant?.shared_provider_generation !== providerSnapshot.instance.generation || !recordType
+        || requestedType.typeId !== recordType.typeId || JSON.stringify([...requestedType.fields].sort()) !== JSON.stringify([...recordType.fields].sort())
+        || ownerRequirement?.shared_record?.from !== from || ownerRequirement.shared_record.gadget_id !== gadgetId
+        || ownerRequirement.shared_record.type_id !== recordType.typeId || ownerRequirement.shared_record.table !== table
+        || JSON.stringify([...(ownerRequirement.shared_record.fields ?? [])].sort()) !== JSON.stringify([...recordType.fields].sort())
+        || !ownerGrant || ownerGrant.resource_sha256 !== resourceSha256 || !ownerGrant.revision)
+        return c.json({ error_code: "extension_shared_record_install_not_approved" }, 403);
       source = { installationId: found.installationId, instanceKey: found.instanceKey };
       if (operation === "events" && recordType) typeId = recordType.typeId;
+      const appId = source.instanceKey && source.instanceKey !== "default" ? `${source.instanceKey}_${gadgetId}` : gadgetId;
+      if (!/^[a-z][a-z0-9_-]{1,63}$/.test(appId)) return c.json({ error_code: "extension_gadget_identity_invalid" }, 400);
+      const runtimeUrl = new URL("http://space-do/project-extension-runtime");
+      runtimeUrl.search = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, project_id: projectId, app_id: appId }).toString();
+      const runtimeResponse = await traced(spaceDo).fetch(new Request(runtimeUrl));
+      if (!runtimeResponse.ok) return c.json({ error_code: "extension_runtime_status_unavailable" }, 503);
+      const runtime = await runtimeResponse.json<{ active?: boolean; releaseValid?: boolean; dependenciesResolved?: boolean; publisherKeyId?: string }>();
+      if (!runtime.releaseValid || runtime.dependenciesResolved === false || !runtime.active) return c.json({ error_code: "project_extension_release_invalid" }, 503);
+      if (runtime.publisherKeyId) {
+        const trustedPublisher = await c.env.PLATFORM_DB.prepare(`SELECT 1 AS active FROM extension_publisher_keys WHERE tenant_id=? AND space_id=? AND key_id=? AND status='active'`)
+          .bind(tenantId, spaceId, runtime.publisherKeyId).first();
+        if (!trustedPublisher) return c.json({ error_code: "project_extension_publisher_revoked" }, 503);
+      }
+      return { appId, installationId: source.installationId, ...(typeId ? { typeId } : {}), sharedGrant: { requirementId: recordRequirement.id,
+        revision: ownerGrant.revision, generation: instance.generation!, manifestSha256: grantSnapshot.installation.manifest_sha256, resourceSha256,
+        providerInstallationId: found.installationId, providerGeneration: providerSnapshot.instance.generation } };
     }
     const appId = source.instanceKey && source.instanceKey !== "default" ? `${source.instanceKey}_${gadgetId}` : gadgetId;
     if (!/^[a-z][a-z0-9_-]{1,63}$/.test(appId)) return c.json({ error_code: "extension_gadget_identity_invalid" }, 400);
@@ -745,7 +810,38 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
       args.limit = limit;
       if (c.req.query("newest_first") === "true") args.newest_first = true;
     }
-    return callCanvasStore(c, store, operation, args, "gadget_read");
+    const response = await callCanvasStore(c, store, operation, args, "gadget_read");
+    if (store.sharedGrant) {
+      const tenantId = c.req.header("x-naelao-tenant-id") ?? "", { spaceId = "", projectId = "", installationId = "" } = c.req.param();
+      const spaceDoId = c.env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET));
+      const grantsUrl = new URL("http://space-do/extension-resource-grants");
+      grantsUrl.search = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, project_id: projectId, instance_id: installationId }).toString();
+      const currentResponse = await traced(c.env.SPACE_DO.get(spaceDoId)).fetch(await signInternalRequest(new Request(grantsUrl, {
+        headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+      }), c.env.PLATFORM_SECRET));
+      if (!currentResponse.ok) return c.json({ error_code: "extension_shared_record_install_approval_unavailable" }, 503);
+      const current = await currentResponse.json<{ installation?: { generation?: number; manifest_sha256?: string; status?: string };
+        grants?: Array<{ requirement_id?: string; status?: string; revision?: number; installation_generation?: number; manifest_sha256?: string; resource_sha256?: string;
+          shared_provider_instance_id?: string | null; shared_provider_generation?: number | null }> }>();
+      const providerUrl = new URL("http://space-do/workflow-installation");
+      providerUrl.search = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, project_id: projectId,
+        instance_id: store.sharedGrant.providerInstallationId }).toString();
+      const providerResponse = await traced(c.env.SPACE_DO.get(spaceDoId)).fetch(await signInternalRequest(new Request(providerUrl, {
+        headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+      }), c.env.PLATFORM_SECRET));
+      const providerCurrent = providerResponse.ok ? await providerResponse.json<{ instance?: { instance_id?: string; generation?: number; status?: string; project_id?: string | null } }>() : null;
+      const stillApproved = current.installation?.status === "active" && current.installation.generation === store.sharedGrant.generation
+        && current.installation.manifest_sha256 === store.sharedGrant.manifestSha256 && current.grants?.some(grant => grant.requirement_id === store.sharedGrant!.requirementId
+          && grant.status === "approved" && grant.revision === store.sharedGrant!.revision && grant.installation_generation === store.sharedGrant!.generation
+          && grant.manifest_sha256 === store.sharedGrant!.manifestSha256 && grant.resource_sha256 === store.sharedGrant!.resourceSha256
+          && grant.shared_provider_instance_id === store.sharedGrant!.providerInstallationId
+          && grant.shared_provider_generation === store.sharedGrant!.providerGeneration)
+        && providerCurrent?.instance?.instance_id === store.sharedGrant.providerInstallationId
+        && providerCurrent.instance.generation === store.sharedGrant.providerGeneration && providerCurrent.instance.status === "active"
+        && providerCurrent.instance.project_id === projectId;
+      if (!stillApproved) return c.json({ error_code: "extension_shared_record_install_revoked" }, 403);
+    }
+    return response;
   });
 
   // Saving from a screen. Off unless the host turns it on.

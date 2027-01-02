@@ -12,12 +12,14 @@ const STATE = { enabled: "content.on", "resource approval required": "content.st
 export const setupWords = (status: string, requirements: ProjectExtensionResourceRequirement[] | undefined): string => t(STATE[projectExtensionSetupStatusLabel(status, requirements)]);
 
 const lower = (text: string) => text.toLowerCase();
-export const wantedTitle = (item: Pick<Wanted, "kind" | "gadget_id">): string => ({
+export const wantedTitle = (item: Pick<Wanted, "kind" | "gadget_id" | "shared_record">): string => ({
   structured_data: item.gadget_id ? t("content.wanted.dataIn", { name: niceName(item.gadget_id) }) : t("content.wanted.data"), objects: t("content.wanted.files"), jobs: t("content.wanted.workflows"), knowledge: t("content.wanted.knowledge"),
+  shared_records: item.shared_record ? t("content.wanted.dataIn", { name: niceName(item.shared_record.from) }) : t("content.wanted.data"),
 })[item.kind];
 /** What it may touch: tables, workflows or Knowledge collections. */
-export const wantedTargets = (item: Pick<Wanted, "requested_tables" | "requested_workflows" | "requested_publications">): string[] =>
-  [...item.requested_tables, ...item.requested_workflows, ...item.requested_publications ?? []].map((id) => lower(niceName(id)));
+export const wantedTargets = (item: Pick<Wanted, "requested_tables" | "requested_workflows" | "requested_publications" | "shared_record">): string[] =>
+  [...item.requested_tables, ...item.requested_workflows, ...item.requested_publications ?? [],
+    ...(item.shared_record ? [item.shared_record.type_id, ...item.shared_record.fields] : [])].map((id) => lower(niceName(id)));
 export const operationWord = (id: string): string => niceName(id.replace(/\./g, " "));
 
 const size = (bytes: number) => bytes >= 1_048_576 ? `${Math.round(bytes / 104_857.6) / 10} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
