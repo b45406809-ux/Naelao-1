@@ -9,7 +9,7 @@ import { recordRun, runNight, tipsForContext } from "./run.js";
 import * as store from "./store.js";
 import { openRouterComplete } from "../../shared/ai-client.js";
 
-const MIGRATION = readFileSync(new URL("../../../../../infra/migrations/0390_night_learning.sql", import.meta.url), "utf8");
+const MIGRATION = readFileSync(new URL("../../../../../infra/migrations/0391_night_learning.sql", import.meta.url), "utf8");
 const database = () => createFakeD1(MIGRATION.replace(/^--.*$/gm, "").split(";").map((part) => part.trim()).filter(Boolean)) as unknown as D1Database;
 const alice = { tenantId: "t1", spaceId: "s1", botId: "b1", userId: "alice" };
 const KNOWN = new Set(["gmail.send"]);

@@ -165,6 +165,7 @@ import { isPlatformPaidModel, planWorkerPool, evaluatePlanModelAccess, normalize
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
 import { channelAnswerBilling, channelConnectorCallUsageEvent, chargeMicrosFromCredits, meaningSearchUsageEvent, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage.js";
+import { helperSearchScope } from "./helper-search-scope.js";
 import { enqueueUsageEvent, flushUsageEventOutbox, initUsageEventOutbox, type UsageEventOutboxSql } from "./usage-event-outbox.js";
 import { classifyFailure } from "@naelao/events";
 import { buildRunTimeline, classifyFailureCodeFirst, traceToTimelineStep, MAX_TIMELINE_PAGE, type TimelineOutcome } from "@naelao/analytics-schema";
@@ -9373,6 +9374,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ? { jobId: body.context["service_identity_id"].slice("scheduled_job:".length), revision: body.context["authorization_revision"],
         projectId: projectId ?? "", agentId, chatSessionId: sessionId } : undefined);
     if (scheduleRules) engineEnv.scheduleRules = scheduleRules;
+    Object.assign(engineEnv, await helperSearchScope({ parent: isSubAgent ? approvalSessionContext : undefined,
+      sharedChat: engineEnv.sharedChat === true, scheduled: Boolean(scheduleRules),
+      isShared: (chat) => this.isSharedChatSession(spaceId, chat, tenantId, userId) }));
     // A schedule reads other chats only as the person who made it could.
     if (scheduleRules && !userId) engineEnv.chatReaderUserId = await scheduleCreator(this.env,
       { tenantId, spaceId, serviceIdentityId: `scheduled_job:${scheduleRules.jobId}` });

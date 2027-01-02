@@ -411,3 +411,30 @@ describe("conversation.search", () => {
     expect(result).toMatchObject({ complete: true, searched_messages: 10_000 });
   });
 });
+
+describe("search across chats from a delegated helper", () => {
+  it("starts from the person's chat, not the helper's own hidden one", async () => {
+    const asked: string[] = [];
+    const ctx = context(async (request) => {
+      asked.push(new URL(request.url).searchParams.get("session_id")!);
+      return Response.json({ data: [] });
+    }, "subagent-t1");
+    ctx.env.parentSessionId = "chat-1";
+    await conversation.operations["conversation.search"]({ query: "car", scope: "bot" }, ctx);
+    delete ctx.env.parentSessionId;
+    await conversation.operations["conversation.search"]({ query: "car", scope: "bot" }, ctx);
+    expect(asked).toEqual(["chat-1", "subagent-t1"]);
+  });
+  it("names no person when the search must stay in one chat, so the Space reaches nothing else", async () => {
+    const asked: string[] = [];
+    const ctx = context(async (request) => {
+      asked.push(new URL(request.url).searchParams.get("user_id")!);
+      return Response.json({ data: [] });
+    });
+    ctx.env.userId = "me";
+    await conversation.operations["conversation.search"]({ query: "car", scope: "bot" }, ctx);
+    ctx.env.searchThisChatOnly = true;
+    await conversation.operations["conversation.search"]({ query: "car", scope: "bot" }, ctx);
+    expect(asked).toEqual(["me", ""]);
+  });
+});
