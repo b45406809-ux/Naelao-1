@@ -26,7 +26,8 @@ export function describeExtensionAccess(manifest: ExtensionManifest): ExtensionA
       if (part.saves) lines.chat_saves.push(`${part.saves.gadgetId}.${part.saves.table}: ${part.saves.fields.join(", ")}`);
     }
   }
-  lines.apps.push(...(manifest.bundle?.apps ?? []).map(entry => `${entry.app}: ${entry.actions.join(", ")}`));
+  lines.apps.push(...(manifest.bundle?.apps ?? []).flatMap(entry => [...(entry.actions.length ? [`${entry.app}: ${entry.actions.join(", ")}`] : []),
+    ...(entry.changes?.length ? [`${entry.app} (asks first): ${entry.changes.join(", ")}`] : [])]));
   lines.events.push(...(manifest.widgetSubscriptions ?? []).map(item => item.event));
   return (Object.keys(lines) as ExtensionAccessKind[]).filter(kind => lines[kind].length)
     .map(kind => ({ kind, values: [...new Set(lines[kind])] }));

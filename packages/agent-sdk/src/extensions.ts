@@ -1124,6 +1124,19 @@ export interface ExtensionWorkflowContext<TParams = Record<string, unknown>> {
     web(stepKey: string, input: { query: string; limit?: number }): Promise<ExtensionWebSearchResult>;
   };
   readonly tools: { call<T = unknown>(stepKey: string, operation: string, params: Record<string, unknown>): Promise<T> };
+  /** The accounts picked for `bundle.apps`. */
+  readonly apps: {
+    call<T = unknown>(stepKey: string, entryId: string, action: string, params: Record<string, unknown>): Promise<T>;
+    /** Asks for one of the entry's `changes`. It does not wait: the answer says where the request stands, and asking
+     * again with the same `key` returns that request instead of making another. */
+    request(stepKey: string, entryId: string, action: string, params: Record<string, unknown>,
+      about: { summary: string; key: string }): Promise<ExtensionChangeRequest>;
+  };
+}
+export interface ExtensionChangeRequest {
+  ok: true; request_id: string;
+  /** `unknown`: it was handed to the app and no answer came back, so it may or may not have happened. Never repeated. */
+  status: "waiting" | "done" | "failed" | "declined" | "expired" | "unknown";
 }
 export type ExtensionPrimitiveManifest = GadgetContract | CanvasContract | ChannelContract | ContainerContract | LinterContract | WorkflowContract;
 /**
@@ -1155,8 +1168,9 @@ export interface ExtensionKnowledgeRequirement {
   access: "member_only" | "owner_published_external";
 }
 export interface ExtensionBundleManifest {
-  /** Apps whose accounts the person picks at install, and the read actions a workflow may call on them. */
-  apps?: ReadonlyArray<{ id: string; app: string; actions: readonly string[]; purpose: string; required: boolean }>;
+  /** Apps whose accounts the person picks at install. `actions` only read. `changes` send or change something, and each
+   * one a workflow asks for waits for an owner or admin to say yes, unless they allowed a number a day. */
+  apps?: ReadonlyArray<{ id: string; app: string; actions: readonly string[]; changes?: readonly string[]; purpose: string; required: boolean }>;
   schemaVersion: ExtensionSchemaVersion;
   kind: "extension_bundle";
   id: string;
@@ -1387,12 +1401,14 @@ export function parseExtensionBundle(value: unknown): ExtensionBundleManifest {
     const appIds = new Set<string>();
     for (const entry of raw.apps as Array<Record<string, unknown>>) {
       contractAssert(entry && typeof entry === "object" && !Array.isArray(entry), "invalid_bundle_apps");
-      rejectUnknownContractKeys(entry, new Set(["id", "app", "actions", "purpose", "required"]));
+      rejectUnknownContractKeys(entry, new Set(["id", "app", "actions", "changes", "purpose", "required"]));
       contractAssert(typeof entry.id === "string" && CONTRACT_ID.test(entry.id) && !appIds.has(entry.id), "invalid_bundle_app_id");
       appIds.add(entry.id);
       contractAssert(typeof entry.app === "string" && /^[a-z][a-z0-9_-]{0,47}$/.test(entry.app), "invalid_bundle_app");
-      contractAssert(Array.isArray(entry.actions) && entry.actions.length > 0 && entry.actions.length <= 20 && new Set(entry.actions).size === entry.actions.length
-        && (entry.actions as unknown[]).every(action => typeof action === "string" && /^[A-Za-z0-9_.-]{1,96}$/.test(action)), "invalid_bundle_app_actions");
+      const named = (list: unknown): list is string[] => Array.isArray(list) && list.length <= 20 && new Set(list).size === list.length
+        && list.every(action => typeof action === "string" && /^[A-Za-z0-9_.-]{1,96}$/.test(action));
+      contractAssert(named(entry.actions) && (entry.changes === undefined || named(entry.changes) && entry.changes.length > 0)
+        && entry.actions.length + (entry.changes as string[] | undefined ?? []).length > 0, "invalid_bundle_app_actions");
       contractAssert(typeof entry.purpose === "string" && entry.purpose.trim().length > 0 && entry.purpose.length <= 200, "invalid_bundle_app_purpose");
       contractAssert(typeof entry.required === "boolean", "invalid_bundle_app_required");
     }
