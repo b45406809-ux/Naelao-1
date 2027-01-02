@@ -28,7 +28,9 @@
  */
 
 import { mayOpen, noteResult, MADE_UP_REFUSAL } from "../web-addresses.js";
-import { APP_LISTINGS, isReadOnlyAppCall } from "../app-reads.js";
+import { isReadOnlyAppCall } from "../app-reads.js";
+import { isLookup } from "../shell-reads.js";
+import { isSend, isWebLookup, writtenCommands } from "../shell-sends.js";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { machinePrefix, workspacePrefix, type ExecutionTier } from "../types.js";
 import { canRunVirtually, executeVirtualPosix } from "../virtual-posix.js";
@@ -385,7 +387,7 @@ function carryFiles(files: Record<string, string>): string {
 }
 
 /** `moved` is called when part of a script leaves the quick sandbox for the cloud computer. */
-function shellExtensions(ctx: PrebuiltOpContext, moved: () => void): JustBashExtensionCommands {
+function shellExtensions(ctx: PrebuiltOpContext, moved: () => void, readsOnly: boolean): JustBashExtensionCommands {
   return (define, markExternal, flush) => {
     const commands = [];
     const runner = ctx.env.codeRunner;
@@ -394,7 +396,8 @@ function shellExtensions(ctx: PrebuiltOpContext, moved: () => void): JustBashExt
     // them too (they used to hit command_not_available:python3). The project container is not
     // boundary-checked, so it stays off for them.
     if (runner) {
-      const containerAllowed = ctx.env.workspaceFileScope === undefined && !ctx.env.groupWorkspaceId && (ctx.env.maxTier === undefined || ctx.env.maxTier >= 6);
+      // A command held to reading keeps python3 and node: their isolate has no network and no platform calls.
+      const containerAllowed = !readsOnly && ctx.env.workspaceFileScope === undefined && !ctx.env.groupWorkspaceId && (ctx.env.maxTier === undefined || ctx.env.maxTier >= 6);
       commands.push(...createRuntimeCommands(define, {
         isolate: async (req) => {
           const result = await runner.run({
@@ -436,7 +439,7 @@ function shellExtensions(ctx: PrebuiltOpContext, moved: () => void): JustBashExt
       }));
     }
     const namespace = ctx.env.shellSqlite;
-    if (namespace) {
+    if (namespace && !readsOnly) {
       const scope = `${ctx.env.tenantId}:${ctx.env.projectId ? `project:${ctx.env.projectId}` : `space:${ctx.env.spaceId}`}`;
       commands.push(createSqlite3Command(define, (dbPath) => {
         markExternal();
@@ -462,7 +465,10 @@ async function runBash(
   if (!command) throw new Error("commands is required");
   // Let run without asking because it only reads connected apps: held to that here, whatever it computes.
   const readsOnly = ctx.env.readsOnlyShellCommands?.has(command) === true;
-  const refused = () => new Error("This command ran without approval, so it may only read connected apps. Do anything else as its own mcp.call or command, which asks the person.");
+  // A web lookup in a held command goes only where the command says in plain words, never with what it read.
+  const written = readsOnly ? writtenCommands(command) : undefined;
+  const notShown = () => new Error("This send was not shown in what was approved. Run each send as its own command, written out in full (no variables, substitutions or loops), which asks the person.");
+  const refused = () => new Error("This command ran without approval, so it may only read. Do anything else as its own mcp.call or command, which asks the person.");
   // just-bash parses heredocs and command substitution itself, so with the flag on the legacy admission
   // parse (which rejects both) only runs if the script has to leave Tier 1.
   const useJustBash = justBashEnabled(ctx.env.justBashEnabled);
@@ -564,10 +570,17 @@ async function runBash(
         // Indexing sends workspace files to the project's code service, so a held script does not get it.
         if (dispatch?.operation === "lsp.command" && !readsOnly) return await runLspCommand(dispatch.params.argv as string[], ctx);
         const registered = ctx.commands?.get(words[0] ?? "");
-        if (readsOnly && !APP_LISTINGS.includes(dispatch?.operation ?? "")
-          && !(dispatch?.operation === "mcp.call" && await isReadOnlyAppCall(ctx.env, dispatch.params))) throw refused();
-        if (!dispatch && !registered) return null;
         if (registered && words.includes("--help")) return { exit_code: 0, stdout: registered.usage };
+        if (readsOnly) {
+          const wanted = dispatch?.operation ?? registered?.operation ?? "";
+          if (ctx.env.heldShellMayRun?.(wanted) === false
+            || !(wanted === "mcp.call" ? await isReadOnlyAppCall(ctx.env, dispatch?.params ?? {}) : isLookup(wanted))
+            || isWebLookup(wanted) && !written!.take(words, wanted)) throw refused();
+        }
+        if (!dispatch && !registered) {
+          if (ctx.env.shellMaySend && isSend(words, undefined, {}) && !ctx.env.shellMaySend(words, undefined)) throw notShown();
+          return null;
+        }
         const operation = dispatch?.operation ?? registered!.operation;
         const declaredTier = ctx.commands?.get(operation)?.requiresTier ?? registered?.requiresTier ?? 1;
         actualTier = Math.max(actualTier, declaredTier) as ExecutionTier;
@@ -580,6 +593,7 @@ async function runBash(
           parameters = parsed as Record<string, unknown>;
         }
         const asked = dispatch?.params ?? parameters;
+        if (ctx.env.shellMaySend && isSend(words, operation, asked) && !ctx.env.shellMaySend(words, operation)) throw notShown();
         const single = operation === "mcp.call" && !asked["params_list"];
         if (single) singleAppCalls++;
         let value = await ctx.run(operation, asked);
@@ -618,7 +632,7 @@ async function runBash(
           await noteShellResponse(ctx, request.url, response);
           return response;
         } : shellEgress) }),
-        ...(readsOnly ? {} : { extensions: shellExtensions(ctx, () => { onCloudComputer = true; }) }),
+        extensions: shellExtensions(ctx, () => { onCloudComputer = true; }, readsOnly),
         onFallback: (reason) => console.warn(`[shell] just-bash fallback reason=${reason.split(":")[0]} runner=${Boolean(ctx.env.codeRunner)} scope=${ctx.env.workspaceFileScope !== undefined} sqlite=${Boolean(ctx.env.shellSqlite)}`),
       });
       if (result) shell = "just-bash";

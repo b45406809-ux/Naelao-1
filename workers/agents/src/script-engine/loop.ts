@@ -60,6 +60,9 @@ import { announcesUndoneWork, evaluateLoopAfterTool } from "./loop-evaluator.js"
 import { beginConsultation, restoreDeliberationState } from "./deliberation-state.js";
 import { botAppDecision, hasAsksFirstGrant } from "../connectors/bot-app-grants.js";
 import { resolveServer } from "./prebuilt/mcp-connector.js";
+import { shellOnlyReads } from "./shell-reads.js";
+import { writtenCommands } from "./shell-sends.js";
+import { draftShown } from "./draft-shown.js";
 import { APP_LISTINGS, APP_READ_ACTION, isReadOnlyAppCall, namesAnEffect } from "./app-reads.js";
 import { desktopUnasked, isDesktopInput } from "./desktop-approval.js";
 import { traced } from "@naelao/tracing";
@@ -195,19 +198,20 @@ export function approvalSubjectForAction(
 }
 
 /**
- * Whether a shell script's only way out of the sandbox is `naelao op` with `mcp.call` or an app listing. This only picks what may be
- * tried unasked. The reading is enforced where each call is made (code-exec), so a tool name built at run time
- * that turns out to change something is refused there, not run.
+ * True when the call would be turned away whatever anyone answers: one operation, typed as itself or as the only
+ * command in a shell call, that this bot is not allowed to run. Anything less certain is judged as usual.
  */
-export function shellOnlyCallsApps(command: string, shellOperationNames?: ReadonlySet<string>): boolean {
-  const appCall = /\bnaelao\s+op\s+mcp\.(?:call|list_tools|list_servers)(?=\s|$)/g;
-  const calls = command.match(appCall)?.length ?? 0;
-  if (!calls || (command.match(/\b(?:naelao|avos)\b/g)?.length ?? 0) !== calls) return false;
-  // The shell that holds a script to reading has no network or interpreters, so a script that wants one asks.
-  if (/(?:^|[\s;&|(`])(?:curl|fetch-md|python3?|node|sqlite3|git|npm|pnpm|pip)(?=[\s;&|)]|$)/.test(command)) return false;
-  // A tool written out as a send or a change asks, as before.
-  if ([...command.matchAll(/["']tool["']\s*:\s*\\?["']([A-Za-z0-9_.-]+)/g)].some((match) => namesAnEffect(match[1]!))) return false;
-  return approvalSubjectForAction("Bash", { commands: command.replace(appCall, "true") }, shellOperationNames).name === "Bash";
+export function cannotRun(surface: { refusesAnyway?(name: string): boolean }, name: string, params: Record<string, unknown>): boolean {
+  if (name !== "Bash" && name !== "Naelao" && name !== "code.execute_bash") return surface.refusesAnyway?.(name) === true;
+  const written = String(params.commands ?? params.command ?? params.cmd ?? "").trim()
+    // Trimming or merging the output changes nothing about what runs.
+    .replace(/(?:\s+2>&1|\s*\|\s*(?:head|tail)(?:\s+-n)?(?:\s*-?\d+)?)+$/, "");
+  // A substitution runs a further command.
+  if (/[`$]|[<>]\(/.test(written)) return false;
+  try {
+    const dispatch = interceptPlatformCli(name === "Naelao" && !/^(naelao|skill|tool)\b/.test(written) ? `naelao ${written}` : written);
+    return dispatch !== null && surface.refusesAnyway?.(dispatch.operation) === true;
+  } catch { return false; }
 }
 
 /**
@@ -1131,6 +1135,9 @@ export async function runScriptLoop(
   /** `approvalSubjectForAction`, plus D14-05: a shell address carrying private text always asks. */
   const subjectFor = async (name: string, params: Record<string, unknown>, steps: ReadonlyArray<{ output?: unknown }>) => {
     const subject = approvalSubjectForAction(name, params, shellOperationNames);
+    // "Send draft 12" tells the person nothing: they are shown who it goes to and what it says.
+    if ((subject.name === "mail.send" || subject.name === "phone.send") && typeof subject.params.id === "string")
+      return { name: subject.name, params: { ...subject.params, ...await draftShown(env, subject.name, subject.params.id) } };
     const command = subject.params.commands ?? subject.params.command ?? subject.params.cmd;
     if (subject.name !== "Bash" || typeof command !== "string") return subject;
     const text = (value: unknown) => typeof value === "string" ? value : JSON.stringify(value) ?? "";
@@ -1160,7 +1167,8 @@ export async function runScriptLoop(
       return { intent, asks: false };
     } catch { return { intent, asks: true }; }
   };
-  const judgeByCurrentPolicy = async (name: string, params: Record<string, unknown>, call = { name, params }): Promise<GateOutcome> => {
+  const judgeByCurrentPolicy = async (name: string, params: Record<string, unknown>, typed?: { name: string; params: Record<string, unknown> }): Promise<GateOutcome> => {
+    const call = typed ?? { name, params };
     // A grant is scoped to one approved invocation and cannot survive the next gate.
     delete env.writeCleared;
     delete env.authorizeBlackboardPublication;
@@ -1204,6 +1212,8 @@ export async function runScriptLoop(
         return { verdict: "denied", reason: `space_limit_${limit.code}` };
       }
     }
+    // Nobody is asked about something that cannot run: it goes on to the refusal, which says what to do instead.
+    if (typed && cannotRun(tools, typed.name, typed.params)) { rehearsalPending = undefined; return { verdict: "proceed" }; }
     if (rehearsal) {
       // Same decision the real gate would make, without asking anyone or reading standing grants
       // (blackboard sharing is reported as asking, the conservative answer).
@@ -1231,12 +1241,15 @@ export async function runScriptLoop(
       && !appGrantApproval && !overreach && !alwaysGatedActions.has(name) && Boolean(env.callerRole || env.scheduleRules) && !env.sharedChat
       && env.groupGuestOwnerApprovalRequired !== true;
     const appRead = mayReadUnasked && name === "mcp.call" && await isReadOnlyAppCall(env, params);
-    // The same for a script that loops over lookups, when the person has not asked to approve shell commands.
+    // A person who asked to approve one of these still is, piped or not.
+    const mayRunHeld = (operation: string) => !alwaysGatedActions.has(operation)
+      && !(APP_LISTINGS.includes(operation) && isGated(operation, gatedActions, approvalMode));
+    // The same for a script that only reads, however it is worded, when the person has not asked to approve shell commands.
     const script = String(params.commands ?? params.command ?? params.cmd ?? "").trim();
     const shellRead = mayReadUnasked && name === BASH_PLATFORM_COMMANDS_SUBJECT && justBashEnabled(env.justBashEnabled)
-      && !alwaysGatedActions.has("Bash") && !isGated("Bash", gatedActions, approvalMode) && shellOnlyCallsApps(script, shellOperationNames)
-      // A person who asked to approve a listing still is, piped or not.
-      && !APP_LISTINGS.some((op) => script.includes(op) && (alwaysGatedActions.has(op) || isGated(op, gatedActions, approvalMode)));
+      && !alwaysGatedActions.has("Bash") && !isGated("Bash", gatedActions, approvalMode)
+      && shellOnlyReads(script, shellOperationNames, mayRunHeld);
+    if (shellRead) env.heldShellMayRun = mayRunHeld;
     // Reading public pages from a script asks no more than the same reads do one at a time.
     const pageOps = approvalMode === "gate_unless_listed" && name === BASH_PLATFORM_COMMANDS_SUBJECT && !appGrantApproval && !overreach
       && env.groupGuestOwnerApprovalRequired !== true && !env.webAddresses?.savedLogins.size
@@ -1309,13 +1322,25 @@ export async function runScriptLoop(
     }
     return outcome;
   };
+  /** While a shell call runs, it may make only the sends its person was shown, unless they are not asked about sends. */
+  const shownOnly = async <T>(name: string, params: Record<string, unknown>, run: () => Promise<T>): Promise<T> => {
+    const script = params.commands ?? params.command ?? params.cmd;
+    if (typeof script !== "string" || !["Bash", "Naelao", "code.execute_bash"].includes(name)) return run();
+    const written = writtenCommands(name === "Naelao" && !/^\s*(naelao|skill|tool)\b/.test(script) ? `naelao ${script.trim()}` : script.trim());
+    const before = env.shellMaySend;
+    env.shellMaySend = (words, operation) => {
+      const subject = operation ?? BASH_PLATFORM_COMMANDS_SUBJECT;
+      return !alwaysGatedActions.has(subject) && !isGated(subject, gatedActions, approvalMode) || written.take(words, operation);
+    };
+    try { return await run(); } finally { if (before) env.shellMaySend = before; else delete env.shellMaySend; }
+  };
   const runOnce = async (name: string, params: Record<string, unknown>): Promise<ScriptRunResult> => {
     const refused = await heldByRule(name, params);
     if (refused.length && (env.webAddresses!.unattended || !asksPerson(refused))) {
       notes.push(`Action ${name} was not run: the rule for data that could leak refused it`);
       return { ok: false, error: refusalFor(refused), tier: 1, duration_ms: 0, tokens_used: 0 };
     }
-    const result = await runLedgered(name, params);
+    const result = await shownOnly(name, params, () => runLedgered(name, params));
     if (result.ok && env.webAddresses && !rehearsal) noteResult(env.webAddresses, name, params, result.output);
     const judge = env.toolResultJudge;
     if (rehearsal || !judge || !result.ok || result.output === undefined) return result;
