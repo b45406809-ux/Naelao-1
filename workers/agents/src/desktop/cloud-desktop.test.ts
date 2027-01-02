@@ -28,6 +28,7 @@ function harness(tier = "growth", person: Record<string, unknown> | null = null)
     } }),
     interceptAllOutboundHttp: vi.fn(async () => undefined),
     interceptOutboundHttps: vi.fn(async () => undefined),
+    setInactivityTimeout: vi.fn(async () => undefined),
   };
   const ctx = { container, exports: { DesktopEgress: () => "egress" }, storage: {
     get: async (key: string) => structuredClone(store.get(key)),
@@ -65,6 +66,7 @@ describe("cloud desktop", () => {
     expect(await h.call("/screen", { by: "bot" })).toMatchObject({ ok: true });
     expect(h.container.start).toHaveBeenCalledWith({ enableInternet: false, image: "image", instance: "standard-2" });
     expect(h.container.interceptOutboundHttps).toHaveBeenCalledWith("*", "egress");
+    expect(h.container.setInactivityTimeout).toHaveBeenCalledWith(6 * 60_000);
     expect(budget.reserve).toHaveBeenCalledTimes(1);
   });
 

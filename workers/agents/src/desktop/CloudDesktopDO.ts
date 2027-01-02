@@ -36,6 +36,7 @@ export interface DesktopContainer {
   getTcpPort(port: number): { fetch(request: Request | string, init?: RequestInit): Promise<Response> };
   interceptAllOutboundHttp(binding: unknown): Promise<void>;
   interceptOutboundHttps(host: string, binding: unknown): Promise<void>;
+  setInactivityTimeout(durationMs: number): Promise<void>;
 }
 
 /** A product's signed-up person is on the plan they pay for, never the product organisation's (billing's rule). */
@@ -54,6 +55,15 @@ async function payerTier(db: D1Database, tenantId: string, userId: string): Prom
 const reply = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
 export class CloudDesktopDO extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // A restarted object (a deploy) has forgotten the timeout.
+    if (this.desktop?.running) void this.keepRunning(this.desktop);
+  }
+  /** Without this the platform stops the computer soon after this object goes quiet, between two of its checks. */
+  private keepRunning(container: DesktopContainer): Promise<void> {
+    return container.setInactivityTimeout(IDLE_MS + 60_000);
+  }
   // One request at a time: a start, an input and a stop must not interleave.
   private tail: Promise<unknown> = Promise.resolve();
   private serialized<T>(work: () => Promise<T>): Promise<T> {
@@ -152,6 +162,7 @@ export class CloudDesktopDO extends DurableObject<Env> {
       await container.interceptAllOutboundHttp(egress);
       await container.interceptOutboundHttps("*", egress);
       container.start({ enableInternet: false, image: container.images.base, instance: DESKTOP_PROFILE });
+      await this.keepRunning(container);
       await this.ready(container);
       session.readyAt = Date.now();
       await this.ctx.storage.put("session", session);
