@@ -37,7 +37,18 @@ export async function isPrivateChatOf(env: PrivateRunEnv, input: { tenantId: str
 
 /** Whether this person can open this chat now. False on any failure. */
 export async function canOpenChat(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; sessionId: string; userId: string }): Promise<boolean> {
-  return (await threadRows(env, input))?.length ? true : false;
+  if (!env.SPACES_WORKER || !input.tenantId || !input.sessionId || !input.userId) return false;
+  try {
+    // P28.05: a Bot's read, so SpaceDO answers only if this person could open the chat in the app.
+    const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
+      `http://spaces-worker/spaces/${encodeURIComponent(input.spaceId)}/sessions/${encodeURIComponent(input.sessionId)}`,
+      { headers: { "x-naelao-tenant-id": input.tenantId, "x-naelao-user-id": input.userId, "x-naelao-bot-read": "1",
+        "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId) } },
+    ), env.PLATFORM_SECRET));
+    return response.ok;
+  } catch {
+    return false;
+  }
 }
 
 /** The person a schedule runs for: whoever made it, while its current instruction is still theirs (written or

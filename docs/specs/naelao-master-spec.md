@@ -2306,23 +2306,30 @@ D19.M1 (run trace), D07.P13 (scoped approval), D14 (privacy and injection).
     pasted material dropped), and either the failed operation names with error codes or their next message, which may be a
     correction. No tool result, web page, email, customer message or bot reply is ever collected **(proposed)**. Secrets are
     removed. Cases are deleted after 14 days, and cases from chats the person can no longer open are dropped.
-  - *Whose it is (proposed, follows Part 28).* Cases and tips belong to one person and one bot. A tip from a private chat is
-    used only in that person's private chats. Shared Project runs, helpers, schedules and channel messages are left out.
-  - *What a tip is (proposed).* One or two sentences of advice, at most 400 characters, with no address, number, key or
-    permission wording, checked by Jev. It is added to the run's context as advice. It is not a skill file, holds no code and
+  - *Whose it is (proposed, follows Part 28).* Cases and tips belong to one person and one bot. Both collecting and using
+    them happen only in chats that nobody else sees, so a tip cannot reach another person and another person's words cannot
+    become a tip. Shared chats, Projects, helpers, schedules and channel messages are left out. At night a chat counts only
+    if the person could still open it (P28.05), and nothing runs for someone who left the Space.
+  - *Against planted text and secrets (proposed).* Only built-in operation names and a fixed set of error kinds are kept, never
+    an error's own words. Messages that mention a password, key or card number are not collected.
+  - *What a tip is (proposed).* One or two sentences of advice, at most 400 characters, with no address, long number, key,
+    account label, permission wording or tool name that was not called, checked by Jev. It is added to the run's context as advice. It is not a skill file, holds no code and
     changes no tool, account, approval or spend limit.
   - *Test (proposed).* The request and three rewordings of it are planned twice each, with and without the tip; Jev judges
     whether the plan avoids the problem. No tool is bound, so nothing can be sent, paid, changed or deleted. Kept only if the
     tip wins at least 5 of the 8 pairs and a one-sided sign test on the differing pairs gives at most 0.05, and no request that
     used to go well comes out worse. At most one tip per bot per night.
   - *Limits of the test.* It measures what the bot plans to do, not what happens when it does it. The eight tries share one
-    request, so they rule out a lucky sample, not a habit that only suits that request. If the same failure happens twice
+    request, so they rule out a lucky sample, not a habit that only suits that request. A tip that makes no difference passes
+    at most 0.9% of the time (exact figure for 8 pairs), so about 1 in 4 bots would keep one such tip over 30 nights that each
+    tried one, before the check on good requests. If the same failure happens twice
     again with the tip on, the tip is turned off.
-  - *Limits of use (proposed).* Off until the person switches it on in Skills. Runs between 03:00 and 05:59 in their time
+  - *Off by default (confirmed by the owner, 2027-01-01).* Off until the person switches it on in Skills.
+  - *Limits of use (proposed).* Runs between 03:00 and 05:59 in their time
     zone, once per date, only when there is a failure or a possible correction (a failure must have happened twice). At most
     40 model calls a night on `openrouter/z-ai/glm-5.3-flash`, billed to the person. Each tip shows in plain words why it was
     kept or not, with Undo; an undone tip is not learned again.
-  - *Code:* `script-engine/night-learning/`, `night-learning-routes.ts`, migration 0389, Skills tab. Flag
+  - *Code:* `script-engine/night-learning/`, `night-learning-routes.ts`, migration 0390, Skills tab. Flag
     `NIGHT_LEARNING_ENABLED`, staging only. *Not yet shown:* a live night on staging, and that tips improve real runs (NMB-7).
 - *Ruling R-M8-1:* reflection proposes, the owner decides, and nothing learned is used to train models — because a bot that
   rewrites its own memory and skills from logs that contain untrusted text is an injection target, and the privacy page promises
