@@ -28,6 +28,7 @@ function harness(tier = "growth", person: Record<string, unknown> | null = null)
     } }),
     interceptAllOutboundHttp: vi.fn(async () => undefined),
     interceptOutboundHttps: vi.fn(async () => undefined),
+    setInactivityTimeout: vi.fn(async () => undefined),
   };
   const ctx = { container, exports: { DesktopEgress: () => "egress" }, storage: {
     get: async (key: string) => structuredClone(store.get(key)),
@@ -65,6 +66,7 @@ describe("cloud desktop", () => {
     expect(await h.call("/screen", { by: "bot" })).toMatchObject({ ok: true });
     expect(h.container.start).toHaveBeenCalledWith({ enableInternet: false, image: "image", instance: "standard-2" });
     expect(h.container.interceptOutboundHttps).toHaveBeenCalledWith("*", "egress");
+    expect(h.container.setInactivityTimeout).toHaveBeenCalledWith(6 * 60_000);
     expect(budget.reserve).toHaveBeenCalledTimes(1);
   });
 
@@ -82,6 +84,14 @@ describe("cloud desktop", () => {
     expect(await unpaid.call("/start")).toMatchObject({ error: "desktop_plan_required" });
     const ended = harness("growth", { plan_tier: "growth", status: "cancelled", current_period_end: "2000-01-01" });
     expect(await ended.call("/start")).toMatchObject({ error: "desktop_plan_required" });
+  });
+
+  it("calls nothing harmless while it is off or a person has control", async () => {
+    const h = harness();
+    expect(await h.call("/inspect", { by: "bot", input: { type: "scroll", direction: "down" } })).toMatchObject({ safe: false });
+    await h.call("/start");
+    await h.call("/control", { control: "take" });
+    expect(await h.call("/inspect", { by: "bot", input: { type: "scroll", direction: "down" } })).toMatchObject({ safe: false });
   });
 
   it("renews its place in the shared capacity list while it runs", async () => {
