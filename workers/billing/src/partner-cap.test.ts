@@ -6,7 +6,7 @@ import { partnerCapAdmission, partnerCapRefusal } from "./partner-cap.js";
 function setup() {
   const db = new DatabaseSync(":memory:");
   db.exec(`CREATE TABLE usage_events (org_id TEXT, space_id TEXT, recorded_at TEXT DEFAULT (datetime('now')), charge_micros INTEGER, cost_credits REAL);
-    CREATE TABLE llm_token_reservations (org_id TEXT, space_id TEXT, max_charge_micros INTEGER, estimated_tokens INTEGER, status TEXT, expires_at TEXT);
+    CREATE TABLE llm_token_reservations (org_id TEXT, space_id TEXT, max_charge_micros INTEGER, estimated_tokens INTEGER, status TEXT, expires_at TEXT, hold_micros INTEGER);
     CREATE TABLE decision_call_reservations (org_id TEXT, space_id TEXT, max_credits INTEGER, status TEXT, created_at TEXT DEFAULT (datetime('now')));`);
   db.exec(readFileSync(new URL("../../../infra/migrations/0389_partner_releases.sql", import.meta.url), "utf8"));
   db.exec(`INSERT INTO partner_accounts (space_id,tenant_id,name,country,field,offering,experience,status,applied_by) VALUES ('agency','a','A','US','agency','x','y','approved','o');
@@ -24,7 +24,7 @@ describe("a partner's limit on a client (Part 33)", () => {
   it("counts spend and held calls, and stops the call that would go over", async () => {
     const t = setup(); // the limit is 100 credits = 1,000,000 micros
     t.db.exec("INSERT INTO usage_events (org_id,space_id,charge_micros) VALUES ('b','bakery',600000)");
-    t.db.exec("INSERT INTO llm_token_reservations VALUES ('b','bakery',200000,1,'held',datetime('now','+1 hour'))");
+    t.db.exec("INSERT INTO llm_token_reservations (org_id,space_id,max_charge_micros,estimated_tokens,status,expires_at) VALUES ('b','bakery',200000,1,'held',datetime('now','+1 hour'))");
     t.db.exec("INSERT INTO decision_call_reservations (org_id,space_id,max_credits,status) VALUES ('b','bakery',1000,'held')");
     expect(t.allowed(100_000)).toBe(true);
     expect(t.allowed(100_001)).toBe(false);

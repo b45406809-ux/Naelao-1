@@ -16,7 +16,8 @@ async function setup(newPricing = true, extra: Record<string, unknown> = {}) {
     readFileSync(join(__dirname, "../../infra/migrations/0380_credit_topups.sql"), "utf8"),
     readFileSync(join(__dirname, "../../infra/migrations/0385_account_usage_windows.sql"), "utf8"),
     readFileSync(join(__dirname, "../../infra/migrations/0386_extra_usage_credits.sql"), "utf8"),
-    readFileSync(join(__dirname, "../../infra/migrations/0387_account_credits.sql"), "utf8")]);
+    readFileSync(join(__dirname, "../../infra/migrations/0387_account_credits.sql"), "utf8"),
+    readFileSync(join(__dirname, "../../infra/migrations/0390_reservation_hold_micros.sql"), "utf8")]);
   db.db.exec("PRAGMA foreign_keys=OFF");
   const env = { ENVIRONMENT: "test", PLATFORM_SECRET: SECRET, PLATFORM_DB: db, CREDIT_LIMITS_ENABLED: "true",
     ...(newPricing ? { NEW_PRICING_ENABLED: "true" } : {}),

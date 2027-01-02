@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0389_partner_releases",
+  "requiredSchemaVersion": "0390_reservation_hold_micros",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1559,6 +1559,10 @@
     {
       "filename": "0389_partner_releases.sql",
       "sha256": "7f90f7d468bb7de64648d6574f6c8805d371be2fb1f2433a11456ce2c3837070"
+    },
+    {
+      "filename": "0390_reservation_hold_micros.sql",
+      "sha256": "31976b940d90d96904e9675b271f1c5929aa414961a5bbfe0f01c3e103225e07"
     }
   ]
 }
