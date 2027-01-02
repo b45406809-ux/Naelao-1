@@ -23,7 +23,7 @@ export async function scheduledJobNote(db: D1Database, job: Job, input: { text?:
   const saved = await db.prepare("INSERT OR IGNORE INTO scheduled_job_notes (tenant_id, space_id, job_id, version, text, author, created_at) VALUES (?, ?, ?, ?, ?, 'person', ?)")
     .bind(job.tenantId, job.spaceId, job.jobId, current + 1, scrubSecrets(input.text.trim(), secretValuesOf(env)).slice(0, SCHEDULE_NOTE_MAX), now).run();
   if (!saved.meta.changes) return { status: 409 as const, body: { error_code: "note_changed", ...shown(await versions(db, job)) } };
-  await db.prepare("DELETE FROM scheduled_job_notes WHERE job_id = ? AND version <= ?").bind(job.jobId, current + 1 - SCHEDULE_NOTE_VERSIONS).run();
+  await db.prepare("DELETE FROM scheduled_job_notes WHERE tenant_id = ? AND job_id = ? AND version <= ?").bind(job.tenantId, job.jobId, current + 1 - SCHEDULE_NOTE_VERSIONS).run();
   rows = await versions(db, job);
   return { status: 200 as const, body: shown(rows) };
 }

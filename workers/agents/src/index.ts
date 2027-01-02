@@ -3931,7 +3931,7 @@ async function createHeartbeatSession(env: AgentsEnv, spaceId: string, tenantId:
         `http://spaces-worker/spaces/${spaceId}/sessions/${encodeURIComponent(sessionId)}`,
         { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": headers["x-naelao-internal-token"] } },
       ), env.PLATFORM_SECRET));
-      if (existing.ok) return sessionId;
+      if (existing.ok && (await existing.json<{ id?: string }>().catch(() => null))?.id === sessionId) return sessionId;
     }
     let threadId: string | undefined;
     if (projectId) {

@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0392_approval_emails",
+  "requiredSchemaVersion": "0395_scheduled_job_notes",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1571,6 +1571,10 @@
       {
       "filename": "0392_approval_emails.sql",
       "sha256": "13012e23a214be64046a5c62203b5a49fcac46237278c6f56a57c6501dd80006"
+    },
+      {
+      "filename": "0395_scheduled_job_notes.sql",
+      "sha256": "fd3c93cb1c03c0cd50f129290ca5b7aea9e04cb327700c3efd5aa20ac735a8f8"
     }
   ]
 }

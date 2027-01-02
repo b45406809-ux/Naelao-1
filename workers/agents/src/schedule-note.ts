@@ -39,6 +39,6 @@ export async function saveRunNote(db: D1Database, job: Job, note: string, env: o
   await db.batch([
     db.prepare("INSERT OR IGNORE INTO scheduled_job_notes (tenant_id, space_id, job_id, version, text, author, created_at) VALUES (?, ?, ?, ?, ?, 'bot', ?)")
       .bind(job.tenantId, job.spaceId, job.jobId, last.version + 1, text, now),
-    db.prepare("DELETE FROM scheduled_job_notes WHERE job_id = ? AND version <= ?").bind(job.jobId, last.version + 1 - SCHEDULE_NOTE_VERSIONS),
+    db.prepare("DELETE FROM scheduled_job_notes WHERE tenant_id = ? AND job_id = ? AND version <= ?").bind(job.tenantId, job.jobId, last.version + 1 - SCHEDULE_NOTE_VERSIONS),
   ]);
 }

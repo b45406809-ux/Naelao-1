@@ -10767,7 +10767,9 @@ app.delete("/spaces/:spaceId/scheduled-jobs/:jobId", async (c) => {
     "DELETE FROM scheduled_jobs WHERE id = ? AND space_id = ? AND tenant_id = ?"
   ).bind(jobId, spaceId, owned.tenantId).run();
   if (res.meta.changes === 0) return c.json({ error_code: "not_found", message: "Scheduled job not found" }, 404);
-  await c.env.PLATFORM_DB.prepare("DELETE FROM scheduled_job_notes WHERE job_id = ? AND space_id = ? AND tenant_id = ?").bind(jobId, spaceId, owned.tenantId).run();
+  // The job is gone either way; a note left behind is unreadable without it.
+  await c.env.PLATFORM_DB.prepare("DELETE FROM scheduled_job_notes WHERE job_id = ? AND space_id = ? AND tenant_id = ?").bind(jobId, spaceId, owned.tenantId).run()
+    .catch(() => { console.warn(JSON.stringify({ event: "schedule_note_delete_failed", jobId })); });
   await recordSpaceAuditEvent(c, "scheduled_job", jobId, "delete", { space_id: spaceId, project_id: existing?.project_id ?? null });
   await fireScheduledJobEvent(c.env, spaceId, owned.tenantId, "scheduled_job.deleted", jobId, existing?.project_id ?? null);
   return c.json({ deleted: true, id: jobId });

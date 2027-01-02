@@ -226,7 +226,7 @@ export async function handleScheduledJobMessage(
   // means this message could be redelivered after the job was already disabled or its
   // script_name/params changed — always act on current state.
   const row = await env.PLATFORM_DB.prepare(
-    `SELECT id, name, space_id, tenant_id, project_id, cron_expression, script_name, params, agent_id, goal,
+    `SELECT id, space_id, tenant_id, project_id, cron_expression, script_name, params, agent_id, goal, name,
             approved_actions_json, max_run_credits,
             quiet_hours_start, quiet_hours_end, quiet_hours_timezone, last_run_at, created_at, updated_at, consecutive_failures, tz,
             created_by_user_id
