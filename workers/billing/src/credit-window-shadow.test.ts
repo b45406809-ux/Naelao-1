@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 const USAGE = `CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT,quantity INTEGER,
   recorded_at TEXT NOT NULL,charge_micros INTEGER,payer_kind TEXT)`;
-const RESERVATIONS = `CREATE TABLE llm_token_reservations(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT NOT NULL,run_id TEXT NOT NULL,
+const RESERVATIONS = `CREATE TABLE llm_token_reservations(hold_micros INTEGER,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT NOT NULL,run_id TEXT NOT NULL,
   status TEXT NOT NULL,max_charge_micros INTEGER,created_at TEXT NOT NULL,expires_at TEXT NOT NULL)`;
 
 describe("plan credit window shadow", () => {

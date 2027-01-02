@@ -22,6 +22,7 @@ import { SCHEDULED_JOB_RUN_HISTORY_LIMIT } from "./scheduled-job-constants.js";
 import { insertScheduledJobRunRow, insertSeededScheduledJobRunRow } from "./scheduled-job-run-dao.js";
 import { registerCommunicationRoutes } from "./communications/routes.js";
 import { scopeAccess } from "./communications/core.js";
+import { callCloudDesktop } from "./desktop/CloudDesktopDO.js";
 import { DynamicSandboxDO } from "./do/DynamicSandboxDO.js";
 export { DynamicSandboxDO };
 import { WorkspaceCoordinatorDO } from "./workspace/WorkspaceCoordinatorDO.js";
@@ -85,6 +86,8 @@ import { LocalTunnelDO } from "./do/LocalTunnelDO.js";
 import { namedTunnelStub, createNamedTunnelGateway } from "./tunnels/host.js";
 export { CodeRpcBroker } from "./script-engine/code-rpc-broker.js";
 export { PackageEgress } from "./script-engine/package-egress.js";
+export { DesktopEgress } from "./desktop/desktop-egress.js";
+export { CloudDesktopDO } from "./desktop/CloudDesktopDO.js";
 import { resolveSpaceContext, parseSpaceConfigForContext, loadSpaceContext, type SpaceContext } from "./launchpad/space-context.js";
 import { CONNECTOR_CATALOGUE, getConnector, pollableConnectorIds } from "./connectors/catalogue.js";
 import { deployedContainerCatalogue, deployedDynamicImages } from "./script-engine/container-catalogue.js";
@@ -519,6 +522,8 @@ export interface AgentsEnv extends Cloudflare.Env {
   /** §A1.17 Phase M — local-machine-as-container. One DO per (spaceId, userId); optional, like
    *  every other execution-ladder binding — the local-machine prebuilt fails closed without it. */
   LOCAL_TUNNEL?: DurableObjectNamespace<LocalTunnelDO>;
+  CLOUD_DESKTOP?: DurableObjectNamespace;
+  CLOUD_DESKTOP_ENABLED?: string;
   RISK_GUARD?: DurableObjectNamespace;
   KNOWLEDGE_WORKER: Fetcher;
   SPACES_WORKER: Fetcher;
@@ -1177,7 +1182,7 @@ async function interceptWhatsappCustomerTest(
 function validateEnv(env: AgentsEnv): void {
   if (!env.PLATFORM_SECRET) throw new Error("Missing required secret: PLATFORM_SECRET");
   applyDurableObjectJurisdiction(env as unknown as Record<string, unknown>, env.DATA_JURISDICTION, [
-    "NAELAO_AGENT_DO", "OWNER_VOICE_AGENT", "HITL_APPROVAL_DO", "TASK_DO", "DYNAMIC_SANDBOX", "LOCAL_TUNNEL", "RISK_GUARD", "WORKFLOW_RUN_DO", "WORKSPACE_COORDINATOR", "LIVE_RUNTIME_CONTROL_DO",
+    "NAELAO_AGENT_DO", "OWNER_VOICE_AGENT", "HITL_APPROVAL_DO", "TASK_DO", "DYNAMIC_SANDBOX", "CLOUD_DESKTOP", "LOCAL_TUNNEL", "RISK_GUARD", "WORKFLOW_RUN_DO", "WORKSPACE_COORDINATOR", "LIVE_RUNTIME_CONTROL_DO",
   ]);
 }
 
@@ -4783,6 +4788,26 @@ app.post("/spaces/:spaceId/tunnels/:machineId/screen", async (c) => {
   } catch (error) {
     return c.json({ ok: false, error: error instanceof Error ? error.message : "screen_unavailable" }, 409, headers);
   }
+});
+
+// ── The Project's cloud desktop: watch, turn on and off, take over ──────────────
+app.post("/spaces/:spaceId/projects/:projectId/desktop", async (c) => {
+  const spaceId = c.req.param("spaceId"), projectId = c.req.param("projectId");
+  const { tenantId, userId } = await requireProjectAccessForManagedProfile(c, spaceId, projectId, false);
+  const space = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<{ id: string }>();
+  if (!space || !c.env.SPACES_WORKER) throw notFound("Space");
+  const access = await currentProjectAssistantRole(c.env.SPACES_WORKER, { spaceId, projectId, userId, secret: c.env.PLATFORM_SECRET,
+    headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-role": getCallerIdentity(c).role,
+      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } });
+  if (!access.available || !access.role) throw forbidden("Project membership required");
+  const body = await c.req.json<{ action?: string; input?: Record<string, unknown> }>().catch(() => ({} as { action?: string; input?: Record<string, unknown> }));
+  const action = body.action ?? "status";
+  if (!["status", "screen", "start", "stop", "take", "give"].includes(action)) return c.json({ ok: false, error: "bad_request" }, 400);
+  // A viewer may watch. Turning it on or off and using the controls take a working role.
+  if (access.role === "viewer" && !(action === "status" || action === "screen" && !body.input)) throw forbidden("Viewers can only watch");
+  const control = action === "take" || action === "give" ? action : undefined;
+  return callCloudDesktop(c.env, control ? "/control" : `/${action as "status" | "screen" | "start" | "stop"}`,
+    { tenantId, spaceId, projectId, userId, by: "person", ...(control ? { control } : {}), ...(action === "screen" && body.input ? { input: body.input } : {}) });
 });
 
 // ── GET /spaces/:spaceId/sessions/:sessionId/agent/active-run ─────────────────

@@ -90,7 +90,7 @@ export async function partnerAlertAddress(db: D1Database, tenantId: string, spac
   const row = await db.prepare(`SELECT p.end_user_id, p.email FROM partner_accounts a
     JOIN product_end_users p ON p.end_user_id=a.applied_by AND p.email IS NOT NULL AND p.email_verified_at IS NOT NULL
       AND p.deleted_at IS NULL AND p.suspended_at IS NULL
-    JOIN spaces s ON s.id=p.product_space_id AND s.tenant_id=a.tenant_id
+    JOIN spaces s ON s.id=a.space_id AND s.tenant_id=a.tenant_id AND s.product_id=p.product_space_id
     WHERE a.space_id=? AND a.tenant_id=? LIMIT 1`).bind(spaceId, tenantId).first<{ end_user_id: string; email: string }>();
   if (!row) return null;
   const held = await role(row.end_user_id);

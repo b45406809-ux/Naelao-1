@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { registerGadgetMcpRoutes } from "./gadget-mcp.js";
 
 const secret = "screen-write-test-secret";
-const url = "https://spaces.test/spaces/space-a/projects/project-a/extensions/install-a/canvases/board/gadgets/desk/records";
+const INSTALL = `installation:${"a".repeat(36)}:ext_support_desk:space:${"b".repeat(36)}:project:${"c".repeat(36)}:bound`;
+const url = `https://spaces.test/spaces/space-a/projects/project-a/extensions/${INSTALL}/canvases/board/gadgets/desk/records`;
 const bundle = { id: "ext_desk", primitives: [
   { id: "desk", kind: "gadget" },
   { id: "board", kind: "canvas", gadgetWrites: [{ gadgetId: "desk", tables: ["tickets"], operations: ["insert"] }] },
@@ -15,7 +16,7 @@ function setup(options: { enabled?: boolean; plan?: string } = {}) {
   const space = { fetch: vi.fn(async (request: Request) => {
     const path = new URL(request.url).pathname;
     if (path === "/workflow-installation") return Response.json({
-      instance: { instance_id: "install-a", tenant_id: "tenant-a", space_id: "space-a", project_id: "project-a", scope: "PROJECT_BOUND", status: "active" },
+      instance: { instance_id: INSTALL, tenant_id: "tenant-a", space_id: "space-a", project_id: "project-a", scope: "PROJECT_BOUND", status: "active" },
       manifest: { id: "ext_desk", bundle }, release: { signatureValid: true, dependenciesResolved: true },
     });
     if (path === "/project-extension-runtime") return Response.json({ active: true, releaseValid: true, dependenciesResolved: true });

@@ -107,7 +107,7 @@ function registerOwnerRoutes(app: Hono<{ Bindings: Env }>, manageable: ProjectGa
     const denied = await manageable(c, spaceId, projectId);
     if (denied) return denied;
     const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !/^[A-Za-z0-9._:-]{1,160}$/.test(installationId) || !await activeSpace(c.env.PLATFORM_DB, tenantId, spaceId))
+    if (!tenantId || !/^[A-Za-z0-9._:-]{1,768}$/.test(installationId) || !await activeSpace(c.env.PLATFORM_DB, tenantId, spaceId))
       return c.json({ error_code: "space_not_found" }, 404);
     const installed = await installedForms(c.env, tenantId, spaceId, installationId);
     if ("error" in installed) return c.json({ error_code: installed.error }, installed.status);
