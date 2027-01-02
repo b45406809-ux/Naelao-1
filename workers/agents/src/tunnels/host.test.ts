@@ -45,6 +45,18 @@ describe("named tunnel host gateway", () => {
     await expect(denied.list()).rejects.toThrow("tunnel_actor_grant_required");
   });
 
+  it("tells a planner, which may list machines but run nothing, whether one is online", async () => {
+    const f = fixture();
+    const planner = createNamedTunnelGateway({ PLATFORM_SECRET: "test-secret", LOCAL_TUNNEL: f.namespace as never, SPACES_WORKER: { fetch: f.response } as never }, {
+      tenantId: "tenant-1", spaceId: "space-1", actorId: "actor-1", runId: () => "run-1", authorize: async () => false, authorizeDiscovery: async () => true,
+    });
+    const id = "0a1b2c3d-1111-4222-8333-944455556666";
+    const named = { ...f.machine, machineId: id };
+    f.response.mockImplementationOnce(async () => Response.json({ machine: named }));
+    await expect(planner.status(id)).resolves.toEqual({ connected: true });
+    await expect(planner.exec({ machine: id, op: "exec", params: {} })).rejects.toThrow("tunnel_actor_grant_required");
+  });
+
   it("pins the actor, project, run, and machine identity when dispatching an operation", async () => {
     const f = fixture();
     const result = await f.gateway.exec({ machine: "workstation", op: "exec", params: { command: "test" }, requestId: "request-1" });

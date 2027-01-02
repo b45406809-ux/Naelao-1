@@ -243,7 +243,7 @@ jobs:
           # half-deployed platform still reported the job green. Now: track every failure, surface
           # a summary to the GitHub Actions run, and fail the step if ANY worker failed to deploy.
           failed=()
-          for w in admin analytics artifact browser connector-gumroad credentials eval marketplace mcp-hub notifications portal-router provisioner sandboxes sweeper synthetics workflows ws-gateway; do
+          for w in admin analytics artifact browser connector-gumroad credentials eval marketplace mcp-hub notifications portal-router preview provisioner sandboxes sweeper synthetics workflows ws-gateway; do
             if [ -f "workers/$w/wrangler.toml" ]; then
               echo "Deploying $w..."
               if ! npx wrangler deploy --env=staging --config="workers/$w/wrangler.toml"; then
@@ -325,6 +325,7 @@ jobs:
           NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG: ${{ vars.DEFAULT_PRODUCT_SLUG }}
           NEXT_PUBLIC_DASHBOARD_URL: ${{ vars.DASHBOARD_URL_STAGING }}
           NEXT_PUBLIC_WS_GATEWAY_URL: ${{ vars.WS_GATEWAY_URL_STAGING }}
+          NEXT_PUBLIC_VOICE_PRIVACY: "1"
 
       - name: Deploy to CF Pages (shell)
         env:

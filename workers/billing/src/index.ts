@@ -1321,11 +1321,12 @@ app.post("/internal/usage/llm-tokens/reservations/renew", async (c) => {
 
 app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
-  const body = await c.req.json<{ reservation_id?: string; run_id?: string; space_id?: string; project_id?: string; chat_id?: string; payer_id?: string; originator_user_id?: string; chain_id?: string; estimated_tokens?: number; max_charge_micros?: number; expires_in_seconds?: number; service_identity_id?: string; service_authorization_revision?: string; payer_user_id?: string; bot_owner_id?: string; group_id?: string }>().catch(() => null);
+  const body = await c.req.json<{ reservation_id?: string; run_id?: string; space_id?: string; project_id?: string; chat_id?: string; payer_id?: string; originator_user_id?: string; chain_id?: string; estimated_tokens?: number; max_charge_micros?: number; hold_micros?: number; expires_in_seconds?: number; service_identity_id?: string; service_authorization_revision?: string; payer_user_id?: string; bot_owner_id?: string; group_id?: string }>().catch(() => null);
   const id = body?.reservation_id ?? "", runId = body?.run_id ?? "", spaceId = body?.space_id ?? "", tokens = body?.estimated_tokens ?? 0;
   const expiresInSeconds = body?.expires_in_seconds ?? 15 * 60;
   if (!orgId || !id || id.length > 200 || !runId || runId.length > 128 || !spaceId || !Number.isSafeInteger(tokens) || tokens <= 0 || tokens > 10_000_000
     || (body?.max_charge_micros !== undefined && (!Number.isSafeInteger(body.max_charge_micros) || body.max_charge_micros < 1))
+    || (body?.hold_micros !== undefined && (!Number.isSafeInteger(body.hold_micros) || body.hold_micros < 1))
     || (body?.project_id !== undefined && (typeof body.project_id !== "string" || !body.project_id || body.project_id.length > 128))
     || (body?.chat_id !== undefined && (typeof body.chat_id !== "string" || !body.chat_id || body.chat_id.length > 160))
     || (body?.payer_id !== undefined && (typeof body.payer_id !== "string" || !body.payer_id || body.payer_id.length > 160 || body.payer_id !== orgId))
@@ -1372,15 +1373,15 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   const scope = await quotaScope(c.env.PLATFORM_DB, orgId, body?.originator_user_id);
   const limits = await creditLimitsFor(c.env.PLATFORM_DB, orgId, planTier, c.env.CREDIT_LIMITS_ENABLED === "true", scope,
     newPricing(c.env) ? { open: true, runId } : undefined);
-  const admission = llmReservationAdmission(orgId, tokens, limits, overageFor(allowOverage, scope, c.env.CREDIT_LIMITS_ENABLED === "true", c.env.QUOTA_OVERAGE_PEOPLE), true, scope, body?.max_charge_micros);
+  const admission = llmReservationAdmission(orgId, tokens, limits, overageFor(allowOverage, scope, c.env.CREDIT_LIMITS_ENABLED === "true", c.env.QUOTA_OVERAGE_PEOPLE), true, scope, body?.hold_micros ?? body?.max_charge_micros);
   const binds: unknown[] = [id, orgId, spaceId, runId, tokens, body?.max_charge_micros ?? null, body?.project_id ?? null, body?.chat_id ?? null, new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
     body?.service_identity_id ?? null, body?.service_authorization_revision ?? null,
-    body?.payer_user_id ?? null, body?.bot_owner_id ?? null, body?.group_id ?? null, body?.payer_id ?? orgId, body?.originator_user_id ?? null, body?.chain_id ?? null];
-  const requestMicros = body?.max_charge_micros ?? tokens * UNPRICED_TOKEN_MICROS;
+    body?.payer_user_id ?? null, body?.bot_owner_id ?? null, body?.group_id ?? null, body?.payer_id ?? orgId, body?.originator_user_id ?? null, body?.chain_id ?? null, body?.hold_micros ?? null];
+  const requestMicros = body?.hold_micros ?? body?.max_charge_micros ?? tokens * UNPRICED_TOKEN_MICROS;
   const partnerCap = partnerCapAdmission(c.env.PARTNER_RELEASES_ENABLED === "true", orgId, spaceId, requestMicros);
   binds.push(...admission.bindings, ...partnerCap.bindings);
-  const result = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO llm_token_reservations(id,org_id,space_id,run_id,estimated_tokens,max_charge_micros,project_id,chat_id,status,expires_at,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id,chain_id,created_at,updated_at)
-    SELECT ?,?,?,?,?,?,?,?,'held',?,?,?,?,?,?,?,?,?,datetime('now'),datetime('now') WHERE (${admission.predicate}) AND ${partnerCap.predicate}`).bind(...binds).run();
+  const result = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO llm_token_reservations(id,org_id,space_id,run_id,estimated_tokens,max_charge_micros,project_id,chat_id,status,expires_at,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id,chain_id,hold_micros,created_at,updated_at)
+    SELECT ?,?,?,?,?,?,?,?,'held',?,?,?,?,?,?,?,?,?,?,datetime('now'),datetime('now') WHERE (${admission.predicate}) AND ${partnerCap.predicate}`).bind(...binds).run();
   if (!result.meta.changes) {
     const raced = await c.env.PLATFORM_DB.prepare(`SELECT run_id,estimated_tokens,max_charge_micros,status,space_id,service_identity_id,service_authorization_revision,
       payer_user_id,bot_owner_id,group_id,project_id,chat_id,payer_id,originator_user_id,chain_id FROM llm_token_reservations WHERE id=? AND org_id=?`)
@@ -1401,7 +1402,7 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
     if (refused) return c.json(refused, 402);
     if (limits.windows) {
       const windows = await getWindowUse(c.env.PLATFORM_DB, orgId, limits, scope);
-      const full = fullWindow(windows, body?.max_charge_micros ?? tokens, limits.creditRoomMicros) ?? windows[0]!;
+      const full = fullWindow(windows, body?.hold_micros ?? body?.max_charge_micros ?? tokens, limits.creditRoomMicros) ?? windows[0]!;
       return c.json({ error_code: "quota_exceeded", message: windowUsedUpMessage(full.kind),
         window: full.kind, unit: "credits", used: Math.ceil(full.usedMicros / 10_000), limit: full.openMicros / 10_000,
         resets_at: full.resetsAt, price_estimate: body?.max_charge_micros ?? null }, 402);
@@ -1444,11 +1445,13 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
 // use and a free plan hit its daily cap at ~25% real usage. Only ever lowers a held reservation.
 app.post("/internal/usage/llm-tokens/reservations/trim", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
-  const body = await c.req.json<{ reservation_id?: string; actual_tokens?: number }>().catch(() => null);
-  const id = body?.reservation_id ?? "", tokens = body?.actual_tokens;
+  const body = await c.req.json<{ reservation_id?: string; actual_tokens?: number; hold_micros?: number }>().catch(() => null);
+  const id = body?.reservation_id ?? "", tokens = body?.actual_tokens, hold = body?.hold_micros;
+  if (hold !== undefined && (!Number.isSafeInteger(hold) || hold < 0)) return c.json({ error_code: "bad_request" }, 400);
   if (!orgId || !id || id.length > 200 || !Number.isSafeInteger(tokens) || (tokens as number) < 0 || (tokens as number) > 10_000_000) return c.json({ error_code: "bad_request" }, 400);
-  const result = await c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET estimated_tokens=?,updated_at=datetime('now') WHERE id=? AND org_id=? AND status='held' AND estimated_tokens>?")
-    .bind(tokens, id, orgId, tokens).run();
+  const result = await c.env.PLATFORM_DB.prepare(`UPDATE llm_token_reservations SET estimated_tokens=MIN(estimated_tokens,?),hold_micros=COALESCE(MIN(COALESCE(hold_micros,?),?),hold_micros),updated_at=datetime('now')
+    WHERE id=? AND org_id=? AND status='held' AND (estimated_tokens>? OR hold_micros>?)`)
+    .bind(tokens, hold ?? null, hold ?? null, id, orgId, tokens, hold ?? null).run();
   return c.json({ trimmed: result.meta.changes > 0 });
 });
 app.post("/internal/usage/llm-tokens/reservations/release", async (c) => {
@@ -1648,10 +1651,11 @@ app.post("/internal/usage/stt/reserve", async (c) => {
     && existing.service_identity_id === (body.service_identity_id ?? null)
     && existing.service_authorization_revision === (body.service_authorization_revision ?? null)
     ? c.json({ reserved: true, deduplicated: true, run_id: runId }) : c.json({ error_code: "reservation_id_conflict" }, 409);
-  const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
+  const sttScope = await quotaScope(c.env.PLATFORM_DB, orgId, body.originator_user_id);
+  const planTier = await planOf(c.env.PLATFORM_DB, orgId, sttScope && "person" in sttScope ? sttScope.person : null);
   const allowOverage = await resolveAllowOverage(c.env.PLATFORM_DB, orgId);
   const limits = PLAN_LIMITS[planTier] ?? PLAN_LIMITS.free!;
-  const admission = sttReservationAdmission(orgId, seconds, limits, allowOverage, await quotaScope(c.env.PLATFORM_DB, orgId, body.originator_user_id));
+  const admission = sttReservationAdmission(orgId, seconds, limits, allowOverage, sttScope);
   const result = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO llm_token_reservations(id,org_id,space_id,run_id,estimated_tokens,project_id,chat_id,payer_id,originator_user_id,service_identity_id,service_authorization_revision,status,expires_at,created_at,updated_at)
     SELECT ?,?,?,?,?,?,?,?,?,?,?,'held',?,datetime('now'),datetime('now') WHERE ${admission.predicate}`)
     .bind(runId, orgId, spaceId, runId, seconds, body.project_id ?? null, body.chat_id ?? null, orgId, body.originator_user_id ?? null, body.service_identity_id ?? null, body.service_authorization_revision ?? null, new Date(Date.now() + 15 * 60_000).toISOString(), ...admission.bindings).run();
@@ -1712,7 +1716,7 @@ app.post("/internal/usage/stt/settle", async (c) => {
 app.get("/internal/usage/stt/summary", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
   if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
-  const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
+  const planTier = await planOf(c.env.PLATFORM_DB, orgId, await spacePerson(c.env.PLATFORM_DB, orgId, c.req.query("space_id")));
   return c.json({ plan_tier: planTier, overage: await resolveAllowOverage(c.env.PLATFORM_DB, orgId), usage: await getSttUsageSummary(c.env.PLATFORM_DB, orgId, planTier) });
 });
 
@@ -2222,7 +2226,7 @@ app.post("/internal/managed-services/credits/reserve", async (c) => {
         ?c.json({error_code:"budget_exceeded",limit_kind:"mandate_period",remaining_credits:Math.max(0,mandate.max_credits_per_period-(scopedSpend?.credits??0)),period_days:mandate.period_days,legacy_error_code:"payer_mandate_period_limit_exceeded"},402)
         :c.json({error_code:"payer_mandate_period_limit_exceeded",period_days:mandate.period_days},402);
   }
-  const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
+  const planTier = await planOf(c.env.PLATFORM_DB, orgId, await spacePerson(c.env.PLATFORM_DB, orgId, body.space_id));
   const entitlement = body.model_id
     ? await c.env.PLATFORM_DB.prepare(`SELECT capability_version,price_version,max_credits_per_operation,max_operations_per_period,credits_per_operation,valid_until
         FROM managed_service_model_entitlements WHERE plan_tier=? AND provider=? AND service_id=? AND operation_name=? AND model_id=? AND region=?
@@ -2578,6 +2582,16 @@ async function computeAdmission(env: BillingEnv, orgId: string, planTier: string
   return { ...llmReservationAdmission(orgId, 0, limits, overage, false, scope, requestMicros), scope, limits, overage };
 }
 
+/** The signed-up person whose Space this is, else nobody (the organisation's own Space, or no Space named). */
+async function spacePerson(db: D1Database, orgId: string, spaceId: unknown): Promise<string | null> {
+  const who: { originator_user_id?: string } = {};
+  await attributeSpaceOwner(db, orgId, spaceId, who);
+  return who.originator_user_id ?? null;
+}
+
+/** That person's own plan, else the organisation's. */
+const planOf = (db: D1Database, orgId: string, person: string | null) => person ? personPlanTier(db, orgId, person) : resolvePlanTier(db, orgId);
+
 async function resolveAllowOverage(db: D1Database, orgId: string): Promise<boolean> {
   try {
     const org = await db.prepare("SELECT allow_quota_overage FROM orgs WHERE id = ?").bind(orgId).first<{ allow_quota_overage: number }>();
@@ -2603,13 +2617,14 @@ app.get("/internal/usage/llm-tokens/check", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
   if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
 
+  // For the person whose Space asks (`space_id`), else the organisation.
+  const person = await spacePerson(c.env.PLATFORM_DB, orgId, c.req.query("space_id"));
   const [planTier, allowOverage] = await Promise.all([
-    resolvePlanTier(c.env.PLATFORM_DB, orgId),
+    planOf(c.env.PLATFORM_DB, orgId, person),
     resolveAllowOverage(c.env.PLATFORM_DB, orgId),
   ]);
 
-  // No caller is named here, so it is the organisation's own use.
-  if (newPricing(c.env)) return c.json({ ...await windowCheck(c.env, orgId, planTier, null), plan_tier: planTier });
+  if (newPricing(c.env)) return c.json({ ...await windowCheck(c.env, orgId, planTier, person), plan_tier: planTier });
   const quota = await checkWindowedQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "llm_tokens", planTier, allowOverage, c.env.CREDIT_LIMITS_ENABLED === "true");
   return c.json({ ...quota, plan_tier: planTier });
 });
@@ -2623,14 +2638,11 @@ app.get("/internal/usage/infra-credits/check", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
   if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
 
-  const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
+  // For the person whose Space asks (`space_id`), else the organisation.
+  const person = await spacePerson(c.env.PLATFORM_DB, orgId, c.req.query("space_id"));
+  const planTier = await planOf(c.env.PLATFORM_DB, orgId, person);
 
-  if (newPricing(c.env)) {
-    // For the person whose Space asks (`space_id`), else the organisation.
-    const who: { originator_user_id?: string } = {};
-    await attributeSpaceOwner(c.env.PLATFORM_DB, orgId, c.req.query("space_id"), who);
-    return c.json({ ...await windowCheck(c.env, orgId, planTier, who.originator_user_id ?? null), plan_tier: planTier, new_pricing: true });
-  }
+  if (newPricing(c.env)) return c.json({ ...await windowCheck(c.env, orgId, planTier, person), plan_tier: planTier, new_pricing: true });
 
   const quota = await checkQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, "infra_credits", planTier);
   return c.json({ ...quota, plan_tier: planTier });

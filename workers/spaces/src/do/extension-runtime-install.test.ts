@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { SpaceDO } from "./SpaceDO.js";
-import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
+import { createDOStorage as shimStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
 import { mintInternalToken } from "@naelao/http";
 import { signHmac } from "@naelao/crypto";
 import { digestExtensionManifest, PERSONAL_ASSISTANT_SPACE_TEMPLATE, RECEIVE_STOCK_INPUT_SCHEMA, RECEIVE_STOCK_OUTPUT_SCHEMA, validateExtensionManifest } from "@naelao/agent-sdk";
 import { spaceSharedDependencyExpansion } from "../extension-update-contract.js";
 import { projectBoundExtensionUpdateClaims } from "../project-extension-update-review.js";
+
+/** As on Cloudflare, where `rowsWritten` also counts index writes: one changed installation row reports several.
+ * Without this the shim hid that every install, pause and removal was answered as a failure on staging. */
+function createDOStorage() {
+  const storage = shimStorage(), exec = storage.sql.exec.bind(storage.sql);
+  storage.sql.exec = ((query: string, ...params: unknown[]) => {
+    const result = exec(query, ...params);
+    return /^\s*UPDATE extension_instances\b/i.test(query) && result.rowsWritten ? { ...result, rowsWritten: result.rowsWritten + 3 } : result;
+  }) as typeof storage.sql.exec;
+  return storage;
+}
 
 const planDb = { prepare: () => ({ bind: () => ({ first: async () => ({ plan_tier: "free" }) }) }) };
 

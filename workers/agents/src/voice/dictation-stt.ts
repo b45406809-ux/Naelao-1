@@ -9,7 +9,7 @@
  * BYOK calls are not metered (the Space pays OpenRouter) and are not subject to the plan caps.
  */
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
-import {
+import { withPrivateHosts,
   estimateSttCostUsd, resolveSttModel, resolveSttPayer, sttFormatForContentType, sttCatalogRow,
   STT_RATE_CARD_VERSION, DEFAULT_STT_MODEL, STT_FALLBACK_MODEL, type SttModelResolution,
 } from "@naelao/billing-core";
@@ -126,7 +126,7 @@ export async function transcribeDictation(env: DictationEnv, input: DictationInp
   const base64 = toBase64(input.bytes);
   const dispatch = async (model: string): Promise<Response | null> => {
     try {
-      const body = JSON.stringify({ model, input_audio: { data: base64, format }, ...(input.language ? { language: input.language.toLowerCase() } : {}) });
+      const body = JSON.stringify(withPrivateHosts({ model, input_audio: { data: base64, format }, ...(input.language ? { language: input.language.toLowerCase() } : {}) }));
       const send = () => (input.fetchImpl ?? fetch)(OPENROUTER_STT_URL, {
         method: "POST",
         headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json", "x-title": "Naelao dictation" },

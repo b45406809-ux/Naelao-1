@@ -85,3 +85,33 @@ describe("Delegate hands the planner the worker's answer, not a spilled-file poi
     expect(text).not.toContain("Full output saved to");
   });
 });
+
+describe("the write guard judges a handoff once", () => {
+  it("runs the calls a judged Delegate makes on its own behalf, and judges the next step again", async () => {
+    const { ScriptToolSurface, mutationIntentOf } = await import("./tool-surface.js");
+    const ran: string[] = [];
+    const env = {
+      scriptsBucket: { put: async () => undefined, get: async () => null, head: async () => null, delete: async () => undefined, list: async () => ({ objects: [], truncated: false }) },
+      spaceId: "s", agentId: "a", tenantId: "t", platformSecret: "secret", workerTokenBudget: 50_000, delegationDepth: 1,
+      scheduleToolOutputExpiry: async () => undefined,
+      // A judge that wants a person for every one of these texts, as it may for one that says "delete".
+      fastDecision: { noul: async () => ({ value: true, confidence: 0.99 }) },
+      orchestration: { persistGoalTasks: async () => undefined, spawnSubAgent: async () => ({ id: "unused" }), executeGoalDag: async (_: string, tasks: Array<{ id: string }>) => {
+        ran.push("dag");
+        return { tasks: Object.fromEntries(tasks.map((task) => [task.id, { status: "completed", workerId: "w", result: { ok: true, output: { answer: "done" } } }])), taskDefinitions: tasks };
+      } },
+    } as Record<string, unknown>;
+    const tools = new ScriptToolSurface(env as never, ["goal-planner"], { plannerScope: "space" });
+    const handoff = { worker: "researcher", task: "Click the button in one row of the table" };
+    expect((await tools.run("Delegate", handoff)).error).toBe("destructive_mutation_denied");
+    env.writeCleared = mutationIntentOf("Delegate", handoff);
+    expect((await tools.run("Delegate", handoff)).ok).toBe(true);
+    expect(ran).toEqual(["dag"]);
+    expect((await tools.run("Delegate", handoff)).error).toBe("destructive_mutation_denied");
+    // A judgement on one text passes no other, and passes nothing that is not part of making the handoff.
+    env.writeCleared = mutationIntentOf("Delegate", handoff);
+    expect((await tools.run("Delegate", { ...handoff, task: "Delete every row" })).error).toBe("destructive_mutation_denied");
+    expect((await tools.run("workers.delegate", handoff)).ok).toBe(false);
+    expect(ran).toEqual(["dag"]);
+  });
+});

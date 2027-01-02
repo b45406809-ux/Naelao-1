@@ -273,10 +273,7 @@ describe("managed-service provider-cost threshold notices", () => {
 
   it("resolves product-user email through the Space product and preserves provider rejection as terminal", async () => {
     const f = fixture();
-    f.db.db.exec(`CREATE TABLE product_end_users (
-      product_space_id TEXT NOT NULL,end_user_id TEXT NOT NULL,email TEXT,email_verified_at TEXT,
-      suspended_at TEXT,deleted_at TEXT,PRIMARY KEY(product_space_id,end_user_id));
-      ALTER TABLE spaces ADD COLUMN product_id TEXT;
+    f.db.db.exec(`ALTER TABLE spaces ADD COLUMN product_id TEXT;
       UPDATE spaces SET product_id='product' WHERE id='space';
       INSERT INTO product_end_users(product_space_id,end_user_id,email,email_verified_at)
         VALUES('product','user','verified@example.test','2026-11-01T00:00:00.000Z');`);

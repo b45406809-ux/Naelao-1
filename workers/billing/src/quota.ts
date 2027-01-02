@@ -1,7 +1,7 @@
 // G-D04: Quota checking and enforcement using CF KV as cache with D1 fallback
 import { MICROS_PER_CREDIT, planCreditAllowanceMicros } from "@naelao/billing-core";
 import { topupAllowanceMicros } from "./credit-topups.js";
-import { getPlanLimits } from "@naelao/entitlements";
+import { getPlanLimits, personPlanTier } from "@naelao/entitlements";
 import { creditRoomMicros, extraUsage, takeFromTopups } from "./extra-usage.js";
 import { CHAT_SHARE_WITH_SCHEDULES, usageWindows, type UsageWindow as PlanWindow } from "./usage-windows.js";
 import type { PlanTier } from "@naelao/types";
@@ -83,14 +83,7 @@ export function planQuotaLimits(planTier: string, creditLimits: boolean, allUsag
   return creditLimits ? { ...limits, monthlyCreditMicros: planCreditAllowanceMicros(planTier), ...(allUsage ? { countsAllUsage: true } : {}) } : limits;
 }
 
-/** The plan a signed-up person has paid for (the same rule as their Space limit), else Free. */
-export async function personPlanTier(db: D1Database, orgId: string, endUserId: string): Promise<string> {
-  const row = await db.prepare(`SELECT s.plan_tier,s.status,s.current_period_end FROM product_user_subscriptions s JOIN products p ON p.id=s.product_id
-      WHERE p.tenant_id=? AND s.end_user_id=? AND s.status IN ('active','trialing','cancelled','past_due') LIMIT 1`)
-    .bind(orgId, endUserId).first<{ plan_tier: string; status: string; current_period_end: string | null }>();
-  if (!row || (row.status === "cancelled" && !(Date.parse(row.current_period_end ?? "") > Date.now()))) return "free";
-  return row.plan_tier;
-}
+export { personPlanTier };
 
 /** Plan limits with the credits an org bought added. A product's signed-up person spends only the plan's. */
 export async function creditLimitsFor(db: D1Database, orgId: string, planTier: string, creditLimits: boolean, scope?: QuotaScope, newPricing?: NewPricingUse): Promise<QuotaLimits> {
@@ -125,7 +118,7 @@ const chargeSql = (allUsage: boolean) => allUsage
   : `COALESCE(charge_micros,quantity*${UNPRICED_TOKEN_MICROS})`;
 /** Money already used this month, then money on hold. A decision credit is US$0.0001, so 100 micro-USD. */
 const usedMicrosSql = (scope = "", allUsage = false) => `COALESCE((SELECT SUM(${chargeSql(allUsage)}) FROM usage_events WHERE org_id=?${scope} AND ${planUsagePredicate(allUsage)} AND recorded_at>=datetime('now','start of month')),0)`;
-const modelHeldSql = (scope: string) => `COALESCE((SELECT SUM(COALESCE(max_charge_micros,estimated_tokens*${UNPRICED_TOKEN_MICROS})) FROM llm_token_reservations WHERE org_id=?${scope} AND status='held' AND run_id NOT LIKE 'stt:%' AND julianday(expires_at)>julianday('now') AND created_at>=datetime('now','start of month')),0) + COALESCE((SELECT SUM(max_credits*100) FROM decision_call_reservations WHERE org_id=?${scope} AND status IN ('held','uncertain') AND created_at>=datetime('now','start of month')),0)`;
+const modelHeldSql = (scope: string) => `COALESCE((SELECT SUM(COALESCE(hold_micros,max_charge_micros,estimated_tokens*${UNPRICED_TOKEN_MICROS})) FROM llm_token_reservations WHERE org_id=?${scope} AND status='held' AND run_id NOT LIKE 'stt:%' AND julianday(expires_at)>julianday('now') AND created_at>=datetime('now','start of month')),0) + COALESCE((SELECT SUM(max_credits*100) FROM decision_call_reservations WHERE org_id=?${scope} AND status IN ('held','uncertain') AND created_at>=datetime('now','start of month')),0)`;
 /** Cloud computer time and paid provider calls still running. */
 const computeHeldSql = (scope: string) => `COALESCE((SELECT SUM(credits*${CREDIT_MICROS}) FROM workflow_budget_reservations WHERE org_id=?${scope} AND status='held' AND julianday(expires_at)>julianday('now')),0) + COALESCE((SELECT SUM(credits*${CREDIT_MICROS}) FROM managed_service_credit_reservations WHERE org_id=?${scope} AND (status='uncertain' OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))),0)`;
 const heldMicrosSql = (scope = "", allUsage = false) => allUsage ? `${modelHeldSql(scope)} + ${computeHeldSql(scope)}` : modelHeldSql(scope);

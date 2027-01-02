@@ -10,8 +10,8 @@ const migrations = ["0016_webhook_subscriptions", "0364_event_subscriptions"]
 
 function setup(plan = "growth") {
   const d1 = createFakeD1([...migrations, "CREATE TABLE orgs (id TEXT PRIMARY KEY, plan_tier TEXT)",
-    "CREATE TABLE spaces (id TEXT PRIMARY KEY, tenant_id TEXT)", "CREATE TABLE projects (id TEXT PRIMARY KEY, space_id TEXT)"]);
-  d1.db.exec(`INSERT INTO orgs VALUES ('t','${plan}'); INSERT INTO spaces VALUES ('s','t'); INSERT INTO projects VALUES ('p','s')`);
+    "CREATE TABLE spaces (id TEXT PRIMARY KEY, tenant_id TEXT, created_by TEXT)", "CREATE TABLE products(id TEXT PRIMARY KEY,tenant_id TEXT); CREATE TABLE product_end_users(product_space_id TEXT,end_user_id TEXT,email TEXT,email_verified_at TEXT,suspended_at TEXT,deleted_at TEXT,PRIMARY KEY(product_space_id,end_user_id)); CREATE TABLE product_user_subscriptions(product_id TEXT,end_user_id TEXT,plan_tier TEXT,status TEXT,current_period_end TEXT);", "CREATE TABLE projects (id TEXT PRIMARY KEY, space_id TEXT)"]);
+  d1.db.exec(`INSERT INTO orgs VALUES ('t','${plan}'); INSERT INTO spaces(id,tenant_id) VALUES ('s','t'); INSERT INTO projects VALUES ('p','s')`);
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ Status: 0, Answer: [{ type: 1, data: "93.184.216.34" }] }))));
   return { d1, scope: { db: d1 as unknown as D1Database, platformSecret: "k", spaceId: "s", tenantId: "t", userId: "u" } };
 }

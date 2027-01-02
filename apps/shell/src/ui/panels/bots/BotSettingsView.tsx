@@ -63,7 +63,7 @@ export function BotSettingsView({ spaceId, session, bot: listed, small, onBack }
 }
 
 function Job({ spaceId, session, bot, edit, save, merge }: TabProps) {
-  const { draft } = useSession();
+  const { draft, openPanel } = useSession();
   const [name, setName] = React.useState(bot.name);
   const [job, setJob] = React.useState(bot.description ?? "");
   const [saving, setSaving] = React.useState(false);
@@ -78,6 +78,7 @@ function Job({ spaceId, session, bot, edit, save, merge }: TabProps) {
         <Field label={st("bots.job")} hint={st("bots.jobHint", { name: bot.name })}><TextArea rows={3} value={job} maxLength={2000} disabled={!edit} placeholder={st("bots.jobPh")} onChange={(event) => setJob(event.target.value)} style={{ padding: "10px 14px", lineHeight: 1.5 }} /></Field>
         {edit && <span className="n-line"><Button type="submit" tone="dark" busy={saving} disabled={!changed || !name.trim()}>{st("bots.save")}</Button><Button onClick={() => draft(`Change ${bot.name}'s job so that `)}>{st("bots.sayChat")}</Button></span>}
       </form>
+      <Rows><Row title={st("bots.p.instructions")} sub={st("bots.p.instructions.b")}><Button tone="line" onClick={() => openPanel("instructions")}>{st("bots.open")}</Button></Row></Rows>
       <BotModel spaceId={spaceId} session={session} bot={bot} />
       {bot.viewer_can_change_avatar && <Picture spaceId={spaceId} session={session} bot={bot} merge={merge} />}
       <div>

@@ -1,4 +1,7 @@
 {
+  "workers/agents/src/bot-model.test.ts": "Names models inside and outside the Free list.",
+  "workers/spaces/src/space-plan-billing.test.ts": "Names a model the Free plan does not include.",
+  "workers/agents/src/shared/openrouter-model-catalog.test.ts": "Names a retired model to check that a saved choice of it moves to the default.",
   "workers/agents/src/channels/email-ocr-settings-route.test.ts": "Existing model/provider identifiers; migrate with the owning worker model-policy task.",
   "workers/agents/src/communications/managed-service-cost-budgets.test.ts": "Existing model/provider identifiers; migrate with the owning worker model-policy task.",
   "workers/agents/src/communications/managed-service-cost-observations.test.ts": "Existing model/provider identifiers; migrate with the owning worker model-policy task.",

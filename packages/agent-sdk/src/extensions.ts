@@ -1,3 +1,4 @@
+import { extensionMemberPagesProblem, extensionSiteProblem, type ExtensionMemberPages, type ExtensionSite } from "./extension-site.js";
 import { extensionFormsProblem, type ExtensionForm } from "./extension-forms.js";
 import { assertExtensionId, type ExtensionId, type GadgetScope, type GadgetTier, type RuntimeScope, type ExecutionMode, type PermissionAction } from "./types.js";
 import type { CanvasLayout } from "./canvas-runtime.js";
@@ -1026,6 +1027,12 @@ export interface GadgetContract extends ExtensionContractBase {
   businessActions?: readonly ExtensionBusinessAction[];
   /** Public forms that add rows to this gadget's tables once an owner publishes them. Needs `extension.public.form`. */
   forms?: readonly ExtensionForm[];
+  /** A members' site drawn by Naelao from these tables once an owner publishes it. Needs `extension.member.site`. */
+  site?: ExtensionSite;
+  /** Pages this gadget adds behind the sign-in of the Project's members' site. Needs `extension.member.pages`. */
+  memberPages?: ExtensionMemberPages;
+  /** Tables another add-on in the same Project may read, once a person adds it. */
+  shared?: readonly string[];
 }
 export interface CanvasContract extends ExtensionContractBase {
   kind: "canvas";
@@ -1033,7 +1040,8 @@ export interface CanvasContract extends ExtensionContractBase {
   component: string;
   dynamicPage: boolean;
   /** Read-only Gadget tables this canvas may render. Mutations still go through worker/tool grants. */
-  gadgetReads?: readonly { gadgetId: string; tables: readonly string[] }[];
+  /** `from` names another add-on in this Project: its gadget's `shared` tables, read only. */
+  gadgetReads?: readonly { gadgetId: string; tables: readonly string[]; from?: string }[];
   /** Rows a person using this screen may save in the extension's own tables. Needs `extension.gadget.write`. */
   gadgetWrites?: readonly { gadgetId: string; tables: readonly string[]; operations: readonly ("insert" | "update" | "delete")[] }[];
 }
@@ -1124,6 +1132,19 @@ export interface ExtensionWorkflowContext<TParams = Record<string, unknown>> {
     web(stepKey: string, input: { query: string; limit?: number }): Promise<ExtensionWebSearchResult>;
   };
   readonly tools: { call<T = unknown>(stepKey: string, operation: string, params: Record<string, unknown>): Promise<T> };
+  /** The accounts picked for `bundle.apps`. */
+  readonly apps: {
+    call<T = unknown>(stepKey: string, entryId: string, action: string, params: Record<string, unknown>): Promise<T>;
+    /** Asks for one of the entry's `changes`. It does not wait: the answer says where the request stands, and asking
+     * again with the same `key` returns that request instead of making another. */
+    request(stepKey: string, entryId: string, action: string, params: Record<string, unknown>,
+      about: { summary: string; key: string }): Promise<ExtensionChangeRequest>;
+  };
+}
+export interface ExtensionChangeRequest {
+  ok: true; request_id: string;
+  /** `unknown`: it was handed to the app and no answer came back, so it may or may not have happened. Never repeated. */
+  status: "waiting" | "done" | "failed" | "declined" | "expired" | "unknown";
 }
 export type ExtensionPrimitiveManifest = GadgetContract | CanvasContract | ChannelContract | ContainerContract | LinterContract | WorkflowContract;
 /**
@@ -1155,8 +1176,9 @@ export interface ExtensionKnowledgeRequirement {
   access: "member_only" | "owner_published_external";
 }
 export interface ExtensionBundleManifest {
-  /** Apps whose accounts the person picks at install, and the read actions a workflow may call on them. */
-  apps?: ReadonlyArray<{ id: string; app: string; actions: readonly string[]; purpose: string; required: boolean }>;
+  /** Apps whose accounts the person picks at install. `actions` only read. `changes` send or change something, and each
+   * one a workflow asks for waits for an owner or admin to say yes, unless they allowed a number a day. */
+  apps?: ReadonlyArray<{ id: string; app: string; actions: readonly string[]; changes?: readonly string[]; purpose: string; required: boolean }>;
   schemaVersion: ExtensionSchemaVersion;
   kind: "extension_bundle";
   id: string;
@@ -1177,7 +1199,7 @@ const CONTRACT_BASE_KEYS = new Set(["schemaVersion", "kind", "id", "version", "p
 function contractAssert(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(`invalid_extension_contract:${message}`); }
 function rejectUnknownContractKeys(raw: Record<string, unknown>, allowed: Set<string>): void { for (const key of Object.keys(raw)) contractAssert(allowed.has(key), `unknown_field:${key}`); }
 function validateContractBase(raw: Record<string, unknown>, kind: ExtensionPrimitiveKind): void {
-  const specific = kind === "gadget" ? ["scope", "schemaSql", "migrations", "businessActions", "forms"] : kind === "canvas" ? ["layout", "component", "dynamicPage", "gadgetReads", "gadgetWrites"] : kind === "channel" ? ["provider", "connectionId", "handlerScript", "context", "inboundEvents", "outboundEvents", "knowledgeCollections", "attachmentAccess", "session", "saves"] : kind === "container" ? ["image", "resources", "exportedBinaries", "parallelExecution", "mounts", "networkPolicy", "webContainerCompatible"] : kind === "linter" ? ["mode", "entry", "failureMode"] : ["executionMode", "entry", "steps", "toolNames", "schedule"];
+  const specific = kind === "gadget" ? ["scope", "schemaSql", "migrations", "businessActions", "forms", "site", "memberPages", "shared"] : kind === "canvas" ? ["layout", "component", "dynamicPage", "gadgetReads", "gadgetWrites"] : kind === "channel" ? ["provider", "connectionId", "handlerScript", "context", "inboundEvents", "outboundEvents", "knowledgeCollections", "attachmentAccess", "session", "saves"] : kind === "container" ? ["image", "resources", "exportedBinaries", "parallelExecution", "mounts", "networkPolicy", "webContainerCompatible"] : kind === "linter" ? ["mode", "entry", "failureMode"] : ["executionMode", "entry", "steps", "toolNames", "schedule"];
   rejectUnknownContractKeys(raw, new Set([...CONTRACT_BASE_KEYS, ...specific]));
   contractAssert(raw.schemaVersion === "1.0", `unsupported_schema_version:${String(raw.schemaVersion)}`);
   contractAssert(raw.kind === kind, `kind_mismatch:${kind}`);
@@ -1221,6 +1243,16 @@ export function parseExtensionPrimitive(value: unknown): ExtensionPrimitiveManif
       const problem = extensionFormsProblem(raw.forms);
       contractAssert(!problem, problem ?? "");
     }
+    if (raw.site !== undefined) {
+      const problem = extensionSiteProblem(raw.site);
+      contractAssert(!problem, problem ?? "");
+    }
+    if (raw.memberPages !== undefined) {
+      const problem = extensionMemberPagesProblem(raw.memberPages);
+      contractAssert(!problem, problem ?? "");
+    }
+    if (raw.shared !== undefined) contractAssert(Array.isArray(raw.shared) && raw.shared.length > 0 && raw.shared.length <= 16
+      && (raw.shared as unknown[]).every(table => typeof table === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(table)), "invalid_shared_tables");
     contractAssert(CONTRACT_SCOPE.has(raw.scope as GadgetScope), "invalid_scope");
     if (raw.schemaSql !== undefined) contractAssert(typeof raw.schemaSql === "string" && raw.schemaSql.length <= 64000, "invalid_schema_sql");
     if (raw.migrations !== undefined) {
@@ -1252,7 +1284,8 @@ export function parseExtensionPrimitive(value: unknown): ExtensionPrimitiveManif
       for (const item of raw.gadgetReads as unknown[]) {
         contractAssert(item !== null && typeof item === "object" && !Array.isArray(item), "invalid_canvas_gadget_read");
         const grant = item as Record<string, unknown>;
-        rejectUnknownContractKeys(grant, new Set(["gadgetId", "tables"]));
+        rejectUnknownContractKeys(grant, new Set(["gadgetId", "tables", "from"]));
+        contractAssert(grant.from === undefined || typeof grant.from === "string" && CONTRACT_ID.test(grant.from), "invalid_canvas_gadget_source");
         contractAssert(typeof grant.gadgetId === "string" && CONTRACT_ID.test(grant.gadgetId) && !seenGadgets.has(grant.gadgetId), "invalid_canvas_gadget_id");
         contractAssert(Array.isArray(grant.tables) && grant.tables.length > 0 && grant.tables.length <= 64
           && new Set(grant.tables).size === grant.tables.length
@@ -1387,12 +1420,14 @@ export function parseExtensionBundle(value: unknown): ExtensionBundleManifest {
     const appIds = new Set<string>();
     for (const entry of raw.apps as Array<Record<string, unknown>>) {
       contractAssert(entry && typeof entry === "object" && !Array.isArray(entry), "invalid_bundle_apps");
-      rejectUnknownContractKeys(entry, new Set(["id", "app", "actions", "purpose", "required"]));
+      rejectUnknownContractKeys(entry, new Set(["id", "app", "actions", "changes", "purpose", "required"]));
       contractAssert(typeof entry.id === "string" && CONTRACT_ID.test(entry.id) && !appIds.has(entry.id), "invalid_bundle_app_id");
       appIds.add(entry.id);
       contractAssert(typeof entry.app === "string" && /^[a-z][a-z0-9_-]{0,47}$/.test(entry.app), "invalid_bundle_app");
-      contractAssert(Array.isArray(entry.actions) && entry.actions.length > 0 && entry.actions.length <= 20 && new Set(entry.actions).size === entry.actions.length
-        && (entry.actions as unknown[]).every(action => typeof action === "string" && /^[A-Za-z0-9_.-]{1,96}$/.test(action)), "invalid_bundle_app_actions");
+      const named = (list: unknown): list is string[] => Array.isArray(list) && list.length <= 20 && new Set(list).size === list.length
+        && list.every(action => typeof action === "string" && /^[A-Za-z0-9_.-]{1,96}$/.test(action));
+      contractAssert(named(entry.actions) && (entry.changes === undefined || named(entry.changes) && entry.changes.length > 0)
+        && entry.actions.length + (entry.changes as string[] | undefined ?? []).length > 0, "invalid_bundle_app_actions");
       contractAssert(typeof entry.purpose === "string" && entry.purpose.trim().length > 0 && entry.purpose.length <= 200, "invalid_bundle_app_purpose");
       contractAssert(typeof entry.required === "boolean", "invalid_bundle_app_required");
     }
@@ -1409,7 +1444,7 @@ export function parseExtensionBundle(value: unknown): ExtensionBundleManifest {
   }
   const gadgetPrimitives = new Map(primitives.filter((item): item is GadgetContract => item.kind === "gadget").map(item => [item.id, item]));
   for (const canvas of primitives.filter((item): item is CanvasContract => item.kind === "canvas")) {
-    for (const grant of canvas.gadgetReads ?? []) contractAssert(gadgetPrimitives.get(grant.gadgetId)?.scope === "PROJECT_BOUND", "canvas_read_gadget_not_project_bound");
+    for (const grant of canvas.gadgetReads ?? []) contractAssert(grant.from ? !gadgetPrimitives.has(grant.gadgetId) : gadgetPrimitives.get(grant.gadgetId)?.scope === "PROJECT_BOUND", "canvas_read_gadget_not_project_bound");
     for (const grant of canvas.gadgetWrites ?? []) contractAssert(gadgetPrimitives.get(grant.gadgetId)?.scope === "PROJECT_BOUND", "canvas_write_gadget_not_project_bound");
   }
   const workerRoles = raw.workerRoles;

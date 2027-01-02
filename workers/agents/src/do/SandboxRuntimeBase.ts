@@ -276,7 +276,9 @@ export abstract class SandboxRuntimeBase extends DurableObject {
     }
     if (path === "/output") return this.enqueueSerialized(() => this.output(request));
     if (path === "/cancel") return this.cancel(request);
-    return this.enqueueSerialized(() => ["/exec", "/shell", "/build", "/prewarm", "/computer/action", "/computer/screenshot", "/pdf/render", "/media/extract-audio", "/media/extract-video-frames", ...WORKSPACE_ROUTES].includes(path)
+    // A page of an app a person is looking at. Not queued: a slow page must not hold up the bot's commands.
+    if (path === "/app/state" || path.startsWith("/app/http/")) return this.appPage(request);
+    return this.enqueueSerialized(() => ["/exec", "/shell", "/build", "/prewarm", "/app/start", "/app/stop", "/computer/action", "/computer/screenshot", "/pdf/render", "/media/extract-audio", "/media/extract-video-frames", ...WORKSPACE_ROUTES].includes(path)
       ? this.executeScoped(request) : (async () => {
         try { await this.authenticatedScope(request); }
         catch { return Response.json({ ok: false, error: "container_scope_denied" }, { status: 403 }); }
@@ -615,6 +617,25 @@ export abstract class SandboxRuntimeBase extends DurableObject {
     const db = (this.env as SandboxBindings).PLATFORM_DB;
     if (!db || await isSpaceNetworkEgressDenied(db, scope.spaceId)) return "disabled";
     return "trusted-package-hosts";
+  }
+
+  /** One request for the running app. It never starts a container: a stopped one means the preview is closed.
+   * Looking at the app keeps the container up, and it is paid for, until the current reservation ends. */
+  private async appPage(request: Request): Promise<Response> {
+    let scope: ContainerInvocationScope;
+    try { scope = await this.authenticatedScope(request); } catch { return Response.json({ error: "container_scope_denied" }, { status: 403 }); }
+    if (!await this.tenantSpaceIsActive(scope.tenantId, scope.spaceId)) return Response.json({ error: "tenant_suspended" }, { status: 403 });
+    if (await this.requireProjectNotErased(scope) !== "active") return Response.json({ error: "app_closed" }, { status: 410 });
+    const container = this.container;
+    const meter = await this.ctx.storage.get<ContainerMeter>("container_meter");
+    if (!container?.running || !meter || meter.expiresAt <= Date.now()) return Response.json({ error: "app_closed" }, { status: 410 });
+    // Asking whether it runs does not keep it running; opening a page does.
+    if (new URL(request.url).pathname !== "/app/state") {
+      this.lastUsedAt = Date.now();
+      await this.ctx.storage.put("last_used_at", this.lastUsedAt);
+      await this.ctx.storage.setAlarm(Math.min(this.lastUsedAt + BASE_IDLE_WINDOW_MS, meter.expiresAt));
+    }
+    return container.getTcpPort(HARNESS_PORT).fetch(request);
   }
 
   private async output(request: Request): Promise<Response> {
@@ -1674,7 +1695,8 @@ export abstract class SandboxRuntimeBase extends DurableObject {
     }
     const url = new URL(request.url);
     let execScope: SandboxWorkspaceScope | undefined;
-    if ((url.pathname === "/exec" || WORKSPACE_ROUTES.includes(url.pathname)) && request.method === "POST") {
+    // Starting an app reads the project's files, as a command does.
+    if ((url.pathname === "/exec" || url.pathname === "/app/start" || WORKSPACE_ROUTES.includes(url.pathname)) && request.method === "POST") {
       const body = await request.clone().json<{ spaceId?: string; projectId?: string; workspaceBranch?: string }>().catch((): { spaceId?: string; projectId?: string; workspaceBranch?: string } => ({}));
       const containerScope = JSON.parse(request.headers.get("x-naelao-container-scope") ?? "null") as ContainerInvocationScope | null;
       if (!containerScope || body.spaceId !== undefined && body.spaceId !== containerScope.spaceId
@@ -2019,7 +2041,7 @@ export abstract class SandboxRuntimeBase extends DurableObject {
 
     if (url.pathname !== "/prewarm" && execScope && (this.env as unknown as SandboxBindings).SCRIPTS_R2) {
       const currentScope = await this.ctx.storage.get<SandboxWorkspaceScope>("workspace_scope");
-      if (coldStart || !currentScope || url.pathname === "/exec" || WORKSPACE_ROUTES.includes(url.pathname)) await this.hydrateWorkspace(container, execScope);
+      if (coldStart || !currentScope || url.pathname === "/exec" || url.pathname === "/app/start" || WORKSPACE_ROUTES.includes(url.pathname)) await this.hydrateWorkspace(container, execScope);
     } else if (url.pathname !== "/prewarm" && coldStart) {
       const snapshot = await this.ctx.storage.get<Record<string, string>>("workspace_snapshot");
       if (snapshot && Object.keys(snapshot).length) {

@@ -42,6 +42,7 @@ export function seedOfferingsForCapabilities(db: ReturnType<typeof createFakeD1>
 function harness(planTier = "free", composed?: boolean, shadow = false) {
   const db = createFakeD1([
     `CREATE TABLE orgs(id TEXT PRIMARY KEY,plan_tier TEXT); INSERT INTO orgs VALUES('org-a','${planTier}'); CREATE TABLE subscriptions(org_id TEXT PRIMARY KEY); CREATE TABLE invoices(stripe_invoice_id TEXT);`,
+    `CREATE TABLE spaces(id TEXT PRIMARY KEY,tenant_id TEXT,created_by TEXT); CREATE TABLE products(id TEXT PRIMARY KEY,tenant_id TEXT); CREATE TABLE product_end_users(product_space_id TEXT,end_user_id TEXT); CREATE TABLE product_user_subscriptions(product_id TEXT,end_user_id TEXT,plan_tier TEXT,status TEXT,current_period_end TEXT);`,
     `CREATE TABLE assistant_agentmail_accounts(id TEXT PRIMARY KEY,tenant_id TEXT,space_id TEXT,project_id TEXT,mode TEXT,inbox_id TEXT,pod_id TEXT,agentport_agent_id TEXT,agentport_account_id TEXT,owner_user_id TEXT,status TEXT,email_address TEXT,created_at TEXT,updated_at TEXT);`,
     readFileSync(join(__dirname, "../../../infra/migrations/0179_managed_services_control_plane.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0007_billing_meters.sql"), "utf8"),
@@ -51,6 +52,7 @@ function harness(planTier = "free", composed?: boolean, shadow = false) {
     readFileSync(join(__dirname, "../../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0329_llm_token_reservations_project_attribution.sql"), "utf8"),
+    readFileSync(join(__dirname, "../../../infra/migrations/0390_reservation_hold_micros.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0152_decision_call_reservations.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0110_workflow_usage_dimensions.sql"), "utf8"),

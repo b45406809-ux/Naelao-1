@@ -7,7 +7,9 @@ import { handleBotModel } from "./bot-model.js";
 
 function setup() {
   const db = new DatabaseSync(":memory:");
-  db.exec(`CREATE TABLE orgs (id TEXT, plan_tier TEXT); INSERT INTO orgs VALUES ('t1', 'free')`);
+  db.exec(`CREATE TABLE orgs (id TEXT, plan_tier TEXT); INSERT INTO orgs VALUES ('t1', 'free');
+    CREATE TABLE spaces (id TEXT, tenant_id TEXT, created_by TEXT);
+    CREATE TABLE products(id TEXT PRIMARY KEY,tenant_id TEXT); CREATE TABLE product_end_users(product_space_id TEXT,end_user_id TEXT,email TEXT,email_verified_at TEXT,suspended_at TEXT,deleted_at TEXT,PRIMARY KEY(product_space_id,end_user_id)); CREATE TABLE product_user_subscriptions(product_id TEXT,end_user_id TEXT,plan_tier TEXT,status TEXT,current_period_end TEXT);`);
   db.exec(readFileSync(new URL("../../../infra/migrations/0373_bot_models.sql", import.meta.url), "utf8"));
   const statement = (sql: string, values: Array<string | null> = []) => ({
     bind: (...next: Array<string | null>) => statement(sql, next),

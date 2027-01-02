@@ -1,6 +1,6 @@
 import { applyDurableObjectJurisdiction } from "@naelao/security";
 import { mintInternalToken, readBoundedResponseJson, verifyInternalRequest, signInternalRequest } from "@naelao/http";
-import { EntitlementsChecker } from "@naelao/entitlements";
+import { payerTier } from "@naelao/entitlements";
 import { SandboxRuntimeBase, type ContainerRuntime } from "./SandboxRuntimeBase.js";
 import { assertProjectRuntimeCapabilities, eligibleProjectRuntimeImageProfiles, parseApprovedContainerImages, type ContainerInvocationScope,
   type ProjectRuntimeCapability } from "../script-engine/container-policy.js";
@@ -281,7 +281,7 @@ export class DynamicSandboxDO extends SandboxRuntimeBase {
     // this intent pending. Resolve it before considering an empty start or any older snapshot.
     await this.flushPendingSnapshotRetention();
     const isProjectMain = Boolean(scope.projectId && !scope.installationId);
-    const tier = await new EntitlementsChecker(env.PLATFORM_DB).getTenantTier(scope.tenantId);
+    const tier = await payerTier(env.PLATFORM_DB, scope.tenantId, { spaceId: scope.spaceId });
     let image = this.container?.images?.base;
     let imageProfileId = "base";
     let profile: DynamicProfile;
@@ -443,7 +443,7 @@ export class DynamicSandboxDO extends SandboxRuntimeBase {
     const env = this.bindings;
     const db = env.PLATFORM_DB;
     if (!db) throw new Error("container_subscription_service_unavailable");
-    const tier = knownTier ?? await new EntitlementsChecker(db).getTenantTier(scope.tenantId);
+    const tier = knownTier ?? await payerTier(db, scope.tenantId, { spaceId: scope.spaceId });
     const preference = await db.prepare(`SELECT profile,image_profile_id FROM project_main_runtime_profiles
       WHERE tenant_id=? AND space_id=? AND project_id=?`)
       .bind(scope.tenantId, scope.spaceId, scope.projectId).first<ProjectMainPreference>();

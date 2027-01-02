@@ -145,6 +145,8 @@ export const OPENROUTER_DECISIONS_ENDPOINT = "https://openrouter.ai/api/alpha/de
 export const DECIDER_MODEL = "perplexity/pplx-decider-v1.2";
 /** Owner rule (CLAUDE.md): no Cloudflare models. Decisions run on TypeSafe Jev through the OpenRouter Decisions API. */
 export const DECISION_MODEL = "typesafe/jev-1.16";
+/** Owner decision (2027-01-01): only hosts that neither store nor train on what a decision reads. */
+const PRIVATE_HOSTS = Object.freeze({ data_collection: "deny", zdr: true });
 
 /** Tokens to set aside for one billed decision call. The request's bytes bound its input tokens; the rest
  *  covers the provider's framing and the answers (a yes/no question used 20 output tokens, 2026-12-23).
@@ -324,7 +326,7 @@ export class SystemOneDecisionClient implements FastDecisionGateway {
     for (let attempt = 0; attempt <= retries; attempt++) {
       let response: Response;
       try {
-        response = await this.dispatchPost(model, JSON.stringify({ model, state, questions }), signal);
+        response = await this.dispatchPost(model, JSON.stringify({ model, state, questions, provider: PRIVATE_HOSTS }), signal);
       } catch {
         if (signal.aborted) throw new Error("system_one_timeout");
         throw new Error("system_one_network_error");

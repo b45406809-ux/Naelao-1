@@ -16,7 +16,7 @@ const USAGE_EVENTS = `CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KE
 function makeDb() {
   const d1 = createFakeD1([USAGE_EVENTS, migration("0334_usage_events_quota_window_index.sql"), migration("0335_credit_ledger.sql"), migration("0336_billing_shadow_decisions.sql"), migration("0337_credit_ledger_draw_reservations.sql"), migration("0339_openrouter_generation_receipts.sql"), migration("0340_credit_wallet_usage_micros.sql"), migration("0098_llm_token_reservations.sql"), migration("0328_llm_token_reservations_max_charge_micros.sql"), migration("0329_llm_token_reservations_project_attribution.sql"), migration("0312_usage_events_token_split.sql"), migration("0152_decision_call_reservations.sql"), migration("0345_usage_quota_daily_rollups.sql"),
     "ALTER TABLE llm_token_reservations ADD COLUMN service_identity_id TEXT", "ALTER TABLE llm_token_reservations ADD COLUMN service_authorization_revision TEXT",
-    migration("0315_group_llm_billing_attribution.sql"), migration("0330_llm_reservations_payer_attribution.sql"), migration("0343_llm_usage_chain_attribution.sql"),
+    migration("0315_group_llm_billing_attribution.sql"), migration("0330_llm_reservations_payer_attribution.sql"), migration("0343_llm_usage_chain_attribution.sql"), migration("0390_reservation_hold_micros.sql"),
     "CREATE TABLE subscriptions(org_id TEXT PRIMARY KEY, plan_tier TEXT)", "CREATE TABLE orgs(id TEXT PRIMARY KEY, plan_tier TEXT, allow_quota_overage INTEGER NOT NULL DEFAULT 0)"]);
   d1.db.exec("INSERT INTO subscriptions VALUES('org-a','free'); INSERT INTO orgs VALUES('org-a','free',0)");
   return d1;

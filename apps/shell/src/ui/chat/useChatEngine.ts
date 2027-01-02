@@ -23,7 +23,7 @@ import {
 import { replyInProjectChat, stopProjectReply } from "@/lib/api/shared-projects";
 import { pendingAppToolCall, runAppToolCall } from "@/lib/app-tools";
 import { getChatSessionId, storeChatSessionId, clearChatSessionId, getActiveRunId, storeActiveRunId, clearActiveRunId } from "@/lib/chatSession";
-import { getPreferredModel, storePreferredModel, getPreferredEffort, storePreferredEffort, getPreferredSpeed, storePreferredSpeed } from "@/lib/modelPreference";
+import { getPreferredModel, storePreferredModel, clearPreferredModel, getPreferredEffort, storePreferredEffort, getPreferredSpeed, storePreferredSpeed } from "@/lib/modelPreference";
 import { DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, nativeReasoningForEffort, isValidEffortLevel, isSpeedLevel, type EffortLevel, type SpeedLevel } from "@naelao/billing-core";
 import { compactSteps, publishLiveRun } from "@/lib/live-run-bus";
 import { useModelCatalog } from "@/lib/model-catalog";
@@ -183,6 +183,18 @@ export function useChatEngine({
     const stop = onBotModelChange((botId) => { if (botId === projectId) reload(); });
     return () => { cancelled = true; stop(); };
   }, [spaceId, session, projectId]);
+  // A saved choice that can no longer be used moves to the default, and the person is told why.
+  const [replacedModel, setReplacedModel] = React.useState<string | null>(null);
+  const [replacedByPlan, setReplacedByPlan] = React.useState(false);
+  React.useEffect(() => {
+    // Moving down to Free leaves a saved model outside the plan's list; only that list is free of charge there.
+    const outsidePlan = planCatalog?.plan_tier === "free" && selectedModel.startsWith("openrouter/") && !planCatalog.plan_models.some((one) => one.model === selectedModel);
+    if (!planCatalog || !(outsidePlan || planCatalog.unavailable_models?.includes(selectedModel))) return;
+    setReplacedByPlan(!planCatalog.unavailable_models?.includes(selectedModel));
+    setReplacedModel(selectedModel);
+    if (!projectId) { clearPreferredModel(spaceId); setModelIsExplicit(false); }
+    setSelectedModel(planCatalog.default_model);
+  }, [planCatalog, selectedModel, spaceId, projectId]);
   // Effort supersedes a directly-chosen reasoning level as the thing a person actually sets — the
   // model's own native reasoning param (selectedReasoningLevel below) is DERIVED from it, never
   // picked independently, so the two can never disagree. Defaults to "low": every model offers it,
@@ -1707,7 +1719,7 @@ export function useChatEngine({
     temporary, setTemporary,
     /** Only a chat with one person may use that person's own accounts; the server refuses it elsewhere. */
     ownAccounts: !group && !sharedProject,
-    model: { selected: selectedModel, set: handleModelChange, effort: selectedEffort, setEffort: handleEffortChange, speed: selectedSpeed, setSpeed: handleSpeedChange, catalog: planCatalog, recentAverageCredits: recentModelAverageCredits, estimatedCredits: estimatedRequestCredits },
+    model: { selected: selectedModel, set: handleModelChange, effort: selectedEffort, setEffort: handleEffortChange, speed: selectedSpeed, setSpeed: handleSpeedChange, catalog: planCatalog, replaced: replacedModel, replacedByPlan, recentAverageCredits: recentModelAverageCredits, estimatedCredits: estimatedRequestCredits },
     agents: { options: agentOptions, selected: selectedAgentId, set: setSelectedAgentId },
   };
 }

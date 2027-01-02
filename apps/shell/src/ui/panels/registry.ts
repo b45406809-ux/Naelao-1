@@ -57,6 +57,7 @@ export const PANELS = {
   tasks: panel(() => t("bots.p.tasks"), () => t("bots.p.tasks.b"), "tasks", "everyday", BOTS, () => import("./Tasks")),
   memory: panel(() => t("bots.p.memory"), () => t("bots.p.memory.b"), "memory", "everyday", BOTS, () => import("./Memory")),
   knowledge: panel(() => t("bots.p.knowledge"), () => t("bots.p.knowledge.b"), "book", "everyday", ALL, () => import("./Knowledge")),
+  instructions: panel(() => t("bots.p.instructions"), () => t("bots.p.instructions.b"), "file", "everyday", BOTS, () => import("./Instructions")),
   apps: panel(() => t("bots.p.apps"), () => t("bots.p.apps.b"), "plug", "everyday", ALL, () => import("./Apps")),
   inbox: panel(() => t("bots.p.inbox"), () => t("bots.p.inbox.b"), "inbox", "everyday", BOTS, () => import("./Inbox")),
   activity: panel(() => t("bots.p.activity"), () => t("bots.p.activity.b"), "bell", "everyday", BOTS, () => import("./Activity")),

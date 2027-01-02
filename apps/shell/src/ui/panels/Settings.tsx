@@ -25,6 +25,7 @@ import { Problem, SpaceFace, errorText, statusOf, useAct, type Scope } from "./p
 import { SafeCopies } from "./people/SafeCopies";
 import { plainName } from "./people/words";
 import type { PanelProps } from "./registry";
+import { VoicePrivacyRow } from "./reach/channels/Voice";
 import { Alerts } from "./work/Alerts";
 import { shortDate } from "./work/format";
 import { Limits } from "./work/Limits";
@@ -147,7 +148,7 @@ function Ai({ edit, ...scope }: Scope & { edit: boolean }) {
   const { go } = useShell();
   return (
     <>
-      <Rows>{([["model", st("panelsB.set.model"), st("panelsB.set.modelSub")], ["channels", st("panelsB.set.voice"), st("panelsB.set.voiceSub")], ["files", st("panelsB.set.scans"), st("panelsB.set.scansSub")], ["memory", st("panelsB.set.words"), st("panelsB.set.wordsSub")]] as const).map(([to, title, sub]) => <Row key={title} title={title} sub={sub} onOpen={() => go(to)}><Icon name="chevronRight" size={16} /></Row>)}</Rows>
+      <Rows>{([["model", st("panelsB.set.model"), st("panelsB.set.modelSub")], ["channels", st("panelsB.set.voice"), st("panelsB.set.voiceSub")], ["files", st("panelsB.set.scans"), st("panelsB.set.scansSub")], ["memory", st("panelsB.set.words"), st("panelsB.set.wordsSub")]] as const).map(([to, title, sub]) => <Row key={title} title={title} sub={sub} onOpen={() => go(to)}><Icon name="chevronRight" size={16} /></Row>)}<VoicePrivacyRow /></Rows>
       <div><span className="n-label">{st("panelsB.set.ownKey")}</span><OwnKeys {...scope} edit={edit} /></div>
     </>
   );

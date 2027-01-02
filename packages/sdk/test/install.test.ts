@@ -80,6 +80,18 @@ describe("support desk example", () => {
     expect(code(edit({ apps: [{ ...apps[0], actions: [] }] }, ["extension.app.call"], ["extension.apps.read"]))).toContain("invalid_bundle_app_actions");
   });
 
+  it("lets a workflow ask to send, which waits for a person, even on a timer", () => {
+    const apps = [{ id: "mail", app: "gmail", actions: [], changes: ["GMAIL_SEND_EMAIL"], purpose: "Chase invoices", required: true }];
+    const edit = (bundle: object, toolNames: string[], extra: string[], schedule?: string) => ({ ...manifest, capabilityRequirements: [...manifest.capabilityRequirements, ...extra],
+      bundle: { ...manifest.bundle, ...bundle, primitives: manifest.bundle.primitives.map((part: { kind: string; toolNames: string[] }) => part.kind === "workflow" ? { ...part, toolNames: [...part.toolNames, ...toolNames], ...(schedule ? { schedule } : {}) } : part) } });
+    const code = (input: unknown) => { const result = checkProjectExtension({ manifest: input, artifacts }); return result.ok ? "ok" : result.problem.code; };
+    expect(code(edit({ apps }, ["extension.app.request"], ["extension.apps.change"]))).toBe("ok");
+    expect(code(edit({ apps }, ["extension.app.request"], ["extension.apps.change"], "0 9 * * *"))).toBe("ok");
+    expect(code(edit({ apps }, ["extension.app.request"], []))).toBe("project_bundle_capability_declaration_mismatch");
+    expect(code(edit({ apps }, ["extension.app.call"], ["extension.apps.change"]))).toBe("extension_apps_and_workflow_must_match");
+    expect(code(edit({ apps: [{ ...apps[0], changes: [] }] }, ["extension.app.request"], ["extension.apps.change"]))).toContain("invalid_bundle_app_actions");
+  });
+
   it("allows a timer only on a workflow that cannot send anything", () => {
     const edit = (workflow: object, capabilities: string[] = []) => ({ ...manifest, capabilityRequirements: [...manifest.capabilityRequirements, ...capabilities],
       bundle: { ...manifest.bundle, primitives: manifest.bundle.primitives.map((part: { kind: string }) => part.kind === "workflow" ? { ...part, ...workflow } : part) } });

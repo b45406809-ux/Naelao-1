@@ -5,7 +5,7 @@ import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError, v
 import { gadgetActorId } from "../do/MicroAppDO.js";
 import { extensionRuntimeWork, releaseRuntimeWorkAfterResponse } from "./gadget-mcp.js";
 import { traced } from "@naelao/tracing";
-import { getPlanLimits, isPlanTier } from "@naelao/entitlements";
+import { getPlanLimits, payerTier } from "@naelao/entitlements";
 
 /** Internal-only bridge used by an already-authorized project workflow role. */
 export function registerExtensionGadgetRoutes(app: Hono<{ Bindings: Env }>): void {
@@ -14,7 +14,7 @@ export function registerExtensionGadgetRoutes(app: Hono<{ Bindings: Env }>): voi
     const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
     if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
     const { spaceId, installationId, primitiveId, operation } = c.req.param();
-    if (!/^[A-Za-z0-9._:-]{1,160}$/.test(installationId) || !/^[a-z][a-z0-9_-]{1,63}$/.test(primitiveId)
+    if (!/^[A-Za-z0-9._:-]{1,768}$/.test(installationId) || !/^[a-z][a-z0-9_-]{1,63}$/.test(primitiveId)
       || !["list", "get", "insert", "update", "delete"].includes(operation)) return c.json({ error_code: "extension_gadget_request_invalid" }, 400);
     let body: { project_id?: unknown; workflow_id?: unknown; arguments?: unknown; resource_mode?: unknown; resource_grant?: unknown };
     try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(await readBoundedRequestBytes(c.req.raw, 300 * 1024))) as typeof body; }
@@ -130,10 +130,10 @@ function registerChannelRecordRoute(app: Hono<{ Bindings: Env }>): void {
     catch { return c.json({ error_code: "extension_channel_record_invalid" }, 400); }
     const projectId = typeof body.project_id === "string" ? body.project_id : "";
     const provider = typeof body.provider === "string" ? body.provider : "";
-    if (!/^[A-Za-z0-9._:-]{1,160}$/.test(installationId) || !/^[A-Za-z0-9_-]{1,128}$/.test(projectId) || !/^[a-z][a-z0-9_-]{1,31}$/.test(provider))
+    if (!/^[A-Za-z0-9._:-]{1,768}$/.test(installationId) || !/^[A-Za-z0-9_-]{1,128}$/.test(projectId) || !/^[a-z][a-z0-9_-]{1,31}$/.test(provider))
       return c.json({ error_code: "extension_channel_record_invalid" }, 400);
-    const spaceRow = await c.env.PLATFORM_DB.prepare(`SELECT o.plan_tier FROM spaces s JOIN orgs o ON o.id=s.tenant_id
-      WHERE s.id=? AND s.tenant_id=? AND s.status='active' AND o.status='active'`).bind(spaceId, tenantId).first<{ plan_tier: string | null }>();
+    const spaceRow = await c.env.PLATFORM_DB.prepare(`SELECT 1 AS ok FROM spaces s JOIN orgs o ON o.id=s.tenant_id
+      WHERE s.id=? AND s.tenant_id=? AND s.status='active' AND o.status='active'`).bind(spaceId, tenantId).first<{ ok: number }>();
     if (!spaceRow) return c.json({ error_code: "space_not_found" }, 404);
     const name = await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET);
     const stub = c.env.SPACE_DO.get(c.env.SPACE_DO.idFromName(name));
@@ -168,7 +168,7 @@ function registerChannelRecordRoute(app: Hono<{ Bindings: Env }>): void {
     const admitted = await extensionRuntimeWork(c.env, { action: "acquire", ...work });
     if (admitted.acquired !== true) return c.json({ error_code: admitted.errorCode ?? "extension_installation_inactive" }, 409);
     const release = () => extensionRuntimeWork(c.env, { action: "release", ...work });
-    const limitBytes = getPlanLimits(isPlanTier(spaceRow.plan_tier ?? "") ? spaceRow.plan_tier as Parameters<typeof getPlanLimits>[0] : "free").extension_storage_mb * 1024 * 1024;
+    const limitBytes = getPlanLimits(await payerTier(c.env.PLATFORM_DB, tenantId, { spaceId })).extension_storage_mb * 1024 * 1024;
     try {
       const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "PROJECT_BOUND", spaceId, projectId, appId });
       const response = await traced(c.env.MICRO_APP_DO.get(actor)).fetch(await upgradeInternalRequest(new Request("http://micro-app/mcp", {

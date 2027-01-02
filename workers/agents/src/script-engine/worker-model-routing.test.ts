@@ -231,6 +231,24 @@ describe("automatic worker model routing", () => {
     workerModelCandidates: cards,
     requirements,
   };
+  it("never offers or falls back to an expensive planner's model outside the worker pool", async () => {
+    const planner = "openrouter/vendor/planner";
+    const offered: string[] = [];
+    const input = { plannerModel: planner, contextAffinity: "shared" as const, effort: "ultra" as const, goal: "summarise",
+      workerModelPool: { modelIds: cards.map((c) => c.model), selectionMode: "automatic" as const },
+      workerModelCandidates: [...cards, { ...cards[1]!, model: planner, name: "Planner" }] };
+    const result = await selectWorkerModel(input, { choice: async (request) => {
+      offered.push(...Object.keys(request.criteria));
+      return { value: planner } as never;
+    } });
+    expect(offered).not.toContain(planner);
+    expect(result.model).toBe(cards[0]!.model);
+    const failed = await selectWorkerModel(input, { choice: async () => { throw new Error("unavailable"); } });
+    expect(failed.model).toBe(cards[0]!.model);
+    const asked = await selectWorkerModel({ ...input, requestedWorkerModel: planner,
+      workerModelPool: { ...input.workerModelPool, selectionMode: "planner" as const } });
+    expect(asked.model).toBe(OPENROUTER_WORKING_MODEL);
+  });
   it("selects the existing image-capable model instead of adding models or choosing a cheaper text-only model", async () => {
     const choice = async () => {
       throw new Error("not needed for one eligible model");

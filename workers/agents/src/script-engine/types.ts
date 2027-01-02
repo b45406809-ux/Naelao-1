@@ -1081,7 +1081,7 @@ export interface ScriptEngineEnv {
   /** D07.P16.b: one billed, tool-free planner call over finished worker results. */
   completePlanReview?: (input: { system: string; prompt: string; maxTokens: number }) => Promise<string>;
   /** D12.M6.1: the billed picture call, set by the host when pictures can be made. */
-  generateImage?: (prompt: string) => Promise<import("./image-generate.js").GeneratedImage>;
+  generateImage?: (prompt: string, references?: import("./image-generate.js").ReferencePicture[]) => Promise<import("./image-generate.js").GeneratedImage>;
   askModel?: (prompt: string, picture?: { base64: string; mimeType: string }) => Promise<string>;
   /** Speech to text, admitted and settled like dictation. */
   transcribeAudio?: (bytes: Uint8Array, mimeType: string) => Promise<{ ok: true; text: string } | { ok: false; reason: string }>;
@@ -1149,6 +1149,8 @@ export interface ScriptEngineEnv {
   embedder?: Embedder;
   /** Embeds many texts at once, to rank a large app's tools by meaning (D11.8.14). Omitted for air-gapped runs. */
   embedTexts?: (texts: string[]) => Promise<number[][]>;
+  /** Counts what a search by meaning paid the embedding host toward the usage of the person who asked. */
+  recordSearchUsage?: (spent: { tokens: number; usd: number }) => Promise<void>;
   /** Runner for stored-code tiers (T2-T5). Optional — T1 always works without it. */
   codeRunner?: TieredCodeRunner;
   /** Set by the host tool surface; guest RPC cannot grant native execution. */
@@ -1237,6 +1239,13 @@ export interface ScriptEngineEnv {
    *  `local-machine` prebuilt reports itself unavailable, not degraded, when absent (unlike
    *  lockGateway, there's no safe fallback behavior for "pretend the local machine exists"). */
   localTunnel?: LocalTunnelGateway;
+  /** One look or one input on this Project's cloud desktop. Absent where the run may not use it. */
+  cloudDesktop?: (input?: Record<string, unknown>, ifSafe?: boolean) => Promise<{ ok?: boolean; error?: string; result?: unknown }>;
+  /** Whether the desktop is already on, and whether an input would do nothing but look around. */
+  cloudDesktopOpen?: () => Promise<boolean>;
+  cloudDesktopSafe?: (input: Record<string, unknown>) => Promise<boolean>;
+  /** Set by the approval gate when it let an input through unasked: the desktop checks it again as it acts. */
+  cloudDesktopGuard?: boolean;
   /** Explicit, scoped transfer to an installed Cloudflare sidecar's private filesystem. */
   transferContainerArtifact?: (input: { installationId: string; direction: "import" | "export"; path: string; requestId: string;
     digest?: string; expectedHash?: string | null; workspacePath?: string }) => Promise<{ request_id: string; direction: "import" | "export"; path: string; digest: string; bytes: number; status: "complete" | "indeterminate" }>;
@@ -1273,6 +1282,8 @@ export interface ScriptEngineEnv {
     inputUsdPerMillion?: number;
     outputUsdPerMillion?: number;
   };
+  /** Reads the worker pool's live cards, for a run that did not need them at the start. */
+  loadWorkerModelCandidates?: () => Promise<void>;
   /** Platform-payer admission evidence of THIS run; children inherit it (see inheritPlatformPayerEvidence). */
   openRouterPayerEvidence?: import("../shared/openrouter-model-catalog.js").OpenRouterModelCandidate;
   workerModelCandidates?: Array<{
@@ -1377,6 +1388,8 @@ export interface ScriptEngineEnv {
   connectedApps?: string[];
   /** One-use capability installed by the loop after the approval flow approved one asks_first
    *  connector call; consumed by the matching mcp.call. */
+  /** One use: the exact write-guard text the loop has judged as needing no grant, or that a person approved. */
+  writeCleared?: string;
   consumeAppGrantApproval?: (operation: string, params: Readonly<Record<string, unknown>>) => boolean;
   taskId?: string;
   validateWorkspaceMutation?: (input: { key: string; bytes: Uint8Array; runId?: string }) => Promise<void>;

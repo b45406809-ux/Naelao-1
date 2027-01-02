@@ -2297,6 +2297,33 @@ D19.M1 (run trace), D07.P13 (scoped approval), D14 (privacy and injection).
   the learned skill/memory (publish in `docs/quality/memory-bench.md` as NMB-7). Metrics: memory precision on held-out labels,
   skill acceptance rate, regression rate after activation (target 0 on the replay set), credits per night, share of nights
   skipped.
+- **D05.M8.10 Nightly learning, first build (owner agreed 2027-01-01)** — *Agreed:* each night the bot studies what failed,
+  writes better skills, tests them, keeps only what scores higher, and the person can undo it. No model is trained or
+  fine-tuned. Where this differs from D05.M8.4 and R-M8-1 (owner approval before a skill is used), this wins for the short
+  habit notes below, because they hold no code and can grant nothing. Memory facts, dream notes and the full day log
+  (M8.1, M8.3, M8.5) are not part of it. Lines marked **(proposed)** are not confirmed by the owner.
+  - *What it learns from.* Each finished run of a person's own request leaves a case: the words they typed (500 characters,
+    pasted material dropped), and either the failed operation names with error codes or their next message, which may be a
+    correction. No tool result, web page, email, customer message or bot reply is ever collected **(proposed)**. Secrets are
+    removed. Cases are deleted after 14 days, and cases from chats the person can no longer open are dropped.
+  - *Whose it is (proposed, follows Part 28).* Cases and tips belong to one person and one bot. A tip from a private chat is
+    used only in that person's private chats. Shared Project runs, helpers, schedules and channel messages are left out.
+  - *What a tip is (proposed).* One or two sentences of advice, at most 400 characters, with no address, number, key or
+    permission wording, checked by Jev. It is added to the run's context as advice. It is not a skill file, holds no code and
+    changes no tool, account, approval or spend limit.
+  - *Test (proposed).* The request and three rewordings of it are planned twice each, with and without the tip; Jev judges
+    whether the plan avoids the problem. No tool is bound, so nothing can be sent, paid, changed or deleted. Kept only if the
+    tip wins at least 5 of the 8 pairs and a one-sided sign test on the differing pairs gives at most 0.05, and no request that
+    used to go well comes out worse. At most one tip per bot per night.
+  - *Limits of the test.* It measures what the bot plans to do, not what happens when it does it. The eight tries share one
+    request, so they rule out a lucky sample, not a habit that only suits that request. If the same failure happens twice
+    again with the tip on, the tip is turned off.
+  - *Limits of use (proposed).* Off until the person switches it on in Skills. Runs between 03:00 and 05:59 in their time
+    zone, once per date, only when there is a failure or a possible correction (a failure must have happened twice). At most
+    40 model calls a night on `openrouter/z-ai/glm-5.3-flash`, billed to the person. Each tip shows in plain words why it was
+    kept or not, with Undo; an undone tip is not learned again.
+  - *Code:* `script-engine/night-learning/`, `night-learning-routes.ts`, migration 0389, Skills tab. Flag
+    `NIGHT_LEARNING_ENABLED`, staging only. *Not yet shown:* a live night on staging, and that tips improve real runs (NMB-7).
 - *Ruling R-M8-1:* reflection proposes, the owner decides, and nothing learned is used to train models — because a bot that
   rewrites its own memory and skills from logs that contain untrusted text is an injection target, and the privacy page promises
   no training — cost if wrong: slower learning (one review tap a day); loosen via the auto-apply settings, not by default.
@@ -4653,6 +4680,9 @@ Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 
   of what is open to them, before anything stops.
 - **D10.M11.7 What the code has today** — usage: the monthly credit limit (staging) and the older token windows.
   Knowledge documents and webhooks are limited by plan and stay as they are. Enterprise is not changed here.
+  Whose plan (built 2027-01-02): a signed-up person's limits follow their own plan, never the product
+  organisation's. Every read goes through `payerTier` (`@naelao/entitlements`): the person asking, else the Space
+  owner, else the organisation (`tests/unit/plan-of-the-person.test.ts`).
 - **D10.M11.8 Build work** (gaps found in the code, 2026-12-31):
   1. Usage windows as in M11.2, the screen showing share used and refill time, and M11.6.
   2. Credits off by default with a monthly spending limit, drawn only after a window is used up (`credit-topups.ts`).
@@ -4724,6 +4754,8 @@ Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 
   - Voice calls: a plan with none (Free) is refused; a second call at once hears "line busy". The ordinary
     speech-to-text fallback call is checked for none only, not counted.
   - Published public pages are counted and refused at the limit; publishing one again is free.
+  - A hold counts a model call at the model's own price. It used to count each token as a millionth of a
+    dollar, about thirteen times the price of the default model, so accounts ran out long before their allowance.
   - *Not built:* the account-wide queues.
     Worker bots in one run stop at 3 (Business should be 8).
   - *Rulings:* the window anchor is kept from first use; scheduled runs' container holds count as chat share; limit
@@ -12989,3 +13021,373 @@ into Settings.
 2. Accounting or bookkeeping goes first, and Whop is asked whether software for law firms is allowed.
 3. When a partner leaves, customers keep the paid period, then choose a Naelao plan or Free. All data is
    kept. No extra month at Naelao's cost.
+
+## Part 34 — A Space's own OpenRouter key
+
+**Owner direction · 2027-01-01.** Space admins can use their own model provider. The owner then narrowed it:
+**the only own key Naelao accepts is an OpenRouter key.** Someone who wants their own OpenAI, Anthropic or Google
+account adds it inside their own OpenRouter account. Naelao does not take provider keys and does not use
+OpenRouter's key management API. This part adds no leaf to the wave counts and authorizes no deploy or spend.
+
+### 34.1 Rules
+
+- **P34.01** Only a Space owner or admin adds, picks or removes a key, or turns "Use my own OpenRouter key" on or
+  off. The key is encrypted in the vault, never shown again, and bots and scripts cannot use it by name or send
+  anything to the model APIs with it.
+- **P34.02** Answers on the Space's own key cost **no Naelao credits for the model** (owner, 2027-01-01). Cloud
+  computers, browsers and other non-model usage count as before.
+- **P34.03** With the setting on, bots' chat models run on that key only. A missing, refused or used-up key stops
+  the run with a plain message. It never moves to Naelao's key.
+- **P34.04** When the key is refused or used up, the Space's owners and admins get a notice, at most one a day.
+- **P34.05** Settings has one line and a link on adding providers inside OpenRouter.
+- **P34.06** Growth and Business only (owner, 2027-01-01). On Free no key can be added or switched on, and a saved
+  one is not used; with the setting still on, runs stop and say so. Removing a key and turning the setting off
+  always work.
+  Phone call audio runs only on an own key, so Free has none.
+- **P34.07** A run is recorded as the Space's own key only when that key pays. With no key and the setting off, a
+  run on Naelao's key is metered as Naelao's, and on Free it must use one of the plan's models (channel replies are
+  not yet held to that list).
+
+### 34.2 What uses the Space's key with the setting on
+
+Chat answers, helpers and sub-agents, schedules, Deep Solve, channel replies, plan reviews, conversation summaries,
+translation, fact learning, dictation, voice calls and phone call audio.
+
+**Still on Naelao's key** (gap, not yet decided): typed decisions and safety checks (Jev), search embeddings and
+reranking, picture and sound making, reading pages and files for knowledge, reply format repair, evaluations, and
+the models of managed phone and email services. These are counted against the plan as before.
+
+### 34.3 Not yet proven
+
+Mocked tests only. A live check needs a real OpenRouter key that the owner enters in the app.
+
+## Part 35 — Bot files: instructions, notes and skills as .md (owner, 2027-01-01)
+
+A person can open, edit, import and export what they write for a bot, as Markdown files.
+
+### 35.1 The files
+
+- **Instructions** (`INSTRUCTIONS.md`, one per bot, the Space bot included). The bot reads it on every run, as its
+  own prompt layer after the built-in rules. People outside the Space never get it: they are guests, with their own
+  text (35.6). An AGENTS.md from another tool is imported here.
+- **Notes** (`PROJECT.md`, one per bot). The editable parts are Goal, Instructions, Rules, Status and Todos. The
+  activity log, the archive and the reviewed decisions are kept as they are and cannot be edited here.
+- **Skills** (SKILL.md). A skill that is written instructions only can be edited. A skill with code stays read-only.
+  A skill folder's scripts and extra files are not supported.
+- A bot with its own setup also shows the role it came with, read-only. The built-in rules are never shown or edited.
+
+### 35.2 Who can see and change
+
+- Instructions and notes: the people who manage the bot (its owner, project editors, Space owners and admins).
+  A bot that answers only its owner is closed to everyone else. The Space bot's files need a Space owner or admin.
+- The activity log is shown only to the owner of a bot that answers only them, because other bots' logs can hold
+  text from other people's chats.
+- Skills: Space owners and admins, as before.
+
+### 35.3 Safety
+
+- The text cannot grant tools, skip an approval or change a safety rule. Approvals are enforced in code.
+- An import shows what it adds, and what will be ignored, before it is saved. Nothing is saved without that step.
+
+### 35.4 Versions
+
+- The last 20 versions of each file are kept, and any one can be brought back (which is itself a new version).
+- A save names the version it started from. If the file changed since (a bot or another person), nothing is saved
+  and both texts are shown.
+
+### 35.5 Accept
+
+- D35.01 Edit, save, and the bot's next run follows it. D35.02 Import and export round trip. D35.03 Undo.
+  D35.04 A stale save is refused. D35.05 Another person's private bot is closed, including to admins.
+  D35.06 An import that asks for tools or to skip approval changes neither.
+
+### 35.6 Instructions for each role, and guests (owner, 2027-01-01)
+
+- The main instructions are for everyone in the Space. Owner, Admin, Member and Viewer can each have extra ones,
+  added after the main ones. An empty role uses the main ones alone.
+- **Guest** is anyone who is not a member: website chat, WhatsApp, email and other outside writers, and any run or
+  helper they start. A guest gets only the guest instructions: never the main or role text, the notes or the Space's
+  skills. The editor warns that guests may see anything written there.
+- The role is read from the signed-in account, never from what is said in a chat. A shared or group chat inside
+  Naelao holds members only and uses the main instructions.
+- An outside group (Telegram, Slack, Discord, mail with several people) is one conversation of its own, apart from
+  every private chat. Whoever writes there is a guest: no private accounts, memory, files or owner actions, and no
+  approvals are shown or answered there. Without a channel handler the owner or an admin is told, once a day, to
+  ask in their private chat, and other people's messages wait for a person.
+- Role text changes how a bot talks and what it focuses on. It grants nothing.
+- Scripted replies from a channel extension run no model, so no instructions apply to them.
+- D35.07 A guest cannot get other text out. D35.08 Each role gets its own extra text and no other.
+
+## Part 36 — Business tools on Naelao: a small set of platform APIs, everything else an extension
+
+**Research and plan · 2027-01-01 · nothing built.** This part adds no leaf to the wave counts, does not change the
+Part 12 wave order and authorizes no build, spend, flag or deploy. Code was read on `Mcbt5s-Backup-2` and on the
+unmerged branches for SDK gaps (`claude/project-thread-vdtkz6`) and courses (`claude/project-thread-4aqczh`, Part 37).
+Nothing was run live. External facts come from the linked pages as read on that date.
+
+### 36.1 The model (owner, 2027-01-01)
+
+1. Naelao provides only what a platform has to provide, as general APIs.
+2. Everything a business sees is an extension or template built on those APIs with the SDK. Naelao's own get no private
+   shortcut.
+3. Whop is one payment company and one connectable business, not the limit. A business uses Naelao's tools, builds its
+   own, or mixes them.
+4. Extensions in one Space can share data and stay in step when that is needed and approved.
+5. Some businesses need only payments. Others keep their own systems and only connect them.
+
+```
+ Your business
+      |
+ Extensions (ours and anyone's,
+ picked, forked or built)
+      |
+ Naelao APIs: data, screens, bots,
+ approvals, shared records, events,
+ payments and access, customer pages
+      |                  |
+ Payment company    Your own systems
+ (Whop first)       (Composio, MCP)
+```
+
+### 36.2 Whop subaccounts: what we then do not build
+
+A subaccount is created by our platform key from a title and an email, with our own `external_id`
+([enroll](https://docs.whop.com/developer/platforms/enroll-connected-accounts)). The seller verifies identity through a
+link, and balance, withdrawal and identity screens can be embedded in our app
+([payout portal](https://docs.whop.com/developer/platforms/render-payout-portal)). Whop emails that address about
+the account, so it is not invisible.
+
+| Area | Use | Note |
+|---|---|---|
+| Seller account, identity check, balance, payouts | Whop | Do not build |
+| Card checkout and saved cards | Whop | Direct charges on the subaccount with `application_fee_amount` ([docs](https://docs.whop.com/developer/platforms/collect-payments-for-subaccounts)) |
+| Recurring billing and dunning | Whop | Our fee on renewals is **unconfirmed** |
+| Refunds and disputes | Whop moves the money | The seller carries both on direct charges. We show them and record the result |
+| Products and prices | Ours is the record | Sent to Whop at checkout. Whop has products and variants, **not tried** on subaccounts |
+| Orders, members, who has access | Ours | Fed by signed [webhooks](https://docs.whop.com/developer/guides/webhooks): at least once, unordered, off after 72 hours of failures, so reconcile by API |
+| Checkout page | Whop's embed inside our page | |
+| Tax | Whop | Three options: Whop remits, Whop collects and the seller remits, or the seller does both ([taxes](https://docs.whop.com/payments-and-billing/fees/taxes)). Connected accounts are not mentioned. Which one is an owner choice before live payments |
+| Invoices | Whop | Draft, send, pay, void ([invoices](https://docs.whop.com/developer/guides/invoices)); store the id and status |
+| Promo codes and trials | Whop | One source of truth. Not tried on subaccounts |
+| Affiliates | Whop, later | Affiliates need a Whop account and there is no affiliate webhook ([affiliates](https://docs.whop.com/developer/guides/affiliates)) |
+| Customer messages, chat, courses, events, bookings | Ours | Using [Whop's apps](https://whop.com/blog/whop-app-store/) would move customers onto Whop |
+| Analytics | Ours from our records | Whop statistics for money only |
+
+**Independence rule.** Naelao holds everything needed to run the business (products, prices, orders, members, access,
+content). Card details and identity checks stay at the payment company and do not move, so changing company means
+sellers verify again and subscribers may re-enter cards.
+
+**Still unknown:** the renewal fee; an email that already has a Whop account; which API areas above work for a
+subaccount with our key. Payout countries: Part 37.4. Whop
+[prohibits](https://docs.whop.com/trust-and-safety/trust-safety-overview/what-is-not-allowed-on-whop) professional legal
+advice and medical services, so such a business may not be able to take client payments through it (33.14).
+
+### 36.3 What Whop and others offer
+
+| Platform | Tools, from its pages |
+|---|---|
+| Whop | Products, checkout, memberships, invoices, promo codes, affiliates, payouts, shipments, reviews, waitlists, bounties, ads, messages, livestreams, automations, websites, apps ([API](https://docs.whop.com/api-reference/beta/overview), [apps](https://whop.com/blog/whop-app-store/)). Outside developers' apps are installed by businesses and granted permissions ([installs](https://docs.whop.com/developer/guides/app-installations)) |
+| Circle | Courses, discussions, events, chat, points, website, paywalls, email and CRM, workflows, AI agents, affiliates, analytics ([product](https://circle.so/_llms/product.md)) |
+| Kajabi | Courses, coaching, communities, downloads, newsletters, podcasts, client portals, website, funnels, email, CRM, payments ([products](https://kajabi.com/products)) |
+| Skool | Community, classroom, calendar, [levels](https://help.skool.com/article/31-how-do-points-and-levels-work), payments (its own feature page could not be read; all but levels rest on third-party reviews) |
+| GoHighLevel | CRM, pipelines, calendars, forms and funnels, SMS and email, reviews, social planner, workflows, invoicing, memberships, white label ([pricing](https://www.gohighlevel.com/pricing-info)) |
+| Shopify | Products, inventory, orders, fulfilment, discounts ([help](https://help.shopify.com/en/manual/products)); apps own data and grant access to it ([access](https://shopify.dev/docs/apps/custom-data/metaobjects/access-controls)) |
+| Clio (law) | Matters, contacts, tasks, calendar, documents, billing ([tools](https://docs.composio.dev/toolkits/clio_manage)) |
+
+### 36.4 Can the SDK build each one
+
+**On the default branch:** tables, a screen that reads them, workflows, chat channels, widgets, settings, stock
+actions. **On the SDK-gaps branch:** screen saves, timers, public forms, saves from a chat, reads of connected apps
+([guide on that branch](https://github.com/b45406809-ux/Naelao-1/blob/claude/project-thread-vdtkz6/docs/extensions/building-templates.md)).
+**On the courses branch:** a members' site with sign-in, test checkout and paid access. **Nowhere:** reading another
+extension's data, extensions raising events, sending or changing anything from a workflow, acting on a form answer,
+files on public pages, upgrading a bot-written extension, and installing an extension published by another customer
+(33.2; the partner-release branch allows pages and tables only).
+
+| Tool | With the current SDK and branches | General API still needed (36.5) |
+|---|---|---|
+| Inventory | Yes | none |
+| Forms, lead capture, simple CRM and pipeline | Yes | B to follow up |
+| Internal dashboards and reports | Yes | A across tools |
+| Chat bot for customers | Yes (channels) | none |
+| Courses and member chat | Partly (courses branch) | D for files, video, quizzes |
+| Products, checkout, subscriptions, invoices | Partly: only inside the course site | C |
+| Community, forums, events, points | No | D |
+| Bookings and calendar | No for customers; reads only for the owner | D, B |
+| Website, landing pages, funnels | Fixed pages only | D |
+| Email and SMS campaigns, sequences, reminders | No | B, with sending limits and unsubscribe |
+| Reviews | No | D |
+| Cart, variants, shipping | No | C, D |
+| Promo codes, affiliates, bounties | No | C |
+| Client portal | No | D, A |
+| Ads, social posting | Bots through connected apps only | B |
+| A firm's own system | Bots read and write with approval; extensions read only | B, F |
+
+### 36.5 The smallest general APIs
+
+- **A. Shared records and events.** See 36.6.
+- **B. Actions with approval, and triggers.** A workflow can ask for an outward action (send, post, write to a
+  connected app); it waits for an owner's yes or a narrow standing rule with a daily limit. Events can start a
+  workflow. Reuse `event_triggers`, which today serves only host events and scripts, and the approval path.
+- **C. Payments and access.** Any extension declares something to sell. The host owns the order, the charge, the refund
+  and the grant, as Part 37 does for courses. Extensions read them and never write them.
+- **D. Customer pages.** Naelao draws pages from declared blocks (list, detail, form, thread, calendar slot, file) over
+  the extension's tables, with rows limited to the signed-in customer or to a paid grant. Part 37's `site` requires
+  exactly the tables `products, lessons, chat, progress, members`, which fits courses only: generalize it before a
+  second kind of site copies it.
+- **E. Publish and install across customers**, with code, after review: signed releases, permissions shown at install,
+  approval for updates that ask for more, suspension of a harmful release. Reuse the marketplace review and partner
+  release code. Until then "anyone can build and share" holds only for templates.
+- **F. A business's own system.** Extensions may call one owner-approved host with a secret kept by Naelao (the Vault
+  and egress policy already do this for bot commands, `docs/composio-custom-api-access.md`) and receive signed
+  incoming webhooks as events.
+
+### 36.6 How extensions stay in sync
+
+**Already there:** exact version pins between packages (no data access), `shared_data` references in template role
+proposals (a proposal, no grant), stock actions shared across a Space, and host-written widget events (display only).
+None lets one extension read another's rows.
+
+**In progress (courses thread, branch `claude/project-thread-4aqczh`, Part 37, reported 2027-01-01 20:47 UTC, not
+checked here):** the course business is splitting into `ext_store`, `ext_courses` and `ext_members_chat`. A gadget
+lists `shared` tables, another extension's screen reads them read-only with `gadgetReads` `from`, shown to the person
+at install; who paid and orders stay host records; a store declares `site` and others add pages with `memberPages`.
+That is the first slice of A. Still to add on top: versioned record types, change events, writes by declared action.
+
+1. **One owner per record, no copies.** An extension *provides* a versioned record type (`naelao.product@1`: a table
+   with fixed fields). Another *uses* it. Readers keep ids, not copies, so two versions cannot disagree. Start with
+   four types: product, order, customer, booking. Anyone may define more under their publisher name.
+2. **Host records.** Orders, payments, grants and customer identity belong to Naelao and are read-only to extensions.
+3. **Approval.** At install the owner or an admin picks which extension supplies each type and sees the fields and
+   whether access is read or ask-to-change. Revocable at any time. Same Space and permitted project only.
+4. **Writes** go only through an action the owning extension declares, checked like any other write and audited.
+5. **Events** (`created`, `updated`, `deleted`) are written by the host, carry the type and id, and may arrive twice or
+   out of order. The reader reads the record back.
+6. **Removal.** Removing a reader changes nothing else. Removing a provider shows readers "not connected", keeps or
+   exports the rows as the owner chooses, and never lets a reader delete them.
+7. **Outside systems.** When Shopify, Clio or a connected Whop store holds the record, it is the owner. Naelao keeps the
+   external id and reads again on change or on a timer. Writing back is an approved action.
+
+### 36.7 Four businesses
+
+| | Course seller | Small shop | Agency | Law firm |
+|---|---|---|---|---|
+| Installs | Store, courses, members, chat | Store, inventory, order form | Partner desk (33.15), CRM | Intake form, deadline tracker |
+| Connects | Whop subaccount, or an existing Whop by OAuth ([47 tools](https://composio.dev/toolkits/whop)) | Subaccount or Shopify | Its clients' apps | Clio, mail, calendar |
+| Builds | Own lesson types | Own delivery list | Its service extension | Conflict check, matter summaries |
+| Works today | Test checkout and lessons (branch) | Stock, forms | Client projects, alerts | Bots act in Clio with approval |
+| Breaks | Video, files, student emails (B, D); real payments untested | Cart, variants, shipping (C, D); Shopify read only in extensions (B) | Cannot sell its extension to clients (E); follow-ups (B); bookings (D) | Composio has no managed Clio sign-in, so an app must be registered with Clio; no Clio triggers listed (B, F); Whop may refuse its payments |
+
+For the law firm, client material needs the no-store, no-train model hosts already required, and no free test models
+on real data.
+
+### 36.8 Order, and what is the owner's to decide
+
+1. **A** first: the course split needs it now.
+2. **B**: most tools that feel "AI native" need to act, not only read.
+3. **C**, so payments are not tied to courses.
+4. **D**, generalizing Part 37 before copies appear.
+5. **E**, after A to D have settled, because published packages are hard to change.
+6. **F**.
+
+Nothing needs an owner decision to keep planning. Before live payments: who remits tax, and Naelao's fee. Before E:
+whether outside developers may sell code to other customers, and who reviews it.
+
+## Part 37 — Courses: selling from Naelao with Naelao's own extensions (owner, 2027-01-01)
+
+Naelao gives a seller the business tools people get on Whop, built with the same extension SDK and templates anyone
+can use. A course business is first. A seller does not sign up to Whop or any other payment company: Naelao makes
+them a seller account under its own. Someone who already has a Whop business connects it through a template instead
+(built last), and the two can be mixed. Products, orders, members and content are Naelao's own records. The payment
+company sits behind a small adapter, so Naelao does not depend on one.
+
+### 37.1 What a course seller gets on Whop, and where Naelao stands
+
+| On Whop | In Naelao | State |
+|---|---|---|
+| Store page with a name, description and products | Members' site drawn by Naelao from the add-on's tables | Built (37.3) |
+| Products: one-time or subscription, checkout page | Product rows, published by the owner, with a checkout preview | Built, with a test checkout (37.4) |
+| Courses: sections, lessons, order, progress | `lessons` table, progress per member | Built: text and a video link |
+| Quizzes, drip release, certificates, completing lessons in order, uploaded video and PDF | Lessons need files the site can serve, and more tables | Not built. Extension SDK gap: files on the members' site |
+| Members' chat | Per-course chat; the seller's bot reads and answers it as data | Built; new messages show on reload |
+| Forums, livestreams | Chat only | Not built |
+| Access only while paying; refunds end it | Grants kept by the host, ended by payment events | Built; unproven against real Whop events |
+| Discounts, free trials, free products | Product fields and adapter | Not built |
+| Affiliates, a public marketplace to be found in | Marketplace is for templates, not a seller's courses | Not built |
+| Sales and student analytics | The `members` table; the seller's bot can count it | Partly |
+| Automations and emails to students | Extension workflows cannot send (no approval step) | SDK gap |
+| Payouts, identity checks, disputes | The payment company's, through the adapter | 37.4 |
+
+### 37.2 Three add-ons that share data
+
+A course business is three ordinary extensions, each with its own table and one seller screen, installed in one
+Project. Other templates can take any of them or swap one for their own.
+
+| Add-on | Keeps | Declares |
+|---|---|---|
+| Store (`ext_store`) | `products`, `members` | `site`; shares `products` |
+| Courses (`ext_courses`) | `lessons`, `progress` | `memberPages.lessons`; reads Store's `products` |
+| Members chat (`ext_members_chat`) | `chat` | `memberPages.chat`; reads Store's `products` |
+
+In a bot's add-ons an owner or admin sees "Course business", looks at what all three will be able to do and adds
+them. They are signed at that moment like any bot-written draft (`pub_self`) and installed by the ordinary route.
+
+### 37.3 The members' site (SDK pieces any extension can use)
+
+- `site: { title, intro, tables: { products, members } }`, needing `extension.member.site`.
+- `memberPages: { lessons?: { lessons, progress }, chat?: { chat } }`, needing `extension.member.pages`. The site shows
+  these pages from whichever add-ons in the same Project declare them, one of each; without one, the page is not there.
+- `shared: ["table"]` lets another add-on's screens read that table once the owner adds that add-on; the reader asks with
+  `gadgetReads: [{ gadgetId, tables, from: "<extension id>" }]`. Reading only, same Project only, shown to the owner
+  before adding. A screen whose source is missing or does not share the table is refused (409).
+- The owner can switch sharing off between two add-ons without removing either: the reader's screens stop reading
+  (409) and its pages leave the other's members' site, and switching it on brings both back. Rows are kept.
+
+The host:
+
+- draws every page itself on a separate address (`apps/sites`), so no extension HTML or script runs there;
+- fixes products and prices at publish time, after the owner has seen them;
+- keeps who has paid outside the extension's tables, so no screen or bot can give access;
+- signs members in with an emailed 30-minute link and a cookie for that one site, and checks access on every page;
+- marks rows members write as outside content;
+- deletes buyers' addresses when the extension or the Space is removed.
+
+Bot drafts cannot declare a site, member pages or sharing. Not built yet: one owner per record type that other add-ons
+can name by type instead of by extension id, and change events between add-ons. Draft limits: 1, 5 and 20 published sites for Free, Growth and Business; 200
+sign-in emails a site a day and 5 an hour to one address.
+
+Screens may now read up to 200 rows, newest first when asked (was 25, oldest first).
+
+### 37.4 Payments
+
+The adapter (`site-payments.ts`) makes a seller account, opens its identity checks, starts a checkout and turns
+signed events into "paid", "ended" and "refunded". Staging uses a **test checkout that takes no money**. It runs only where the
+deployment names itself staging or development, every page before payment and the sign-in email say it is a test, and
+its purchases open nothing once it is off. Whop's live address is refused outside production. A missed renewal ends
+access when Whop deactivates the membership; how long Whop retries first is not yet known. Production has member
+sites off altogether.
+
+The Whop adapter uses one subaccount per Space. From Whop's documentation, **not yet tried**:
+
+- The platform key makes a subaccount from a title and our own id; the seller verifies identity through a link.
+- Payouts reach 170+ countries; sanctioned countries are excluded and methods vary.
+- On direct charges the seller carries Whop's fees, refunds and disputes.
+- A platform fee is documented only with a one-time payment. Whether it applies on monthly renewals is unknown.
+- What happens when the seller's email already has a Whop account is unknown.
+
+A staging deploy step tries the sandbox and prints what Whop answers; remove it once the answers are written here.
+Before real payments: those answers, the webhook registered with subaccount events on, the event shapes confirmed
+against real deliveries, and a real domain.
+
+Naelao takes **no fee** on a seller's sales (owner, 2027-01-01). The payment company's own fees are the seller's.
+
+### 37.5 Accept
+
+- A seller adds the add-ons, adds a product and lessons, previews checkout and publishes.
+- With only the Store installed, the site sells and shows no lessons or chat.
+- A visitor pays with the test checkout, opens the emailed link, does a lesson and writes in chat.
+- A stranger, an ended member and a refunded member see none of the lessons or chat.
+- The seller's bot reads members' messages as data and can answer in chat.
+- Phone and desktop, light and dark.
+
+Room left for later: a Whop template is another source of grants and another adapter; the records do not change.

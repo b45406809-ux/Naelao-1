@@ -35,6 +35,8 @@ export interface ParsedInbound {
   messageIdFromHeader: boolean;
   inReplyTo: string | null;
   references: string[];
+  /** Every To and Cc address, lower case. */
+  addressed: string[];
   headers: Array<{ key: string; value: string }>;
   text: string;
   links: string[];
@@ -106,6 +108,8 @@ export async function parseInboundMime(raw: Uint8Array): Promise<ParsedInbound> 
     messageIdFromHeader: headerId !== null,
     inReplyTo: normalizeId(parsed.inReplyTo),
     references,
+    addressed: [...(parsed.to ?? []), ...(parsed.cc ?? [])].flatMap((entry) => "group" in entry && entry.group ? entry.group : [entry])
+      .map((entry) => (entry.address ?? "").trim().toLowerCase()).filter(Boolean),
     headers: (parsed.headers ?? []).map((h) => ({ key: h.key, value: h.value })),
     text,
     links,

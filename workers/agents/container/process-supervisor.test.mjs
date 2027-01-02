@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { guestEnvironment, killProcessesForUid, runGuest } from "./process-supervisor.mjs";
+import { appState, guestEnvironment, killProcessesForUid, runGuest, startApp, stopApp } from "./process-supervisor.mjs";
 
 let root;
 afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); root = undefined; });
@@ -59,4 +59,34 @@ describe("guest process cleanup", () => {
 
 it("node in the guest trusts the system certificates", () => {
   expect(guestEnvironment().NODE_EXTRA_CA_CERTS).toBe("/etc/ssl/certs/ca-certificates.crt");
+});
+
+describe("an app a person is looking at", () => {
+  const proc = async (entries) => {
+    const root = await mkdtemp(join(tmpdir(), "proc-"));
+    for (const [pid, session] of entries) {
+      await mkdir(join(root, String(pid)));
+      await writeFile(join(root, String(pid), "status"), "State:\tS (sleeping)\nUid:\t10001\t10001\t10001\t10001\n");
+      await writeFile(join(root, String(pid), "stat"), `${pid} (node (dev) x) S 1 ${pid} ${session} 0 -1`);
+    }
+    return root;
+  };
+
+  it("is left running by the clean-up after a command, and nothing else is", async () => {
+    const root = await proc([[50, 50], [51, 50], [60, 60]]);
+    const killed = [];
+    await killProcessesForUid(10001, { procRoot: root, keepSession: 50, kill: async pid => { killed.push(pid); await rm(join(root, String(pid)), { recursive: true }); }, pause: async () => {} });
+    expect(killed).toEqual([60]);
+  });
+
+  it("replaces the one before it and refuses the harness's own port", () => {
+    const spawned = [];
+    const spawnImpl = (file, argv, options) => { spawned.push({ argv, env: options.env }); return { pid: undefined, once: () => {}, stdout: null, stderr: null }; };
+    expect(() => startApp("npm run dev", 8080, { spawnImpl })).toThrow("app_port_invalid");
+    expect(startApp("npm run dev", 3000, { spawnImpl })).toMatchObject({ running: true, port: 3000 });
+    expect(spawned[0].env).toMatchObject({ PORT: "3000", HOST: "0.0.0.0" });
+    expect(spawned[0].argv).toContain("--no-new-privs");
+    stopApp();
+    expect(appState()).toEqual({ running: false });
+  });
 });

@@ -33,6 +33,10 @@ class_name = "TaskDO"
 name = "DYNAMIC_SANDBOX"
 class_name = "DynamicSandboxDO"
 
+[[durable_objects.bindings]]
+name = "CLOUD_DESKTOP"
+class_name = "CloudDesktopDO"
+
 # §A1.17 Phase M — local-machine-as-container (spec gap G-3). One instance per (spaceId, userId);
 # holds the WebSocket to a builder's own Naelao Local Agent client. No [[containers]] binding —
 # this is not a CF Container, it relays to a real human's machine over WS.
@@ -164,6 +168,10 @@ new_sqlite_classes = ["ShellSqliteDO"]
 tag = "v21-realtime-voice"
 new_sqlite_classes = ["RealtimeVoiceCall"]
 
+[[migrations]]
+tag = "v22-cloud-desktop"
+new_sqlite_classes = ["CloudDesktopDO"]
+
 # The only container: DynamicSandboxDO, one per Project (owner decision 2026-11-29). The base image is
 # Dockerfile.sandbox (node, python, ffmpeg, poppler); pinned profiles are generated below.
 [[containers]]
@@ -173,6 +181,13 @@ scheduling_policy = "durable_object"
 dockerfile = "./Dockerfile.sandbox"
 # BEGIN GENERATED DYNAMIC IMAGES default
 # END GENERATED DYNAMIC IMAGES default
+
+# The cloud desktop: a screen with a browser, apart from the command computer.
+[[containers]]
+class_name = "CloudDesktopDO"
+scheduling_policy = "durable_object"
+[containers.images.base]
+dockerfile = "./Dockerfile.desktop"
 
 # Script-first engine (authoritative agent model; spec appendix ~6672k):
 # skill library + agent 4-file config + agent workspace, all keyed by space.
@@ -379,6 +394,7 @@ migrations_dir = "../../infra/migrations"
 # PIPEDREAM_ENVIRONMENT and an explicit PIPEDREAM_SUPPORTED_APPS comma-list as plain vars
 # only after verifying those app slugs are enabled in the project; unset disables overrides.
 [vars]
+CLOUD_DESKTOP_ENABLED = "false"
 EXTENSION_TIMERS_ENABLED = "false"
 EXTENSION_DRAFTS_ENABLED = "false"
 EXTENSION_APPS_ENABLED = "false"
@@ -458,6 +474,7 @@ workers_dev = false
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
 # entirely, so repeat any plain var an environment needs.
 [env.staging.vars]
+CLOUD_DESKTOP_ENABLED = "true"
 EXTENSION_TIMERS_ENABLED = "true"
 EXTENSION_DRAFTS_ENABLED = "true"
 EXTENSION_APPS_ENABLED = "true"
@@ -491,6 +508,8 @@ JUST_BASH_ENABLED = "true"
 TOOL_RESULT_CLASSIFIER_ENABLED = "true"
 # D05.M1.4.c (R-B6): facts a person states in their own chat are saved by themselves. Staging only.
 MEMORY_EXTRACTION_ENABLED = "true"
+# D05.M8.10: people may switch on nightly learning for their bot. Staging only.
+NIGHT_LEARNING_ENABLED = "true"
 # P24.19: shared Project switches. Off unless "true"; none of them bypasses an access check. Staging only.
 SHARED_PROJECT_RUN_ENABLED = "true"
 REASONER_MESSAGE_LAYOUT = "append_only"
@@ -526,6 +545,7 @@ ENVIRONMENT = "staging"
 # Hosted app sign-ins (Composio) come back through the router, then return to the app.
 PUBLIC_AGENTS_URL = "https://naelao-router-staging.crzzphillip.workers.dev/v1"
 PRODUCT_SHELL_URL = "https://naelao-shell-staging.pages.dev"
+PREVIEW_BASE_URL = "https://naelao-preview-staging.crzzphillip.workers.dev"
 QA_SEED_ENABLED = "true"
 DYNAMIC_PYTHON_ENABLED = "true"
 # A bot's own address is Cloudflare mail on naelao.com (owner, 2026-12-29). The zone's catch-all points at this
@@ -565,6 +585,7 @@ service = "naelao-browser-staging"
 workers_dev = false
 # See [env.staging]'s comment above — same wrangler vars-replacement gotcha.
 [env.production.vars]
+CLOUD_DESKTOP_ENABLED = "false"
 EXTENSION_TIMERS_ENABLED = "false"
 EXTENSION_DRAFTS_ENABLED = "false"
 EXTENSION_APPS_ENABLED = "false"
@@ -667,6 +688,10 @@ class_name = "TaskDO"
 name = "DYNAMIC_SANDBOX"
 class_name = "DynamicSandboxDO"
 
+[[env.staging.durable_objects.bindings]]
+name = "CLOUD_DESKTOP"
+class_name = "CloudDesktopDO"
+
 # §A1.17 Phase M — local-machine-as-container (spec gap G-3). One instance per (spaceId, userId);
 # holds the WebSocket to a builder's own Naelao Local Agent client. No [[containers]] binding —
 # this is not a CF Container, it relays to a real human's machine over WS.
@@ -718,6 +743,13 @@ scheduling_policy = "durable_object"
 dockerfile = "./Dockerfile.sandbox"
 # BEGIN GENERATED DYNAMIC IMAGES env.staging.
 # END GENERATED DYNAMIC IMAGES env.staging.
+
+# The cloud desktop: a screen with a browser, apart from the command computer.
+[[env.staging.containers]]
+class_name = "CloudDesktopDO"
+scheduling_policy = "durable_object"
+[env.staging.containers.images.base]
+dockerfile = "./Dockerfile.desktop"
 
 # Script-first engine (authoritative agent model; spec appendix ~6672k):
 # skill library + agent 4-file config + agent workspace, all keyed by space.
@@ -950,6 +982,10 @@ class_name = "TaskDO"
 name = "DYNAMIC_SANDBOX"
 class_name = "DynamicSandboxDO"
 
+[[env.production.durable_objects.bindings]]
+name = "CLOUD_DESKTOP"
+class_name = "CloudDesktopDO"
+
 # §A1.17 Phase M — local-machine-as-container (spec gap G-3). One instance per (spaceId, userId);
 # holds the WebSocket to a builder's own Naelao Local Agent client. No [[containers]] binding —
 # this is not a CF Container, it relays to a real human's machine over WS.
@@ -1001,6 +1037,13 @@ scheduling_policy = "durable_object"
 dockerfile = "./Dockerfile.sandbox"
 # BEGIN GENERATED DYNAMIC IMAGES env.production.
 # END GENERATED DYNAMIC IMAGES env.production.
+
+# The cloud desktop: a screen with a browser, apart from the command computer.
+[[env.production.containers]]
+class_name = "CloudDesktopDO"
+scheduling_policy = "durable_object"
+[env.production.containers.images.base]
+dockerfile = "./Dockerfile.desktop"
 
 # Script-first engine (authoritative agent model; spec appendix ~6672k):
 # skill library + agent 4-file config + agent workspace, all keyed by space.

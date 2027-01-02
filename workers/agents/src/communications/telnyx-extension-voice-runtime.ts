@@ -3,6 +3,7 @@ import { approvedAssistantVoice, validateVoiceExtensionStreamResponse } from "@n
 import type { AgentsEnv } from "../index.js";
 import { createVoiceAudioAdmission, type VoiceUsageJournal, type VoiceUsageRecord } from "../voice/audio-usage-admission.js";
 import { createOpenRouterAudio } from "../voice/openrouter-audio.js";
+import { ownKeyAllowed } from "../shared/own-key.js";
 import { OpenRouterLiveTranscriber } from "../voice/openrouter-live-transcriber.js";
 import { createVaultProxy } from "../script-engine/vault-proxy.js";
 import type { ClaimedExtensionStreamSession } from "./telnyx-extension-stream-session.js";
@@ -135,6 +136,8 @@ export function createTelnyxExtensionMediaRuntime(options: TelnyxExtensionMediaR
   const audio = createOpenRouterAudio({ vault, credentialName: "llm_byok_active::openrouter", authorize: async input => {
     if (options.env.TELNYX_EXTENSION_STREAMING_ACCEPTED !== "true" || options.env.TELNYX_EXTENSION_STREAMING_ENABLED !== "true"
       || !await options.stillAllowed()) throw new Error("telnyx_extension_voice_authority_revoked");
+    // Phone audio runs only on the Space's own key, which is for paid plans.
+    if (!await ownKeyAllowed(options.env.PLATFORM_DB, options.session.tenantId, options.session.spaceId)) throw new Error("own_key_plan_required");
     return admission.authorize(input);
   } });
   const admission = createVoiceAudioAdmission({ tenantId: options.session.tenantId, spaceId: options.session.spaceId,

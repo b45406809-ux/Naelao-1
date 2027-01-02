@@ -13,7 +13,7 @@ import { htmlToMarkdown } from "./html-to-markdown.js";
 import { qaSeedKnowledgeDocuments, qaUnseedKnowledgeDocuments } from "./qa-seed-documents.js";
 import type { EmbedClient } from "@naelao/rag";
 import { recordAudit, buildRetrievalPredicate, checkSsrf, isRetrievalRecordAllowed, isSpaceNetworkEgressDenied, KNOWLEDGE_ROLE_MASK, type KnowledgeRole } from "@naelao/security";
-import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
+import { getPlanLimits, payerTier } from "@naelao/entitlements";
 import { moderateInput } from "@naelao/llm-gateway";
 import { createParseV5Request } from "./parse-v5.js";
 import { parseKnowledgeDocx, KNOWLEDGE_DOCX_PARSER_VERSION, MAX_KNOWLEDGE_DOCX_BYTES } from "./docx-preview.js";
@@ -2541,8 +2541,7 @@ app.post("/spaces/:spaceId/kb/documents", async (c) => {
   }
 
   // G-D12: Enforce KB document quota at the API layer (not just the UI)
-  const entitlements = new EntitlementsChecker(c.env.PLATFORM_DB);
-  const tier = await entitlements.getTenantTier(tenantId);
+  const tier = await payerTier(c.env.PLATFORM_DB, tenantId, { spaceId });
   const limits = getPlanLimits(tier);
   const countRow = await c.env.PLATFORM_DB.prepare(
     `SELECT COUNT(*) as count FROM kb_documents WHERE space_id = ? AND tenant_id = ? AND status != 'purged'`

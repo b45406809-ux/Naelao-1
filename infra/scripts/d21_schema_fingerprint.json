@@ -1,4 +1,4 @@
 {
-  "lastMigration": "0391_approval_emails.sql",
-  "schemaFingerprint": "b27c4977a9e3cff55488a6bf6ba93cb554c3ea3269a6639761966081d4ff93f5"
+  "lastMigration": "0392_approval_emails.sql",
+  "schemaFingerprint": "8d5c37b6563ccb79b9e583fd3a00bf3e3f18a94f988c34e3d078687497c8bcaf"
 }

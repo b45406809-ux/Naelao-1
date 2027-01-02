@@ -485,6 +485,17 @@ function stablePlanKey(value: unknown): string {
   return JSON.stringify(value) ?? "undefined";
 }
 
+/** What a Delegate calls to make its handoff. Each worker's own actions are still judged one by one. */
+const HANDOFF_OPERATIONS = new Set(["workers.delegate", "workers.build", "engine.plan_and_delegate_goal"]);
+
+/** The text the write guard judges for one call. */
+export function mutationIntentOf(name: string, params: Record<string, unknown>): string {
+  const manifestPath = typeof params.path === "string" ? params.path.replaceAll("\\", "/").split("/").pop()!.toLowerCase() : "";
+  if (["Edit", "Write"].includes(name) && /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|requirements(?:-[a-z0-9_.-]+)?\.txt|pyproject\.toml|poetry\.lock|pipfile(?:\.lock)?|cargo\.(?:toml|lock))$/.test(manifestPath))
+    return `dependency_manifest_edit ${JSON.stringify(params)}`;
+  return name === "Bash" ? String(params["commands"] ?? params["command"] ?? params["cmd"] ?? "") : `${name} ${JSON.stringify(params)}`;
+}
+
 export class ScriptToolSurface {
   private readonly library: SkillLibrary;
   private readonly ops: Map<string, { op: PrebuiltOp; prebuilt: PrebuiltScript }>;
@@ -1226,7 +1237,7 @@ export class ScriptToolSurface {
   run(
     name: string,
     params: Record<string, unknown> = {},
-    invocation: { delegatedByCabinet?: boolean; codeResult?: boolean; plannerInternal?: boolean } = {},
+    invocation: { delegatedByCabinet?: boolean; codeResult?: boolean; plannerInternal?: boolean; handoffJudged?: boolean } = {},
   ): Promise<ScriptRunResult> {
     return auditedRun(this.env, name, params, () => this.dispatch(name, params, invocation));
   }
@@ -1251,7 +1262,7 @@ export class ScriptToolSurface {
   private async dispatch(
     name: string,
     params: Record<string, unknown>,
-    invocation: { delegatedByCabinet?: boolean; codeResult?: boolean; plannerInternal?: boolean },
+    invocation: { delegatedByCabinet?: boolean; codeResult?: boolean; plannerInternal?: boolean; handoffJudged?: boolean },
   ): Promise<ScriptRunResult> {
     const started = Date.now();
     // "web-search.search" is how it is often written in a script; without this the script could not search at all.
@@ -1296,13 +1307,7 @@ export class ScriptToolSurface {
       }
       this.goalPlanKeys.add(key);
     }
-    const manifestPath = typeof params.path === "string" ? params.path.replaceAll("\\", "/").split("/").pop()!.toLowerCase() : "";
-    const dependencyManifestEdit = ["Edit", "Write"].includes(name) && /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|requirements(?:-[a-z0-9_.-]+)?\.txt|pyproject\.toml|poetry\.lock|pipfile(?:\.lock)?|cargo\.(?:toml|lock))$/.test(manifestPath);
-    const mutationIntent = dependencyManifestEdit
-      ? `dependency_manifest_edit ${JSON.stringify(params)}`
-      : name === "Bash"
-        ? String(params["commands"] ?? params["command"] ?? params["cmd"] ?? "")
-        : `${name} ${JSON.stringify(params)}`;
+    const mutationIntent = mutationIntentOf(name, params);
     const groupOwnerApprovedCall = this.env.effectiveRole === "viewer" && name === "mcp.call" &&
       this.env.groupGuestOwnerApprovalRequired === true && this.env.consumeGroupGuestOwnerApproval
         ? await Promise.resolve(this.env.consumeGroupGuestOwnerApproval(name, params)).catch(() => false)
@@ -1310,7 +1315,12 @@ export class ScriptToolSurface {
     try {
       // A confirmed owner approval is the one-use human authorization for this exact group
       // connector call. Other actions still pass the independent mutation-grant guard.
-      const mutationGrantRequired = groupOwnerApprovedCall ? false : await enforceWriteGuardWithSentry(mutationIntent, this.env.mutationGrant, this.env.platformSecret ?? "", {
+      // The loop has already judged this exact call: either it needs no grant, or a person approved it.
+      // A handoff passes on the words of one that was judged, through the calls it makes on its own behalf.
+      const cleared = this.env.writeCleared === mutationIntent;
+      if (cleared) delete this.env.writeCleared;
+      const judged = cleared || invocation.handoffJudged === true && HANDOFF_OPERATIONS.has(name);
+      const mutationGrantRequired = groupOwnerApprovedCall || judged ? false : await enforceWriteGuardWithSentry(mutationIntent, this.env.mutationGrant, this.env.platformSecret ?? "", {
         subject: this.env.humanInvokerId ?? "system",
         resource: this.env.projectId ?? this.env.spaceId,
       }, this.env.fastDecision);
@@ -1412,6 +1422,7 @@ export class ScriptToolSurface {
               // preview in its place read as no results, and the bot ran every search again. What the command
               // prints is still cut down before the model sees it.
               ...(invocation.codeResult || prebuilt.prebuilt.name === "code-exec" ? { codeResult: true } : {}),
+              ...(invocation.handoffJudged && HANDOFF_OPERATIONS.has(n) ? { handoffJudged: true } : {}),
             });
             if (!r.ok) throw new Error(r.error ?? `nested script ${n} failed`);
             return r.output;
@@ -1663,8 +1674,8 @@ export class ScriptToolSurface {
       // file pointer whose contents pointed at further spilled files, and never saw the worker's
       // answer (staging, 2026-12-20). delegationView keeps the result small enough to deliver.
       const result = tools.length
-        ? await this.run("workers.build", { name: args["name"] ?? "custom", tools, skills: args["skills"] ?? [], task, instructions: args["instructions"] }, { codeResult: true })
-        : await this.run("workers.delegate", { worker: args["worker"] ?? "coder", task }, { codeResult: true });
+        ? await this.run("workers.build", { name: args["name"] ?? "custom", tools, skills: args["skills"] ?? [], task, instructions: args["instructions"] }, { codeResult: true, handoffJudged: true })
+        : await this.run("workers.delegate", { worker: args["worker"] ?? "coder", task }, { codeResult: true, handoffJudged: true });
       // Lead with what the worker said: the raw dispatch receipt is mostly the plan, ids and timing,
       // and the step budget truncates observations (~2k chars), which cut the results off (staging).
       return asResult(result.ok, keepHelperMedia(this.env, delegationView(result.output)), result.error);
@@ -1677,7 +1688,7 @@ export class ScriptToolSurface {
       // apostrophe in the plan text breaks.
       const goalPlan = directGoalPlanCommand(full);
       if (goalPlan) {
-        const planned = await this.run("engine.plan_and_delegate_goal", goalPlan, { plannerInternal: true, codeResult: true });
+        const planned = await this.run("engine.plan_and_delegate_goal", goalPlan, { plannerInternal: true, codeResult: true, handoffJudged: true });
         return asResult(planned.ok, keepHelperMedia(this.env, delegationView(planned.output)), planned.error);
       }
       // Judge only what the shell would see: a `;` or `(` inside a quoted --json value is data, and
