@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0391_extension_app_changes",
+  "requiredSchemaVersion": "0393_extension_app_changes",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1565,7 +1565,7 @@
       "sha256": "31976b940d90d96904e9675b271f1c5929aa414961a5bbfe0f01c3e103225e07"
     },
     {
-      "filename": "0391_extension_app_changes.sql",
+      "filename": "0393_extension_app_changes.sql",
       "sha256": "2c785907a46a4b4da500fd463ebb2ada1d7dc122b56c09e52d657c93d440e6bd"
     }
   ]

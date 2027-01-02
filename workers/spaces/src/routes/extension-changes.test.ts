@@ -9,7 +9,7 @@ const INSTALL = `installation:${"a".repeat(36)}:ext_chaser:space:${"b".repeat(36
 
 function world() {
   const storage = createDOStorage();
-  storage.sql.exec(readFileSync(new URL("../../../../infra/migrations/0391_extension_app_changes.sql", import.meta.url), "utf8"));
+  storage.sql.exec(readFileSync(new URL("../../../../infra/migrations/0393_extension_app_changes.sql", import.meta.url), "utf8"));
   const env = { PLATFORM_SECRET: "test-secret", EXTENSION_APPS_ENABLED: "true",
     PLATFORM_DB: { prepare: (query: string) => ({ bind: (...values: unknown[]) => {
       const run = () => storage.sql.exec(query, ...values);

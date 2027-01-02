@@ -7,7 +7,7 @@ const manifest = { bundle: { apps: [{ id: "mail", app: "gmail", actions: [], cha
 
 function world() {
   const storage = createDOStorage();
-  storage.sql.exec(readFileSync(new URL("../../../../infra/migrations/0391_extension_app_changes.sql", import.meta.url), "utf8"));
+  storage.sql.exec(readFileSync(new URL("../../../../infra/migrations/0393_extension_app_changes.sql", import.meta.url), "utf8"));
   storage.sql.exec("CREATE TABLE audit_log(tenant_id TEXT, resource_type TEXT, resource_id TEXT, event_type TEXT)");
   storage.sql.exec("CREATE TABLE mcp_servers(id TEXT, tenant_id TEXT, space_id TEXT, name TEXT, app TEXT, connected_by TEXT, connector_provider TEXT)");
   storage.sql.exec("INSERT INTO mcp_servers VALUES(?,?,?,?,?,?,?)", "server-1", "t", "s", "gmail", "gmail", "owner", "composio");
