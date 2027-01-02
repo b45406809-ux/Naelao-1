@@ -38,17 +38,19 @@ the shared queue, ledger, spec, or implementation, and it does not authorize liv
 
 ## Local synthetic test result from this preparation
 
-Commands used the pinned pnpm through Corepack (`corepack pnpm`, 9.12.0):
+The dependency blocker was cleared with the pinned pnpm through Corepack (`corepack pnpm`,
+9.12.0), a fresh writable store, a frozen lockfile, and worker concurrency capped at two:
 
-- `corepack pnpm --dir workers/agents exec vitest run src/desktop/cloud-desktop.test.ts src/script-engine/desktop-approval.test.ts src/resolve-payer.test.ts src/payer-resolution.test.ts src/app-preview.test.ts src/app-preview-route.test.ts src/script-engine/prebuilt/conversation.test.ts src/workflows/workflow-search.test.ts`
-  — **43 tests passed in 3 suites; 5 suites failed to load** because `@naelao/logger` was not linked into `packages/http/node_modules`. The passing suites were payer resolution (27), resolve payer (13), and workflow search (3). No product test assertion failed.
-- `corepack pnpm --dir packages/entitlements exec vitest run src/index.test.ts` — **7/7 passed**.
-- The desktop script’s documented Docker build was attempted with `DOCKER_CONFIG=/tmp/naelao-qa-docker-config`; the base image loaded, but apt could not connect to `deb.debian.org`, so the image and `wrong: 0` result were not produced.
-- A frozen offline workspace install could not complete because the cache lacked `@vitest/coverage-v8@4.1.0`. A normal frozen install then hit `ERR_PNPM_EROFS` downloading uncached tarballs. The runner links are currently unavailable in this environment. Tracked files remain unchanged.
+- `CI=1 corepack pnpm install --force --frozen-lockfile --store-dir /workspace/pnpm-store-naelao-qa-62f40eabd --reporter append-only` — completed; all 985 packages linked. Optional native postinstall hooks for `node-liblzma` and `@mongodb-js/zstd` logged environment errors (`/home/agent/.cache/node-gyp` is read-only/missing, and the fallback install script is absent). These did not prevent the targeted suites from running.
+- `corepack pnpm --filter @naelao/http... build` — passed for all five packages: `types`, `auth`, `crypto`, `logger`, and `http`.
+- `corepack pnpm --dir workers/agents exec vitest run src/desktop/cloud-desktop.test.ts src/script-engine/desktop-approval.test.ts src/resolve-payer.test.ts src/payer-resolution.test.ts src/app-preview.test.ts src/app-preview-route.test.ts src/script-engine/prebuilt/conversation.test.ts src/workflows/workflow-search.test.ts --maxWorkers=2` — **8/8 suites and 93/93 tests passed**. Vitest logged a missing source map for `packages/agent-sdk/src/template-stt.js`; it did not affect test results.
+- `corepack pnpm --dir packages/entitlements exec vitest run src/index.test.ts --maxWorkers=2` — **1/1 suite and 7/7 tests passed**.
+- The desktop smoke `scripts/qa/desktop-inspect-check.mjs` remains **unverified**. There is no cached `naelao-desktop-qa` Docker image in this environment. Building it needs Debian package downloads; the previous build attempt could not reach `deb.debian.org`, so no `wrong: 0` result is available. I did not retry a build requiring external package mirrors.
+- No live staging check, model/provider call, spend, sign-up, payment, external send, or deploy was run. Live rows remain held behind checklist step 1 and their noted account/state prerequisites.
 
 ## Sequence for the release coordinator
 
 1. Complete checklist step 1 and confirm the exact pushed commit, staging deploy, CI, and schema receipt.
-2. Keep the staging checks serialized. Start with desktop; proceed through rows 2–11 only when the needed test account/data and spend are authorized. Prefer fixture/local evidence wherever it satisfies the contract.
+2. Keep the staging checks serialized. Start with desktop; proceed through rows 2–11 only after the step 1 release and when the needed test account/data and spend are authorized. Prefer fixture/local evidence wherever it satisfies the contract.
 3. Complete section 8 recovery and land it after step 1; run row 12 only after that change is live.
 4. Record each check’s account/data scope, spend, result, and remaining gap in its thread record/ledger through the coordinator-owned workflow. No row is closed by this preparation note.
