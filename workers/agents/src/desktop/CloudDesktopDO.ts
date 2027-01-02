@@ -12,6 +12,8 @@ const SIZE = { cpuCores: 1, memoryMb: 6144 };
 const IDLE_MS = 5 * 60_000;
 const MAX_SESSION_MS = 60 * 60_000;
 const CHECK_MS = 20_000;
+/** The shared capacity list keeps an entry at most this long, so a running computer renews its own. */
+const ADMISSION_MS = 10 * 60_000;
 const PORT = 8080;
 
 export interface DesktopScope { tenantId: string; spaceId: string; projectId: string }
@@ -22,9 +24,10 @@ export interface DesktopCall extends DesktopScope {
   input?: Record<string, unknown>;
   control?: "take" | "give";
 }
-interface Session { scope: DesktopScope; reservationId: string; startedAt: number; lastUsedAt: number; holder?: string | undefined; fencingToken?: number | undefined;
+interface Session { scope: DesktopScope; userId?: string; reservationId: string; startedAt: number; lastUsedAt: number; holder?: string | undefined; fencingToken?: number | undefined;
   /** Set once the screen answers; a computer that never started is not charged. */
-  readyAt?: number | undefined; endedAt?: number | undefined }
+  readyAt?: number | undefined; endedAt?: number | undefined;
+  admittedAt?: number | undefined }
 export interface DesktopContainer {
   running: boolean;
   images?: Record<string, string>;
@@ -33,11 +36,34 @@ export interface DesktopContainer {
   getTcpPort(port: number): { fetch(request: Request | string, init?: RequestInit): Promise<Response> };
   interceptAllOutboundHttp(binding: unknown): Promise<void>;
   interceptOutboundHttps(host: string, binding: unknown): Promise<void>;
+  setInactivityTimeout(durationMs: number): Promise<void>;
+}
+
+/** A product's signed-up person is on the plan they pay for, never the product organisation's (billing's rule). */
+async function payerTier(db: D1Database, tenantId: string, userId: string): Promise<string> {
+  const person = await db.prepare(`SELECT s.plan_tier, s.status, s.current_period_end FROM product_end_users e
+      JOIN products p ON p.id = e.product_space_id
+      LEFT JOIN product_user_subscriptions s ON s.product_id = p.id AND s.end_user_id = e.end_user_id
+        AND s.status IN ('active','trialing','cancelled','past_due')
+      WHERE p.tenant_id = ? AND e.end_user_id = ? LIMIT 1`)
+    .bind(tenantId, userId).first<{ plan_tier: string | null; status: string | null; current_period_end: string | null }>();
+  if (!person) return new EntitlementsChecker(db).getTenantTier(tenantId);
+  if (!person.plan_tier || (person.status === "cancelled" && !(Date.parse(person.current_period_end ?? "") > Date.now()))) return "free";
+  return person.plan_tier;
 }
 
 const reply = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
 export class CloudDesktopDO extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // A restarted object (a deploy) has forgotten the timeout.
+    if (this.desktop?.running) void this.keepRunning(this.desktop);
+  }
+  /** Without this the platform stops the computer soon after this object goes quiet, between two of its checks. */
+  private keepRunning(container: DesktopContainer): Promise<void> {
+    return container.setInactivityTimeout(IDLE_MS + 60_000);
+  }
   // One request at a time: a start, an input and a stop must not interleave.
   private tail: Promise<unknown> = Promise.resolve();
   private serialized<T>(work: () => Promise<T>): Promise<T> {
@@ -113,16 +139,17 @@ export class CloudDesktopDO extends DurableObject<Env> {
     if (existing) await this.stop(); // It died on its own: settle that session before a new one.
     const scope = { tenantId: call.tenantId, spaceId: call.spaceId, projectId: call.projectId };
     if (!env.PLATFORM_DB) throw new Error("desktop_not_available");
-    const tier = await new EntitlementsChecker(env.PLATFORM_DB).getTenantTier(scope.tenantId);
+    const tier = await payerTier(env.PLATFORM_DB, scope.tenantId, call.userId);
     try { assertExecutionPlanResources(tier, SIZE); } catch { throw new Error("desktop_plan_required"); }
     if (!await this.spaceAllows(scope)) throw new Error("desktop_network_off");
     const now = Date.now();
-    const session: Session = { scope, reservationId: "desktop:" + crypto.randomUUID(), startedAt: now, lastUsedAt: now };
+    const session: Session = { scope, userId: call.userId, reservationId: "desktop:" + crypto.randomUUID(), startedAt: now, lastUsedAt: now };
     // Saved first, with the alarm, so that whatever happens next is settled and released.
     await this.ctx.storage.put("session", session);
     await this.ctx.storage.setAlarm(now + CHECK_MS);
     try {
       session.fencingToken = await this.admission("request", session, getExecutionLimits(tier).concurrency, call.userId);
+      session.admittedAt = Date.now();
       await this.ctx.storage.put("session", session);
       await reserveWorkflowBudget(env, scope.tenantId, scope.spaceId, session.reservationId, `desktop:${scope.spaceId}:${scope.projectId}`,
         Math.ceil(executionProfileCreditsPerHour(DESKTOP_PROFILE) * MAX_SESSION_MS / 3_600_000), now + MAX_SESSION_MS + IDLE_MS,
@@ -135,6 +162,7 @@ export class CloudDesktopDO extends DurableObject<Env> {
       await container.interceptAllOutboundHttp(egress);
       await container.interceptOutboundHttps("*", egress);
       container.start({ enableInternet: false, image: container.images.base, instance: DESKTOP_PROFILE });
+      await this.keepRunning(container);
       await this.ready(container);
       session.readyAt = Date.now();
       await this.ctx.storage.put("session", session);
@@ -187,8 +215,13 @@ export class CloudDesktopDO extends DurableObject<Env> {
       const session = await this.ctx.storage.get<Session>("session");
       if (!session) return;
       // A failed settle or release throws, and the platform retries the alarm.
-      if (await this.mustStop(session)) await this.stop();
-      else await this.ctx.storage.setAlarm(Date.now() + CHECK_MS);
+      if (await this.mustStop(session)) return this.stop();
+      if (Date.now() - (session.admittedAt ?? 0) >= ADMISSION_MS / 2) {
+        await this.admission("request", session, getExecutionLimits(await payerTier(this.env.PLATFORM_DB!, session.scope.tenantId, session.userId!)).concurrency, session.userId);
+        session.admittedAt = Date.now();
+        await this.ctx.storage.put("session", session);
+      }
+      await this.ctx.storage.setAlarm(Date.now() + CHECK_MS);
     });
   }
 
@@ -200,7 +233,7 @@ export class CloudDesktopDO extends DurableObject<Env> {
     const response = await traced(stub).fetch(await signInternalRequest(new Request("http://concurrency/compute-admission/" + action, { method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
       body: JSON.stringify({ tenant_id: tenantId, holder_id: session.reservationId,
-        ...(action === "request" ? { global_limit: Number(env.DYNAMIC_CONTAINER_MAX_INSTANCES ?? "5"), tenant_limit: tenantLimit, ttl_ms: MAX_SESSION_MS + IDLE_MS,
+        ...(action === "request" ? { global_limit: Number(env.DYNAMIC_CONTAINER_MAX_INSTANCES ?? "5"), tenant_limit: tenantLimit, ttl_ms: ADMISSION_MS,
           space_id: spaceId, project_id: projectId, actor_id: actorId, execution_id: session.reservationId } : {}),
         ...(action === "release" ? { fencing_token: session.fencingToken } : {}) }), signal: AbortSignal.timeout(5000) }), env.PLATFORM_SECRET));
     if (!response.ok) throw new Error("desktop_unavailable");
