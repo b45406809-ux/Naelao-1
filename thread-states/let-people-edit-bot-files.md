@@ -14,14 +14,14 @@ User (2027-01-01 19:55): "Add those 2": (1) a short editable note per schedule p
 
 ## Left to do
 - Merge the manifest fix `d24b23410` (from `claude/project-thread-vdtkz6`).
-- Also merge what other threads handed it: search fix `2afee62f` (`claude/project-thread-7ne95r`), schedule notes `6caa60328` (`claude/project-thread-ll8o2g`, migration 0395 after 0394), partner approval work.
+- Already merged (checked 2027-01-02): search fix `2afee62f` and schedule notes `6caa60328` (migration 0395; the branch also carries 0394). Still to come later: the partner program's redone send-rule change.
 - Push to `Mcbt5s-Backup-2` (which redeploys staging), wait for green, then tell those threads so they can live-check.
 
 ## Waiting on the user
 Nothing new. The coordinator's note to tell the user: public forms need Turnstile: Edit added to the staging Cloudflare token.
 
 ## Not pushed
-None known: the branch tip matches its last report. Whether it had merged `d24b23410`, `2afee62f` or `6caa60328` locally without pushing is unknown (it never reported doing so).
+None known: the branch tip matches its last report. `2afee62f` and `6caa60328` are on the pushed branch; only `d24b23410` is missing.
 
 ## How it stopped
 Stopped by the usage limit: first at 04:53 UTC on 2027-01-02, then for good at about 10:09 UTC (the message says the limit resets in about 5 days). At 10:09 the coordinator asked it to push everything to a `wip/` branch and write `docs/handoff/*.md`, but the limit hit before it could, so that branch and file do not exist.

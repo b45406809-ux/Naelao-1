@@ -1,3 +1,5 @@
+> **Handoff, 2027-01-02 (branch `claude/naelao-thread-states`):** the Claude threads that built this stopped on a usage limit. Before anything else, read `thread-states/CODEX-HANDOFF.md`: it has the repo map, commands, what is and isn't on GitHub, and the ordered checklist. `CLAUDE.md` is newer than this file; where they differ, follow `CLAUDE.md`.
+
 # Naelao implementation instructions
 
 ## Remind the owner when the waves are done

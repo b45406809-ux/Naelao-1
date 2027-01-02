@@ -1,15 +1,15 @@
 # Naelao thread states (2027-01-02)
 
-Start here. The naelao Claude project ran out of usage at about 10:09 UTC on 2027-01-02. This folder records where each of its 32 threads, and one separate Claude Code session, stood, so a new project can carry on.
+Start here. **Handing this to Codex or another agent? Read `CODEX-HANDOFF.md` first.** The naelao Claude project ran out of usage at about 10:09 UTC on 2027-01-02. This folder records where each of its 32 threads, and one separate Claude Code session, stood, so a new project can carry on.
 
 ## The short version
 
 - Repository: https://github.com/b45406809-ux/Naelao-1, default branch `Mcbt5s-Backup-2` (pushing to it redeploys staging). Staging is on `cb6dd8444` (default branch `Mcbt5s-Backup-2`, deploy and CI green at 04:52 UTC). The next combined push, planned for 05:30 UTC or later and led by "Let people edit bot files", never happened.
 - The 11 failed threads all stopped on the usage limit. Their last reported commits are all on the remote. The coordinator's 10:09 request to push to `wip/*` branches and write `docs/handoff/*.md` never ran.
-- The next staging push is ready on `claude/project-thread-vivk39` (= `wip/bot-files`). It still needs `d24b23410` (manifest), `2afee62f` (search), `6caa60328` (schedule notes, migration 0395) and the partner program's unfinished send-rule work.
+- The next staging push is ready on `claude/project-thread-vivk39` (= `wip/bot-files`). It already contains `2afee62f` (search) and `6caa60328` (schedule notes, migrations 0394 and 0395). It still needs `d24b23410` (manifest; merges cleanly), then the partner program's redone send-rule work.
 - Likely lost: "Design partner program for experts" was testing an uncommitted change (send rule for code modules, workflows and app drafts) when it stopped. It has to be redone.
 - Project rules and decisions: see `project-memory.md` in this folder.
-- Files that live only in the naelao project's Library (not in git): see `library-files.md`.
+- Files that live only in the naelao project's Library: see `library-files.md`. The one patch that wasn't applied anywhere is now saved in `patches/unread-shell-unasked.patch`.
 
 ## Threads (failed first)
 

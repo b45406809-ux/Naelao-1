@@ -12,7 +12,7 @@ Cut token usage of bots.
 - Kept the approval for scripts the check can't read; tightening fixes `6b9b555`.
 
 ## Left to do
-- A held patch lets unreadable app scripts run unasked in the held shell. Keep it until the leak thread closes the search/fetch gap. It is saved in the naelao project Library as patches/unread-shell-unasked.patch (not in git).
+- A held patch lets unreadable app scripts run unasked in the held shell. Keep it until the leak thread closes the search/fetch gap. It is saved in git as `thread-states/patches/unread-shell-unasked.patch` (recovered from the project Library; applies cleanly on `b704fe65e`).
 
 ## Waiting on the user
 None.
