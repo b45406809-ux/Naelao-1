@@ -543,6 +543,7 @@ ENVIRONMENT = "staging"
 # Hosted app sign-ins (Composio) come back through the router, then return to the app.
 PUBLIC_AGENTS_URL = "https://naelao-router-staging.crzzphillip.workers.dev/v1"
 PRODUCT_SHELL_URL = "https://naelao-shell-staging.pages.dev"
+PREVIEW_BASE_URL = "https://naelao-preview-staging.crzzphillip.workers.dev"
 QA_SEED_ENABLED = "true"
 DYNAMIC_PYTHON_ENABLED = "true"
 # A bot's own address is Cloudflare mail on naelao.com (owner, 2026-12-29). The zone's catch-all points at this

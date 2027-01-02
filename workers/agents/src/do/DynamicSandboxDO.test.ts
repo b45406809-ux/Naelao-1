@@ -1104,3 +1104,15 @@ describe("Cloudflare dynamic execution", () => {
   });
 
 });
+
+describe("a page of an app running in the container", () => {
+  it("never starts a container, and reaches the app once one is running", async () => {
+    const r = runtime();
+    (r.env as Record<string, unknown>).SCRIPTS_R2 = { get: async () => null, head: async () => null, put: async () => ({}), delete: async () => {},
+      list: async () => ({ objects: [], delimitedPrefixes: [], truncated: false }) };
+    expect((await r.invoke("/app/http/", { mainComputer: true })).status).toBe(410);
+    const started = await r.invoke("/app/start", { mainComputer: true });
+    expect([started.status, await started.clone().text()]).toEqual([200, expect.any(String)]);
+    expect((await r.invoke("/app/http/index.html", { mainComputer: true })).status).toBe(200);
+  });
+});

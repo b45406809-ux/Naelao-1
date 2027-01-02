@@ -1361,6 +1361,22 @@ importers:
         specifier: ^3.91.0
         version: 3.114.17(@cloudflare/workers-types@4.20260623.1)(@types/node@26.0.0)
 
+  workers/preview:
+    dependencies:
+      '@naelao/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: ^4.20241205.0
+        version: 4.20260623.1
+      typescript:
+        specifier: ^5.6.3
+        version: 5.9.3
+      wrangler:
+        specifier: ^3.91.0
+        version: 3.114.17(@cloudflare/workers-types@4.20260623.1)(@types/node@26.0.0)
+
   workers/provisioner:
     dependencies:
       '@naelao/billing-core':

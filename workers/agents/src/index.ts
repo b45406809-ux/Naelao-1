@@ -203,6 +203,7 @@ import { readBoundedRequestText, readBoundedResponseText } from "./shared/bounde
 import { handleSandboxWorkspaceBridge, reconcilePendingWorkspacePublications, sweepExpiredWorkspaceBlobs } from "./sandboxes/workspace-bridge.js";
 import { CHAT_INPUT_LIMIT_MESSAGE, MAX_CHAT_INPUT_BYTES, chatInputTooLarge } from "./chat-input-limit.js";
 import { traced, traceHandlers, tracedQueue, entryTrace, runWithTrace } from "@naelao/tracing";
+import { askApp, boxed, readPreview, signPreview, type PreviewScope } from "./app-preview.js";
 
 function safeParse(s: string): unknown {
   try { return JSON.parse(s); } catch { return {}; }
@@ -560,6 +561,8 @@ export interface AgentsEnv extends Cloudflare.Env {
   PUBLIC_AGENTS_URL?: string;
   /** The Naelao app's own address where it is not under PLATFORM_APEX (staging's pages.dev). */
   PRODUCT_SHELL_URL?: string;
+  /** The preview Worker's address, where a running app's pages are served. Unset: no preview. */
+  PREVIEW_BASE_URL?: string;
   /** Platform apex (default "naelao.com") and vanity-portal apex (default "naelao.app") trusted as connector return URLs. */
   PLATFORM_APEX?: string;
   PORTAL_APEX?: string;
@@ -7821,6 +7824,49 @@ app.put("/spaces/:spaceId/projects/:projectId/runtime-installations/:installatio
     if (code === "sidecar_runtime_profile_version_conflict") return c.json({ error_code: code }, 409);
     return managedRuntimeProfileFailure(error, c);
   }
+});
+
+// Canvas "Web preview": whether the project's computer is running an app, and a short link to it.
+app.get("/spaces/:spaceId/projects/:projectId/app-preview", async c => {
+  const { spaceId, projectId } = c.req.param();
+  const { tenantId, userId } = await requireProjectAccessForManagedProfile(c, spaceId, projectId, false);
+  const base = c.env.PREVIEW_BASE_URL;
+  if (!base || !c.env.DYNAMIC_SANDBOX) return c.json({ running: false, available: false });
+  const scope = { tenantId, spaceId, projectId, actorId: userId };
+  const state = await askApp(c.env.DYNAMIC_SANDBOX, c.env.PLATFORM_SECRET, scope, "/app/state").then(r => r.ok ? r.json<{ running?: boolean }>() : null).catch(() => null);
+  if (!state?.running) return c.json({ running: false, available: true });
+  return c.json({ running: true, available: true, url: `${base}/p/${await signPreview(c.env.PLATFORM_SECRET, scope)}/` }, 200, { "cache-control": "no-store" });
+});
+
+/** Whether the person a preview link was made for can still open the project. A yes is kept 30 seconds,
+ *  so a page's many files do not each ask. */
+const previewOpens = new Map<string, number>();
+async function stillOpens(env: AgentsEnv, token: string, scope: PreviewScope): Promise<boolean> {
+  if ((previewOpens.get(token) ?? 0) > Date.now()) return true;
+  if (!env.SPACES_WORKER) return false;
+  const headers = { "x-naelao-tenant-id": scope.tenantId, "x-naelao-user-id": scope.actorId,
+    "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) };
+  const project = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(scope.spaceId)}/projects/${encodeURIComponent(scope.projectId)}`, { headers }), env.PLATFORM_SECRET)).catch(() => null);
+  if (!project?.ok) return false;
+  if (previewOpens.size >= 500) previewOpens.clear();
+  previewOpens.set(token, Date.now() + 30_000);
+  return true;
+}
+
+// Reached only through the preview Worker's own address. The link is the permission.
+app.all("/preview/:token/*", async c => {
+  const token = c.req.param("token");
+  const scope = await readPreview(c.env.PLATFORM_SECRET, token);
+  // The person the link was made for must still be able to open the project, not only when it was made.
+  if (!scope || !c.env.DYNAMIC_SANDBOX || !await isActiveTenantSpace(c.env, scope.spaceId, scope.tenantId) || !await stillOpens(c.env, token, scope))
+    return boxed(new Response("This preview link has ended. Open the Web preview tab again.", { status: 403 }));
+  const url = new URL(c.req.url);
+  const headers = new Headers();
+  for (const name of ["accept", "accept-language", "content-type", "range"]) { const value = c.req.header(name); if (value) headers.set(name, value); }
+  const method = c.req.method;
+  const answer = await askApp(c.env.DYNAMIC_SANDBOX, c.env.PLATFORM_SECRET, scope, `/app/http${url.pathname.slice(`/preview/${token}`.length)}${url.search}`,
+    { method, headers, ...(method === "GET" || method === "HEAD" ? {} : { body: await c.req.arrayBuffer() }), redirect: "manual" });
+  return boxed(answer.status === 410 ? new Response("The app is closed. Ask your bot to show it again.", { status: 410 }) : answer);
 });
 
 app.get("/spaces/:spaceId/projects/:projectId/main-runtime-profile", async c => {

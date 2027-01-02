@@ -202,7 +202,7 @@ jobs:
           WORKERS=(email admin agentport agents analytics artifact auth billing browser \
                    connector-gumroad credentials eval knowledge marketplace \
                    mcp-hub notifications portal-router provisioner router sandboxes \
-                   spaces sweeper synthetics workflows ws-gateway)
+                   spaces sweeper synthetics workflows ws-gateway preview)
           failed=()
           for w in "${WORKERS[@]}"; do
             if [ -f "workers/$w/wrangler.toml" ]; then

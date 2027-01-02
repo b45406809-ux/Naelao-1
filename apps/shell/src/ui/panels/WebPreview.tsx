@@ -3,7 +3,7 @@
 import { t } from "@/lib/i18n/screens/panels-b";
 import * as React from "react";
 import { LiveWork } from "../live";
-import { listContainerInstallations, type Project } from "@/lib/api";
+import { getAppPreview, listContainerInstallations, type Project } from "@/lib/api";
 import { Icon } from "../icons";
 import { Button, Dialog, Empty, IconButton, Loading, Note, PanelHead, Select, useLoad } from "../kit";
 import { useSession } from "../shell/SessionContext";
@@ -20,8 +20,28 @@ export default function WebPreview({ spaceId, session, bot, small }: PanelProps)
   return (
     <div className="n-stack">
       <PanelHead title={t("panelsB.web.title")}>{!small && picker}</PanelHead>
+      {scoped && <Running key={`run:${scoped.id}`} spaceId={spaceId} session={session} bot={scoped} small={small} />}
       {scoped ? <Preview key={scoped.id} spaceId={spaceId} session={session} bot={scoped} small={small} /> : <Loading />}
     </div>
+  );
+}
+
+/** An app the bot left running on its cloud computer, shown from its own address. Nothing when none runs. */
+function Running({ spaceId, session, bot, small }: Pick<PanelProps, "spaceId" | "session" | "small"> & { bot: Project }) {
+  const worked = React.useContext(LiveWork);
+  const [turn, setTurn] = React.useState(0);
+  // A link holds for ten minutes, so it is asked for again when the panel is opened, after work, and on reload.
+  const { data } = useLoad(() => getAppPreview(spaceId, bot.id, session).catch(() => ({ running: false as const })), [spaceId, session, bot.id, worked, turn]);
+  const url = data?.running && "url" in data ? data.url : undefined;
+  if (!url) return null;
+  return (
+    <>
+      {!small && <span className="n-line"><span className="n-grey">{t("panelsB.web.running")}</span><span className="n-push" />
+        <IconButton icon="refresh" label={t("panelsB.web.reload")} onClick={() => setTurn((now) => now + 1)} />
+        <a className="n-icon" aria-label={t("panelsB.web.newTab")} title={t("panelsB.web.newTab")} href={url} target="_blank" rel="noreferrer"><Icon name="external" /></a>
+      </span>}
+      <iframe key={url} title={t("panelsB.web.running")} src={url} sandbox="allow-scripts allow-forms" referrerPolicy="same-origin" style={{ display: "block", width: "100%", height: small ? 220 : "min(68vh, 640px)", border: "1px solid var(--line)", borderRadius: 22, background: "#fff" }} />
+    </>
   );
 }
 

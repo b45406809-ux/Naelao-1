@@ -271,6 +271,18 @@
         }
       }
     },
+    "preview": {
+      "status": "optional",
+      "secrets": {},
+      "staging": {
+        "vars": { "required": [] },
+        "bindings": { "required": ["AGENTS_WORKER"] }
+      },
+      "production": {
+        "vars": { "required": [] },
+        "bindings": { "required": ["AGENTS_WORKER"] }
+      }
+    },
     "portal-router": {
       "status": "required",
       "secrets": {},
