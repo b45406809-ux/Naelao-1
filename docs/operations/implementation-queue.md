@@ -4934,7 +4934,8 @@ owner installation over the internal host path. Replayed polls have the same eve
 writes and denied reads produce no event or source call. Keep historical course manifests without record types
 working unchanged. Use local synthetic fixtures and model-free checks.
 
-**A1 checkpoint (local, pending push):** agent-sdk build passed; full SDK suite 57 files/381 tests passed; Spaces
+**A1 checkpoint:** committed and pushed on `codex/thread2-extension-sdk` as
+`49a3cf678be5c4371b8178c0563192ff70ca1130`. Agent-sdk build passed; full SDK suite 57 files/381 tests passed; Spaces
 typecheck passed; MicroAppDO CRUD/event suite 13/13 and shared-read route suite 9/9 passed. Cases cover atomic
 create/update/delete, no-op update suppression, stable replay IDs and order, future cursor rejection, foreign
 installation, mismatched type, missing event grant, cross-Project source, tenant denial, and zero source calls on
