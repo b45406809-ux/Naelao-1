@@ -1,3 +1,35 @@
+## Owner-authorized cloud desktop persistence lane (2027-01-02)
+
+**Branch:** `codex/thread1-desktop-persistence`, based on fetched `origin/Mcbt5s-Backup-2` at `cb6dd8444`.
+**Checkpoint:** ordered local-only acceptance work; zero provider/model spend, no staging mutation, deploy, rollout flag,
+default-branch push or merge. Keep this lane separate from the queued W6/staging work.
+
+**Ruling:** The master spec Part 0.1 makes the Execution Ladder addendum the target where older text conflicts. D08.7's
+“snapshot `/workspace` + venv to R2” is an exploratory missing-feature proposal, not the storage contract. Cloudflare's
+current snapshot guide says snapshots capture the full root filesystem, are immutable, image-version-bound, and expire
+after 30 days (refreshed on restore); the management API/CLI can list/get/delete them with Containers Read/Write, while
+the Durable Object API has no list/delete method ([snapshot guide](https://developers.cloudflare.com/containers/guides/snapshots/),
+[DO API](https://developers.cloudflare.com/containers/api/durable-object-container/)). This updates the addendum's
+claim that snapshots cannot be listed/deleted. Do not call that management API or enable/use snapshot flags in this lane.
+Persist desktop files only through explicit, scoped checked Workspace Coordinator handoff; browser/CLI credentials and
+profiles remain in their scoped vaults. Restore valid website sessions through host-owned vault references, never by
+copying a browser profile. Preserve this CloudDesktopDO's current tenant/Space/Project identity and separate
+command-computer boundary for this incremental lane; do not silently merge the two runtimes. This leaves the Ladder's
+same-computer R3/R4 target as an architecture reconciliation item. Cost if wrong: file continuity stays bounded until
+that boundary is resolved; a root snapshot could retain personal or revoked state.
+
+**Ordered acceptance:** (1) bounded explicit-file checked publication/restore through the existing Project workspace,
+with scope, path, size, hash, generation, revocation and erase tests; installed applications remain in the pinned image,
+while safe browser state is rehydrated from the encrypted website vault; (2) validated website-profile continuity via
+host-owned vault references only; (3) takeover/resume control fences; (4) pre-start price, hard host-owned duration/credit
+deadline enforced by Durable Object alarm and each request, concurrency/session fencing and safe settlement/recovery;
+(5) actual-job synthetic acceptance, cold-start/restore and storage-cost benchmarks, then local real-desktop checks if
+available. Ordinary restarts must not depend on manual app reinstalls or sign-ins when a valid authorized profile exists.
+No real credentials or provider calls.
+
+**Next action:** implement the first bounded checked-file lifecycle slice and deterministic adversarial tests. Keep this
+lane open until each listed acceptance item has evidence; report exact local check counts and all unverified live gates.
+
 **Token use, 2026-12-31 (app action lists).** In the user's Gmail run the bot's steps grew from 10k to 22k tokens
 each. Cause found in code and measured on the public Gmail catalogue: `mcp.list_tools` returned the provider's raw
 entries (75,000 characters, about 25,000 tokens, past the 1,500-token result limit) under display titles instead of
