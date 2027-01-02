@@ -9,7 +9,9 @@ const secret = "plan-billing-secret";
 const subscription = { classId: "personal_assistant", level: "B", markupPct: 0, status: "active", cycleStart: "2026-11-01T00:00:00Z", cycleEnd: "2026-12-01T00:00:00Z" };
 function harness(env: Record<string, unknown> = {}, plan = "growth") {
   const d1 = createFakeD1([
-    `CREATE TABLE spaces(id TEXT,tenant_id TEXT,product_id TEXT,status TEXT DEFAULT 'active',config_json TEXT,updated_at TEXT,name TEXT,spacetype_id TEXT)`,
+    `CREATE TABLE spaces(id TEXT,tenant_id TEXT,product_id TEXT,status TEXT DEFAULT 'active',config_json TEXT,updated_at TEXT,name TEXT,spacetype_id TEXT,created_by TEXT)`,
+    `CREATE TABLE products(id TEXT,tenant_id TEXT)`,
+    `CREATE TABLE product_user_subscriptions(product_id TEXT,end_user_id TEXT,plan_tier TEXT,status TEXT,current_period_end TEXT)`,
     `CREATE TABLE space_members(space_id TEXT,tenant_id TEXT,end_user_id TEXT,role TEXT,suspended_at TEXT)`,
     `CREATE TABLE product_end_users(product_space_id TEXT,end_user_id TEXT,erasure_started_at TEXT,deleted_at TEXT)`,
     `CREATE TABLE orgs(id TEXT,plan_tier TEXT)`,
