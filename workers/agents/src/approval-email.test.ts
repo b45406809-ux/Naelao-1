@@ -8,7 +8,7 @@ function setup() {
   db.exec(`CREATE TABLE spaces (id TEXT, tenant_id TEXT, product_id TEXT, status TEXT, created_by TEXT);
     CREATE TABLE space_members (space_id TEXT, tenant_id TEXT, end_user_id TEXT, role TEXT, suspended_at TEXT);
     CREATE TABLE product_end_users (product_space_id TEXT, end_user_id TEXT, email TEXT, email_verified_at TEXT, suspended_at TEXT, deleted_at TEXT)`);
-  db.exec(readFileSync(new URL("../../../infra/migrations/0391_approval_emails.sql", import.meta.url), "utf8"));
+  db.exec(readFileSync(new URL("../../../infra/migrations/0392_approval_emails.sql", import.meta.url), "utf8"));
   for (const space of ["s1", "s2"]) {
     db.prepare("INSERT INTO spaces VALUES (?, 't1', 'product', 'active', 'owner')").run(space);
     db.prepare("INSERT INTO space_members VALUES (?, 't1', 'owner', 'owner', NULL)").run(space);
