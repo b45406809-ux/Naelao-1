@@ -30,6 +30,7 @@ import { shortAnswers } from "./mcp-short-answer.js";
 import { isReadOnlyAppCall } from "../app-reads.js";
 import { appTool, showListing, SHOW_ALL_UP_TO, type AppTool } from "./mcp-tool-listing.js";
 import { traced } from "@naelao/tracing";
+import { connectedDraftApprovalText, connectedDraftContent, connectedDraftSend } from "../connected-drafts.js";
 
 interface HubServer {
   id: string;
@@ -368,7 +369,19 @@ Verify the result after an external write. If a request times out or returns an 
         ...(approved ? { "x-naelao-app-grant-approved": "1" } : {}),
       });
       const many = args["params_list"];
-      if (many === undefined) return await send((args["params"] as Record<string, unknown>) ?? {});
+      if (many === undefined) {
+        const draftSend = connectedDraftSend(args);
+        if (draftSend) {
+          const approvedDraft = ctx.env.consumeConnectedDraftApproval?.(args);
+          if (!approvedDraft) throw new Error("This saved draft send has no matching one-use recipient and body approval.");
+          const current = connectedDraftContent(await hubFetch(ctx, path, {
+            method: "POST", body: { tool_name: "GMAIL_GET_DRAFT", input: { draft_id: draftSend.draftId } },
+          }, ref, { "x-naelao-connector-action-kind": "read" }));
+          if (!current || JSON.stringify(connectedDraftApprovalText(current)) !== JSON.stringify(connectedDraftApprovalText(approvedDraft)))
+            throw new Error("The connected Gmail draft changed or could not be verified after approval; the send was refused.");
+        }
+        return await send((args["params"] as Record<string, unknown>) ?? (args["arguments"] as Record<string, unknown>) ?? {});
+      }
       if (!Array.isArray(many) || !many.length || many.length > MANY_LOOKUPS) throw new Error(`params_list takes 1 to ${MANY_LOOKUPS} entries`);
       // One approval must never cover many changes.
       if (decision === "approval" || (kind !== "read" && !await isReadOnlyAppCall(ctx.env, { server: ref, tool }))) throw new Error(`params_list is for lookups only; call '${tool}' once with params`);

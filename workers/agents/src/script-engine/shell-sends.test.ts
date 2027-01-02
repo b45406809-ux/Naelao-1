@@ -6,15 +6,27 @@ import { ScriptToolSurface } from "./tool-surface.js";
 
 const TOOLS = [
   { slug: "GMAIL_FETCH_EMAILS", tags: ["readOnlyHint"] },
+  { slug: "GMAIL_GET_DRAFT", tags: ["readOnlyHint"] },
   { slug: "GMAIL_SEND_EMAIL", tags: ["createHint"] },
 ];
 const draft = { message: { recipient: "dana@example.com" }, body: { subject: "Invoice", text: "Due Friday" } };
 const bucket = { get: async () => null, head: async () => null, put: async () => ({}), list: async () => ({ objects: [], truncated: false }) };
 
-function world(python = "x") {
+function world(python = "x", draftReplies: unknown[] = []) {
+  const appCalls: Array<{ tool: string; input: unknown }> = [];
+  const events: string[] = [];
   const hub = { fetch: vi.fn(async (input: Request | string) => {
     const path = new URL((input as Request).url).pathname;
-    if (path.endsWith("/tools/call")) return Response.json({ result: {} });
+    if (path.endsWith("/tools/call")) {
+      const body = await (input as Request).clone().json() as { tool_name?: string; input?: unknown };
+      appCalls.push({ tool: String(body.tool_name), input: body.input });
+      events.push(String(body.tool_name));
+      if (body.tool_name === "GMAIL_GET_DRAFT") {
+        const reply = draftReplies.length ? draftReplies.shift() : { to: "dana@example.com", subject: "Invoice", body: "Due Friday" };
+        return Response.json({ result: reply });
+      }
+      return Response.json({ result: { sent: true } });
+    }
     if (path.endsWith("/tools")) return Response.json({ tools: TOOLS });
     return Response.json(path.endsWith("/connector-aliases") ? { data: [] } : { data: [{ id: "srv1", name: "gmail", connector_provider: "composio" }] });
   }) };
@@ -29,15 +41,20 @@ function world(python = "x") {
   const env = { spaceId: "s", tenantId: "t", agentId: "a", userId: "u", platformSecret: "secret", callerRole: "owner", justBashEnabled: true,
     mcpHubWorker: hub, agentsWorker, knowledgeWorker, codeRunner, scriptsBucket: bucket, withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation() };
   const sends = () => hub.fetch.mock.calls.filter(([input]) => (input as Request).url.endsWith("/tools/call")).length;
-  return { env, sends, mail, knowledgeWorker };
+  const actualSends = () => appCalls.filter(({ tool }) => tool === "GMAIL_SEND_DRAFT").length;
+  return { env, sends, actualSends, appCalls, events, mail, knowledgeWorker };
 }
 
 /** One shell command from a person's bot, approved as soon as it is asked about. */
 async function approved(script: string, policy: Parameters<typeof resolveAssistantApprovalPlan>[0] = null, approvals = [true, true],
-  authorizeAction?: (name: string, params: Record<string, unknown>) => Promise<{ allow: boolean; granted?: boolean }>) {
-  const w = world();
+  authorizeAction?: (name: string, params: Record<string, unknown>) => Promise<{ allow: boolean; granted?: boolean }>,
+  draftReplies: unknown[] = []) {
+  const w = world("x", draftReplies);
   let approvalIndex = 0;
-  const requestApproval = vi.fn(async (_request: { actionName: string; actionInput: Record<string, unknown> }) => ({ approved: approvals[approvalIndex++] ?? true, approvalId: "x" }));
+  const requestApproval = vi.fn(async (_request: { actionName: string; actionInput: Record<string, unknown> }) => {
+    w.events.push("approval");
+    return { approved: approvals[approvalIndex++] ?? true, approvalId: "x" };
+  });
   const env = { ...w.env, hitlGateway: { requestApproval } };
   const surface = new ScriptToolSurface(env as never, ["code-exec", "mcp-connector", "assistant-mail"]);
   const results: string[] = [];
@@ -47,6 +64,20 @@ async function approved(script: string, policy: Parameters<typeof resolveAssista
   await runScriptLoop(env as never, surface as never, { decide: vi.fn(async () => decisions.shift() ?? { action: "answer", text: "ok" }) } as never, [],
     { goal: "send it", maxSteps: 4, ...resolveAssistantApprovalPlan(policy, "owner"), ...(authorizeAction ? { authorizeAction } : {}) } as never);
   return { ...w, asked: requestApproval.mock.calls.map(([request]) => request), result: results.join("\n") };
+}
+
+async function approvedTypedDraft(draftReplies: unknown[] = [], approvals = [true]) {
+  const w = world("x", draftReplies);
+  const requestApproval = vi.fn(async () => {
+    w.events.push("approval");
+    return { approved: approvals.shift() ?? true, approvalId: "x" };
+  });
+  const env = { ...w.env, hitlGateway: { requestApproval } };
+  const surface = new ScriptToolSurface(env as never, ["mcp-connector"]);
+  const decisions = [{ action: "run", name: "mcp.call", params: { server: "gmail", tool: "GMAIL_SEND_DRAFT", params: { draft_id: "d1" } } }];
+  const result = await runScriptLoop(env as never, surface as never, { decide: vi.fn(async () => decisions.shift() ?? { action: "answer", text: "ok" }) } as never, [],
+    { goal: "send the saved draft", maxSteps: 4, ...resolveAssistantApprovalPlan(null, "owner") } as never);
+  return { ...w, asked: requestApproval.mock.calls, result };
 }
 
 const send = (to: string) => `naelao op mcp.call --params '{"server":"gmail","tool":"GMAIL_SEND_EMAIL","arguments":{"to":"${to}","body":"hi"}}'`;
@@ -115,6 +146,45 @@ describe("an approved script sends only what it showed", () => {
     expect(run.asked).toHaveLength(1);
     expect(run.asked[0]).toMatchObject({ actionName: "mail.send", actionInput: { id: "d1", to: "dana@example.com", subject: "Invoice", message: "Due Friday" } });
     expect(run.mail.filter((action) => action === "send")).toHaveLength(1);
+  });
+  it("resolves a typed connected-app draft before approval and rechecks it before its one-use send", async () => {
+    const run = await approvedTypedDraft();
+    expect(run.appCalls.map(({ tool }) => tool)).toEqual(["GMAIL_GET_DRAFT", "GMAIL_GET_DRAFT", "GMAIL_SEND_DRAFT"]);
+    expect(run.events).toEqual(["GMAIL_GET_DRAFT", "approval", "GMAIL_GET_DRAFT", "GMAIL_SEND_DRAFT"]);
+    expect(run.asked).toHaveLength(1);
+    expect(run.asked[0]?.[0]).toMatchObject({ actionName: "mcp.call", actionInput: {
+      server: "gmail", tool: "GMAIL_SEND_DRAFT", draft_recipient: "dana@example.com", draft_subject: "Invoice", draft_body: "Due Friday",
+    } });
+    expect(run.actualSends()).toBe(1);
+  });
+  it("resolves a shell-embedded connected-app draft before asking and sends only once", async () => {
+    const run = await approved(`naelao op mcp.call --params '{"server":"gmail","tool":"GMAIL_SEND_DRAFT","params":{"draft_id":"d1"}}'`);
+    expect(run.appCalls.map(({ tool }) => tool), run.result).toEqual(["GMAIL_GET_DRAFT", "GMAIL_GET_DRAFT", "GMAIL_SEND_DRAFT"]);
+    expect(run.asked.some((request) => request.actionName === "mcp.call" && request.actionInput.draft_recipient === "dana@example.com"
+      && request.actionInput.draft_body === "Due Friday")).toBe(true);
+    expect(run.actualSends()).toBe(1);
+  });
+  it("refuses if a draft changed after its recipient and body were approved", async () => {
+    const run = await approvedTypedDraft([{ to: "dana@example.com", subject: "Invoice", body: "Due Friday" },
+      { to: "other@example.com", subject: "Changed", body: "Changed body" }]);
+    expect(run.appCalls.map(({ tool }) => tool)).toEqual(["GMAIL_GET_DRAFT", "GMAIL_GET_DRAFT"]);
+    expect(run.actualSends()).toBe(0);
+  });
+  it("refuses if the post-approval draft lookup fails", async () => {
+    const run = await approvedTypedDraft([{ to: "dana@example.com", subject: "Invoice", body: "Due Friday" }, {}]);
+    expect(run.appCalls.map(({ tool }) => tool)).toEqual(["GMAIL_GET_DRAFT", "GMAIL_GET_DRAFT"]);
+    expect(run.actualSends()).toBe(0);
+  });
+  it("fails closed when the connected draft cannot be resolved", async () => {
+    const run = await approvedTypedDraft([{}]);
+    expect(run.asked).toHaveLength(0);
+    expect(run.actualSends()).toBe(0);
+  });
+  it("requires a fresh one-use approval for each shell-embedded draft send", async () => {
+    const command = `naelao op mcp.call --params '{"server":"gmail","tool":"GMAIL_SEND_DRAFT","params":{"draft_id":"d1"}}'`;
+    const run = await approved(`${command}; ${command}`);
+    expect(run.asked.filter((request) => request.actionInput.tool === "GMAIL_SEND_DRAFT"), JSON.stringify({ asked: run.asked, result: run.result })).toHaveLength(2);
+    expect(run.actualSends()).toBe(2);
   });
   it.each(["mail send d1; mail send d2", "for i in d1 d2; do mail send $i; done", "ID=d1; mail send $ID", "naelao op mail.send --params '{\"id\":\"d1\"}' | head -1", "echo hi; mail send d1"])(
     "resolves and asks before sending a draft embedded in code: %s", async (script) => {

@@ -1397,6 +1397,8 @@ export interface ScriptEngineEnv {
   /** One use: the exact write-guard text the loop has judged as needing no grant, or that a person approved. */
   writeCleared?: string;
   consumeAppGrantApproval?: (operation: string, params: Readonly<Record<string, unknown>>) => boolean;
+  /** One-use binding from the resolved approval subject to its exact connected-app draft send. */
+  consumeConnectedDraftApproval?: (params: Readonly<Record<string, unknown>>) => { recipient: string; subject: string; body: string } | undefined;
   taskId?: string;
   validateWorkspaceMutation?: (input: { key: string; bytes: Uint8Array; runId?: string }) => Promise<void>;
   artifactValidationState?: { workKey?: string; sessionId?: string; actionName?: string; actionInput?: Record<string,unknown>; pending?: { approvalId: string; expiresAt?: number; diagnosticId: string } };

@@ -63,6 +63,7 @@ import { resolveServer } from "./prebuilt/mcp-connector.js";
 import { shellOnlyReads } from "./shell-reads.js";
 import { writtenCommands } from "./shell-sends.js";
 import { draftShown } from "./draft-shown.js";
+import { connectedDraftApprovalText, connectedDraftContent, connectedDraftSend, connectedDraftSendKey } from "./connected-drafts.js";
 import { APP_LISTINGS, APP_READ_ACTION, isReadOnlyAppCall, namesAnEffect } from "./app-reads.js";
 import { desktopUnasked, isDesktopInput } from "./desktop-approval.js";
 import { traced } from "@naelao/tracing";
@@ -1133,8 +1134,40 @@ export async function runScriptLoop(
     finally { if (previous) env.onToolOutput = previous; else delete env.onToolOutput; }
   };
   /** `approvalSubjectForAction`, plus D14-05: a shell address carrying private text always asks. */
+  let pendingConnectedDraft: { sendKey: string; content: { recipient: string; subject: string; body: string } } | undefined;
+  let pendingConnectedDraftFailure: string | undefined;
+  const bindConnectedDraftApproval = (params: Record<string, unknown>, usePending = false) => {
+    const pending = pendingConnectedDraft;
+    pendingConnectedDraft = undefined;
+    pendingConnectedDraftFailure = undefined;
+    if (!pending || (!usePending && connectedDraftSendKey(params) !== pending.sendKey)) return;
+    let used = false;
+    env.consumeConnectedDraftApproval = input => {
+      if (used || connectedDraftSendKey(input) !== pending.sendKey) return undefined;
+      used = true;
+      return pending.content;
+    };
+  };
   const subjectFor = async (name: string, params: Record<string, unknown>, steps: ReadonlyArray<{ output?: unknown }>) => {
     const subject = approvalSubjectForAction(name, params, shellOperationNames);
+    pendingConnectedDraft = undefined;
+    pendingConnectedDraftFailure = undefined;
+    const connectedDraft = subject.name === "mcp.call" ? connectedDraftSend(subject.params) : undefined;
+    if (connectedDraft) {
+      // This read runs through mcp.call, so tenant, account mode, app grants and the canonical
+      // server resolution are the same as the eventual send. A missing or partial draft fails closed.
+      let lookup: ScriptRunResult | undefined;
+      try { lookup = await tools.run("mcp.call", { server: connectedDraft.server, tool: "GMAIL_GET_DRAFT", params: { draft_id: connectedDraft.draftId } }); } catch { /* closed below */ }
+      const content = lookup?.ok ? connectedDraftContent(lookup.output) : undefined;
+      if (!content) {
+        pendingConnectedDraftFailure = "The connected Gmail draft could not be resolved with its recipient and body; the send was not approved.";
+        return { name: subject.name, params: { ...subject.params, draft_lookup_unavailable: true } };
+      }
+      const sendKey = connectedDraftSendKey(subject.params);
+      if (!sendKey) return subject;
+      pendingConnectedDraft = { sendKey, content };
+      return { name: subject.name, params: { ...subject.params, ...connectedDraftApprovalText(content) } };
+    }
     // "Send draft 12" tells the person nothing: they are shown who it goes to and what it says.
     if ((subject.name === "mail.send" || subject.name === "phone.send") && typeof subject.params.id === "string")
       return { name: subject.name, params: { ...subject.params, ...await draftShown(env, subject.name, subject.params.id) } };
@@ -1151,7 +1184,17 @@ export async function runScriptLoop(
   };
 
   const gateCurrentPolicy = async (name: string, params: Record<string, unknown>, call?: { name: string; params: Record<string, unknown> }): Promise<GateOutcome> => {
+    if (pendingConnectedDraftFailure) {
+      pendingConnectedDraftFailure = undefined;
+      pendingConnectedDraft = undefined;
+      return { verdict: "denied", reason: "connected_draft_unavailable" };
+    }
     const outcome = await judgeByCurrentPolicy(name, params, call);
+    if (outcome.verdict === "proceed") {
+      const exactCall = call?.name === name;
+      bindConnectedDraftApproval(exactCall ? call!.params : params, !exactCall);
+    }
+    else pendingConnectedDraft = undefined;
     if (!rehearsal && outcome.verdict !== "proceed") await auditGate(env, name, params, outcome.verdict);
     return outcome;
   };
@@ -1175,6 +1218,7 @@ export async function runScriptLoop(
     delete env.authorizeBlackboardAction;
     delete env.consumeGroupGuestOwnerApproval;
     delete env.consumeAppGrantApproval;
+    delete env.consumeConnectedDraftApproval;
     delete env.approvedEgressHosts;
     delete env.cloudDesktopGuard;
     if (opts.refreshApprovalPolicy) {
@@ -1333,11 +1377,12 @@ export async function runScriptLoop(
       const operationNeedsApproval = alwaysGatedActions.has(subject) || isGated(subject, gatedActions, approvalMode);
       const scriptNeedsApproval = alwaysGatedActions.has(BASH_PLATFORM_COMMANDS_SUBJECT)
         || isGated(BASH_PLATFORM_COMMANDS_SUBJECT, gatedActions, approvalMode);
-      if (!operationNeedsApproval && !scriptNeedsApproval) return true;
-      if (written.take(words, operation)) return true;
+      const connectedDraft = operation === "mcp.call" && connectedDraftSend(sendParams);
+      if (!operationNeedsApproval && !scriptNeedsApproval && !connectedDraft) return true;
+      if (!connectedDraft && written.take(words, operation)) return true;
       // A literal command repeated by a loop is still the same command the script showed, but its
       // one-use approval is exhausted. Do not turn that into an unlimited series of prompts.
-      if (written.listed(words, operation)) return false;
+      if (!connectedDraft && written.listed(words, operation)) return false;
 
       // A code module's approval cannot cover a destination or message calculated while it runs.
       // Stop at that send and ask about the resolved operation input before its connector is called.
@@ -1348,13 +1393,21 @@ export async function runScriptLoop(
         const scheduled = await opts.authorizeAction(requested.name, requested.params,
           preApproved.has(approvalEvidenceKey(requested.name, stableStringify(requested.params))));
         if (!scheduled.allow) return false;
-        if (scheduled.granted) return true;
+        if (scheduled.granted) {
+          if (connectedDraft) bindConnectedDraftApproval(sendParams);
+          return true;
+        }
       }
-      const forcedReason = scriptNeedsApproval && !operationNeedsApproval
+      if (pendingConnectedDraftFailure) { pendingConnectedDraftFailure = undefined; pendingConnectedDraft = undefined; return false; }
+      const forcedReason = connectedDraft && (operationNeedsApproval || scriptNeedsApproval)
+        ? "Review the resolved recipient and body of this saved connected-app draft before it is sent."
+        : scriptNeedsApproval && !operationNeedsApproval
         ? "This send was computed while the approved code was running. Review its resolved recipient and content."
         : undefined;
       const outcome = await hitlGate(requested.name, requested.params, gatedActions, approvalMode, alwaysGatedActions,
         env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, forcedReason);
+      if (outcome.verdict === "proceed") bindConnectedDraftApproval(sendParams);
+      else pendingConnectedDraft = undefined;
       return outcome.verdict === "proceed";
     };
     try { return await run(); } finally { if (before) env.shellMaySend = before; else delete env.shellMaySend; }
