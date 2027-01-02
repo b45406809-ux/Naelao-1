@@ -1035,6 +1035,14 @@ export interface GadgetContract extends ExtensionContractBase {
   memberPages?: ExtensionMemberPages;
   /** Tables another add-on in the same Project may read, once a person adds it. */
   shared?: readonly string[];
+  /** Versioned fixed-field records a host may publish for same-Project readers. */
+  recordTypes?: readonly ExtensionRecordTypeV1[];
+}
+export interface ExtensionRecordTypeV1 {
+  /** Stable publisher-qualified identity, for example `naelao.product@1`. */
+  typeId: string;
+  table: string;
+  fields: readonly string[];
 }
 export interface CanvasContract extends ExtensionContractBase {
   kind: "canvas";
@@ -1043,7 +1051,7 @@ export interface CanvasContract extends ExtensionContractBase {
   dynamicPage: boolean;
   /** Read-only Gadget tables this canvas may render. Mutations still go through worker/tool grants. */
   /** `from` names another add-on in this Project: its gadget's `shared` tables, read only. */
-  gadgetReads?: readonly { gadgetId: string; tables: readonly string[]; from?: string }[];
+  gadgetReads?: readonly { gadgetId: string; tables: readonly string[]; from?: string; events?: boolean; recordTypes?: readonly ExtensionRecordTypeV1[] }[];
   /** Rows a person using this screen may save in the extension's own tables. Needs `extension.gadget.write`. */
   gadgetWrites?: readonly { gadgetId: string; tables: readonly string[]; operations: readonly ("insert" | "update" | "delete")[] }[];
 }
@@ -1201,7 +1209,7 @@ const CONTRACT_BASE_KEYS = new Set(["schemaVersion", "kind", "id", "version", "p
 function contractAssert(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(`invalid_extension_contract:${message}`); }
 function rejectUnknownContractKeys(raw: Record<string, unknown>, allowed: Set<string>): void { for (const key of Object.keys(raw)) contractAssert(allowed.has(key), `unknown_field:${key}`); }
 function validateContractBase(raw: Record<string, unknown>, kind: ExtensionPrimitiveKind): void {
-  const specific = kind === "gadget" ? ["scope", "schemaSql", "migrations", "businessActions", "forms", "site", "commerce", "memberPages", "shared"] : kind === "canvas" ? ["layout", "component", "dynamicPage", "gadgetReads", "gadgetWrites"] : kind === "channel" ? ["provider", "connectionId", "handlerScript", "context", "inboundEvents", "outboundEvents", "knowledgeCollections", "attachmentAccess", "session", "saves"] : kind === "container" ? ["image", "resources", "exportedBinaries", "parallelExecution", "mounts", "networkPolicy", "webContainerCompatible"] : kind === "linter" ? ["mode", "entry", "failureMode"] : ["executionMode", "entry", "steps", "toolNames", "schedule"];
+  const specific = kind === "gadget" ? ["scope", "schemaSql", "migrations", "businessActions", "forms", "site", "commerce", "memberPages", "shared", "recordTypes"] : kind === "canvas" ? ["layout", "component", "dynamicPage", "gadgetReads", "gadgetWrites"] : kind === "channel" ? ["provider", "connectionId", "handlerScript", "context", "inboundEvents", "outboundEvents", "knowledgeCollections", "attachmentAccess", "session", "saves"] : kind === "container" ? ["image", "resources", "exportedBinaries", "parallelExecution", "mounts", "networkPolicy", "webContainerCompatible"] : kind === "linter" ? ["mode", "entry", "failureMode"] : ["executionMode", "entry", "steps", "toolNames", "schedule"];
   rejectUnknownContractKeys(raw, new Set([...CONTRACT_BASE_KEYS, ...specific]));
   contractAssert(raw.schemaVersion === "1.0", `unsupported_schema_version:${String(raw.schemaVersion)}`);
   contractAssert(raw.kind === kind, `kind_mismatch:${kind}`);
@@ -1261,6 +1269,27 @@ export function parseExtensionPrimitive(value: unknown): ExtensionPrimitiveManif
     }
     if (raw.shared !== undefined) contractAssert(Array.isArray(raw.shared) && raw.shared.length > 0 && raw.shared.length <= 16
       && (raw.shared as unknown[]).every(table => typeof table === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(table)), "invalid_shared_tables");
+    if (raw.recordTypes !== undefined) {
+      contractAssert(raw.scope === "PROJECT_BOUND", "shared_record_project_bound_required");
+      contractAssert(Array.isArray(raw.recordTypes) && raw.recordTypes.length > 0 && raw.recordTypes.length <= 16, "invalid_shared_record_types");
+      const typeIds = new Set<string>(), tables = new Set<string>();
+      for (const item of raw.recordTypes as unknown[]) {
+        contractAssert(item !== null && typeof item === "object" && !Array.isArray(item), "invalid_shared_record_type");
+        const recordType = item as Record<string, unknown>;
+        rejectUnknownContractKeys(recordType, new Set(["typeId", "table", "fields"]));
+        contractAssert(typeof recordType.typeId === "string" && /^[a-z][a-z0-9_-]{1,63}\.[a-z][a-z0-9_-]{0,63}@[1-9][0-9]{0,4}$/.test(recordType.typeId)
+          && !typeIds.has(recordType.typeId), "invalid_shared_record_type_id");
+        contractAssert(typeof recordType.table === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(recordType.table)
+          && !tables.has(recordType.table) && Array.isArray(raw.shared) && (raw.shared as unknown[]).includes(recordType.table), "invalid_shared_record_table");
+        contractAssert(Array.isArray(recordType.fields) && recordType.fields.length > 0 && recordType.fields.length <= 64, "invalid_shared_record_fields");
+        const names = new Set<string>();
+        for (const field of recordType.fields as unknown[]) {
+          contractAssert(typeof field === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(field) && !names.has(field), "invalid_shared_record_field");
+          names.add(field);
+        }
+        typeIds.add(recordType.typeId); tables.add(recordType.table as string);
+      }
+    }
     contractAssert(CONTRACT_SCOPE.has(raw.scope as GadgetScope), "invalid_scope");
     if (raw.schemaSql !== undefined) contractAssert(typeof raw.schemaSql === "string" && raw.schemaSql.length <= 64000, "invalid_schema_sql");
     if (raw.migrations !== undefined) {
@@ -1292,8 +1321,30 @@ export function parseExtensionPrimitive(value: unknown): ExtensionPrimitiveManif
       for (const item of raw.gadgetReads as unknown[]) {
         contractAssert(item !== null && typeof item === "object" && !Array.isArray(item), "invalid_canvas_gadget_read");
         const grant = item as Record<string, unknown>;
-        rejectUnknownContractKeys(grant, new Set(["gadgetId", "tables", "from"]));
+        rejectUnknownContractKeys(grant, new Set(["gadgetId", "tables", "from", "events", "recordTypes"]));
         contractAssert(grant.from === undefined || typeof grant.from === "string" && CONTRACT_ID.test(grant.from), "invalid_canvas_gadget_source");
+        contractAssert(grant.events === undefined || typeof grant.events === "boolean" && typeof grant.from === "string", "canvas_gadget_events_require_shared_source");
+        contractAssert(grant.recordTypes === undefined || typeof grant.from === "string" && Array.isArray(grant.recordTypes) && grant.recordTypes.length > 0 && grant.recordTypes.length <= 16,
+          "canvas_gadget_record_types_require_shared_source");
+        if (grant.recordTypes !== undefined) {
+          const typeIds = new Set<string>(), tables = new Set<string>();
+          for (const typeValue of grant.recordTypes as unknown[]) {
+            contractAssert(typeValue !== null && typeof typeValue === "object" && !Array.isArray(typeValue), "invalid_canvas_shared_record_type");
+            const recordType = typeValue as Record<string, unknown>;
+            rejectUnknownContractKeys(recordType, new Set(["typeId", "table", "fields"]));
+            contractAssert(typeof recordType.typeId === "string" && /^[a-z][a-z0-9_-]{1,63}\.[a-z][a-z0-9_-]{0,63}@[1-9][0-9]{0,4}$/.test(recordType.typeId)
+              && !typeIds.has(recordType.typeId), "invalid_canvas_shared_record_type_id");
+            contractAssert(typeof recordType.table === "string" && (grant.tables as unknown[]).includes(recordType.table) && !tables.has(recordType.table), "invalid_canvas_shared_record_table");
+            contractAssert(Array.isArray(recordType.fields) && recordType.fields.length > 0 && recordType.fields.length <= 64, "invalid_canvas_shared_record_fields");
+            const names = new Set<string>();
+            for (const field of recordType.fields as unknown[]) {
+              contractAssert(typeof field === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(field) && !names.has(field), "invalid_canvas_shared_record_field");
+              names.add(field);
+            }
+            typeIds.add(recordType.typeId); tables.add(recordType.table as string);
+          }
+        }
+        contractAssert(grant.events !== true || Array.isArray(grant.recordTypes), "canvas_gadget_events_need_record_type");
         contractAssert(typeof grant.gadgetId === "string" && CONTRACT_ID.test(grant.gadgetId) && !seenGadgets.has(grant.gadgetId), "invalid_canvas_gadget_id");
         contractAssert(Array.isArray(grant.tables) && grant.tables.length > 0 && grant.tables.length <= 64
           && new Set(grant.tables).size === grant.tables.length

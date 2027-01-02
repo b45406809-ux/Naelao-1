@@ -6,13 +6,16 @@ import { registerGadgetMcpRoutes } from "./gadget-mcp.js";
 
 /** Reading another add-on's table from a screen: only what its owner shares, only while it is there, never writing. */
 function world() {
-  const state = { store: "project-a" as string | null, shared: ["products"] as string[], reads: ["products"] };
+  const state = { store: "project-a" as string | null, shared: ["products"] as string[], reads: ["products"], events: true, readerType: "naelao.product@1" };
   const calls: string[] = [];
+  const rpcCalls: Array<{ name?: string; arguments?: Record<string, unknown> }> = [];
   const manifest = (id: string) => {
     const value = JSON.parse(JSON.stringify(COURSE_BUSINESS_EXTENSIONS.find(item => item.manifest.id === id)!.manifest));
     for (const part of value.bundle.primitives) {
       if (part.shared) part.shared = state.shared;
-      for (const grant of part.gadgetReads ?? []) if (grant.from) grant.tables = state.reads;
+      if (part.kind === "gadget" && id === "ext_store") part.recordTypes = [{ typeId: "naelao.product@1", table: "products", fields: ["id", "name"] }];
+      for (const grant of part.gadgetReads ?? []) if (grant.from) { grant.tables = state.reads; grant.events = state.events;
+        grant.recordTypes = [{ typeId: state.readerType, table: "products", fields: ["id", "name"] }]; }
     }
     return value;
   };
@@ -36,6 +39,11 @@ function world() {
     } }) },
     MICRO_APP_DO: { idFromName: (name: string) => name, get: (name: string) => ({ fetch: async (request: Request) => {
       calls.push(`${name} ${request.headers.get("x-naelao-installation-id")}`);
+      if (new URL(request.url).pathname === "/mcp") {
+        const rpc = await request.clone().json() as { params?: { name?: string; arguments?: Record<string, unknown> } };
+        rpcCalls.push({ name: rpc.params?.name, arguments: rpc.params?.arguments });
+        if (rpc.params?.name?.endsWith("_events")) return Response.json({ events: [{ sequence: 1, eventId: "event-1", typeId: "naelao.product@1", table: "products", recordId: "p-1", operation: "created", createdAt: 1 }], nextCursor: 1 });
+      }
       return Response.json({ result: { structuredContent: [] } });
     } }) },
   };
@@ -44,8 +52,12 @@ function world() {
   const headers = async () => ({ "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-role": "admin",
     "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, "tenant-a") });
   const read = async (table = "products") => app.request(`${path}?operation=list&table=${table}`, { headers: await headers() }, env);
+  const readEvents = async (tenantId = "tenant-a") => app.request(`${path}?operation=events&table=products&after=0&limit=50`, { headers: {
+    "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-role": "admin",
+    "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
+  } }, env);
   const write = async () => app.request(path, { method: "POST", headers: await headers(), body: JSON.stringify({ operation: "delete", table: "products", id: "c1" }) }, env);
-  return { state, calls, read, write, off };
+  return { state, calls, rpcCalls, read, readEvents, write, off };
 }
 
 describe("a screen reading another add-on's shared table", () => {
@@ -56,10 +68,36 @@ describe("a screen reading another add-on's shared table", () => {
     expect(w.calls[0]).toContain("project-a");
   });
 
+  it("reads the provider's ordered shared-record events through the same Project grant", async () => {
+    const w = world(), response = await w.readEvents();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ events: [{ sequence: 1, eventId: "event-1", typeId: "naelao.product@1", recordId: "p-1" }], nextCursor: 1 });
+    expect(w.calls).toEqual([expect.stringContaining("install-store")]);
+    expect(w.rpcCalls).toEqual([{ name: "app_store_events", arguments: { table: "products", typeId: "naelao.product@1", after: 0, limit: 50 } }]);
+  });
+
   it("cannot write there, or read a table it was not granted", async () => {
     const w = world();
     expect((await w.write()).status).toBe(403);
     expect((await w.read("members")).status).toBe(403);
+    expect(w.calls).toEqual([]);
+  });
+
+  it("denies events when the signed reader grant does not include them", async () => {
+    const w = world(); w.state.events = false;
+    expect((await w.readEvents()).status).toBe(403);
+    expect(w.calls).toEqual([]);
+  });
+
+  it("denies event access when the reader's versioned type does not match the source", async () => {
+    const w = world(); w.state.readerType = "naelao.order@1";
+    expect((await w.readEvents()).status).toBe(403);
+    expect(w.calls).toEqual([]);
+  });
+
+  it("denies a foreign tenant before contacting the source installation", async () => {
+    const w = world();
+    expect((await w.readEvents("tenant-b")).status).toBe(403);
     expect(w.calls).toEqual([]);
   });
 
@@ -88,6 +126,7 @@ describe("a screen reading another add-on's shared table", () => {
     for (const store of [null, "project-b"]) {
       w.state.store = store;
       expect((await w.read()).status).toBe(409);
+      expect((await w.readEvents()).status).toBe(409);
     }
     expect(w.calls).toEqual([]);
   });

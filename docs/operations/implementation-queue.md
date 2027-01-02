@@ -4911,6 +4911,36 @@ passed. The repository's pnpm/Turbo wrapper still fails before tests because nes
 default SQLite store, so these checks used already-installed package-local binaries after pinned frozen install.
 No provider requests, real checkout, model, money or staging were used. This is bounded reconciliation for the
 existing course member-site flow; it does not complete provider-neutral payments/access for arbitrary extensions.
-Next: A — shared records and host change events, then B, complete C, D, E and F in the dependency order above. No
-Part 36/37 leaf is marked complete. Live payment execution remains blocked on tax remittance owner decision and
-separate live-payment authorization.
+Next: A1 — add versioned shared record types and an owner-side ordered change journal on top of the existing
+same-Project read path. No Part 36/37 leaf is marked complete. Live payment execution remains blocked on tax
+remittance owner decision and separate live-payment authorization.
+
+**A1 — versioned shared record types and events:** a Project-bound gadget may describe publisher-qualified record
+types with fixed fields over its explicitly shared tables. A signed reader grant may name the exact matching type
+and opt into change events; the install access summary shows the fields and event access. The owner MicroAppDO
+validates the signed type against its actual table schema and appends a host event in the same SQLite transaction
+as successful inserts, changed updates, deletes, and existing idempotent business-action writes. Events carry a
+stable event ID, owner-local increasing sequence, type ID, table, record ID and operation; they do not copy record
+contents. The source read path still requires active signed Project-bound installations, same tenant/Space/Project,
+the explicit read/event grant, and sharing not switched off. Polls use a bounded cursor, return events in sequence,
+and preserve IDs on replay. A cursor older than retained history is rejected for resynchronization.
+
+**A1 acceptance:** strict SDK validation rejects malformed or unshared record types, duplicate type/table/field
+names, unknown descriptor fields, events without a same-Project source and exact versioned record reference. The
+host refuses a reader descriptor that differs from the source's signed contract and refuses absent/foreign
+installations before calling the source DO. The DO validates every declared field against the owner's SQLite table,
+records only effective writes atomically with those writes, omits row contents, and exposes events only to the exact
+owner installation over the internal host path. Replayed polls have the same event IDs/order; no-op updates, failed
+writes and denied reads produce no event or source call. Keep historical course manifests without record types
+working unchanged. Use local synthetic fixtures and model-free checks.
+
+**A1 checkpoint (local, pending push):** agent-sdk build passed; full SDK suite 57 files/381 tests passed; Spaces
+typecheck passed; MicroAppDO CRUD/event suite 13/13 and shared-read route suite 9/9 passed. Cases cover atomic
+create/update/delete, no-op update suppression, stable replay IDs and order, future cursor rejection, foreign
+installation, mismatched type, missing event grant, cross-Project source, tenant denial, and zero source calls on
+denial. Generated quality inventory is current (9 files) and `git diff --check` passed. Vitest emitted the existing
+missing generated `template-stt.js.map` warning; suites passed. No live services or external side effects. **A is
+not complete:** owner/admin per-record-type installation selection and revocation, ask-to-change owning actions,
+provider removal behavior, and outside-system ownership remain for later A substeps. Next exact action: implement
+and test a host-owned per-install shared-record selection/revocation receipt that scopes type and read mode to
+tenant/Space/Project/provider installation/consumer installation; keep ask-to-change writes out of that slice.

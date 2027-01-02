@@ -78,6 +78,7 @@ const PLATFORM_TABLES = new Set([
   "gadget_extension_schema_update_receipts",
   "gadget_business_action_receipts",
   "gadget_business_action_events",
+  "gadget_shared_record_events",
   "gadget_archive_restore_receipts",
   "gadget_public_pages",
   "public_page_review_receipts",
@@ -185,6 +186,11 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       version_before INTEGER NOT NULL, version_after INTEGER NOT NULL, reason TEXT NOT NULL,
       idempotency_key_sha256 TEXT NOT NULL CHECK(length(idempotency_key_sha256)=64), created_at INTEGER NOT NULL,
       UNIQUE(action_id,idempotency_key_sha256)
+    );`);
+    this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS gadget_shared_record_events (
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, type_id TEXT NOT NULL,
+      table_name TEXT NOT NULL, record_id TEXT NOT NULL, operation TEXT NOT NULL CHECK(operation IN ('created','updated','deleted')),
+      created_at INTEGER NOT NULL
     );`);
     const actionEventColumns = this.ctx.storage.sql.exec<{ name: string }>("PRAGMA table_info(gadget_business_action_events)").toArray();
     const hasActionOperation = actionEventColumns.some(column => column.name === "action_operation");
@@ -439,6 +445,10 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       { name: `app_${appId}_update`, description: "Update schema-validated fields on one Gadget record", inputSchema: { type: "object", properties: { table: { type: "string", enum: tables }, id: {}, record: { type: "object" } }, required: ["table", "id", "record"] } },
       { name: `app_${appId}_delete`, description: "Delete one Gadget record by primary key", inputSchema: { type: "object", properties: { table: { type: "string", enum: tables }, id: {} }, required: ["table", "id"] } },
     ];
+    const sharedRecordTypes = this.sharedRecordTypes();
+    if (sharedRecordTypes.length && caller === this.metadata("extension_installation_id")) tools.push({ name: `app_${appId}_events`, description: "Read an ordered page of host-written shared record change events",
+      inputSchema: { type: "object", properties: { typeId: { type: "string", enum: sharedRecordTypes.map(recordType => recordType.typeId) }, table: { type: "string", enum: sharedRecordTypes.map(recordType => recordType.table) },
+        after: { type: "integer", minimum: 0 }, limit: { type: "integer", minimum: 1, maximum: 100 } }, required: ["typeId", "table", "after", "limit"] } });
     if (paused || role !== "owner" && role !== "admin") {
       for (let index = tools.length - 1; index >= 0; index--) if (["insert", "update", "delete"].some(operation => tools[index]!.name === `app_${appId}_${operation}`)) tools.splice(index, 1);
     }
@@ -447,6 +457,15 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
     if (rpc.method === "tools/list") return result({ tools, schema: schemas });
     if (rpc.method !== "tools/call") return Response.json({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } }, { status: 404 });
     const name = String(rpc.params?.name ?? ""), args = (rpc.params?.arguments ?? {}) as Record<string, unknown>, table = String(args.table ?? "");
+    if (name === `app_${appId}_events`) {
+      if (!caller || !this.metadata("extension_installation_id") || this.metadata("extension_installation_id") !== caller)
+        return Response.json({ jsonrpc: "2.0", id, error: { code: -32009, message: "gadget_installation_identity_mismatch" } }, { status: 409 });
+      const typeId = String(args.typeId ?? ""), after = args.after, limit = args.limit;
+      const recordType = sharedRecordTypes.find(item => item.typeId === typeId && item.table === table);
+      if (!recordType || !Number.isSafeInteger(after) || Number(after) < 0 || !Number.isSafeInteger(limit) || Number(limit) < 1 || Number(limit) > 100)
+        return Response.json({ jsonrpc: "2.0", id, error: { code: -32602, message: "shared_record_event_request_invalid" } }, { status: 400 });
+      return this.listSharedRecordEvents(typeId, table, Number(after), Number(limit));
+    }
     const actionPrefix = `app_${appId}_action_`;
     if (name.startsWith(actionPrefix)) {
       const outcome = await this.runBusinessAction(request, name.slice(actionPrefix.length), args);
@@ -455,6 +474,15 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
         : result({ content: [{ type: "text", text: JSON.stringify(outcome.data) }], structuredContent: outcome.data });
     }
     const columns = this.columns(table), quoted = `"${table.replaceAll('"', '""')}"`;
+    const sharedRecordType = sharedRecordTypes.find(recordType => recordType.table === table);
+    const atomicRecordChange = (write: () => { operation: "created" | "updated" | "deleted"; recordId: string } | null) => {
+      if (!sharedRecordType) { write(); return; }
+      if (typeof this.ctx.storage.transactionSync !== "function") throw new Error("shared_record_event_atomicity_unavailable");
+      this.ctx.storage.transactionSync(() => {
+        const changed = write();
+        if (changed) this.appendSharedRecordEvent(sharedRecordType.typeId, sharedRecordType.table, changed.recordId, changed.operation);
+      });
+    };
     // What a business action guards stays guarded whoever writes: not only for the roles that may run the action.
     const guarded = this.businessActions();
     const protectedColumns = new Set(guarded.filter(action => action.table === table)
@@ -480,8 +508,16 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       if (key && !(key.name in record)) entries.push([key.name, crypto.randomUUID()]);
       const storageError = this.storageLimitExceeded(new TextEncoder().encode(JSON.stringify(record)).byteLength + 512);
       if (storageError) return Response.json({ jsonrpc: "2.0", id, error: { code: -32013, message: "storage_limit_exceeded", data: storageError } }, { status: 413 });
-      this.ctx.storage.sql.exec(`INSERT INTO ${quoted} (${entries.map(([key]) => `"${key.replaceAll('"','""')}"`).join(",")}) VALUES (${entries.map(() => "?").join(",")})`, ...entries.map(([,v]) => v as SqlStorageValue));
-      auditTarget = record[columns.find(column => column.pk)?.name ?? "id"];
+      atomicRecordChange(() => {
+        this.ctx.storage.sql.exec(`INSERT INTO ${quoted} (${entries.map(([key]) => `"${key.replaceAll('"','""')}"`).join(",")}) VALUES (${entries.map(() => "?").join(",")})`, ...entries.map(([,v]) => v as SqlStorageValue));
+        const pk = columns.find(column => column.pk)?.name ?? columns[0]?.name ?? "id";
+        const explicitId = record[pk];
+        const row = explicitId === undefined ? [...this.ctx.storage.sql.exec<{ record_id: SqlStorageValue }>(`SELECT "${pk.replaceAll('"','""')}" AS record_id FROM ${quoted} WHERE rowid=last_insert_rowid() LIMIT 1`)][0] : undefined;
+        const recordId = explicitId === undefined ? row?.record_id : explicitId;
+        if (recordId === undefined || recordId === null) throw new Error("shared_record_event_record_id_unavailable");
+        auditTarget = recordId;
+        return { operation: "created", recordId: String(recordId) };
+      });
       data = { inserted: true };
     } else if (name === `app_${appId}_get`) {
       const pk = columns.find(c => c.pk)?.name ?? columns[0]?.name; if (!pk) throw new Error("table_has_no_columns");
@@ -498,13 +534,24 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       if (entries.some(([key]) => key.toLowerCase() === "outside_content")) throw new Error("outside_content_is_host_set");
       const storageError = this.storageLimitExceeded(new TextEncoder().encode(JSON.stringify(record)).byteLength);
       if (storageError) return Response.json({ jsonrpc: "2.0", id, error: { code: -32013, message: "storage_limit_exceeded", data: storageError } }, { status: 413 });
-      this.ctx.storage.sql.exec(`UPDATE ${quoted} SET ${entries.map(([key]) => `"${key.replaceAll('"','""')}" = ?`).join(",")} WHERE "${pk.replaceAll('"','""')}" = ?`, ...entries.map(([,value]) => value as SqlStorageValue), args.id as SqlStorageValue);
+      atomicRecordChange(() => {
+        const before = [...this.ctx.storage.sql.exec<{ [key: string]: SqlStorageValue }>(`SELECT * FROM ${quoted} WHERE "${pk.replaceAll('"','""')}"=? LIMIT 1`, args.id as SqlStorageValue)][0];
+        const updated = this.ctx.storage.sql.exec(`UPDATE ${quoted} SET ${entries.map(([key]) => `"${key.replaceAll('"','""')}" = ?`).join(",")} WHERE "${pk.replaceAll('"','""')}" = ?`, ...entries.map(([,value]) => value as SqlStorageValue), args.id as SqlStorageValue);
+        if (!before || updated.rowsWritten < 1) return null;
+        const after = [...this.ctx.storage.sql.exec<{ [key: string]: SqlStorageValue }>(`SELECT * FROM ${quoted} WHERE "${pk.replaceAll('"','""')}"=? LIMIT 1`, args.id as SqlStorageValue)][0];
+        if (!after || JSON.stringify(before) === JSON.stringify(after)) return null;
+        return { operation: "updated", recordId: String(before[pk]) };
+      });
       data = { updated: true };
     } else if (name === `app_${appId}_delete`) {
       if (guarded.some(action => action.table === table)) throw new Error("business_action_required");
       const pk = columns.find(c => c.pk)?.name ?? columns[0]?.name; if (!pk) throw new Error("table_has_no_columns");
       if (args.id === undefined || args.id === null) throw new Error("record_id_required");
-      this.ctx.storage.sql.exec(`DELETE FROM ${quoted} WHERE "${pk.replaceAll('"','""')}" = ?`, args.id as SqlStorageValue);
+      atomicRecordChange(() => {
+        const before = [...this.ctx.storage.sql.exec<{ [key: string]: SqlStorageValue }>(`SELECT * FROM ${quoted} WHERE "${pk.replaceAll('"','""')}"=? LIMIT 1`, args.id as SqlStorageValue)][0];
+        const deleted = this.ctx.storage.sql.exec(`DELETE FROM ${quoted} WHERE "${pk.replaceAll('"','""')}" = ?`, args.id as SqlStorageValue);
+        return before && deleted.rowsWritten > 0 ? { operation: "deleted", recordId: String(before[pk]) } : null;
+      });
       data = { deleted: true };
     } else throw new Error("unknown_tool");
     const operation = name.slice(`app_${appId}_`.length);
@@ -523,6 +570,34 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
     const value: unknown = JSON.parse(encoded);
     if (!Array.isArray(value) || value.length > 32) throw new Error("business_action_contract_unavailable");
     return value.map(validateExtensionBusinessAction);
+  }
+
+  private sharedRecordTypes(): Array<{ typeId: string; table: string; fields: string[] }> {
+    const encoded = this.metadata("record_types_json");
+    if (!encoded) return [];
+    const value: unknown = JSON.parse(encoded);
+    if (!Array.isArray(value) || value.length > 16) throw new Error("shared_record_contract_unavailable");
+    return value as Array<{ typeId: string; table: string; fields: string[] }>;
+  }
+
+  private appendSharedRecordEvent(typeId: string, table: string, recordId: string, operation: "created" | "updated" | "deleted"): void {
+    this.ctx.storage.sql.exec(`INSERT INTO gadget_shared_record_events(event_id,type_id,table_name,record_id,operation,created_at)
+      VALUES(?,?,?,?,?,?)`, crypto.randomUUID(), typeId, table, recordId, operation, Date.now());
+    this.ctx.storage.sql.exec(`DELETE FROM gadget_shared_record_events WHERE sequence <=
+      (SELECT COALESCE(MAX(sequence),0)-10000 FROM gadget_shared_record_events)`);
+  }
+
+  private listSharedRecordEvents(typeId: string, table: string, after: number, limit: number): Response {
+    const max = [...this.ctx.storage.sql.exec<{ sequence: number }>("SELECT COALESCE(MAX(sequence),0) AS sequence FROM gadget_shared_record_events WHERE type_id=? AND table_name=?", typeId, table)][0]?.sequence ?? 0;
+    const first = [...this.ctx.storage.sql.exec<{ sequence: number }>("SELECT MIN(sequence) AS sequence FROM gadget_shared_record_events WHERE type_id=? AND table_name=?", typeId, table)][0]?.sequence ?? max + 1;
+    if (after > max) return Response.json({ error_code: "shared_record_event_cursor_invalid" }, { status: 400 });
+    if (after + 1 < first) return Response.json({ error_code: "shared_record_event_cursor_expired", next_cursor: first - 1 }, { status: 409 });
+    const events = [...this.ctx.storage.sql.exec<{ sequence: number; event_id: string; type_id: string; table_name: string; record_id: string; operation: string; created_at: number }>(
+      `SELECT sequence,event_id,type_id,table_name,record_id,operation,created_at FROM gadget_shared_record_events
+       WHERE sequence>? AND type_id=? AND table_name=? ORDER BY sequence ASC LIMIT ?`, after, typeId, table, limit)];
+    return Response.json({ events: events.map(event => ({ sequence: event.sequence, eventId: event.event_id, typeId: event.type_id,
+      table: event.table_name, recordId: event.record_id, operation: event.operation, createdAt: event.created_at })),
+      nextCursor: events.at(-1)?.sequence ?? after });
   }
 
   private readBusinessActions(request: Request): Response {
@@ -617,6 +692,8 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
         const updated = this.ctx.storage.sql.exec(`UPDATE ${table} SET ${quantity}=?,${version}=? WHERE ${key}=? AND ${version}=?`,
           nextQuantity, nextVersion, writeInput.productId, writeInput.expectedVersion);
         if (updated.rowsWritten < 1) { auditOutcome("version_conflict"); outcome = { status: 409, errorCode: "business_action_version_conflict" }; return; }
+        const sharedRecordType = this.sharedRecordTypes().find(recordType => recordType.table === action.table);
+        if (sharedRecordType) this.appendSharedRecordEvent(sharedRecordType.typeId, sharedRecordType.table, writeInput.productId, "updated");
         const data = action.operation === "inventory.receiveStock.v1"
           ? validateBusinessActionOutput(action, { productId: writeInput.productId, quantity: nextQuantity, version: nextVersion, replayed: false })
           : validateBusinessActionOutput(action, { productId: writeInput.productId, previousQuantity: row.quantity, quantity: nextQuantity, version: nextVersion, replayed: false });
@@ -1047,6 +1124,8 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
     if (existingReleaseProof && !body.releaseProof) return Response.json({ error: "extension_canvas_install_route_required" }, { status: 409 });
     if (body.releaseProof && !await this.verifyCanvasReleaseProof(body.releaseProof, html)) return Response.json({ error: "extension_canvas_release_proof_invalid" }, { status: 403 });
     if (body.releaseProof && await this.releaseIsPaused(body.releaseProof)) return Response.json({ error: PAUSED_ERROR }, { status: 423 });
+    let installedRecordTypes: unknown = [];
+    let sharedRecordTables: unknown = [];
     let businessActions: ExtensionBusinessAction[];
     try {
       if (body.businessActions !== undefined && (!Array.isArray(body.businessActions) || body.businessActions.length > 32)) throw new Error("invalid_business_actions");
@@ -1057,14 +1136,14 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
     if (businessActions.length > 0 && (!body.releaseProof || !body.extensionInstallationId || typeof body.sourceGadgetId !== "string"))
       return Response.json({ error: "gadget_business_action_signed_release_required" }, { status: 403 });
     if (body.releaseProof && (businessActions.length > 0 || body.sourceGadgetId !== undefined)) {
-      let source: { id?: unknown; businessActions?: unknown; scope?: unknown;
+      let source: { id?: unknown; businessActions?: unknown; scope?: unknown; shared?: unknown; recordTypes?: unknown;
         permissions?: Array<{ scope?: unknown; actions?: unknown[]; resource?: unknown }> } | undefined;
       try {
         const manifest = JSON.parse(body.releaseProof.manifestJson) as {
           capabilityRequirements?: unknown[]; declaredPermissions?: unknown[];
-          bundle?: { primitives?: Array<{ kind?: unknown; id?: unknown; businessActions?: unknown; scope?: unknown;
+          bundle?: { primitives?: Array<{ kind?: unknown; id?: unknown; businessActions?: unknown; scope?: unknown; shared?: unknown; recordTypes?: unknown;
             permissions?: Array<{ scope?: unknown; actions?: unknown[]; resource?: unknown }> }> };
-          gadgets?: Array<{ id?: unknown; scope?: unknown; businessActions?: unknown }>;
+          gadgets?: Array<{ id?: unknown; scope?: unknown; businessActions?: unknown; shared?: unknown; recordTypes?: unknown }>;
         };
         source = manifest.bundle?.primitives?.find(item => item.kind === "gadget" && item.id === body.sourceGadgetId)
           ?? manifest.gadgets?.find(item => item.id === body.sourceGadgetId);
@@ -1081,6 +1160,8 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       if (typeof body.sourceGadgetId !== "string" || !source || businessActions.length > 0 && source.scope !== body.scope
         || JSON.stringify(source.businessActions ?? []) !== JSON.stringify(businessActions))
         return Response.json({ error: "gadget_business_action_release_mismatch" }, { status: 403 });
+      installedRecordTypes = source.recordTypes ?? [];
+      sharedRecordTables = source.shared ?? [];
     } else if (body.sourceGadgetId !== undefined) {
       return Response.json({ error: "gadget_business_action_release_required" }, { status: 403 });
     }
@@ -1100,6 +1181,31 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
         for (const statement of validDdl(migration.up, true)) this.ctx.storage.sql.exec(statement);
         this.ctx.storage.sql.exec("INSERT INTO gadget_schema_migrations(version,description) VALUES(?,?)", migration.version, migration.description);
       }
+      const recordTypes = installedRecordTypes;
+      if (recordTypes !== undefined) {
+        if (!Array.isArray(recordTypes) || recordTypes.length > 16 || !Array.isArray(sharedRecordTables))
+          throw new Error("shared_record_contract_invalid");
+        if (recordTypes.length > 0 && body.scope !== "PROJECT_BOUND") throw new Error("shared_record_contract_invalid");
+        const typeIds = new Set<string>(), typeTables = new Set<string>();
+        for (const rawType of recordTypes) {
+          if (!rawType || typeof rawType !== "object" || Array.isArray(rawType)) throw new Error("shared_record_contract_invalid");
+          const recordType = rawType as { typeId?: unknown; table?: unknown; fields?: unknown };
+          if (Object.keys(rawType).some(key => !["typeId", "table", "fields"].includes(key))) throw new Error("shared_record_contract_invalid");
+          if (typeof recordType.typeId !== "string" || !/^[a-z][a-z0-9_-]{1,63}\.[a-z][a-z0-9_-]{0,63}@[1-9][0-9]{0,4}$/.test(recordType.typeId)
+            || typeIds.has(recordType.typeId) || typeof recordType.table !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(recordType.table)
+            || typeTables.has(recordType.table) || !sharedRecordTables.includes(recordType.table) || !Array.isArray(recordType.fields)
+            || recordType.fields.length < 1 || recordType.fields.length > 64) throw new Error("shared_record_contract_invalid");
+          const columns = new Set(this.columns(recordType.table).map(column => column.name)), fieldNames = new Set<string>();
+          for (const rawField of recordType.fields) {
+            if (typeof rawField !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(rawField) || fieldNames.has(rawField)
+              || !columns.has(rawField))
+              throw new Error("shared_record_contract_invalid");
+            fieldNames.add(rawField);
+          }
+          typeIds.add(recordType.typeId); typeTables.add(recordType.table);
+        }
+        this.ctx.storage.sql.exec("INSERT OR REPLACE INTO gadget_metadata(key,value) VALUES('record_types_json',?)", JSON.stringify(recordTypes));
+      } else this.ctx.storage.sql.exec("INSERT OR REPLACE INTO gadget_metadata(key,value) VALUES('record_types_json','[]')");
     this.ctx.storage.sql.exec("INSERT OR REPLACE INTO gadget_metadata(key,value) VALUES ('app_id',?),('scope',?),('gadget_tier',?),('html',?),('html_sha256',?)", body.appId, body.scope, String(body.gadgetTier), html, htmlSha256);
     if (body.userId) this.ctx.storage.sql.exec("INSERT OR REPLACE INTO gadget_metadata(key,value) VALUES('user_id',?)", body.userId);
       if (body.tenantId && body.spaceId) this.ctx.storage.sql.exec("INSERT OR REPLACE INTO gadget_metadata(key,value) VALUES('tenant_id',?),('space_id',?)", body.tenantId, body.spaceId);

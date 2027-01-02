@@ -10,7 +10,10 @@ export function describeExtensionAccess(manifest: ExtensionManifest): ExtensionA
   for (const part of parts) {
     if (part.kind === "canvas") {
       lines.screens.push(part.id);
-      for (const grant of part.gadgetReads ?? []) if (grant.from) lines.shared_reads.push(...grant.tables.map(table => `${grant.from}: ${table}`));
+      for (const grant of part.gadgetReads ?? []) if (grant.from) lines.shared_reads.push(...grant.tables.map(table => {
+        const recordType = grant.recordTypes?.find(item => item.table === table);
+        return `${grant.from}: ${recordType ? `${recordType.typeId} (${recordType.fields.join(", ")})` : table}${grant.events ? "; change events" : ""}`;
+      }));
       for (const grant of part.gadgetWrites ?? []) lines.screen_saves.push(...grant.tables.map(table => `${grant.gadgetId}.${table}: ${grant.operations.join(", ")}`));
     }
     if (part.kind === "gadget") {

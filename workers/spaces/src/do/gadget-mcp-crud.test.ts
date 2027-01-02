@@ -23,6 +23,23 @@ async function signedBusinessActionFixture(actionInput: Record<string, unknown> 
     bindingSignature: await signHmac(bindingPayload, secret) } };
 }
 
+async function signedSharedRecordFixture(secret: string) {
+  const extensionId = "ext_shared_store", version = "1.0.0", html = "<main>Shared store</main>";
+  const manifestJson = JSON.stringify({ id: extensionId, bundle: { id: extensionId, version, primitives: [
+    { kind: "canvas", id: "catalog", component: "./catalog.html" },
+    { kind: "gadget", id: "store", scope: "PROJECT_BOUND", shared: ["products"],
+      schemaSql: "CREATE TABLE products(id TEXT PRIMARY KEY, name TEXT NOT NULL)",
+      recordTypes: [{ typeId: "naelao.product@1", table: "products", fields: ["id", "name"] }] },
+  ] } });
+  const hash = async (value: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))]
+    .map(byte => byte.toString(16).padStart(2, "0")).join("");
+  const artifactSha256 = "b".repeat(64), canvasSha256 = await hash(html);
+  const hostSignature = await signHmac(JSON.stringify([extensionId, version, manifestJson, artifactSha256]), secret);
+  const bindingPayload = JSON.stringify([extensionId, version, manifestJson, artifactSha256, hostSignature, "./catalog.html", canvasSha256]);
+  return { html, releaseProof: { extensionId, version, manifestJson, artifactSha256, hostSignature, canvasPath: "./catalog.html", canvasSha256,
+    bindingSignature: await signHmac(bindingPayload, secret) } };
+}
+
 async function signedMicroAppArchiveFixture(secret: string, installationId = "install-archive-1",
   gadgetScope: "PROJECT_BOUND" | "USER_PRIVATE" = "PROJECT_BOUND", userId = "user-archive-a") {
   const extensionId = "ext_archive_demo", version = "1.0.0", appId = "archive_canvas", html = "<main>Archive demo</main>";
@@ -57,6 +74,36 @@ function microAppWithStorage(storage: ReturnType<typeof createDOStorage>, secret
 }
 
 describe("Gadget MCP record operations", () => {
+  it("writes ordered shared-record events atomically and replays them with stable ids", async () => {
+    const secret = "shared-record-test-secret", storage = createDOStorage();
+    const gadget = microAppWithStorage(storage, secret);
+    const signed = await signedSharedRecordFixture(secret);
+    const initialized = await gadget.fetch(new Request("http://gadget/initialize", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ appId: "store", scope: "PROJECT_BOUND", gadgetTier: 2, defaultSchemaSql: "CREATE TABLE products(id TEXT PRIMARY KEY, name TEXT NOT NULL)",
+        extensionInstallationId: "install-store-1", sourceGadgetId: "store", html: signed.html, releaseProof: signed.releaseProof }) }));
+    expect(initialized.status).toBe(201);
+    const call = async (name: string, args: Record<string, unknown>, installationId = "install-store-1") => gadget.fetch(new Request("http://gadget/mcp", {
+      method: "POST", headers: { "content-type": "application/json", "x-naelao-installation-id": installationId },
+      body: JSON.stringify({ jsonrpc: "2.0", id: "call-1", method: "tools/call", params: { name: `app_store_${name}`, arguments: args } }),
+    }));
+    expect((await call("insert", { table: "products", record: { id: "product-1", name: "Bread" } })).status).toBe(200);
+    expect((await call("update", { table: "products", id: "product-1", record: { name: "Bread" } })).status).toBe(200);
+    expect((await call("update", { table: "products", id: "product-1", record: { name: "Loaf" } })).status).toBe(200);
+    expect((await call("delete", { table: "products", id: "product-1" })).status).toBe(200);
+    const eventsRequest = { typeId: "naelao.product@1", table: "products", after: 0, limit: 100 };
+    const first = await call("events", eventsRequest), replay = await call("events", eventsRequest);
+    expect(first.status).toBe(200);
+    const eventPage = await first.json() as { events: Array<{ sequence: number; eventId: string; typeId: string; table: string; recordId: string; operation: string }>; nextCursor: number };
+    expect(eventPage.events.map(event => [event.sequence, event.operation, event.recordId])).toEqual([
+      [1, "created", "product-1"], [2, "updated", "product-1"], [3, "deleted", "product-1"],
+    ]);
+    expect((await replay.json()).events.map((event: { eventId: string }) => event.eventId)).toEqual(eventPage.events.map(event => event.eventId));
+    expect(eventPage.events.every(event => event.typeId === "naelao.product@1" && event.table === "products")).toBe(true);
+    expect(JSON.stringify(eventPage)).not.toContain("Loaf");
+    expect((await call("events", { ...eventsRequest, after: 4 })).status).toBe(400);
+    expect((await call("events", eventsRequest, "install-foreign-1")).status).toBe(409);
+  });
+
   it("reports structured-data rows and value bytes only for the exact active installation", async () => {
     const storage = createDOStorage();
     storage.sql.exec("CREATE TABLE gadget_metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL)");

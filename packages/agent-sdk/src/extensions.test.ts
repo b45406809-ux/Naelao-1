@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { describeExtensionAccess } from "./extension-access.js";
 import { createExtensionResourceClient, createLocalExtensionResourceHarness, digestExtensionManifest, findUnsupportedExtensionResources, isSharedFilesystemPathAllowed,
   parseExtensionBundle, parseExtensionPrimitive, resolveExtensionDependencyClosure, resolveExtensionJobResourceRequest, resolveExtensionKnowledgeResourceRequest, resolveExtensionStructuredDataRequest,
   validateExtensionManifest, validateExtensionSettingsValues } from "./extensions.js";
@@ -55,6 +56,30 @@ describe("immutable extension kernel", () => {
       .toThrow("invalid_extension_commerce_offer");
     expect(() => parseExtensionPrimitive({ ...gadget, commerce: { version: 1, offers: [{ ...commerce.offers[0], priceCents: 99 }] } }))
       .toThrow("invalid_extension_commerce_offer");
+  });
+  it("declares versioned shared records and requires a shared read grant for their events", () => {
+    const source = { schemaVersion: "1.0", kind: "gadget", id: "store", version: "1.0.0", permissions: [], capabilityRequirements: [], lifecycle: {},
+      scope: "PROJECT_BOUND", schemaSql: "CREATE TABLE products(id TEXT PRIMARY KEY, name TEXT NOT NULL)", shared: ["products"],
+      recordTypes: [{ typeId: "naelao.product@1", table: "products", fields: ["id", "name"] }] };
+    const consumer = { schemaVersion: "1.0", kind: "canvas", id: "catalog", version: "1.0.0", permissions: [], capabilityRequirements: ["extension.gadget.read"], lifecycle: {},
+      layout: "DualPane.DataGrid", component: "./catalog.tsx", dynamicPage: false,
+      gadgetReads: [{ gadgetId: "products", from: "ext_store", tables: ["products"], events: true,
+        recordTypes: [{ typeId: "naelao.product@1", table: "products", fields: ["id", "name"] }] }] };
+    expect(parseExtensionPrimitive(source)).toMatchObject({ recordTypes: [{ typeId: "naelao.product@1", table: "products" }] });
+    expect(parseExtensionPrimitive(consumer)).toMatchObject({ gadgetReads: [{ events: true }] });
+    const readerManifest = validateExtensionManifest({ ...valid, id: "ext_reader", capabilityRequirements: ["extension.gadget.read"], bundle: {
+      schemaVersion: "1.0", kind: "extension_bundle", id: "ext_reader", version: "1.0.0", primitives: [consumer], workerRoles: [],
+    } });
+    expect(describeExtensionAccess(readerManifest).find(item => item.kind === "shared_reads")?.values)
+      .toEqual(["ext_store: naelao.product@1 (id, name); change events"]);
+    expect(() => parseExtensionPrimitive({ ...source, recordTypes: [{ ...source.recordTypes[0], fields: ["id", "id"] }] }))
+      .toThrow("invalid_shared_record_field");
+    expect(() => parseExtensionPrimitive({ ...source, recordTypes: [{ ...source.recordTypes[0], extra: true }] }))
+      .toThrow("unknown_field:extra");
+    expect(() => parseExtensionPrimitive({ ...source, recordTypes: [{ ...source.recordTypes[0], table: "private_records" }] }))
+      .toThrow("invalid_shared_record_table");
+    expect(() => parseExtensionPrimitive({ ...consumer, gadgetReads: [{ gadgetId: "products", tables: ["products"], events: true }] }))
+      .toThrow("canvas_gadget_events_require_shared_source");
   });
   it("binds structured data requests to existing project workflow Gadget grants", () => {
     const structured = {

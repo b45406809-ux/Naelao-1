@@ -8,6 +8,7 @@ import { traced } from "@naelao/tracing";
 import { sharingIsOff } from "./extension-sharing.js";
 import { projectExtensions } from "../project-extensions.js";
 import { getPlanLimits, payerTier } from "@naelao/entitlements";
+import type { ExtensionRecordTypeV1 } from "@naelao/agent-sdk";
 
 const MAX_GADGET_REQUEST_BYTES = 1024 * 1024;
 const MAX_CANVAS_GADGET_RESPONSE_BYTES = 512 * 1024;
@@ -621,7 +622,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
   // Project canvases receive read-only access to only the Gadget tables explicitly named in
   // their signed extension release. Writes remain planner/worker operations with normal grants.
   /** Proves this screen of this installation was granted this table operation, and finds the table's store. */
-  const canvasStore = async (c: Context<{ Bindings: Env }>, operation: string, table: string): Promise<Response | { appId: string; installationId: string }> => {
+  const canvasStore = async (c: Context<{ Bindings: Env }>, operation: string, table: string): Promise<Response | { appId: string; installationId: string; typeId?: string }> => {
     const write = operation === "insert" || operation === "update" || operation === "delete";
     const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
     const { spaceId = "", projectId = "", installationId = "", canvasId = "", gadgetId = "" } = c.req.param();
@@ -649,14 +650,20 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
       || !installed.manifest?.id || installed.manifest.id !== bundle?.id || !canvas || !gadgetExists || !declared
       || installed.release?.signatureValid !== true || installed.release.dependenciesResolved !== true || installed.release.publisher?.revoked)
       return c.json({ error_code: installed.release?.dependenciesResolved === false ? "extension_dependency_unavailable" : write ? "canvas_gadget_write_not_granted" : "canvas_gadget_read_not_granted" }, 403);
-    let source = { installationId, instanceKey: instance.instance_key };
+    let source = { installationId, instanceKey: instance.instance_key }, typeId: string | undefined;
     if (from) {
       const found = (await projectExtensions(c.env, tenantId, spaceId, projectId)).find(item => item.extensionId === from
         && item.gadgets.some(gadget => gadget.id === gadgetId && gadget.shared?.includes(table)));
       if (!found) return c.json({ error_code: "extension_shared_source_missing", message: `Add ${from.replace(/^ext_/, "").replaceAll("_", " ")} to this project first.` }, 409);
+      const recordType = found.gadgets.flatMap(gadget => gadget.recordTypes ?? []).find(item => item.table === table);
+      const requestedType = (declared as { recordTypes?: ExtensionRecordTypeV1[] } | undefined)?.recordTypes?.find(item => item.table === table);
+      if (operation === "events" && (!(declared as { events?: boolean } | undefined)?.events || !recordType || !requestedType
+        || JSON.stringify(requestedType) !== JSON.stringify(recordType)))
+        return c.json({ error_code: "extension_shared_record_events_not_granted" }, 403);
       if (await sharingIsOff(c.env, tenantId, spaceId, installationId, from))
         return c.json({ error_code: "extension_sharing_disabled", message: `Sharing with ${from.replace(/^ext_/, "").replaceAll("_", " ")} is off.` }, 409);
       source = { installationId: found.installationId, instanceKey: found.instanceKey };
+      if (operation === "events" && recordType) typeId = recordType.typeId;
     }
     const appId = source.instanceKey && source.instanceKey !== "default" ? `${source.instanceKey}_${gadgetId}` : gadgetId;
     if (!/^[a-z][a-z0-9_-]{1,63}$/.test(appId)) return c.json({ error_code: "extension_gadget_identity_invalid" }, 400);
@@ -673,7 +680,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
         WHERE tenant_id=? AND space_id=? AND key_id=? AND status='active'`).bind(tenantId, spaceId, runtime.publisherKeyId).first();
       if (!trustedPublisher) return c.json({ error_code: "project_extension_publisher_revoked" }, 503);
     }
-    return { appId, installationId: source.installationId };
+    return { appId, installationId: source.installationId, ...(typeId ? { typeId } : {}) };
   };
   /** One table call on an extension's store, counted against the installation while it runs. */
   const callCanvasStore = async (c: Context<{ Bindings: Env }>, store: { appId: string; installationId: string }, operation: string,
@@ -720,14 +727,19 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     if (!/^[A-Za-z0-9._:-]{1,768}$/.test(installationId) || !/^[a-z][a-z0-9._-]{1,63}$/.test(canvasId)
       || !/^[a-z][a-z0-9._-]{1,63}$/.test(gadgetId)) return c.json({ error_code: "canvas_gadget_read_invalid" }, 400);
     const operation = c.req.query("operation"), table = c.req.query("table"), rowId = c.req.query("id");
-    if (!(operation === "list" || operation === "get") || !table || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(table)
+    if (!(operation === "list" || operation === "get" || operation === "events") || !table || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(table)
       || operation === "get" && (!rowId || rowId.length > 256)
-      || operation === "list" && rowId !== undefined) return c.json({ error_code: "canvas_gadget_read_invalid" }, 400);
+      || operation !== "get" && rowId !== undefined) return c.json({ error_code: "canvas_gadget_read_invalid" }, 400);
     const store = await canvasStore(c, operation, table);
     if (store instanceof Response) return store;
     const args: Record<string, unknown> = { table };
     if (operation === "get") args.id = rowId;
-    else {
+    else if (operation === "events") {
+      const after = Number(c.req.query("after") ?? "0"), limit = Number(c.req.query("limit") ?? "50");
+      if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !store.typeId)
+        return c.json({ error_code: "canvas_gadget_event_cursor_invalid" }, 400);
+      args.typeId = store.typeId; args.after = after; args.limit = limit;
+    } else {
       const limit = Number(c.req.query("limit") ?? "25");
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) return c.json({ error_code: "canvas_gadget_read_limit_invalid" }, 400);
       args.limit = limit;
