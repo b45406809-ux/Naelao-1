@@ -81,3 +81,23 @@ describe("project worker capability roster", () => {
     expect(consultAgent).not.toHaveBeenCalled();
   });
 });
+
+describe("thread.read is held to what the run's person could open", () => {
+  const seen = async (env: Record<string, unknown>) => {
+    const fetch = vi.fn(async (request: Request) => Response.json(new URL(request.url).pathname.includes("/sessions/")
+      ? { data: [] } : { id: "t-1", space_id: "space-1", session_id: "other" }));
+    await projectCoordination.operations["thread.read"]!({ thread_id: "t-1" },
+      { env: { spacesWorker: { fetch } as never, spaceId: "space-1", tenantId: "tenant-1", platformSecret: "secret", ...env }, run: vi.fn() } as never);
+    return fetch.mock.calls.map(([request]) => [request.headers.get("x-naelao-user-id"), request.headers.get("x-naelao-bot-read")]);
+  };
+
+  it("marks another chat's read with the asker, a schedule's creator, or nobody", async () => {
+    expect(await seen({ userId: "alice" })).toEqual([["alice", null], ["alice", "1"]]);
+    expect(await seen({ chatReaderUserId: "maker" })).toEqual([["maker", null], ["maker", "1"]]);
+    expect(await seen({})).toEqual([["_nobody", null], ["_nobody", "1"]]);
+  });
+
+  it("does not hold back the run's own chat", async () => {
+    expect(await seen({ currentSessionId: "other" })).toEqual([["_nobody", null], ["_nobody", null]]);
+  });
+});

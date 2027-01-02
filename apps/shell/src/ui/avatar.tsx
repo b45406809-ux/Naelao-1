@@ -16,7 +16,8 @@ export const RIBBON_ARTS = (Object.keys(AVATAR_ART) as AvatarArt[]).filter((art)
 
 /** What to draw for a bot: its picked avatar, or the fold in the bot's own colour. */
 export function avatarLook(id: string, key?: string | null): { art: AvatarArt | "letter"; ink: string } {
-  const own = TILE_INK[botColor(id).name]!;
+  // Every bot colour name has a tile ink; orange is only for the type checker.
+  const own = TILE_INK[botColor(id).name] ?? "#FF8F57";
   const [kind, shape, color] = (key ?? "").split(":");
   if ((kind !== "ribbon" && kind !== "origami-drop") || !shape) return { art: "fold", ink: own };
   const ink = TILE_INK[KEY_INK[color ?? ""] ?? ""] ?? own;
@@ -29,7 +30,10 @@ export function avatarLook(id: string, key?: string | null): { art: AvatarArt | 
 export function LogoTile({ size = 24 }: { size?: number }) {
   return (
     <span className="n-tile" aria-hidden="true" style={{ width: size, height: size, borderRadius: Math.round(size * 0.3), color: "#fff" }}>
-      <svg width={size * 0.76} height={size * 0.76} viewBox="0 0 100 100" dangerouslySetInnerHTML={{ __html: AVATAR_ART.wings }} />
+      <svg width={size * 0.76} height={size * 0.76} viewBox="0 0 100 100"
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: our own drawings from avatar-art.ts, never anything a person typed.
+        dangerouslySetInnerHTML={{ __html: AVATAR_ART.wings }}
+      />
     </span>
   );
 }
@@ -42,7 +46,10 @@ export function BotTile({ id, name, avatarKey, space, size = 24, presence }: { i
   return (
     <span className="n-tile" aria-hidden="true" style={{ width: size, height: size, borderRadius: Math.round(size * 0.3), color: look.ink, fontSize: size * 0.46 }}>
       {look.art === "letter" ? initialOf(name)
-        : <svg width={size * 0.84} height={size * 0.84} viewBox="0 0 100 100" dangerouslySetInnerHTML={{ __html: AVATAR_ART[look.art] }} />}
+        : <svg width={size * 0.84} height={size * 0.84} viewBox="0 0 100 100"
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: our own drawings from avatar-art.ts, never anything a person typed.
+          dangerouslySetInnerHTML={{ __html: AVATAR_ART[look.art] }}
+        />}
       {presence && presence !== "idle" && <i className={`n-presence ${presence}`} />}
     </span>
   );

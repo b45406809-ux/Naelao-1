@@ -100,4 +100,38 @@ describe("extension workflow Gadget bridge", () => {
     expect(wrongGadget.status).toBe(403);
     expect(actorFetch).not.toHaveBeenCalled();
   });
+
+  it("saves a channel's row only into its declared fields, marked as outside content", async () => {
+    let rpc: Record<string, unknown> | null = null, outside: string | null = null;
+    const spaceStub = { fetch: vi.fn(async (request: Request) => new URL(request.url).pathname === "/extension-runtime-work"
+      ? Response.json({ acquired: true, released: true }) : Response.json({
+        instance: { instance_id: "install-a", tenant_id: "tenant-a", space_id: "space-a", project_id: "project-a", instance_key: "default", status: "active", scope: "PROJECT_BOUND" },
+        release: { signatureValid: true, dependenciesResolved: true },
+        manifest: { id: "ext_desk", capabilityRequirements: ["channel.invoke", "extension.channel.save"], bundle: { id: "ext_desk", primitives: [
+          { id: "desk", kind: "gadget" }, { id: "chat", kind: "channel", provider: "telegram", saves: { gadgetId: "desk", table: "tickets", fields: ["title", "contact"] } }] } },
+      })) };
+    const env = { PLATFORM_SECRET: "test-secret", EXTENSION_CHANNEL_SAVES_ENABLED: "true",
+      PLATFORM_DB: { prepare: () => ({ bind: () => ({ first: async () => ({ plan_tier: "free" }) }) }) },
+      SPACE_DO: { idFromName: () => "space-do", get: () => spaceStub },
+      MICRO_APP_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => {
+        outside = request.headers.get("x-naelao-outside-content");
+        rpc = await request.json() as Record<string, unknown>;
+        return Response.json({ jsonrpc: "2.0", id: "1", result: { structuredContent: { inserted: true } } });
+      } }) } };
+    const app = new Hono(); registerExtensionGadgetRoutes(app as never);
+    const headers = { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, "tenant-a") };
+    const save = (record: unknown, extra: object = {}, bindings: object = env) => app.request("/spaces/space-a/internal/extensions/install-a/channel-records",
+      { method: "POST", headers, body: JSON.stringify({ project_id: "project-a", provider: "telegram", record, ...extra }) }, bindings as never);
+    expect((await save({ title: "x" }, {}, { ...env, EXTENSION_CHANNEL_SAVES_ENABLED: "false" })).status).toBe(404);
+    for (const record of [{ title: "x", role: "owner" }, { outside_content: "x" }, { title: { nested: true } }, { title: "x".repeat(2001) }, {}])
+      expect((await save(record)).status).toBe(400);
+    expect((await save({ title: "x" }, { provider: "slack" })).status).toBe(403);
+    expect((await save({ title: "x" }, { project_id: "project-b" })).status).toBe(403);
+    expect(rpc).toBeNull();
+    const saved = await save({ title: "Printer broken", contact: "sam" });
+    expect(saved.status).toBe(200);
+    await saved.json();
+    expect(outside).toBe("telegram");
+    expect(rpc).toMatchObject({ params: { name: "app_desk_insert", arguments: { table: "tickets", record: { title: "Printer broken", contact: "sam" } } } });
+  });
 });

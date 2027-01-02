@@ -36,6 +36,7 @@
 
 import type { ApprovalMode } from "./loop.js";
 import { APP_LISTINGS, APP_READ_ACTION } from "./app-reads.js";
+import { DESKTOP_INPUT, DESKTOP_LOOK } from "./desktop-approval.js";
 
 export type AssistantEffectiveRole = "owner" | "editor" | "viewer";
 
@@ -166,8 +167,13 @@ export function restrictAutonomousServiceApprovalPlan(
 // asked three times in one staging run.
 // tell_session and say_in_project reach only the person's own sessions and projects, on their request; an
 // autonomous wake still asks.
-export const DEFAULT_TRUSTED_ACTIONS: readonly string[] = ["Bash", "Edit", "Write", "Delegate", "engine.plan_and_delegate_goal", "agent.spawn", "agent.send",
+export const DEFAULT_TRUSTED_ACTIONS: readonly string[] = [
+  // Not the input itself: the gate still asks for the first one and checks what each later one would do.
+  DESKTOP_INPUT,
+  "Bash", "Edit", "Write", "Delegate", "engine.plan_and_delegate_goal", "agent.spawn", "agent.send",
   "project_journal.tell_session", "project_journal.say_in_project",
+  // Only saves a draft: nothing is installed until a person has seen what it can access and added it.
+  "extension.draft",
   // Reading how a job the person already approved is doing changes nothing; asking each time stopped the bot from
   // ever reporting a long job's output.
   "environment.status", "tunnel.status",
@@ -176,7 +182,7 @@ export const DEFAULT_TRUSTED_ACTIONS: readonly string[] = ["Bash", "Edit", "Writ
 
 /** Lookups that never need a click. Kept apart from READ_SAFE_PREBUILT_OPS, which also sets what a viewer
  * may run and what an unattended wake may do; this list widens neither. */
-export const UNASKED_READS: readonly string[] = [APP_READ_ACTION, ...APP_LISTINGS,
+export const UNASKED_READS: readonly string[] = [APP_READ_ACTION, ...APP_LISTINGS, DESKTOP_LOOK,
   "mail.verification.status", "phone.verification.status",
   // Health facts and credits that clients agreed to share.
   "partner.clients", "attachment.list", "attachment.inspect", "attachment.read",
@@ -192,7 +198,9 @@ export const UNASKED_READS: readonly string[] = [APP_READ_ACTION, ...APP_LISTING
  * The shell's own guards still apply (platform commands, sending data out and private text each ask), and so does
  * anything the owner asked to approve. Sending, paying, changing outside data and deleting are not here. */
 export const SCHEDULED_RUN_UNASKED: readonly string[] = [...UNASKED_READS, "Read", "Glob", "Grep", "Discover",
-  "Bash", "Edit", "Write", "Delegate", "agent.spawn", "environment.status", "tunnel.status"];
+  "Bash", "Edit", "Write", "Delegate", "agent.spawn", "environment.status", "tunnel.status",
+  // A note to the person's own chats stays inside Naelao. Stopping their work is refused to a run with no person.
+  "project_journal.tell_session"];
 
 /**
  * Intersect the space-wide assistant policy with the verified acting caller's role
@@ -234,6 +242,8 @@ export function resolveAssistantApprovalPlan(
   const allow = new Set<string>([...(policy?.auto_approved_actions ?? []), ...DEFAULT_TRUSTED_ACTIONS, ...READ_SAFE_PREBUILT_OPS, ...UNASKED_READS]);
   // Asking first about `mcp.call` covers its read-only calls too.
   if (askSet.has("mcp.call")) askSet.add(APP_READ_ACTION);
+  if (askSet.has("environment.screen")) askSet.add(DESKTOP_LOOK);
+  if (askSet.has("environment.screen_input")) askSet.add(DESKTOP_INPUT);
   return {
     requiresApprovalFor: [...allow].filter((action) => !askSet.has(action)),
     approvalMode: "gate_unless_listed",
@@ -242,7 +252,7 @@ export function resolveAssistantApprovalPlan(
 
 /** Default-trusted actions that send something or change something outside the run's own sandbox. */
 const STRANGER_ASKS: ReadonlySet<string> = new Set(["browser.click", "browser.type", "browser.select", "browser.press",
-  "project_journal.tell_session", "project_journal.say_in_project"]);
+  "project_journal.tell_session", "project_journal.say_in_project", DESKTOP_INPUT]);
 
 /** Spec P29.03: "never ask" and earlier auto-approvals do not cover a run a stranger's email or message started. */
 export function askFirstPolicy<T extends { approval_mode: "always_ask" | "yolo"; auto_approved_actions: string[] } | null>(policy: T): T {

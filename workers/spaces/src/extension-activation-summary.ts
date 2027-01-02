@@ -47,6 +47,7 @@ export function summarizeExtensionForActivation(manifest: ExtensionManifest): Ex
       permission_grants: primitive.permissions.flatMap(permission => permission.actions.map(action => ({ scope: permission.scope, resource: permission.resource, action })))
         .sort((a, b) => `${a.scope}:${a.resource}:${a.action}`.localeCompare(`${b.scope}:${b.resource}:${b.action}`)),
       ...("toolNames" in primitive ? { tools: [...primitive.toolNames].sort() } : {}),
+      ...("schedule" in primitive && primitive.schedule ? { schedule: primitive.schedule } : {}),
       ...("scope" in primitive ? { scope: primitive.scope } : {}),
       ...("provider" in primitive ? { provider: primitive.provider } : {}),
       ...("inboundEvents" in primitive ? { inbound_events: [...primitive.inboundEvents].sort() } : {}),
@@ -54,6 +55,7 @@ export function summarizeExtensionForActivation(manifest: ExtensionManifest): Ex
       ...("resources" in primitive ? { resources: { cpu_cores: primitive.resources.cpuCores, memory_mb: primitive.resources.memoryMb, timeout_seconds: primitive.resources.timeoutSeconds } } : {}),
       ...("networkPolicy" in primitive && primitive.networkPolicy ? { network_policy: primitive.networkPolicy } : {}),
       ...("gadgetReads" in primitive && primitive.gadgetReads ? { gadget_reads: primitive.gadgetReads.map(grant => ({ gadget_id: grant.gadgetId, tables: [...grant.tables].sort() })) } : {}),
+      ...("gadgetWrites" in primitive && primitive.gadgetWrites ? { gadget_writes: primitive.gadgetWrites.map(grant => ({ gadget_id: grant.gadgetId, tables: [...grant.tables].sort(), operations: [...grant.operations].sort() })) } : {}),
     })).sort((a, b) => `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`)),
     capabilities: [...new Set(manifest.capabilityRequirements)].sort(),
     permissions: [...new Set(manifest.declaredPermissions)].sort(),

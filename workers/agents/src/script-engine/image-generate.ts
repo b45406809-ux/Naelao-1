@@ -1,11 +1,14 @@
-import { GLM_5_3_FLASH_MODEL } from "@naelao/billing-core";
+import { withPrivateHosts, GLM_5_3_FLASH_MODEL } from "@naelao/billing-core";
 import { OPENROUTER_CHAT_COMPLETIONS_URL, openRouterChatRouting, openRouterModelId } from "../shared/ai-client.js";
 import { DEFAULT_MEDIA_MODELS } from "../shared/media-models.js";
 /** D12.M6.1: one picture from a text prompt, billed like any other model call. The most a call can cost is held
  *  before it is made, and the provider's own cost is what gets charged. */
 const DEFAULT_VISION_MODEL = DEFAULT_MEDIA_MODELS.visionModel;
-export const DEFAULT_IMAGE_MODEL = "black-forest-labs/flux-3-image-klein"; // $0.009 for 1k on 2026-12-23
+export const DEFAULT_IMAGE_MODEL = "microsoft/mai-image-2.7-flash"; // $10 per million picture tokens on 2027-01-01
+/** The most reference pictures the model takes. It has no size choice: pictures come out at about 1K. */
+export const MAX_REFERENCE_PICTURES = 5;
 const MAX_COST_USD = 0.02;
+const MAX_REFERENCE_COST_USD = 0.05;
 const MAX_TOKENS = 10_000;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
@@ -55,18 +58,22 @@ async function holdCall(ports: ImagePorts, call: { kind: "image" | "model"; mode
 
 const costOf = (value: unknown): number | null => typeof value === "number" && value >= 0 ? value : null;
 
-export async function generateImage(ports: ImagePorts, prompt: string): Promise<GeneratedImage> {
+export interface ReferencePicture { base64: string; mimeType: string }
+
+export async function generateImage(ports: ImagePorts, prompt: string, references: ReferencePicture[] = []): Promise<GeneratedImage> {
   const text = prompt.trim();
   if (!text || text.length > 4000) throw new Error("image.generate needs a prompt of 1-4000 characters");
+  if (references.length > MAX_REFERENCE_PICTURES) throw new Error(`A picture can be made from at most ${MAX_REFERENCE_PICTURES} reference pictures.`);
   const model = ports.model ?? DEFAULT_IMAGE_MODEL;
-  const hold = await holdCall(ports, { kind: "image", model, maxCostUsd: MAX_COST_USD, maxTokens: MAX_TOKENS,
+  const hold = await holdCall(ports, { kind: "image", model, maxCostUsd: references.length ? MAX_REFERENCE_COST_USD : MAX_COST_USD, maxTokens: MAX_TOKENS,
     refused: "This bot's daily spending limit does not allow another picture.", unavailable: "Picture billing is unavailable right now." });
   let response: Response;
   let body: { id?: string; data?: Array<{ b64_json?: string; media_type?: string }>; usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } };
   try {
     response = await (ports.fetch ?? fetch)("https://openrouter.ai/api/v1/images", {
       method: "POST", headers: { authorization: `Bearer ${ports.apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ model, prompt: text }), signal: AbortSignal.timeout(90_000),
+      body: JSON.stringify(withPrivateHosts({ model, prompt: text,
+        ...(references.length ? { input_references: references.map((picture) => ({ type: "image_url", image_url: { url: `data:${picture.mimeType};base64,${picture.base64}` } })) } : {}) })), signal: AbortSignal.timeout(90_000),
     });
     body = await response.json() as typeof body;
   } catch (error) { await hold.uncertain(); throw error; }
@@ -109,11 +116,11 @@ export async function askModel(ports: ImagePorts, prompt: string, picture?: { ba
   try {
     response = await (ports.fetch ?? fetch)(OPENROUTER_CHAT_COMPLETIONS_URL, {
       method: "POST", headers: { authorization: `Bearer ${ports.apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: openRouterModelId(model), max_tokens: ASK_MAX_OUTPUT, usage: { include: true }, ...openRouterChatRouting(),
+      body: JSON.stringify(withPrivateHosts({ model: openRouterModelId(model), max_tokens: ASK_MAX_OUTPUT, usage: { include: true }, ...openRouterChatRouting(),
         messages: [{ role: "user", content: picture
           ? [{ type: "text", text }, video ? { type: "video_url", video_url: { url: `data:${picture.mimeType};base64,${picture.base64}` } }
             : { type: "image_url", image_url: { url: `data:${picture.mimeType};base64,${picture.base64}` } }]
-          : text }] }),
+          : text }] })),
       signal: AbortSignal.timeout(90_000),
     });
     body = await response.json() as typeof body;
@@ -144,7 +151,7 @@ export async function speak(ports: ImagePorts, words: string): Promise<ArrayBuff
   try {
     response = await (ports.fetch ?? fetch)("https://openrouter.ai/api/v1/audio/speech", {
       method: "POST", headers: { authorization: `Bearer ${ports.apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: SPEECH_MODEL, input: text, voice: SPEECH_VOICE, response_format: "mp3" }), signal: AbortSignal.timeout(90_000),
+      body: JSON.stringify(withPrivateHosts({ model: SPEECH_MODEL, input: text, voice: SPEECH_VOICE, response_format: "mp3" })), signal: AbortSignal.timeout(90_000),
     });
     bytes = await response.arrayBuffer();
   } catch (error) { await hold.uncertain(); throw error; }

@@ -140,6 +140,14 @@ const emailAdapter: ChannelAdapter = {
   },
 };
 
+/** An outside chat that more people than the sender can read. Nothing of anyone's private chat or powers belongs there. */
+export function isGroupChat(message: Pick<NormalizedInbound, "channel" | "channel_user_id" | "recipient_id">, raw: Record<string, unknown>): boolean {
+  if (message.channel === "telegram") return Boolean(message.recipient_id) && message.recipient_id !== message.channel_user_id;
+  // Slack direct chats have ids starting with D; channels and group messages do not.
+  if (message.channel === "slack") return Boolean(message.recipient_id) && !message.recipient_id!.startsWith("D");
+  return message.channel === "discord" && typeof raw["guild_id"] === "string";
+}
+
 const slackAdapter: ChannelAdapter = {
   type: "slack",
   normalizeInbound(raw) {

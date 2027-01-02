@@ -41,11 +41,18 @@ export function parseAgentSkillMarkdown(text: string): { ok: true; skill: Parsed
   if (afterMarker.length > 0 && afterMarker[0] !== "\n") return { ok: false, error: "frontmatter_unterminated" };
   const body = afterMarker.replace(/^\n/, "");
   const values: Record<string, string> = {};
+  let last = "";
   for (const line of frontmatter.split("\n")) {
-    if (!line.trim()) continue;
+    if (!line.trim() || line.startsWith("#")) continue;
     const match = /^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$/.exec(line);
-    if (!match) return { ok: false, error: "frontmatter_line_invalid" };
-    values[match[1]!] = unquote(match[2] ?? "");
+    if (match) {
+      last = match[1]!;
+      // `>` and `|` only say that the value follows on indented lines.
+      values[last] = /^[>|][+-]?$/.test(match[2]!.trim()) ? "" : unquote(match[2] ?? "");
+    } else if (last && /^(\s|-(\s|$))/.test(line)) {
+      // Other tools write lists and long descriptions over several lines; keep them as one.
+      values[last] = `${values[last]} ${line.trim()}`.trim();
+    } else return { ok: false, error: "frontmatter_line_invalid" };
   }
   const { name, description, ...extra } = values;
   if (name === undefined || name === "") return { ok: false, error: "name_missing" };

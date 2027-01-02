@@ -4,6 +4,7 @@ import * as React from "react";
 import { Button, Empty, Loading, PanelHead, Row, Rows } from "../kit";
 import { useEngine } from "../shell/SessionContext";
 import { useShell } from "../shell/ShellData";
+import { CloudDesktop } from "./machines/CloudDesktop";
 import { LiveBrowsers, useLiveBrowsers } from "./machines/LiveBrowser";
 import { machineState, screenGrant } from "./machines/machines";
 import { MachineScreen } from "./machines/Screen";
@@ -24,11 +25,12 @@ export default function ComputerView({ spaceId, session, bot, small }: PanelProp
   const stream = typeof bot?.channel_config?.desktop_stream_url === "string" && bot.channel_config.desktop_stream_url.startsWith("https://") ? bot.channel_config.desktop_stream_url : null;
   const mine = (machines.data ?? []).flatMap((machine) => { const grant = screenGrant(machine, session.endUserId, own?.id); const botId = grant?.projectId ?? bot?.id; return grant && botId && machineState(machine, now) === "online" ? [{ machine, grant, botId }] : []; });
   const loading = live.open === null || (!machines.data && !machines.error);
-  const nothing = !loading && !live.open?.length && !stream && mine.length === 0;
+  const nothing = !loading && !own && !live.open?.length && !stream && mine.length === 0;
   return (
     <div className="n-stack">
       <PanelHead title={t("panelsA.view.title")} />
       <LiveBrowsers spaceId={spaceId} session={session} live={live} big={!small} />
+      {own && <CloudDesktop spaceId={spaceId} projectId={own.id} session={session} />}
       {stream && <iframe title={bot?.name ? t("panelsA.view.screenOf", { name: bot.name }) : t("panelsA.view.screenOfBot")} src={stream} referrerPolicy="no-referrer" allow="clipboard-read; clipboard-write" style={{ display: "block", width: "100%", height: small ? 220 : "min(68vh, 640px)", border: "1px solid var(--line)", borderRadius: 22 }} />}
       {mine.length > 0 && <Rows label={t("panelsA.computers.yours")}>{mine.map(({ machine, grant, botId }) => (
         <React.Fragment key={machine.machineId}>

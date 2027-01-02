@@ -14,20 +14,30 @@ export function onlyTheyCanSee(rows: ReadonlyArray<Record<string, unknown>>, use
     && row["chat_kind"] !== "customer" && !row["group_host_bot_id"] && !row["group_project_ids"]);
 }
 
-export async function isPrivateChatOf(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; sessionId: string; userId: string; needsThread?: boolean }): Promise<boolean> {
-  if (!env.SPACES_WORKER || !input.tenantId || !input.sessionId || !input.userId) return false;
+async function threadRows(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; sessionId: string; userId: string }): Promise<Array<Record<string, unknown>> | null> {
+  if (!env.SPACES_WORKER || !input.tenantId || !input.sessionId || !input.userId) return null;
   try {
     const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
       `http://spaces-worker/spaces/${encodeURIComponent(input.spaceId)}/threads?session_id=${encodeURIComponent(input.sessionId)}`,
       { headers: { "x-naelao-tenant-id": input.tenantId, "x-naelao-user-id": input.userId, "x-naelao-role": "product_end_user",
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId) } },
     ), env.PLATFORM_SECRET));
-    if (!response.ok) return false;
+    if (!response.ok) return null;
     const body = await readBoundedResponseJson<{ data?: Array<Record<string, unknown>> }>(response, 2 * 1024 * 1024);
-    return Array.isArray(body.data) && (!input.needsThread || body.data.length > 0) && onlyTheyCanSee(body.data, input.userId);
+    return Array.isArray(body.data) ? body.data : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export async function isPrivateChatOf(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; sessionId: string; userId: string; needsThread?: boolean }): Promise<boolean> {
+  const rows = await threadRows(env, input);
+  return rows !== null && (!input.needsThread || rows.length > 0) && onlyTheyCanSee(rows, input.userId);
+}
+
+/** Whether this person can open this chat now. False on any failure. */
+export async function canOpenChat(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; sessionId: string; userId: string }): Promise<boolean> {
+  return (await threadRows(env, input))?.length ? true : false;
 }
 
 /** The person a schedule runs for: whoever made it, while its current instruction is still theirs (written or
@@ -61,4 +71,30 @@ export async function hasLeftSpace(db: D1Database, tenantId: string, spaceId: st
   if (!left) return false;
   return !await db.prepare("SELECT 1 FROM space_members WHERE space_id = ? AND tenant_id = ? AND end_user_id = ? AND suspended_at IS NULL")
     .bind(spaceId, tenantId, userId).first();
+}
+
+/**
+ * Whose own accounts a scheduled run, or a helper of one, may use, and whether its creator may still have it run. It
+ * uses the creator's accounts only where nobody else could reach what it finds: a Space of one, or a chat only they
+ * see. A schedule's chat in a Space with several people is not that: others can list it and their bots can read it.
+ * `withheld` names the creator's unshared accounts that were left out. Throws when the Space cannot be read.
+ */
+export async function scheduledAccountAccess(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; jobId: string; chatSessionId?: string | undefined }):
+  Promise<{ refused: "creator_left_space" } | { accountUser: string; withheld: string[] }> {
+  const db = env.PLATFORM_DB;
+  if (!db) throw new Error("scheduled_account_access_unavailable");
+  const job = await db.prepare("SELECT created_by_user_id FROM scheduled_jobs WHERE id = ? AND tenant_id = ? AND space_id = ?")
+    .bind(input.jobId, input.tenantId, input.spaceId).first<{ created_by_user_id: string | null }>();
+  const creator = job?.created_by_user_id;
+  if (creator && await hasLeftSpace(db, input.tenantId, input.spaceId, creator)) return { refused: "creator_left_space" };
+  const user = await scheduleCreator(env, { tenantId: input.tenantId, spaceId: input.spaceId, serviceIdentityId: `scheduled_job:${input.jobId}` });
+  if (!user) return { accountUser: "", withheld: [] };
+  const others = await db.prepare("SELECT 1 FROM space_members WHERE space_id = ? AND tenant_id = ? AND suspended_at IS NULL AND end_user_id != ? LIMIT 1")
+    .bind(input.spaceId, input.tenantId, user).first();
+  if (!others || await isPrivateChatOf(env, { tenantId: input.tenantId, spaceId: input.spaceId,
+    sessionId: input.chatSessionId ?? "", userId: user, needsThread: true })) return { accountUser: user, withheld: [] };
+  const own = await db.prepare(`SELECT name FROM mcp_servers WHERE space_id = ? AND tenant_id = ? AND enabled = 1 AND connected_by = ? AND shared = 0
+      AND (connector_provider IN ('composio','pipedream') OR auth_type = 'oauth2') ORDER BY name LIMIT 5`)
+    .bind(input.spaceId, input.tenantId, user).all<{ name: string }>();
+  return { accountUser: "", withheld: (own.results ?? []).map((row) => row.name) };
 }

@@ -28,8 +28,8 @@ export function createNamedTunnelGateway(
     const body = await response.json<{ machines: NamedMachine[] }>();
     return body.machines.filter(machine => machine.tenantId === scope.tenantId && machine.spaceId === scope.spaceId && machine.status === "active");
   }
-  async function lookup(machineId: string): Promise<NamedMachine> {
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(machineId) || !scope.actorId || !await scope.authorize())
+  async function lookup(machineId: string, authorized = scope.authorize): Promise<NamedMachine> {
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(machineId) || !scope.actorId || !await authorized())
       throw new Error("tunnel_actor_grant_required");
     const response = await traced(env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(scope.spaceId)}/tunnel-authority`, {
       method: "POST", headers: await headers(),
@@ -45,10 +45,10 @@ export function createNamedTunnelGateway(
   // Machine ids are server-generated UUIDs. Exact id lookup lets an already selected local
   // inference target remain usable in an air-gapped run without enumerating the Space registry.
   const isMachineId = (alias: string) => /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(alias);
-  async function selected(alias: string) {
+  async function selected(alias: string, authorized = scope.authorize) {
     if (!alias) throw new Error("named_machine_required");
     if (isMachineId(alias)) {
-      const machine = await lookup(alias);
+      const machine = await lookup(alias, authorized);
       return { machine, stub: await namedTunnelStub(env, machine) };
     }
     const matches = (await list()).filter(machine => machine.name === alias || machine.machineId === alias);
@@ -82,7 +82,9 @@ export function createNamedTunnelGateway(
     lookup,
     exec: ({ machine, op, params, requestId, jobMinutes }) => call(machine, "/exec", op, params, requestId, undefined, { jobMinutes }),
     status: async machineName => {
-      const { stub } = await selected(machineName);
+      // Whether a computer is online is part of finding it, so a planner that may list machines may ask. Without
+      // this a planner, which runs no commands itself, was told every connected computer was offline.
+      const { stub } = await selected(machineName, scope.authorizeDiscovery ?? scope.authorize);
       const response = await traced(stub).fetch(await upgradeInternalRequest(new Request("https://tunnel/status", { headers: await headers() }), env.PLATFORM_SECRET));
       if (!response.ok) throw new Error("tunnel_status_unavailable");
       return response.json<{ connected: boolean }>();

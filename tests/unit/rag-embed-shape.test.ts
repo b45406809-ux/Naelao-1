@@ -57,6 +57,7 @@ describe("embedding against the OpenRouter response contract", () => {
     expect(JSON.parse(String(requests[0]?.init.body))).toEqual({
       model: DEFAULT_EMBED_MODEL.replace(/^openrouter\//, ""),
       input: ["hello world"],
+      provider: { data_collection: "deny", zdr: true },
     });
   });
 
