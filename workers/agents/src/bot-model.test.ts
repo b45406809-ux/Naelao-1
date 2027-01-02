@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { planModelCatalog } from "@naelao/billing-core";
-import { explicitRunModel, readBotModel } from "./bot-model.js";
+import { explicitRunModel, readBotModel, freePlanSavedModel } from "./bot-model.js";
 
 function setup() {
   const db = new DatabaseSync(":memory:");
@@ -36,5 +36,17 @@ describe("bot model at run time", () => {
     expect(explicitRunModel({ requested: "a", botModel: undefined, productUser: true, guest: false })).toBe("a");
     expect(explicitRunModel({ requested: "a", botModel: "b", productUser: false, guest: false })).toBe("a");
     expect(explicitRunModel({ requested: "a", botModel: "b", productUser: true, guest: true })).toBe("a");
+  });
+});
+
+describe("a saved model after moving down to Free", () => {
+  const fallback = "openrouter/z-ai/glm-5.3-flash", outside = "openrouter/anthropic/claude-sonnet-5.5";
+  it("runs on the default, and only on Free", () => {
+    expect(freePlanSavedModel(outside, "free", fallback)).toBe(fallback);
+    expect(freePlanSavedModel(outside, null, fallback)).toBe(fallback);
+    expect(freePlanSavedModel(outside, "growth", fallback)).toBe(outside);
+    expect(freePlanSavedModel(outside, undefined, fallback)).toBe(outside);
+    expect(freePlanSavedModel("openrouter/meta/muse-ember-1.1", "free", fallback)).toBe("openrouter/meta/muse-ember-1.1");
+    expect(freePlanSavedModel("custom/mine", "free", fallback)).toBe("custom/mine");
   });
 });

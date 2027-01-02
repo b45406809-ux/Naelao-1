@@ -1,5 +1,5 @@
 // 11.G1 / 11.G8: a paid upgrade never applies without payment, saved alert thresholds, and the admin gate on own-key routes.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite";
 import worker from "./index.js";
@@ -7,15 +7,17 @@ import { readPlanSubscription } from "./routes/space-plan.js";
 
 const secret = "plan-billing-secret";
 const subscription = { classId: "personal_assistant", level: "B", markupPct: 0, status: "active", cycleStart: "2026-11-01T00:00:00Z", cycleEnd: "2026-12-01T00:00:00Z" };
-function harness(env: Record<string, unknown> = {}) {
+function harness(env: Record<string, unknown> = {}, plan = "growth") {
   const d1 = createFakeD1([
-    `CREATE TABLE spaces(id TEXT,tenant_id TEXT,product_id TEXT,status TEXT DEFAULT 'active',config_json TEXT,updated_at TEXT)`,
+    `CREATE TABLE spaces(id TEXT,tenant_id TEXT,product_id TEXT,status TEXT DEFAULT 'active',config_json TEXT,updated_at TEXT,name TEXT,spacetype_id TEXT)`,
     `CREATE TABLE space_members(space_id TEXT,tenant_id TEXT,end_user_id TEXT,role TEXT,suspended_at TEXT)`,
     `CREATE TABLE product_end_users(product_space_id TEXT,end_user_id TEXT,erasure_started_at TEXT,deleted_at TEXT)`,
+    `CREATE TABLE orgs(id TEXT,plan_tier TEXT)`,
     `CREATE TABLE audit_log(id TEXT,tenant_id TEXT,actor_id TEXT,actor_type TEXT,event_type TEXT,resource_type TEXT,resource_id TEXT,event_data TEXT,created_at TEXT)`,
   ]);
   d1.db.prepare("INSERT INTO spaces(id,tenant_id,config_json) VALUES('s1','t1',?)").run(JSON.stringify({ productConfig: { planSubscription: subscription } }));
   d1.db.exec("INSERT INTO space_members VALUES('s1','t1','adm','admin',NULL),('s1','t1','mem','member',NULL)");
+  d1.db.prepare("INSERT INTO orgs VALUES('t1',?)").run(plan);
   const call = async (method: string, path: string, body?: unknown, role = "owner", user = "u1") => worker.fetch(new Request(`https://spaces.test/spaces/s1/${path}`, {
     method, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     headers: { "content-type": "application/json", "x-naelao-tenant-id": "t1", "x-naelao-role": role, "x-naelao-user-id": user, "x-naelao-internal-token": await mintInternalToken(secret, "t1") },
@@ -57,3 +59,16 @@ describe("own OpenRouter key routes need a Space admin", () => {
     expect((await harness().call(method, path, { use_own_openrouter_key: true }, "product_end_user", "adm")).status).not.toBe(403);
   });
 });
+
+describe("saving a model the plan does not include", () => {
+  it("refuses it on Free and names the plan that has it", async () => {
+    const h = harness({ CREDIT_LIMITS_ENABLED: "true" }, "free");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ data: [{ id: "anthropic/claude-sonnet-5.5", pricing: { prompt: "0.000002", completion: "0.00001" }, supported_parameters: ["tools"] }] })));
+    try {
+      const res = await h.call("PATCH", "model-config", { model: "openrouter/anthropic/claude-sonnet-5.5" });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ error_code: "model_not_in_plan", upgrade_to: "growth", message: "This model isn't in the Free plan. It is included from the Growth plan." });
+    } finally { vi.unstubAllGlobals(); }
+  });
+});
+

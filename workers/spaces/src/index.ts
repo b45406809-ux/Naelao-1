@@ -11088,13 +11088,14 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
   if (!body.model || (!isCustomModel && !isOpenRouterSelection && !isAllowedModel(body.model))) {
     return c.json({ error_code: "bad_request", message: `model must be one of ${ALLOWED_MODELS.join(", ")}, or an OpenRouter catalog model` }, 400);
   }
-  if (isOpenRouterSelection) {
+  // Built-in OpenRouter ids are held to the plan too, so a choice a run would refuse is never saved.
+  if (body.model.startsWith("openrouter/")) {
     // OpenRouter catalog selection is plan-gated: the plan's ten always, others within the plan's
     // price ceiling (free: none). The agents worker still validates the Space key and the live
     // catalog card at run time.
     const planRow = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(owned.tenantId).first<{ plan_tier: string | null }>().catch(() => null);
     let price: { inUsdPer1M: number; outUsdPer1M: number } | null = null;
-    if (planRow && !isAllowedModel(body.model)) {
+    if (planRow && !evaluatePlanModelAccess(planRow.plan_tier, body.model, null).allowed) {
       try {
         const res = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(10_000), redirect: "manual" });
         const rows = res.ok ? ((await res.json()) as { data?: Array<{ id?: string; pricing?: { prompt?: string; completion?: string }; supported_parameters?: string[] }> }).data ?? [] : [];
