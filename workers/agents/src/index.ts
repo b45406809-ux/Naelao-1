@@ -6326,7 +6326,8 @@ async function resumeSuspendedRun(env: AgentsEnv, tenantId: string, spaceId: str
         .bind(change, tenantId, spaceId, approvalId).first<{ agent_do_id: string }>();
       if (filed) await traced(env.NAELAO_AGENT_DO.get(env.NAELAO_AGENT_DO.idFromString(filed.agent_do_id))).fetch(
         await upgradeInternalRequest(new Request("http://agent-do/extension-change/approved", { method: "POST",
-          headers: { "content-type": "application/json" }, body: JSON.stringify({ requestId: change, tenantId, spaceId }) }), env.PLATFORM_SECRET));
+          headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
+          body: JSON.stringify({ requestId: change, spaceId }) }), env.PLATFORM_SECRET));
       return;
     }
     if(row.status==="approved" && row.tool_input && env.SPACES_WORKER) {

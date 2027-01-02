@@ -26,8 +26,8 @@ async function currentStatus(db: D1Database, row: ChangeRow, approvalStatus: (id
   const decided = await approvalStatus(row.approval_id);
   const status = decided === "rejected" ? "declined" : decided === "timeout" || decided === "expired" ? "expired" : null;
   if (!status) return row.status;
-  await db.prepare("UPDATE extension_app_changes SET status=?,decided_at=? WHERE request_id=? AND status='waiting'")
-    .bind(status, new Date().toISOString(), row.request_id).run();
+  await db.prepare("UPDATE extension_app_changes SET status=?,decided_at=? WHERE tenant_id=? AND space_id=? AND request_id=? AND status='waiting'")
+    .bind(status, new Date().toISOString(), row.tenant_id, row.space_id, row.request_id).run();
   return status;
 }
 
@@ -71,19 +71,20 @@ export async function requestExtensionChange(host: ChangeHost, input: {
 
   // The day's allowance is taken in one statement, so two runs cannot both have the last one.
   const day = now.slice(0, 10);
-  const allowed = await db.prepare(`UPDATE extension_app_changes SET allowed_day=?1 WHERE request_id=?2 AND
+  const allowed = await db.prepare(`UPDATE extension_app_changes SET allowed_day=?1 WHERE tenant_id=?3 AND space_id=?4 AND request_id=?2 AND
     (SELECT COUNT(*) FROM extension_app_changes WHERE tenant_id=?3 AND space_id=?4 AND installation_id=?5 AND entry_id=?6 AND action=?7 AND allowed_day=?1)
     < COALESCE((SELECT per_day FROM extension_app_allowances WHERE tenant_id=?3 AND space_id=?4 AND installation_id=?5 AND entry_id=?6 AND action=?7), 0)`)
     .bind(day, requestId, env.tenantId, env.spaceId, input.installationId, entry.id, action).run();
   if ((allowed.meta?.changes ?? 0) > 0)
     return { ok: true, request_id: requestId, status: await runExtensionChange(host, saved, input.manifest) };
 
+  const mine = [env.tenantId, env.spaceId, requestId] as const;
   try {
     const approvalId = await input.ask({ requestId, server: row.name, tool: action, params, summary: saved.summary, connectedBy: row.connected_by });
-    await db.prepare("UPDATE extension_app_changes SET approval_id=? WHERE request_id=?").bind(approvalId, requestId).run();
+    await db.prepare("UPDATE extension_app_changes SET approval_id=? WHERE tenant_id=? AND space_id=? AND request_id=?").bind(approvalId, ...mine).run();
   } catch (error) {
     // Nobody can answer a request that is not in Approvals, so the next run may ask again.
-    await db.prepare("DELETE FROM extension_app_changes WHERE request_id=? AND status='waiting'").bind(requestId).run();
+    await db.prepare("DELETE FROM extension_app_changes WHERE tenant_id=? AND space_id=? AND request_id=? AND status='waiting'").bind(...mine).run();
     throw error;
   }
   return { ok: true, request_id: requestId, status: "waiting" };
@@ -93,11 +94,12 @@ export async function requestExtensionChange(host: ChangeHost, input: {
 export async function runExtensionChange(host: ChangeHost, row: ChangeRow, manifest: unknown): Promise<ChangeStatus> {
   const { db } = host;
   // Marked before the call: a crash here leaves "unknown", which is never repeated.
-  const claimed = await db.prepare("UPDATE extension_app_changes SET status='unknown',decided_at=? WHERE request_id=? AND status='waiting'")
-    .bind(new Date().toISOString(), row.request_id).run();
+  const claimed = await db.prepare("UPDATE extension_app_changes SET status='unknown',decided_at=? WHERE tenant_id=? AND space_id=? AND request_id=? AND status='waiting'")
+    .bind(new Date().toISOString(), row.tenant_id, row.space_id, row.request_id).run();
   if ((claimed.meta?.changes ?? 0) < 1) return row.status;
   const finish = async (status: ChangeStatus) => {
-    await db.prepare("UPDATE extension_app_changes SET status=? WHERE request_id=?").bind(status, row.request_id).run();
+    await db.prepare("UPDATE extension_app_changes SET status=? WHERE tenant_id=? AND space_id=? AND request_id=?")
+      .bind(status, row.tenant_id, row.space_id, row.request_id).run();
     return status;
   };
   let server: string;

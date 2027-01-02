@@ -26,7 +26,7 @@ export const SPACE_ERASURE_TABLES = [
   "customer_voice_purchase_quotes", "customer_voice_number_bindings", "customer_voice_space_policies",
   "desk_drop_tickets", "email_attachment_ocr_usage", "email_inbound_attachments", "email_reply_routes",
   "eval_runs", "eval_suites", "extension_provider_routes", "extension_provider_connections",
-  "extension_publisher_keys", "installed_extensions", "kb_external_publication_documents",
+  "extension_app_allowances", "extension_app_changes", "extension_publisher_keys", "installed_extensions", "kb_external_publication_documents",
   "kb_external_publications", "fde_graduations", "llm_token_reservations",
   "mcp_servers", "oauth_sessions", "oauth_providers",
   "project_access", "project_agent_email_addresses", "project_steward_decisions", "project_steward_runs",

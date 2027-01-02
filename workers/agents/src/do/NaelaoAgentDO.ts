@@ -936,12 +936,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   /** A yes in Approvals: run the one call it was for. Everything is read again here; the caller is only believed
    * about which request it was. */
-  private async runApprovedExtensionChange(input: { requestId: string; tenantId: string; spaceId: string }): Promise<Response> {
+  private async runApprovedExtensionChange(request: Request): Promise<Response> {
+    const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
+    const input = await request.json<{ requestId: string; spaceId: string }>();
     const db = this.env.PLATFORM_DB, bucket = this.env.SCRIPTS_R2;
     if (!db || !bucket || !this.env.HITL_APPROVAL_DO || !this.env.SPACES_WORKER || this.env.EXTENSION_APPS_ENABLED !== "true")
       return Response.json({ error_code: "extension_apps_unavailable" }, { status: 503 });
     const row = await db.prepare("SELECT * FROM extension_app_changes WHERE request_id=? AND tenant_id=? AND space_id=?")
-      .bind(input.requestId, input.tenantId, input.spaceId).first<ChangeRow>();
+      .bind(input.requestId, tenantId, input.spaceId).first<ChangeRow>();
     if (!row || row.agent_do_id !== this.ctx.id.toString() || row.status !== "waiting" || !row.approval_id)
       return Response.json({ error_code: "extension_app_change_not_waiting" }, { status: 409 });
     const hitl = this.env.HITL_APPROVAL_DO.get(this.env.HITL_APPROVAL_DO.idFromName(`hitl:${row.space_id}`));
@@ -950,8 +953,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       .json<{ consumed?: boolean }>();
     if (consumed.consumed !== true) return Response.json({ error_code: "extension_app_change_not_approved" }, { status: 409 });
     const fail = async (code: string) => {
-      await db.prepare("UPDATE extension_app_changes SET status='failed',decided_at=? WHERE request_id=? AND status='waiting'")
-        .bind(new Date().toISOString(), row.request_id).run();
+      await db.prepare("UPDATE extension_app_changes SET status='failed',decided_at=? WHERE tenant_id=? AND space_id=? AND request_id=? AND status='waiting'")
+        .bind(new Date().toISOString(), row.tenant_id, row.space_id, row.request_id).run();
       return Response.json({ status: "failed", error_code: code });
     };
     // Still installed and switched on, and the person it acts for is still here.
@@ -2090,7 +2093,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // has answered. See handleResumeRun for why re-entering the loop is the correct (and only
       // hibernation-safe) shape here.
       if (method === "POST" && url.pathname === "/extension-change/approved") {
-        return this.runApprovedExtensionChange(await request.json<{ requestId: string; tenantId: string; spaceId: string }>());
+        return this.runApprovedExtensionChange(request);
       }
       if (method === "POST" && url.pathname === "/script/resume") {
         return this.handleResumeRun(request);
