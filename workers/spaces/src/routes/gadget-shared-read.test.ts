@@ -180,8 +180,10 @@ describe("a screen reading another add-on's shared table", () => {
     const w = world();
     for (const store of [null, "project-b"]) {
       w.state.store = store;
-      expect((await w.read()).status).toBe(409);
-      expect((await w.readEvents()).status).toBe(409);
+      const read = await w.read(), events = await w.readEvents();
+      expect(read.status).toBe(409);
+      expect(await read.json()).toMatchObject({ error_code: "extension_shared_source_disconnected" });
+      expect(events.status).toBe(409);
     }
     expect(w.calls).toEqual([]);
   });

@@ -662,7 +662,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
       const foundCandidates = (await projectExtensions(c.env, tenantId, spaceId, projectId)).filter(item => item.extensionId === from
         && item.gadgets.some(gadget => gadget.id === gadgetId && gadget.shared?.includes(table)));
       let found = foundCandidates[0];
-      if (!found) return c.json({ error_code: "extension_shared_source_missing", message: `Add ${from.replace(/^ext_/, "").replaceAll("_", " ")} to this project first.` }, 409);
+      if (!found) return c.json({ error_code: "extension_shared_source_disconnected", message: "This shared record source is no longer connected to this Project." }, 409);
       const requestedType = (declared as { recordTypes?: ExtensionRecordTypeV1[] } | undefined)?.recordTypes?.find(item => item.table === table);
       if (operation === "events" && (!(declared as { events?: boolean } | undefined)?.events || !requestedType))
         return c.json({ error_code: "extension_shared_record_events_not_granted" }, 403);
