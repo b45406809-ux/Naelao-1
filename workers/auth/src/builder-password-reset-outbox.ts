@@ -1,5 +1,6 @@
 import { OUTBOX_LEASE_SECONDS as LEASE_SECONDS, OUTBOX_MAX_ATTEMPTS as MAX_ATTEMPTS, outboxCipher, outboxRetryDelaySeconds, sha256Hex } from "@naelao/auth";
 import { traced } from "../../../packages/tracing/src/index.js";
+import { buildBuilderPasswordResetLink } from "./password-reset-link.js";
 
 type ResetEmailPayload = { token: string; recipient: string };
 type Db = Pick<D1Database, "prepare" | "batch">;
@@ -200,9 +201,10 @@ async function dispatchOne(
     return false;
   }
 
-  const link = env.BUILDER_DASHBOARD_URL
-    ? `\n\nOr click this link: ${env.BUILDER_DASHBOARD_URL.replace(/\/$/, "")}/reset-password#token=${encodeURIComponent(payload.token)}`
-    : "";
+  const link = buildBuilderPasswordResetLink(
+    env.BUILDER_DASHBOARD_URL,
+    payload.token
+  );
   const notificationId = row.active_notification_id;
   try {
     const response = await traced(env.NOTIFICATIONS_WORKER).fetch(
