@@ -278,6 +278,8 @@ export interface SessionSummary {
   updated_at: string;
   /** Derived from metadata.title (set at creation from the opening message). */
   title: string | null;
+  /** The schedule whose run this chat is, when it is one. */
+  schedule_id?: string | undefined;
 }
 
 /**
@@ -319,13 +321,15 @@ export async function listSessions(
     { session }
   );
   return (res.data ?? []).map((row) => {
-    let title: string | null = null;
+    let title: string | null = null, schedule: string | undefined;
     try {
-      title = (JSON.parse(row.metadata ?? "{}") as { title?: string }).title ?? null;
+      const meta = JSON.parse(row.metadata ?? "{}") as { title?: string; service_identity_id?: string };
+      title = meta.title ?? null;
+      schedule = meta.service_identity_id?.startsWith("scheduled_job:") ? meta.service_identity_id.slice(14) : undefined;
     } catch {
       // A session whose metadata isn't valid JSON still belongs in the list, just unlabeled.
     }
-    return { id: row.id, status: row.status, created_at: row.created_at, updated_at: row.updated_at, title };
+    return { id: row.id, status: row.status, created_at: row.created_at, updated_at: row.updated_at, title, ...(schedule ? { schedule_id: schedule } : {}) };
   });
 }
 

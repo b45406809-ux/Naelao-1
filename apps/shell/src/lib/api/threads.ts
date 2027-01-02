@@ -18,6 +18,8 @@ export interface ThreadSummary {
   title: string | null;
   status: string;
   thread_kind: string;
+  /** The schedule whose runs this chat holds, when it is one. */
+  schedule_id?: string;
   /** Stored chat kind (D04.M1.1); null for system threads. Absent on servers that predate it. */
   chat_kind?: "owner" | "group" | "customer" | null;
   thread_tier?: "tier_1_team" | "tier_2_task" | "tier_3_consult" | "tier_4_scratchpad";

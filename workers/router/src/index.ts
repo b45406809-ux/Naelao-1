@@ -1243,6 +1243,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // Phase 3 item 27/28: recent-fires history for a scheduled job — same auth floor as
   // scheduled-jobs itself (resolveEndUserSpaceRole on the spaces worker).
   /^\/spaces\/([^/]+)\/scheduled-job-runs$/,
+  // A schedule's note between runs; the spaces worker allows only whoever made the schedule.
+  /^\/spaces\/([^/]+)\/scheduled-job-note$/,
   // Discover → Workflows: the published workflow template catalogue with this Space's app
   // readiness and credit figures; member-level read (requireSpaceMembership on the spaces worker).
   // Adding one goes through scheduled-jobs above with workflow_template_id.

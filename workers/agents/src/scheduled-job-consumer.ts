@@ -30,7 +30,7 @@ import { scheduledJobRevisionLimits } from "./scheduled-job-limits.js";
 import type * as Index from "./index.js";
 
 export interface ScheduledJobRow {
-  id: string; space_id: string; tenant_id: string; project_id: string;
+  id: string; name?: string; space_id: string; tenant_id: string; project_id: string;
   cron_expression: string; script_name: string; params: string; last_run_at: number | null; tz?: string | null;
   created_at: string; updated_at: string; consecutive_failures: number;
   /** Which agent's own DO/config to wake. NULL = "naelao-agent" (the Space Assistant),
@@ -226,7 +226,7 @@ export async function handleScheduledJobMessage(
   // means this message could be redelivered after the job was already disabled or its
   // script_name/params changed — always act on current state.
   const row = await env.PLATFORM_DB.prepare(
-    `SELECT id, space_id, tenant_id, project_id, cron_expression, script_name, params, agent_id, goal,
+    `SELECT id, name, space_id, tenant_id, project_id, cron_expression, script_name, params, agent_id, goal,
             approved_actions_json, max_run_credits,
             quiet_hours_start, quiet_hours_end, quiet_hours_timezone, last_run_at, created_at, updated_at, consecutive_failures, tz,
             created_by_user_id
@@ -385,6 +385,7 @@ export async function handleScheduledJobMessage(
           ...(row.max_run_credits > 0 ? { sessionCreditCeiling: row.max_run_credits } : {}),
           goal: [wakeBrief, row.goal].filter(Boolean).join("\n"),
           request: row.goal,
+          ...(row.name ? { title: row.name } : {}),
           ...(wakePolicy.airGappedOnly ? { airGappedOnly: true } : {}),
           ...(row.created_by_user_id ? { sessionOwnerId: row.created_by_user_id } : {}),
         })

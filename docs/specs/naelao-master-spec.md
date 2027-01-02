@@ -13115,3 +13115,16 @@ A person can open, edit, import and export what they write for a bot, as Markdow
 - Scripted replies from a channel extension run no model, so no instructions apply to them.
 - D35.07 A guest cannot get other text out. D35.08 Each role gets its own extra text and no other.
 
+
+## Part 36 — Schedules remember, in one chat (owner, 2027-01-01)
+
+- D36.01 Each schedule with a written goal keeps one short Markdown note. A run gets it with its instructions and
+  ends with the new one. It is at most 1,000 characters. A failed run leaves it as it was; a run cannot empty it.
+- D36.02 Whoever made the schedule (a Space owner or admin when nobody is recorded) can read, change, clear and
+  bring back any of the last 20 versions. Nobody else can. Secrets are removed before saving.
+- D36.03 The note grants nothing: tools, approvals and the schedule itself are decided in code.
+- D36.04 Every run still starts without the earlier chat. All runs of one schedule write into one chat, named after
+  the schedule, and `conversation search` looks through them. The run credit limit counts for each run.
+- D36.05 Lists show one row for each schedule. Chats from before stay, open by their old links and are listed on the
+  schedule.
+- Not covered yet: shared Project schedules (already in the Project chat, no note) and the Space bot's check-ins.

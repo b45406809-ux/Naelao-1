@@ -12,7 +12,7 @@ import { botAccent, BotTile, LetterAvatar, LogoTile, ProjectTile, type Presence 
 import { Icon } from "../icons";
 import { Bar, IconButton, Ring, useDismiss, useLoad } from "../kit";
 import { parseRoute } from "../sessions";
-import { TODAY, sessionName, threadPath } from "./session-common";
+import { TODAY, onePerSchedule, sessionName, threadPath } from "./session-common";
 import { useShell, useThreadStates, type ThreadState } from "./ShellData";
 
 type Entry = { kind: "bot"; id: string; at: string; bot: Project } | { kind: "project"; id: string; at: string; project: SharedProject };
@@ -41,7 +41,7 @@ export function Sidebar({ collapsed, onCollapse, onSearch }: { collapsed: boolea
     ...bots.map((bot): Entry => ({ kind: "bot", id: bot.id, at: bot.last_activity_at ?? bot.created_at, bot })),
     ...projects.filter((project) => project.status === "active").map((project): Entry => ({ kind: "project", id: project.id, at: threads.find((item) => item.id === project.thread_id)?.updated_at ?? project.created_at, project })),
   ].sort((a, b) => b.at.localeCompare(a.at)), [bots, projects, threads]);
-  const latest = React.useCallback((botId: string) => threads.filter((item) => item.project_id === botId && item.title !== TODAY).slice(0, 3), [threads]);
+  const latest = React.useCallback((botId: string) => onePerSchedule(threads).filter((item) => item.project_id === botId && item.title !== TODAY).slice(0, 3), [threads]);
   const isOpen = (id: string, index: number) => open[id] ?? index < 2;
   const visible = [...(spaceBot && open.space !== false ? latest(spaceBot.id) : []), ...entries.flatMap((entry, index) => entry.kind === "bot" && isOpen(entry.id, index) ? latest(entry.id) : [])];
   const stateOf = useThreadStates(collapsed ? [] : visible);

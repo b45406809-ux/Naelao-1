@@ -32,6 +32,7 @@ import { serveWorkspaceHistory } from "./workspace-versions.js";
 import { verifyWorkspaceDualRead } from "./workspace-dual-read.js";
 import { getDOName, signHmac, verifyHmac } from "@naelao/crypto";
 import { normalizePreferredLanguage, resolveFileContentType, validateScheduledQuietHours } from "@naelao/types";
+import { scheduledJobNote } from "./scheduled-job-note.js";
 import { encodeWorkspaceFileContent } from "./workspace-file-response.js";
 import { compileWorkflowPlan } from "@naelao/sdk/workflow";
 import type { ExtensionBusinessAction, SpaceModelPolicy } from "@naelao/agent-sdk";
@@ -10766,6 +10767,7 @@ app.delete("/spaces/:spaceId/scheduled-jobs/:jobId", async (c) => {
     "DELETE FROM scheduled_jobs WHERE id = ? AND space_id = ? AND tenant_id = ?"
   ).bind(jobId, spaceId, owned.tenantId).run();
   if (res.meta.changes === 0) return c.json({ error_code: "not_found", message: "Scheduled job not found" }, 404);
+  await c.env.PLATFORM_DB.prepare("DELETE FROM scheduled_job_notes WHERE job_id = ? AND space_id = ? AND tenant_id = ?").bind(jobId, spaceId, owned.tenantId).run();
   await recordSpaceAuditEvent(c, "scheduled_job", jobId, "delete", { space_id: spaceId, project_id: existing?.project_id ?? null });
   await fireScheduledJobEvent(c.env, spaceId, owned.tenantId, "scheduled_job.deleted", jobId, existing?.project_id ?? null);
   return c.json({ deleted: true, id: jobId });
@@ -10831,6 +10833,34 @@ app.get("/spaces/:spaceId/scheduled-job-runs", async (c) => {
   });
   const data = [...history, ...missingReceipts].sort((left, right) => Number(right.fired_at) - Number(left.fired_at));
   return c.json({ data, count: data.length });
+});
+
+// GET/PUT /spaces/:spaceId/scheduled-job-note?job_id=X — the note a schedule keeps between its runs. It is as private as
+// the schedule's run chat: only the person who made the schedule, or a Space owner/admin when nobody is recorded.
+const scheduledJobNotePath = "/spaces/:spaceId/scheduled-job-note";
+app.use(scheduledJobNotePath, requireSpaceMembership({ GET: "member", PUT: "member" }));
+app.on(["GET", "PUT"], scheduledJobNotePath, async (c) => {
+  const spaceId = c.req.param("spaceId")!;
+  const owned = await loadOwnedSpace(c, spaceId);
+  if (!owned.ok) return c.json({ error_code: owned.error_code, message: owned.message }, owned.status);
+  const jobId = c.req.query("job_id") ?? "";
+  const job = await c.env.PLATFORM_DB.prepare(
+    "SELECT project_id, created_by_user_id FROM scheduled_jobs WHERE id = ? AND space_id = ? AND tenant_id = ?"
+  ).bind(jobId, spaceId, owned.tenantId).first<{ project_id: string | null; created_by_user_id: string | null }>();
+  if (!job) return c.json({ error_code: "not_found", message: "Scheduled job not found" }, 404);
+  const identity = getCallerIdentity(c);
+  if (identity.role === "product_end_user") {
+    const allowed = job.created_by_user_id
+      ? job.created_by_user_id === identity.userId
+      : ["owner", "admin"].includes(await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, identity.userId, owned.tenantId) ?? "");
+    if (!allowed) return c.json({ error_code: "not_found", message: "Scheduled job not found" }, 404);
+  }
+  const denied = await requireReadableAutomationProject(c, spaceId, job.project_id);
+  if (denied) return denied;
+  const input = c.req.method === "PUT" ? await c.req.json<{ text?: unknown; version?: unknown }>().catch(() => null) : undefined;
+  if (input === null) return c.json({ error_code: "bad_request" }, 400);
+  const note = await scheduledJobNote(c.env.PLATFORM_DB, { tenantId: owned.tenantId, spaceId, jobId }, input, c.env);
+  return c.json(note.body, note.status);
 });
 
 // POST /spaces/:spaceId/scheduled-job-manual-runs — "Run from here": start one scheduled job
