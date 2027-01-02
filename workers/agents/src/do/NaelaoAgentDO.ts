@@ -9177,7 +9177,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // workers receive an execution contract instead, otherwise they would recursively plan the
     // leaf task they were specifically dispatched to finish.
     const isLeaf = isSubAgent && !delegation?.planner;
-    const executionTurn = isLeaf || namedProjectSpecialist || Boolean(sharedRun);
+    // A command typed in the Terminal tab (a person's own message in their own chat) is run as written. The
+    // planner has no shell, so such a turn is an execution turn.
+    const typed = userId && !isSubAgent && !sharedRun && !verifiedGroupExecution && !body.context?.["trigger"] ? typedCommand(body.goal) : undefined;
+    const executionTurn = isLeaf || namedProjectSpecialist || Boolean(sharedRun) || Boolean(typed);
     // D05.8.1: keep the user's own words. Framing rewrites body.goal with the planner contract, and
     // memory recall and automatic notes must never see or store that contract.
     const userGoal = body.goal;
@@ -10270,8 +10273,6 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           : `Deep Solve started with a budget of ${deepBudget} credits. The answer will appear here.`;
         deepStarted = { level: "L1", notes: [], trace: [], result: { ok: true, output: text, tier: 1, duration_ms: 0, tokens_used: 0 } };
       }
-      // Only a person's own message in their own chat: never a worker, a schedule or a shared project.
-      const typed = userId && !isSubAgent && !sharedRun && !verifiedGroupExecution && !body.context?.trigger ? typedCommand(userGoal) : undefined;
       const result: LoopResult = deepStarted ? deepStarted
         : this.deepSolveRuns.has(runId) ? await this.runDeepSolveTree(engineEnv, runId, modelPricing)
         : goalResume ? await this.runBudgetResumedGoal(engineEnv, goalResume) : await runScriptLoop(engineEnv, tools, typed ? typedCommandReasoner(typed) : reasoner, config.scripts.prebuilt, {

@@ -410,6 +410,10 @@ export async function listContainerInstallations(spaceId: string, session: Sessi
   const query = params.size ? `?${params}` : "";
   return apiFetch<{ installations: ContainerInstallation[] }>(`/v1/spaces/${encodeURIComponent(spaceId)}/container-installations${query}`, { session });
 }
+/** Whether a bot's cloud computer is running an app, and the short-lived link that shows it. */
+export function getAppPreview(spaceId: string, projectId: string, session: SessionCredentials) {
+  return apiFetch<{ running: boolean; url?: string }>(`/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/app-preview`, { session });
+}
 export interface ManagedRuntimeProfile {
   enabled: boolean; state: "checkpointed" | "active" | "empty"; image?: string;
   checkpoint_created_at?: number; can_restore: boolean;

@@ -722,6 +722,10 @@ export const codeExec: PrebuiltScript = {
       "and at most 30, default 30). install_deps (string array, optional — PyPI packages; the " +
       "script then runs on the cloud computer, if this bot may use it). Without it, pure " +
       "computation in a fresh Python/Wasm isolate with no project filesystem or network.",
+    "app.preview":
+      "commands (string, REQUIRED — what starts the app and keeps it running, e.g. npm run dev), port (number, REQUIRED — " +
+      "the port it listens on, on all addresses). The person then sees it in the Web preview tab. Use relative links and asset paths.",
+    "app.stop": "no parameters — stops the app being shown.",
     "code.run_js":
       "code (string, REQUIRED — an exported async run(args, ctx) module). args (object, optional). " +
       "capabilities (string array, max 64; explicit tool:<operation> names). Naelao agents use the virtual CLI. " +
@@ -743,6 +747,16 @@ export const codeExec: PrebuiltScript = {
       return runTier(c, "code-exec.execute_python", PYTHON_HARNESS, 2, a);
     },
     "code.execute_bash": runBash,
+    // Show a running app: it stays up on the project's cloud computer while someone looks at it.
+    "app.preview": (a, c) => {
+      const commands = a["commands"], port = a["port"];
+      if (typeof commands !== "string" || !commands.trim()) throw new Error("commands is required: the command that starts the app");
+      if (typeof port !== "number" || !Number.isInteger(port) || port < 1024 || port > 65535 || port === 8080) throw new Error("port is required: the app's port, 1024 to 65535, not 8080");
+      if (!c.env.projectId || c.env.groupWorkspaceId) throw new Error("An app can be shown only from a project's own chat.");
+      if (c.env.maxTier !== undefined && c.env.maxTier < 6) throw new Error(`${CLOUD_COMPUTER_OFF} (container_execution_ceiling_exceeded: execution ceiling (${c.env.maxTier}))`);
+      return runTier(c, "app.start", "", 6, { commands, port });
+    },
+    "app.stop": (_a, c) => runTier(c, "app.stop", "", 6, {}),
     // Same op as code.execute_bash — see RENAMED_OPERATIONS in tool-surface.ts ("bash"/
     // "execute_bash" -> "Bash") and this file's own header.
     Bash: runBash,

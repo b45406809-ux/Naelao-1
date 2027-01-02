@@ -17,8 +17,8 @@ export function guestEnvironment(extra = {}) {
   return env;
 }
 export function cancelExecution(id) { active.get(id)?.cancel("container_cancelled"); }
-export function cancelAllExecutions() { for (const process of active.values()) process.cancel("container_shutting_down"); }
-export async function killProcessesForUid(uid = GUEST_UID, { procRoot = "/proc", kill = process.kill.bind(process), pause = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
+export function cancelAllExecutions() { stopApp(); for (const process of active.values()) process.cancel("container_shutting_down"); }
+export async function killProcessesForUid(uid = GUEST_UID, { keepSession = app?.child.pid, procRoot = "/proc", kill = process.kill.bind(process), pause = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const pids = [];
     for (const entry of await readdir(procRoot)) {
@@ -27,7 +27,8 @@ export async function killProcessesForUid(uid = GUEST_UID, { procRoot = "/proc",
         const status = await readFile(`${procRoot}/${entry}/status`, "utf8");
         const match = status.match(/^Uid:\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)$/m);
         const state = status.match(/^State:\s+([A-Z])/m)?.[1];
-        if (match && match.slice(1).every(value => Number(value) === uid) && state !== "Z" && state !== "X") pids.push(Number(entry));
+        if (match && match.slice(1).every(value => Number(value) === uid) && state !== "Z" && state !== "X"
+          && !(keepSession && await sessionOf(procRoot, entry) === keepSession)) pids.push(Number(entry));
       } catch (error) {
         if (error.code !== "ENOENT" && error.code !== "ESRCH") throw error;
       }
@@ -41,6 +42,41 @@ export async function killProcessesForUid(uid = GUEST_UID, { procRoot = "/proc",
   }
   throw Object.assign(new Error("guest_process_cleanup_unverified"), { code: "guest_process_cleanup_unverified" });
 }
+// The process session a pid belongs to: the fourth field after the command name in /proc/<pid>/stat.
+async function sessionOf(procRoot, pid) {
+  const stat = await readFile(`${procRoot}/${pid}/stat`, "utf8");
+  return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[3]);
+}
+
+// One app a person is looking at may keep running between commands. It leads its own session, which the
+// clean-up after each command leaves alone; nothing else can join a session, so nothing else survives.
+let app;
+const APP_LOG = 20_000;
+export function startApp(command, port, { cwd = "/workspace", guestUid = GUEST_UID, spawnImpl = spawn } = {}) {
+  if (typeof command !== "string" || !command.trim() || command.length > 4000) throw new Error("app_command_invalid");
+  if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === 8080) throw new Error("app_port_invalid");
+  stopApp();
+  const child = spawnImpl("/usr/bin/setpriv", [`--reuid=${guestUid}`, `--regid=${guestUid}`, "--clear-groups", "--no-new-privs", "--inh-caps=-all", "--ambient-caps=-all", "--bounding-set=-all", "/bin/bash", "-c", command], {
+    // A development server should listen on every address, or the preview cannot reach it.
+    cwd, env: { ...guestEnvironment(), PORT: String(port), HOST: "0.0.0.0" }, detached: true, stdio: ["ignore", "pipe", "pipe"],
+  });
+  const started = { child, port, log: "", exit: null };
+  for (const stream of [child.stdout, child.stderr]) stream?.on("data", chunk => { started.log = (started.log + chunk).slice(-APP_LOG); });
+  child.once("error", error => { started.exit = 1; started.log += String(error.message); });
+  child.once("close", code => { started.exit = code ?? 1; });
+  app = started;
+  return appState();
+}
+export function appState() {
+  return app ? { running: app.exit === null, port: app.port, exit_code: app.exit, log: app.log } : { running: false };
+}
+export function stopApp({ killProcessGroup = (pid, signal) => process.kill(-pid, signal) } = {}) {
+  const current = app;
+  app = undefined;
+  if (!current?.child.pid || current.exit !== null) return;
+  try { killProcessGroup(current.child.pid, "SIGKILL"); } catch { current.child.kill?.("SIGKILL"); }
+}
+
 export function runGuest(command, argv, { id, cwd = "/workspace", env, signal, timeoutMs = 55000, message, guestUid = GUEST_UID, procRoot = "/proc", spawnImpl = spawn, killProcessGroup = (pid, signal) => process.kill(-pid, signal) } = {}) {
   if (!id || active.has(id)) return Promise.reject(new Error("container_execution_id_conflict"));
   if (signal?.aborted) return Promise.reject(new Error("container_cancelled"));

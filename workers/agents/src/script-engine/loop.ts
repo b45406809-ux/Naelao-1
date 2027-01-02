@@ -159,6 +159,8 @@ export function approvalSubjectForAction(
   if (name === "delegate_to_space_worker") return cabinetOperation(params) ?? { name, params };
   // The older name of the same command. Judged as itself it asked even for `ls`, and asked again for a command just approved.
   if (name === "code.execute_bash") return approvalSubjectForAction("Bash", params, shellOperationNames);
+  // Starting an app runs a command on the project's computer, so it is judged as that command.
+  if (name === "app.preview") return approvalSubjectForAction("Bash", params, shellOperationNames);
   if (name !== "Bash") return { name, params };
   const command = params.commands ?? params.command ?? params.cmd;
   if (typeof command !== "string") return { name, params };
