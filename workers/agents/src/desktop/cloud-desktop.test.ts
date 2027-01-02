@@ -152,6 +152,33 @@ describe("cloud desktop", () => {
     expect(h.store.has("session")).toBe(false);
   });
 
+  it("enforces the reserved one-hour deadline on host status even when the viewer is still polling", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const h = harness();
+    await h.call("/start");
+    vi.setSystemTime(Date.now() + 60 * 60_000 + 1);
+    expect(await h.call("/status")).toMatchObject({ ok: true, on: false });
+    expect(h.container.destroy).toHaveBeenCalledTimes(1);
+    expect(budget.finalize).toHaveBeenCalledWith(expect.anything(), "t", expect.stringContaining("desktop:"), "settle",
+      Math.ceil(executionProfileCreditsPerHour("standard-2")));
+    expect(h.store.has("session")).toBe(false);
+  });
+
+  it("fences requests after expiry and retries a failed host destroy before releasing capacity", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const h = harness();
+    await h.call("/start");
+    h.container.destroy.mockRejectedValueOnce(new Error("container stop uncertain"));
+    vi.setSystemTime(Date.now() + 60 * 60_000 + 1);
+    expect(await h.call("/screen", { by: "bot" })).toMatchObject({ ok: false, error: "desktop_unavailable" });
+    expect(budget.finalize).not.toHaveBeenCalled();
+    expect(h.admissions).toHaveLength(1);
+    await h.desktop.alarm();
+    expect(h.container.destroy).toHaveBeenCalledTimes(2);
+    expect(budget.finalize).toHaveBeenCalledTimes(1);
+    expect(h.store.has("session")).toBe(false);
+  });
+
   it("charges nothing for a computer that never started", async () => {
     const h = harness();
     h.container.start.mockImplementationOnce(() => { throw new Error("no capacity"); });

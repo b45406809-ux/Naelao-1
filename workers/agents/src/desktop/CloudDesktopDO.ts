@@ -28,7 +28,7 @@ export interface DesktopCall extends DesktopScope {
 }
 interface Session { scope: DesktopScope; userId?: string; reservationId: string; startedAt: number; lastUsedAt: number; holder?: string | undefined; fencingToken?: number | undefined;
   /** Set once the screen answers; a computer that never started is not charged. */
-  readyAt?: number | undefined; endedAt?: number | undefined;
+  readyAt?: number | undefined; endedAt?: number | undefined; deadlineAt: number; settledAt?: number | undefined; capacityReleasedAt?: number | undefined;
   admittedAt?: number | undefined }
 export interface DesktopContainer {
   running: boolean;
@@ -61,6 +61,13 @@ export class CloudDesktopDO extends DurableObject<Env> {
     return next;
   }
   private get desktop(): DesktopContainer | undefined { return (this.ctx as unknown as { container?: DesktopContainer }).container; }
+  private async getSession(): Promise<Session | undefined> {
+    const session = await this.ctx.storage.get<Session>("session");
+    if (!session) return undefined;
+    // Bound pre-upgrade sessions by their already reserved one-hour window.
+    return Number.isSafeInteger(session.deadlineAt) && session.deadlineAt > 0
+      ? session : { ...session, deadlineAt: session.startedAt + MAX_SESSION_MS };
+  }
 
   override async fetch(request: Request): Promise<Response> {
     const call = await request.clone().json<DesktopCall>().catch(() => null);
@@ -73,7 +80,11 @@ export class CloudDesktopDO extends DurableObject<Env> {
       if (known && known !== owner) return reply({ ok: false, error: "desktop_owner_mismatch" }, 403);
       await this.ctx.storage.put("owner", owner);
       try {
-        if (path === "/status") return reply({ ok: true, ...await this.status() });
+        if (path === "/status") {
+          const session = await this.getSession();
+          if (session && await this.mustStop(session)) await this.stop();
+          return reply({ ok: true, ...await this.status() });
+        }
         if (path === "/stop") { await this.stop(); return reply({ ok: true, on: false }); }
         if (path === "/start") { await this.start(call); return reply({ ok: true, ...await this.status() }); }
         if (path === "/control") return await this.control(call);
@@ -89,14 +100,15 @@ export class CloudDesktopDO extends DurableObject<Env> {
   }
 
   private async status() {
-    const session = await this.ctx.storage.get<Session>("session");
+    const session = await this.getSession();
     const on = Boolean(session && this.desktop?.running);
     return { on, ...(on ? { since: session!.startedAt, held_by: session!.holder ?? null, credits_per_hour: Math.ceil(executionProfileCreditsPerHour(DESKTOP_PROFILE)) } : {}) };
   }
 
   private async control(call: DesktopCall): Promise<Response> {
     if (call.by !== "person") return reply({ ok: false, error: "desktop_scope_denied" }, 403);
-    const session = await this.ctx.storage.get<Session>("session");
+    const session = await this.getSession();
+    if (session && await this.mustStop(session)) { await this.stop(); return reply({ ok: false, error: "desktop_off" }, 409); }
     if (!session || !this.desktop?.running) return reply({ ok: false, error: "desktop_off" }, 409);
     // A person always wins: taking control replaces whoever held it. Only the holder gives it back.
     if (call.control === "take") session.holder = call.userId;
@@ -110,20 +122,29 @@ export class CloudDesktopDO extends DurableObject<Env> {
     // Watching never turns it on; a bot's first look does.
     if (!this.desktop?.running && (call.by !== "bot" || call.input)) return reply({ ok: false, error: "desktop_off" }, 409);
     if (!this.desktop?.running) await this.start(call);
-    const session = (await this.ctx.storage.get<Session>("session"))!;
+    const session = (await this.getSession())!;
     if (await this.mustStop(session)) { await this.stop(); return reply({ ok: false, error: "desktop_off" }, 409); }
     if (call.by === "bot" && session.holder) return reply({ ok: false, error: "desktop_person_has_control" }, 409);
     if (call.by === "person" && call.input && session.holder !== call.userId) return reply({ ok: false, error: "desktop_take_control_first" }, 409);
     session.lastUsedAt = Date.now();
     await this.ctx.storage.put("session", session);
-    const response = await this.desktop!.getTcpPort(PORT).fetch("http://desktop/screen", { method: "POST",
-      headers: { "content-type": "application/json", host: "desktop" }, body: JSON.stringify(call.input ? { input: call.input, ...(call.ifSafe ? { if_safe: true } : {}) } : {}), signal: AbortSignal.timeout(25_000) });
+    const remainingMs = session.deadlineAt - Date.now();
+    if (remainingMs <= 0) { await this.stop(); return reply({ ok: false, error: "desktop_off" }, 409); }
+    let response: Response;
+    try {
+      response = await this.desktop!.getTcpPort(PORT).fetch("http://desktop/screen", { method: "POST",
+        headers: { "content-type": "application/json", host: "desktop" }, body: JSON.stringify(call.input ? { input: call.input, ...(call.ifSafe ? { if_safe: true } : {}) } : {}),
+        signal: AbortSignal.timeout(Math.min(25_000, remainingMs)) });
+    } finally {
+      // The DO owns this absolute deadline. A client disconnect or a long screen operation cannot extend it.
+      if (Date.now() >= session.deadlineAt) await this.stop();
+    }
     return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
   }
 
   /** Would this input only look around? Asked before deciding whether a person has to approve it. */
   private async inspect(call: DesktopCall): Promise<Response> {
-    const session = await this.ctx.storage.get<Session>("session");
+    const session = await this.getSession();
     if (call.by !== "bot" || !session || session.holder || !this.desktop?.running) return reply({ ok: true, safe: false });
     const response = await this.desktop.getTcpPort(PORT).fetch("http://desktop/inspect", { method: "POST",
       headers: { "content-type": "application/json", host: "desktop" }, body: JSON.stringify({ input: call.input }), signal: AbortSignal.timeout(10_000) });
@@ -133,7 +154,7 @@ export class CloudDesktopDO extends DurableObject<Env> {
   private async start(call: DesktopCall): Promise<void> {
     const container = this.desktop, env = this.env;
     if (env.CLOUD_DESKTOP_ENABLED !== "true" || !container?.images?.base) throw new Error("desktop_not_available");
-    const existing = await this.ctx.storage.get<Session>("session");
+    const existing = await this.getSession();
     if (existing && container.running && existing.endedAt === undefined) return;
     if (existing) await this.stop(); // It died on its own: settle that session before a new one.
     const scope = { tenantId: call.tenantId, spaceId: call.spaceId, projectId: call.projectId };
@@ -142,7 +163,8 @@ export class CloudDesktopDO extends DurableObject<Env> {
     try { assertExecutionPlanResources(tier, SIZE); } catch { throw new Error("desktop_plan_required"); }
     if (!await this.spaceAllows(scope)) throw new Error("desktop_network_off");
     const now = Date.now();
-    const session: Session = { scope, userId: call.userId, reservationId: "desktop:" + crypto.randomUUID(), startedAt: now, lastUsedAt: now };
+    const session: Session = { scope, userId: call.userId, reservationId: "desktop:" + crypto.randomUUID(), startedAt: now, lastUsedAt: now,
+      deadlineAt: now + MAX_SESSION_MS };
     // Saved first, with the alarm, so that whatever happens next is settled and released.
     await this.ctx.storage.put("session", session);
     await this.ctx.storage.setAlarm(now + CHECK_MS);
@@ -151,7 +173,7 @@ export class CloudDesktopDO extends DurableObject<Env> {
       session.admittedAt = Date.now();
       await this.ctx.storage.put("session", session);
       await reserveWorkflowBudget(env, scope.tenantId, scope.spaceId, session.reservationId, `desktop:${scope.spaceId}:${scope.projectId}`,
-        Math.ceil(executionProfileCreditsPerHour(DESKTOP_PROFILE) * MAX_SESSION_MS / 3_600_000), now + MAX_SESSION_MS + IDLE_MS,
+        Math.ceil(executionProfileCreditsPerHour(DESKTOP_PROFILE) * MAX_SESSION_MS / 3_600_000), session.deadlineAt + IDLE_MS,
         { projectId: scope.projectId, runtimeTier: 5, originatorUserId: call.userId }).catch((error: unknown) => {
         throw error instanceof Error && error.message.endsWith("(402)") ? new Error("desktop_no_credits") : error;
       });
@@ -163,8 +185,10 @@ export class CloudDesktopDO extends DurableObject<Env> {
       container.start({ enableInternet: false, image: container.images.base, instance: DESKTOP_PROFILE });
       await this.keepRunning(container);
       await this.ready(container);
+      if (Date.now() >= session.deadlineAt) throw new Error("desktop_deadline_exceeded");
       session.readyAt = Date.now();
       await this.ctx.storage.put("session", session);
+      await this.ctx.storage.setAlarm(Math.min(Date.now() + CHECK_MS, session.deadlineAt));
     } catch (error) {
       await this.stop();
       throw error;
@@ -181,18 +205,29 @@ export class CloudDesktopDO extends DurableObject<Env> {
   }
 
   private async stop(): Promise<void> {
-    const session = await this.ctx.storage.get<Session>("session");
-    // Destroying it is also the wipe: its disk goes with it, and no snapshot is ever taken.
-    if (this.desktop?.running) await this.desktop.destroy();
+    let session = await this.getSession();
     if (!session) return;
-    // The end is written down first, so a billing retry later does not charge for the wait.
+    // Persist the stop fence before provider I/O. Retries settle the same bounded interval.
     session.endedAt ??= Date.now();
     await this.ctx.storage.put("session", session);
+    // Destroying it is also the wipe: its disk goes with it, and no snapshot is ever taken.
+    if (this.desktop?.running) {
+      await this.desktop.destroy();
+      if (this.desktop.running) throw new Error("desktop_stop_pending");
+    }
     const used = Math.min(MAX_SESSION_MS, Math.max(0, session.endedAt - session.startedAt));
-    if (session.readyAt === undefined) await finalizeWorkflowBudget(this.env, session.scope.tenantId, session.reservationId, "release");
-    else await finalizeWorkflowBudget(this.env, session.scope.tenantId, session.reservationId, "settle",
-      Math.ceil(executionProfileCreditsPerHour(DESKTOP_PROFILE) * used / 3_600_000));
-    if (session.fencingToken) await this.admission("release", session);
+    if (session.settledAt === undefined) {
+      if (session.readyAt === undefined) await finalizeWorkflowBudget(this.env, session.scope.tenantId, session.reservationId, "release");
+      else await finalizeWorkflowBudget(this.env, session.scope.tenantId, session.reservationId, "settle",
+        Math.ceil(executionProfileCreditsPerHour(DESKTOP_PROFILE) * used / 3_600_000));
+      session.settledAt = Date.now();
+      await this.ctx.storage.put("session", session);
+    }
+    if (session.fencingToken && session.capacityReleasedAt === undefined) {
+      await this.admission("release", session);
+      session.capacityReleasedAt = Date.now();
+      await this.ctx.storage.put("session", session);
+    }
     await this.ctx.storage.delete("session");
     await this.ctx.storage.deleteAlarm();
   }
@@ -206,12 +241,13 @@ export class CloudDesktopDO extends DurableObject<Env> {
 
   private async mustStop(session: Session): Promise<boolean> {
     const now = Date.now();
-    return !this.desktop?.running || now - session.lastUsedAt >= IDLE_MS || now - session.startedAt >= MAX_SESSION_MS || !await this.spaceAllows(session.scope);
+    return session.endedAt !== undefined || !this.desktop?.running || now - session.lastUsedAt >= IDLE_MS
+      || now >= session.deadlineAt || !await this.spaceAllows(session.scope);
   }
 
   override async alarm(): Promise<void> {
     await this.serialized(async () => {
-      const session = await this.ctx.storage.get<Session>("session");
+      const session = await this.getSession();
       if (!session) return;
       // A failed settle or release throws, and the platform retries the alarm.
       if (await this.mustStop(session)) return this.stop();
@@ -220,7 +256,7 @@ export class CloudDesktopDO extends DurableObject<Env> {
         session.admittedAt = Date.now();
         await this.ctx.storage.put("session", session);
       }
-      await this.ctx.storage.setAlarm(Date.now() + CHECK_MS);
+      await this.ctx.storage.setAlarm(Math.min(Date.now() + CHECK_MS, session.deadlineAt));
     });
   }
 

@@ -30,6 +30,25 @@ No real credentials or provider calls.
 **Next action:** implement the first bounded checked-file lifecycle slice and deterministic adversarial tests. Keep this
 lane open until each listed acceptance item has evidence; report exact local check counts and all unverified live gates.
 
+**Checkpoint — host deadline and settlement fence (2027-01-02):** `CloudDesktopDO` now persists an absolute one-hour
+session deadline, caps each screen request to the remaining window, denies status/control/screen reuse after expiry,
+and closes expired sessions from its alarm. Stop writes the fence before container I/O and records successful budget
+settlement and capacity release separately, so retries do not bill twice or release capacity while destroy is uncertain.
+Pre-upgrade sessions without a deadline are bounded by their already reserved start-time window. No snapshot, secret,
+provider call or staging action was added.
+
+**Evidence: local** — `corepack pnpm --dir workers/agents exec vitest run src/desktop/cloud-desktop.test.ts` passes
+19/19 (including host expiry and failed-destroy retry); Agents `tsc --noEmit` and `git diff --check` pass. Test duration
+was 0.891 s; the prior run was blocked before collection by the checkout's incomplete workspace links, so no valid
+before timing exists. The first retry also exposed pnpm 11 in PATH; using pinned `corepack pnpm` and frozen lockfile
+resolved local dependencies. No tracked lockfile changes.
+
+**Live gate:** no real QA preflight or desktop session was attempted. Resume only after the normal staging QA path has
+an injected synthetic QA account, audit spend enabled within an owner-provided bound, a valid spend-ledger check, and
+the approved staging secret/identity injection. CloudDesktop staging binding is enabled in Wrangler, but that alone is
+not authorization to activate it. **Next action:** implement the bounded explicit-file handoff/restore first slice,
+then validate the existing website-vault reference path; run local synthetic coverage only.
+
 **Token use, 2026-12-31 (app action lists).** In the user's Gmail run the bot's steps grew from 10k to 22k tokens
 each. Cause found in code and measured on the public Gmail catalogue: `mcp.list_tools` returned the provider's raw
 entries (75,000 characters, about 25,000 tokens, past the 1,500-token result limit) under display titles instead of
