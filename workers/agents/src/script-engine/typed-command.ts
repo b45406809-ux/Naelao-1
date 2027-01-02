@@ -16,6 +16,8 @@ export function typedCommandReasoner(command: string): Reasoner {
         // The surface may record it under another name (a refusal); asking again would only loop.
         (item.params["commands"] ?? item.params["command"]) === command);
       if (!step) return { action: "run", name: "Bash", params: { commands: command } };
+      // Parked for a person's yes: the loop words that for a model, so say it for the person.
+      if (!step.ok && step.error?.startsWith("waiting on a human")) return { action: "answer", text: "This command needs your approval before it runs. Approve it and it will run." };
       if (!step.ok) return { action: "answer", text: `The command did not finish.${block(step.error ?? "")}` };
       const output = (step.output ?? {}) as { stdout?: unknown; stderr?: unknown; exit_code?: unknown; actual_tier?: unknown };
       const text = [output.stdout, output.stderr].filter((part): part is string => typeof part === "string" && part !== "").join("\n").trimEnd();
