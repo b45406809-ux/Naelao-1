@@ -1,3 +1,5 @@
+import { chargeMicrosFromProviderCost, providerCostMicrosFromUsd } from "@naelao/billing-core";
+
 export type ProjectLlmPayer = "platform" | "unknown";
 
 function llmUsageEvent(eventType: "project_llm_tokens" | "llm_tokens", input: {
@@ -93,6 +95,22 @@ export function channelConnectorCallUsageEvent(input: {
     space_id: input.spaceId, project_id: input.projectId, installation_id: input.installationId,
     run_id: input.runId, connector_provider: input.connectorProvider, subject_hash: input.subjectHash,
     payer_kind: "unknown", decision: input.succeeded ? "allowed" : "failed",
+  };
+}
+
+/** D05.M4.5: a search by meaning embeds chat text on Naelao's key, so it counts toward the asker's plan at cost plus
+ *  the margin. Each search is its own row: the text it embeds is never embedded twice. */
+export function meaningSearchUsageEvent(input: {
+  tokens: number; usd: number; tenantId: string; spaceId: string; projectId?: string | undefined; userId?: string | undefined;
+}): Record<string, unknown> {
+  return {
+    event_type: "llm_tokens", quantity: Math.max(0, Math.round(input.tokens)), unit: "tokens", schema_version: 2,
+    idempotency_key: `meaning-search:${crypto.randomUUID()}`,
+    space_id: input.spaceId, ...(input.projectId ? { project_id: input.projectId } : {}),
+    provider: "baai", model_id: "baai/bge-m3",
+    charge_micros: chargeMicrosFromProviderCost(input.usd), provider_cost_micros: providerCostMicrosFromUsd(input.usd),
+    rate_card_version: "openrouter-usage-cost", payer_kind: "plan_quota", payer_id: input.tenantId, decision: "charged",
+    ...(input.userId ? { originator_user_id: input.userId } : {}),
   };
 }
 

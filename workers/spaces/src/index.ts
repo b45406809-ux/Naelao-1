@@ -262,6 +262,8 @@ export interface Env {
   TWILIO_AUTH_TOKEN?: string;
   TWILIO_WHATSAPP_NUMBER?: string;
   OPENROUTER_API_KEY?: string;
+  /** "true" adds search by meaning to search across chats. Off unless the owner turns it on. */
+  CHAT_MEANING_SEARCH?: string;
   SYSTEM_ONE_MODEL?: string;
   SYSTEM_ONE_PROVIDER?: "jev" | "laya" | "clef" | "openrouter";
   ANALYTICS?: AnalyticsEngineDataset;
@@ -7985,6 +7987,13 @@ app.get("/internal/spaces/:spaceId/projects/:projectId/closed", async (c) => {
   if (c.req.header("x-naelao-platform-secret") !== c.env.PLATFORM_SECRET) return c.json({ error_code: "forbidden" }, 403);
   const stub = await spaceDoStub(c.env, c.req.param("spaceId"), c.req.header("x-naelao-tenant-id") ?? "");
   const res = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(c.req.param("projectId"))}/closed?user_id=${encodeURIComponent(c.req.query("user_id") ?? "")}`, "GET");
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
+app.get("/internal/spaces/:spaceId/projects/:projectId/files-access", async (c) => {
+  if (c.req.header("x-naelao-platform-secret") !== c.env.PLATFORM_SECRET) return c.json({ error_code: "forbidden" }, 403);
+  const stub = await spaceDoStub(c.env, c.req.param("spaceId"), c.req.header("x-naelao-tenant-id") ?? "");
+  const res = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(c.req.param("projectId"))}/files-access?user_id=${encodeURIComponent(c.req.query("user_id") ?? "")}`, "GET");
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 

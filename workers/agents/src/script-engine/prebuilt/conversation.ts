@@ -250,11 +250,14 @@ async function read(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
 async function searchBot(query: string, sessionId: string, limit: number, ctx: PrebuiltOpContext) {
   if (!ctx.env.spacesWorker) return { ok: false, reason: "Search across chats is unavailable. An empty result does not mean this was never discussed." };
   const url = new URL(`http://spaces-worker/spaces/${encodeURIComponent(ctx.env.spaceId)}/projects/${encodeURIComponent(ctx.env.projectId ?? "_assistant")}/memory/messages`);
-  url.search = new URLSearchParams({ session_id: sessionId, user_id: ctx.env.userId ?? "", q: query, limit: String(limit) }).toString();
+  url.search = new URLSearchParams({ session_id: sessionId, user_id: ctx.env.userId ?? "", q: query, limit: String(limit),
+    // Only a run that may embed (a key, and not air-gapped) lets the Space send chat text to OpenRouter.
+    ...(ctx.env.embedTexts ? { meaning: "1" } : {}) }).toString();
   const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);
   const response = await traced(ctx.env.spacesWorker).fetch(await upgradeInternalRequest(new Request(url, { headers: readHeaders(ctx, token) }), ctx.env.platformSecret ?? ""));
   if (!response.ok) return { ok: false, reason: `Search across chats returned ${response.status}.` };
-  const body = await readBoundedResponseJson<{ data?: Array<{ session_id: string; message_id: string; role: string; created_at: string; content: string }> }>(response, 256 * 1024);
+  const body = await readBoundedResponseJson<{ data?: Array<{ session_id: string; message_id: string; role: string; created_at: string; content: string }>; embedding?: { tokens: number; usd: number } }>(response, 256 * 1024);
+  if (body.embedding) await ctx.env.recordSearchUsage?.(body.embedding);
   const results = (body.data ?? []).map((row) => ({ session_id: row.session_id, message_id: row.message_id, role: row.role, created_at: row.created_at, excerpt: row.content }));
   return { ok: true, query, scope: "bot", results, ...(results.length ? {} : { note: `No chat you can reach from here mentions "${query}".` }) };
 }

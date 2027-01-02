@@ -1,0 +1,1 @@
+deepseek/deepseek-v4.1-flash-1214,deepseek/deepseek-v4.1-flash-1017,upstage/solar-mini-4-5,mistralai/mistral-5-nano,mistralai/mistral-5-flash,qwen/qwen4-35b-a3b,meta/muse-ember-1.1,tencent/hy4.1-flash,minimax/minimax-m3.1-flash

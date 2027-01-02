@@ -3,10 +3,11 @@ import { callExtensionApp } from "../workflows/extension-apps.js";
 import { connect } from "cloudflare:sockets";
 import { vouchedAddresses } from "../script-engine/web-addresses.js";
 import { handleSessionMemory } from "../session-memory.js";
+import { queueApprovalEmail } from "../approval-email.js";
 import { pushApproval } from "../approval-push.js";
 import { projectAppRequest } from "../communications/project-app-request.js";
 import { ChannelTurns, readReplyMarks } from "../communications/channel-turns.js";
-import { channelProgressReporter, signChannelUpdates, verifiedChannelUpdates } from "../communications/channel-progress.js";
+import { channelProgressReporter, signChannelUpdates, verifiedChannelUpdates, isOutsideGroupChat } from "../communications/channel-progress.js";
 import type { ChannelUpdates } from "../communications/channel-progress.js";
 import { picturesNote, messageWithPictures, saveInboundPictures, splitChannelReply, appendMadePictures, saveInboundFiles, messageWithVoice, filesNote, INCOMING_MEDIA_SKILL } from "../communications/channel-media.js";
 import { transcribeDictation } from "../voice/dictation-stt.js";
@@ -163,7 +164,7 @@ import { moderateOutboundText } from "@naelao/moderation";
 import { isPlatformPaidModel, planWorkerPool, evaluatePlanModelAccess, normalizeCatalogPlan, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, tokenChargeMicrosAtPrice, tokenChargeMicros, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
-import { channelAnswerBilling, channelConnectorCallUsageEvent, chargeMicrosFromCredits, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage.js";
+import { channelAnswerBilling, channelConnectorCallUsageEvent, chargeMicrosFromCredits, meaningSearchUsageEvent, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage.js";
 import { enqueueUsageEvent, flushUsageEventOutbox, initUsageEventOutbox, type UsageEventOutboxSql } from "./usage-event-outbox.js";
 import { classifyFailure } from "@naelao/events";
 import { buildRunTimeline, classifyFailureCodeFirst, traceToTimelineStep, MAX_TIMELINE_PAGE, type TimelineOutcome } from "@naelao/analytics-schema";
@@ -212,6 +213,7 @@ import {
   loadAgentConfig,
   writeAgentConfig,
   mergeMissingPrebuilt,
+  withPartnerTools,
   DEFAULT_NAELAO_AGENT,
   LAUNCHPAD_ASSISTANT_PROFILE,
   PREBUILT_SCRIPTS,
@@ -247,6 +249,7 @@ import { deployedContainerCatalogue, deployedDynamicImages, deployedProjectRunti
 import { createVaultProxy } from "../script-engine/vault-proxy.js";
 import { initMemorySchema, buildMemoryStore, runMemoryMaintenance, notWakeNote } from "../script-engine/memory-os.js";
 import { buildProjectMemoryStore, buildHybridMemoryStore, roleRankFor } from "../script-engine/project-memory-client.js";
+import { guestSafeBucket, instructionsFor } from "../bot-files.js";
 import { parseJournal, renderJournal, emptyJournal, journalKey, appendActivity, validateProjectDecisionRefs } from "../script-engine/project-journal.js";
 import { putBytesCas, putTextCas, readBytesWithHash, readTextWithHash } from "../script-engine/r2-cas.js";
 import { addProjectFile, isWorkflowFileWrite } from "../workflows/project-file.js";
@@ -275,7 +278,7 @@ import {
 } from "../script-engine/conversation-context.js";
 import { loadTranscriptPages, TRANSCRIPT_PAGE_SIZE } from "../script-engine/transcript-loader.js";
 import { createSessionAsker, type SessionAskMessage } from "../script-engine/session-ask.js";
-import { isChannelType, getAdapter, toNormalizedInboundMessage, type NormalizedInbound } from "../launchpad/channels.js";
+import { isChannelType, getAdapter, toNormalizedInboundMessage, type NormalizedInbound, isGroupChat } from "../launchpad/channels.js";
 import type { SpaceContext } from "../launchpad/space-context.js";
 import type { TemplateMode, UniversalAgentManifest, UniversalAgentRole } from "@naelao/agent-sdk";
 import { composeUniversalPrompt } from "../script-engine/index.js";
@@ -2877,6 +2880,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (this.env.OPENROUTER_API_KEY && !airGappedOnly) {
       const ranker = createMediaClient({ apiKey: this.env.OPENROUTER_API_KEY, models: { embeddingModel: DEFAULT_KNOWLEDGE_EMBEDDING_MODEL } });
       env.embedTexts = (texts) => ranker.embed(texts);
+      env.recordSearchUsage = async ({ tokens, usd }) => this.recordCanonicalUsageEvent(tenantId,
+        meaningSearchUsageEvent({ tokens, usd, tenantId, spaceId, projectId, userId: env.userId }));
     }
     {
       // Memory OS — backed by this DO's own SQLite + (optionally) MEMORY_VECTORIZE for the
@@ -8249,6 +8254,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * applies in memory.
    */
   private async loadAgentConfigHealed(bucket: R2Bucket, spaceId: string, agentId: string, lock?: { gateway: NonNullable<ScriptEngineEnv["lockGateway"]>; holderId: string }, tenantId = ""): Promise<AgentConfig | null> {
+    const config = await this.healAgentConfig(bucket, spaceId, agentId, lock, tenantId);
+    return config && withPartnerTools(config, this.env.PLATFORM_DB, spaceId, tenantId);
+  }
+
+  private async healAgentConfig(bucket: R2Bucket, spaceId: string, agentId: string, lock?: { gateway: NonNullable<ScriptEngineEnv["lockGateway"]>; holderId: string }, tenantId = ""): Promise<AgentConfig | null> {
     let config = await loadAgentConfig(bucket, spaceId, agentId);
     const repaired = agentId === "naelao-agent" ? null : await this.repairTemplateBotConfig(config, spaceId, agentId, tenantId);
     if (repaired) {
@@ -9269,6 +9279,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ...(typeof body.context?.["person_text"] === "string" ? { personText: body.context["person_text"].slice(-4000) } : {}),
       ...(Array.isArray(vouched) ? { vouched: vouched.filter((item): item is string => typeof item === "string").slice(0, 100) } : {}),
     };
+    // Part 35: a guest's run reads no Space skills.
+    if (stranger) engineEnv.scriptsBucket = guestSafeBucket(engineEnv.scriptsBucket, spaceId);
     // An explicit file list bounds the worker exactly. An empty list is what a plain Delegate sends
     // when the planner names no files; it used to forbid every write, so a coding worker could not
     // create a single file and reported success with nothing on disk. Empty means the Project's
@@ -9455,6 +9467,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const script = PREBUILT_SCRIPTS[name];
       return script ? `${name}: ${script.description}` : name;
     });
+    // Part 35: nor the project notes.
+    if (stranger) config.scripts = { ...config.scripts, prebuilt: config.scripts.prebuilt.filter((name) => name !== "project-journal") };
     engineEnv.workerPrebuiltCapabilities = config.scripts.prebuilt.slice(0, 128);
     if (delegation) engineEnv.maxTier = Math.min(engineEnv.maxTier ?? 6, delegation.maxTier) as ExecutionTier;
     if (body.localMachineId) {
@@ -9930,6 +9944,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         },
       });
     }
+    // Part 35: what the person who looks after this bot wrote for it, for whoever this run answers. The role is the
+    // signed-in account's own, read here; an unreadable one gets the main text, which every member may see.
+    const ownerInstructions = projectId && this.env.SCRIPTS_R2 ? await instructionsFor(this.env.SCRIPTS_R2, spaceId, projectId, {
+      guest: stranger,
+      shared: Boolean(sharedRun || body.groupExecution),
+      role: !stranger && userId && this.env.PLATFORM_DB ? await resolveEndUserSpaceRole(this.env.PLATFORM_DB, spaceId, userId).catch(() => null) : null,
+    }).catch(() => undefined) : undefined;
     const reasoner = new GatewayReasoner({
       ...(((this.env as { REASONER_MESSAGE_LAYOUT?: string }).REASONER_MESSAGE_LAYOUT) ? { messageLayout: (this.env as { REASONER_MESSAGE_LAYOUT?: string }).REASONER_MESSAGE_LAYOUT as string } : {}),
       ...(this.env.ENVIRONMENT === "test" && this.env.MODEL_GATEWAY ? {
@@ -9953,6 +9974,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // engine was built, and never once handed to the model — see ReasonerDeps.agentPrompt.
       ...(config.systemPrompt ? { agentPrompt: config.systemPrompt } : {}),
       ...(config.agentsMd ? { founderDirectives: config.agentsMd } : {}),
+      ...(ownerInstructions ? { ownerInstructions } : {}),
+      ...(ownerInstructions ? { ownerInstructions } : {}),
       // WHICH business this run is for. Resolved by index.ts from the space row it already
       // fetches; omitted entirely when the caller never resolved one.
       ...(body.spaceContext ? { spaceContext: body.spaceContext } : {}),
@@ -11375,6 +11398,18 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     ), this.env.PLATFORM_SECRET));
   }
 
+  /** True only when this contact is verified as a Space owner or admin now. */
+  private async isSpaceManagerContact(spaceId: string, tenantId: string, channel: string, contactId: string): Promise<boolean> {
+    const response = await traced(this.env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(
+      `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/executive/verify`,
+      { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+        body: JSON.stringify({ space_id: spaceId, channel, contact_id: contactId }) },
+    ), this.env.PLATFORM_SECRET));
+    if (!response.ok) return false;
+    const result = await readBoundedResponseJson<{ verified?: boolean; member?: { role?: string } }>(response, 64 * 1024).catch(() => null);
+    return result?.verified === true && (result.member?.role === "owner" || result.member?.role === "admin");
+  }
+
   /** The chat turn ended when the run paused, so the answer it reaches afterwards is sent from here. */
   private async sendResumedAnswer(channel: ChannelUpdates, approvalId: string, row: Record<string, string | null>, result: Record<string, unknown>): Promise<void> {
     const output = (result["result"] as { output?: unknown } | undefined)?.output ?? result["final_answer"];
@@ -11465,6 +11500,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
     const norm: NormalizedInbound | null = adapter.normalizeInbound(body.raw ?? {});
     if (!norm) return Response.json({ ignored: true }); // bot echo / not actionable
+    // A group is one conversation of its own, keyed by the group, and everyone in it is treated as a guest.
+    const group = isGroupChat(norm, body.raw ?? {});
+    const groupSender = norm.channel_user_id;
+    if (group) norm.channel_user_id = `group:${norm.recipient_id}`;
     // A bot's own Telegram: the chat is identified, and answered, as that bot's ('<bot>:<chat>'). The Worker sets the id.
     if (body.telegramBotId && norm.channel === "telegram") {
       norm.channel_user_id = `${body.telegramBotId}:${norm.channel_user_id}`;
@@ -11509,7 +11548,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       memberAuthorizedUserId = body.memberUserId;
     }
 
-    if(body.allowExecutiveRouting!==false&&!memberAuthorizedUserId&&(norm.channel==="whatsapp"||norm.channel==="telegram")&&body.spaceId&&body.tenantId&&/^ad_[a-f0-9]{48}$/.test(norm.text.trim())){
+    if(!group&&body.allowExecutiveRouting!==false&&!memberAuthorizedUserId&&(norm.channel==="whatsapp"||norm.channel==="telegram")&&body.spaceId&&body.tenantId&&/^ad_[a-f0-9]{48}$/.test(norm.text.trim())){
       const result=await applyApprovalDecision(this.env as unknown as import("../index.js").AgentsEnv,{tenantId:body.tenantId,spaceId:body.spaceId,channel:norm.channel,contact:norm.channel_user_id,token:norm.text.trim()},promise=>this.ctx.waitUntil(promise));
       return Response.json(result);
     }
@@ -11517,7 +11556,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // against SpaceDO's live owner/admin membership on every message, so removing an admin takes
     // effect immediately. Unknown senders fall through to the quarantined customer plane.
     let verifiedChannelMemberId: string | null = memberAuthorizedUserId;
-    if (body.allowExecutiveRouting !== false && !memberAuthorizedUserId && (norm.channel === "whatsapp" || norm.channel === "telegram") && body.spaceId && body.tenantId) {
+    if (!group && body.allowExecutiveRouting !== false && !memberAuthorizedUserId && (norm.channel === "whatsapp" || norm.channel === "telegram") && body.spaceId && body.tenantId) {
       const headers = await this.internalHeaders(body.tenantId, { "content-type": "application/json" });
       let executiveUserId: string | null = null;
       let foundryHandled = false;
@@ -11638,6 +11677,19 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (executive.emergencyStopped) return Response.json({ handled: true, emergency_stopped: true });
       if (foundryHandled) return Response.json({ handled: true, foundry: true });
       if (executiveUserId) verifiedChannelMemberId = executiveUserId;
+    }
+
+    // Without a handler nobody in a group is answered. The Space's owner or an admin is told where to ask instead,
+    // once a day, so the silence is not mistaken for a fault.
+    if (group && !body.extensionInstanceId && body.allowExecutiveRouting !== false && norm.channel === "telegram" && body.spaceId && body.tenantId) {
+      const told = `group-told:${norm.channel}:${norm.recipient_id}`;
+      if (Date.now() - (await this.ctx.storage.get<number>(told) ?? 0) > 86_400_000 && await this.isSpaceManagerContact(body.spaceId, body.tenantId, norm.channel, groupSender)) {
+        await this.ctx.storage.put(told, Date.now());
+        await this.sendChannelText({ tenantId: body.tenantId, spaceId: body.spaceId, channel: norm.channel, to: norm.recipient_id!,
+          text: "In group chats I only share what guests may see, and I can't act for you here. Please ask me in our private chat.",
+          notificationId: await nextNotificationId(), ...(norm.thread_id && /^\d{1,20}$/.test(norm.thread_id) ? { threadId: norm.thread_id } : {}) });
+        return Response.json({ handled: true, group: true });
+      }
     }
 
     const rows = this.ctx.storage.sql
@@ -13011,7 +13063,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
     this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status = 'resumed' WHERE approval_id = ? AND status='resuming'`, approvalId);
     this.approvalUsed(row["space_id"] ?? "", approvalId);
-    if (channel) await this.sendResumedAnswer(channel, approvalId, row, result);
+    // An approval is never answered into a group, including one asked for before groups got their own chat.
+    if (channel && !isOutsideGroupChat(channel)) await this.sendResumedAnswer(channel, approvalId, row, result);
     if (resumeDelegation) {
       const loopResult = result as Record<string, unknown>;
       const runResult = loopResult["result"] as Record<string, unknown> | undefined;
@@ -13339,6 +13392,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const question = actionName === "AskUser";
     const title = question ? "Your bot has a question" : "Your bot needs your OK";
     const note = description;
+    this.ctx.waitUntil(queueApprovalEmail(this.env, { tenantId, spaceId, approvalId, approverUserId: recipientUserId }));
     if (recipientUserId) {
       // Guest actions outside the accepted preset belong to the bot owner. Keep this strictly
       // in-app and recipient-scoped; the caller and Space executives must not see or decide it.
@@ -16431,7 +16485,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               takeover("The member's customer-test access or pinned extension changed before the host answer was generated.");
               escalated++; continue;
             }
-            answer = await reasoner.answerExternal({ question: answerRequest.question,
+            // Part 35: a guest's answer gets the guest instructions and no other text of the Space's.
+            const guestInstructions = msg.project_id && this.env.SCRIPTS_R2
+              ? await instructionsFor(this.env.SCRIPTS_R2, spaceId, msg.project_id, { guest: true }).catch(() => undefined) : undefined;
+            answer = await reasoner.answerExternal({ question: answerRequest.question, ...(guestInstructions ? { guestInstructions } : {}),
               sources: [...publishedKnowledge.map(source => ({ title: source.title, content: source.content })), ...attachmentSources], maxOutputTokens: 320 });
           } catch {
             if (msg.project_id && channelReservation.enabled) {

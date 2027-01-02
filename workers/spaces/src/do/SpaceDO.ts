@@ -3,6 +3,7 @@ import { changeSchedule, claimDueSchedules, createSchedule, listSchedules, nextS
 import { setArchived, changePreset, suspendBotGrants, extensionAuthority, isSharedProjectThread, projectBots, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, setFunding, memberOnly, type SharedResult } from "./shared-project-members.js";
 import { listApps, removeApp, saveApp } from "./shared-project-apps.js";
 import { searchMessages } from "./message-search.js";
+import { MESSAGE_VECTORS_MIGRATION_SQL, searchByMeaning } from "./message-meaning.js";
 import { addNote, findNotes, removeNote } from "./project-notes.js";
 import { convertGroup, previewGroupConversion } from "./group-conversion.js";
 import { CHAT_IMPORT_MIGRATION_SQL, eraseImportData, handleChatImport } from "../import-store.js";
@@ -4308,6 +4309,8 @@ const MIGRATIONS: Migration[] = [
   { version: 209, description: "11.G13 import ledger and private memory review queue", up: CHAT_IMPORT_MIGRATION_SQL },
   { version: 210, description: "Part 28: a bot made for a member is open to that member only, Space admins included",
     up: `ALTER TABLE projects ADD COLUMN private_to_owner INTEGER NOT NULL DEFAULT 0;` },
+  // The triggers drop a saved embedding with its message, whichever path deletes or rewrites it.
+  { version: 211, description: "D05.M4.5: saved message embeddings for search by meaning", up: MESSAGE_VECTORS_MIGRATION_SQL },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -4347,6 +4350,9 @@ export async function provenanceHmac(secret: string, fields: readonly string[]):
 
 export interface SpaceDOEnv {
   PLATFORM_SECRET: string;
+  OPENROUTER_API_KEY?: string;
+  /** "true" adds search by meaning to search across chats. Off unless the owner turns it on. */
+  CHAT_MEANING_SEARCH?: string;
   UNIFIED_WORKSPACE_ENABLED?: string;
   DATA_JURISDICTION?: "eu";
   /** D9: delete memory of Projects deleted 30+ days ago. Only the exact string "true" enables it. */
@@ -4967,7 +4973,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           `UPDATE space_coordination_entries SET status='revoked',version=version+1,updated_at=?,revoked_at=?,revoked_by=?
            WHERE tenant_id=? AND space_id=? AND entry_id=? AND status='active' AND version=? AND (?=2 OR schema_version=1)`,
           now, now, body.actor_id, body.tenant_id, body.space_id, entryId, body.expected_version, schemaVersion).rowsWritten;
-        if (changedRows !== 1) return;
+        if (changedRows < 1) return;
         execute(sql, `INSERT INTO space_coordination_audit_events
           (tenant_id,space_id,event_id,entry_id,action,prior_version,version,actor_id,actor_role,audience_before,audience_after,expires_at_before,expires_at_after,status_after,provenance,created_at)
           VALUES (?,?,?,?,'revoked',?,?,?,?,?,?,?,?,'revoked','explicit_owner_or_admin_approval',?)`,
@@ -4981,7 +4987,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const entry = queryOne<Record<string, unknown>>(sql,
       `SELECT entry_id,schema_version,capability_key,label,description,audience,status,version,created_at,updated_at,revoked_at,last_confirmed_at,expires_at${schemaVersion === 2 ? ",created_by,approved_by,approved_role,provenance,revoked_by" : ""} FROM space_coordination_entries WHERE tenant_id=? AND space_id=? AND entry_id=?`,
       body.tenant_id, body.space_id, entryId);
-    if (changedRows !== 1) return Response.json({ error_code: "coordination_entry_version_conflict" }, { status: 409 });
+    if (changedRows < 1) return Response.json({ error_code: "coordination_entry_version_conflict" }, { status: 409 });
     return Response.json({ entry: { ...entry, advisory_only: true } });
   }
 
@@ -5024,7 +5030,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           WHERE tenant_id=? AND space_id=? AND entry_id=? AND status='active' AND version=?`,
           parsed.value.capability_key, parsed.value.label, parsed.value.description ?? null, parsed.value.audience, expiresAt,
           body.actor_id, body.approved_role, updatedAt, updatedAt, body.actor_id, body.tenant_id, body.space_id, entryId, body.expected_version);
-        if (changed.rowsWritten !== 1) return "conflict";
+        if (changed.rowsWritten < 1) return "conflict";
         if (current.capability_key !== parsed.value.capability_key) this.releaseSpaceCoordinationSingleton(sql, body.tenant_id!, body.space_id!, entryId, current.capability_key);
         execute(sql, `INSERT INTO space_coordination_audit_events
           (tenant_id,space_id,event_id,entry_id,action,prior_version,version,actor_id,actor_role,audience_before,audience_after,expires_at_before,expires_at_after,status_after,provenance,created_at)
@@ -5154,7 +5160,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const changed = this.ctx.storage.sql.exec(`UPDATE space_coordination_use_requests SET status='resolved',resolution=?,revision=revision+1,
           updated_at=?,resolved_at=?,resolved_by=?,resolved_role=? WHERE tenant_id=? AND space_id=? AND request_id=? AND status='pending' AND revision=?`,
           body.resolution, now, now, body.actor_id, body.actor_role, body.tenant_id, body.space_id, requestId, body.expected_revision).rowsWritten;
-        return changed === 1 ? "resolved" : "conflict";
+        return changed > 0 ? "resolved" : "conflict";
       });
     } catch {
       return Response.json({ error_code: "coordination_request_storage_unavailable" }, { status: 503 });
@@ -5303,7 +5309,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           SET status='withdrawn',revision=revision+1,updated_at=?,withdrawn_at=?
           WHERE tenant_id=? AND space_id=? AND proposal_id=? AND requester_id=? AND status='pending' AND revision=?`,
           now, now, body.tenant_id, body.space_id, proposalId, body.requester_id, body.expected_revision).rowsWritten;
-        if (changed !== 1) return "conflict";
+        if (changed < 1) return "conflict";
         execute(sql, `INSERT INTO space_coordination_proposal_revisions
           (tenant_id,space_id,proposal_id,revision,action,status_after,draft_json,actor_id,actor_role,created_at)
           VALUES(?,?,?,?, 'withdrawn','withdrawn',?,?,'project_manager',?)`,
@@ -6591,7 +6597,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
               : archivedActiveTask ? { ...row, status: "blocked", intervention_status: "REQUIRES_HUMAN_INTERVENTION", claimed_by: null, lease_expires_at: null }
               : row;
             const result = this.ctx.storage.sql.exec(`INSERT OR IGNORE INTO "${table}" (${columns.map(column => `"${column}"`).join(",")}) VALUES (${placeholders})`, ...columns.map(column => safeRow[column] ?? null));
-            restored += result.rowsWritten;
+            restored += result.rowsWritten > 0 ? 1 : 0;
             if (table === "event_triggers" && result.rowsWritten > 0) restoredEventTriggersDisabled++;
             if (archivedActiveTask && result.rowsWritten > 0) restoredTasksBlockedForHumanIntervention++;
           }
@@ -6631,7 +6637,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
             (tenant_id,space_id,project_id,instance_id,requirement_id,object_key,content_base64,content_type,size_bytes,sha256,created_at,updated_at)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, tenantId, spaceId, snapshot.projectId, snapshot.installationId, snapshot.requirementId,
             snapshot.key, snapshot.contentBase64, snapshot.contentType, snapshot.size, snapshot.sha256, snapshot.createdAt, snapshot.updatedAt);
-          if (write.rowsWritten === 1) {
+          if (write.rowsWritten > 0) {
             usage.count++;
             usage.bytes += bytes.byteLength;
             record("restored");
@@ -8098,6 +8104,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       if (method === "GET" && url.pathname === "/agent-use") return Response.json({ allowed: this.mayUseAgent(
         url.searchParams.get("project_id"), url.searchParams.get("agent_id") ?? "", url.searchParams.get("user_id")) });
+      const filesMatch = url.pathname.match(/^\/projects\/([^/]+)\/files-access$/);
+      if (method === "GET" && filesMatch?.[1]) return Response.json(this.botFilesAccess(filesMatch[1], url.searchParams.get("user_id") ?? ""));
       const closedMatch = url.pathname.match(/^\/projects\/([^/]+)\/closed$/);
       if (method === "GET" && closedMatch?.[1]) return Response.json({ closed: this.closedTo(closedMatch[1], url.searchParams.get("user_id")) });
       // F-36: GET /projects/:id/assistant-access?user_id=U — the effective role an assistant has
@@ -8143,8 +8151,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // D05.M4.6: search across the chats this conversation may reach (internal callers only).
       if (method === "GET" && /^\/projects\/[^/]+\/memory\/messages$/.test(url.pathname)) {
         const limit = Math.max(1, Math.min(20, Number.parseInt(url.searchParams.get("limit") ?? "5", 10) || 5));
-        return Response.json({ data: searchMessages(this.ctx.storage.sql as never, url.searchParams.get("session_id") ?? "",
-          url.searchParams.get("user_id") ?? "", (url.searchParams.get("q") ?? "").slice(0, 2_000), limit) });
+        const sql = this.ctx.storage.sql as never;
+        const session = url.searchParams.get("session_id") ?? "", user = url.searchParams.get("user_id") ?? "", query = (url.searchParams.get("q") ?? "").slice(0, 2_000);
+        // `meaning=1` comes only from a run that may send text to OpenRouter; the switch is off unless set.
+        const key = this.env.CHAT_MEANING_SEARCH === "true" && this.env.DATA_JURISDICTION !== "eu" && url.searchParams.get("meaning") === "1" ? this.env.OPENROUTER_API_KEY : undefined;
+        if (!key) return Response.json({ data: searchMessages(sql, session, user, query, limit) });
+        const spent = { tokens: 0, usd: 0 };
+        const data = await searchByMeaning(sql, key, session, user, query, limit, fetch, spent);
+        return Response.json({ data, ...(spent.tokens ? { embedding: spent } : {}) });
       }
       if (url.pathname.startsWith("/data-export/")) return handleDataExport(this.ctx.storage.sql as never, request, this.env.PLATFORM_SECRET);
       if (url.pathname.startsWith("/imports/")) return handleChatImport(this.ctx.storage as never, request,
@@ -12891,7 +12905,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
             const changed = this.ctx.storage.sql.exec(`UPDATE space_coordination_publication_proposals SET status='retired',revision=revision+1,updated_at=?
               WHERE tenant_id=? AND space_id=? AND proposal_id=? AND status IN ('pending','approved') AND revision=?`,
               now, coordinationTenantId, existing.space_id, proposal.proposal_id, proposal.revision).rowsWritten;
-            if (changed !== 1) continue;
+            if (changed < 1) continue;
             execute(sql, `INSERT INTO space_coordination_proposal_revisions
               (tenant_id,space_id,proposal_id,revision,action,status_after,draft_json,actor_id,actor_role,created_at)
               VALUES(?,?,?,?,'retired','retired',?,'system:source_project_retirement','system',?)`,
@@ -12904,7 +12918,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
             const changed = this.ctx.storage.sql.exec(`UPDATE space_coordination_entries SET status='revoked',version=version+1,updated_at=?,revoked_at=?,revoked_by=?
               WHERE tenant_id=? AND space_id=? AND entry_id=? AND status='active' AND version=?`,
               now, now, "system:source_project_retirement", coordinationTenantId, existing.space_id, entry.entry_id, entry.version).rowsWritten;
-            if (changed !== 1) continue;
+            if (changed < 1) continue;
             execute(sql, `INSERT INTO space_coordination_audit_events
               (tenant_id,space_id,event_id,entry_id,action,prior_version,version,actor_id,actor_role,audience_before,audience_after,expires_at_before,expires_at_after,status_after,provenance,created_at)
               VALUES(?,?,?,?,'source_retired',?,?,'system:source_project_retirement','system',?,?,?,?,'revoked','explicit_owner_or_admin_approval',?)`,
@@ -13656,6 +13670,17 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (bot.visibility === "public" && !this.isLegacySharingRetired(bot.space_id)) return true;
       return Boolean(userId && (this.getProjectMemberRole(bot.id, userId) || this.isSpaceOwnerOrAdmin(userId, bot.space_id)));
     });
+  }
+
+  /** Part 35: who may read and change a bot's instructions and notes. The log can repeat other people's chats, so
+   *  only the owner of a bot that answers nobody else sees it. */
+  private botFilesAccess(projectId: string, userId: string): { manage: boolean; log: boolean; agent_id: string | null } {
+    const bot = userId ? queryOne<{ space_id: string; role: string | null; created_by: string | null; private_to_owner: number; default_agent_id: string | null }>(this.ctx.storage.sql as never,
+      "SELECT space_id, role, created_by, private_to_owner, default_agent_id FROM projects WHERE id = ? AND entity_type = 'bot' AND status != 'archived'", projectId) : null;
+    if (!bot || this.closedTo(projectId, userId)) return { manage: false, log: false, agent_id: null };
+    const manage = bot.role === "space" ? this.isSpaceOwnerOrAdmin(userId, bot.space_id)
+      : bot.created_by === userId || this.canManageProjectMemory(projectId, userId);
+    return { manage, log: manage && bot.private_to_owner === 1 && bot.created_by === userId, agent_id: manage ? bot.default_agent_id : null };
   }
 
   private canManageProjectMemory(projectId: string, userId: string): boolean {
@@ -14472,7 +14497,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (!runId || runId.length > 128 || (body.action === "settle_run" && (!Number.isSafeInteger(body.credits) || (body.credits ?? -1) < 0))) return Response.json({ error_code: "run_settlement_invalid" }, { status: 400 });
       const now = new Date().toISOString();
       if (body.action === "release_run") {
-        const released = this.ctx.storage.transactionSync(() => this.ctx.storage.sql.exec("UPDATE project_spend_reservations SET status='released',updated_at=? WHERE project_id=? AND run_id=? AND status='held'", now, projectId, runId).rowsWritten);
+        const released = this.ctx.storage.transactionSync(() => this.ctx.storage.sql.exec("UPDATE project_spend_reservations SET status='released',updated_at=? WHERE project_id=? AND run_id=? AND status='held' RETURNING run_id", now, projectId, runId).toArray().length);
         return Response.json({ released, project_id: projectId, run_id: runId });
       }
       const settled = this.ctx.storage.transactionSync(() => {
@@ -23596,7 +23621,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
               ON CONFLICT(instance_id) DO NOTHING`, body.tenantId, body.spaceId, body.projectId, instanceId, installedGeneration,
               DEFAULT_EXTENSION_INSTALLATION_BUDGET.maxRunCredits, DEFAULT_EXTENSION_INSTALLATION_BUDGET.monthlyCredits,
               DEFAULT_EXTENSION_INSTALLATION_BUDGET_ACTOR, now, DEFAULT_EXTENSION_INSTALLATION_BUDGET_ACTOR, now);
-            if (seeded.rowsWritten === 1) execute(this.ctx.storage.sql as never, `INSERT INTO extension_installation_budget_events
+            if (seeded.rowsWritten > 0) execute(this.ctx.storage.sql as never, `INSERT INTO extension_installation_budget_events
               (event_id,tenant_id,space_id,project_id,instance_id,installation_generation,revision,max_run_credits,monthly_credits,actor_id,created_at)
               VALUES(?,?,?,?,?,?,1,?,?,?,?)`, crypto.randomUUID(), body.tenantId, body.spaceId, body.projectId, instanceId, installedGeneration,
               DEFAULT_EXTENSION_INSTALLATION_BUDGET.maxRunCredits, DEFAULT_EXTENSION_INSTALLATION_BUDGET.monthlyCredits,
