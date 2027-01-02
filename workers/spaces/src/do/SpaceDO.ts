@@ -22616,7 +22616,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         requested_tables: item.kind === "structured_data" && binding && "tables" in binding ? [...binding.tables]
           : item.kind === "shared_records" && binding && "table" in binding ? [binding.table] : [],
         shared_record: item.kind === "shared_records" && binding && "typeId" in binding ? { from: binding.from, gadget_id: binding.gadgetId,
-          type_id: binding.typeId, table: binding.table, fields: [...binding.fields] } : null,
+          type_id: binding.typeId, table: binding.table, fields: [...binding.fields], action_ids: [...(binding.actionIds ?? [])] } : null,
         shared_record_candidates: item.kind === "shared_records" && binding && "from" in binding
           ? await this.sharedRecordProviderCandidates(tenantId, spaceId, projectId, binding.from) : [],
         requested_workflows: item.kind === "jobs" && binding && "workflowIds" in binding ? [...binding.workflowIds] : [],
@@ -22866,17 +22866,21 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const objectResource = body.resourceKind === "objects";
     const jobsResource = body.resourceKind === "jobs";
     const knowledgeResource = body.resourceKind === "knowledge";
+    const sharedRecordsResource = body.resourceKind === "shared_records";
     const invalidResourceTarget = objectResource
       ? !["get", "put", "delete"].includes(operationId) || gadgetId !== "objects" || table !== "objects"
       : jobsResource
         ? !["enqueue", "status"].includes(operationId) || gadgetId !== "jobs" || table !== "jobs"
       : knowledgeResource
         ? operationId !== "search" || gadgetId !== "knowledge" || !/^[a-z][a-z0-9_-]{2,63}$/.test(table)
+      : sharedRecordsResource
+        ? !/^ask_to_change\.[a-z][a-zA-Z0-9]{0,63}$/.test(operationId) || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(table)
+          || !/^[a-z][a-z0-9_-]{1,63}$/.test(gadgetId)
       : !["list", "get", "insert", "update", "delete"].includes(operationId)
         || !/^[a-z][a-z0-9_-]{0,62}$/.test(table) || !/^[a-z][a-z0-9_-]{1,63}$/.test(gadgetId);
     if (!tenantId || request.headers.get("x-naelao-tenant-id") !== tenantId || !/^[A-Za-z0-9._:-]{1,160}$/.test(spaceId)
       || !/^[A-Za-z0-9._:-]{1,160}$/.test(projectId) || !/^[A-Za-z0-9._:-]{1,768}$/.test(instanceId)
-      || body.resourceKind !== undefined && body.resourceKind !== "objects" && body.resourceKind !== "structured_data" && body.resourceKind !== "jobs" && body.resourceKind !== "knowledge"
+      || body.resourceKind !== undefined && body.resourceKind !== "objects" && body.resourceKind !== "structured_data" && body.resourceKind !== "jobs" && body.resourceKind !== "knowledge" && body.resourceKind !== "shared_records"
       || !/^[a-z][a-z0-9._-]{1,63}$/.test(requirementId) || invalidResourceTarget
       || !/^[a-f0-9]{64}$/.test(manifestSha256) || !/^[a-f0-9]{64}$/.test(resourceSha256)
       || typeof generation !== "number" || !Number.isSafeInteger(generation) || generation < 1
@@ -22886,19 +22890,23 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const target = await this.extensionResourceGrantTarget(tenantId, spaceId, projectId, instanceId);
     if (!target || target.row.status !== "active" || target.row.generation !== generation || target.manifestSha256 !== manifestSha256)
       return Response.json({ error_code: "extension_resource_installation_changed" }, { status: 409 });
-    const expectedKind = objectResource ? "objects" : jobsResource ? "jobs" : knowledgeResource ? "knowledge" : "structured_data";
+    const expectedKind = objectResource ? "objects" : jobsResource ? "jobs" : knowledgeResource ? "knowledge" : sharedRecordsResource ? "shared_records" : "structured_data";
     const requirement = target.manifest.resourceRequirements?.find(item => item.id === requirementId && item.kind === expectedKind);
     if (!requirement || requirement.scope !== "project"
       || objectResource && requirement.binding !== undefined
       || jobsResource && (!requirement.binding || !("workflowIds" in requirement.binding))
       || knowledgeResource && (!requirement.binding || !("publicationIds" in requirement.binding) || !requirement.binding.publicationIds.includes(table))
-      || !objectResource && !jobsResource && !knowledgeResource && (requirement.kind !== "structured_data" || !requirement.binding || !("tables" in requirement.binding)
+      || sharedRecordsResource && (!requirement.binding || !("typeId" in requirement.binding) || requirement.binding.gadgetId !== gadgetId
+        || requirement.binding.table !== table || !requirement.binding.actionIds?.includes(operationId.slice("ask_to_change.".length)))
+      || !objectResource && !jobsResource && !knowledgeResource && !sharedRecordsResource && (requirement.kind !== "structured_data" || !requirement.binding || !("tables" in requirement.binding)
         || requirement.binding.gadgetId !== gadgetId || !requirement.binding.tables.includes(table))
       || !requirement.operations.some(item => item.id === operationId))
       return Response.json({ error_code: "extension_resource_operation_not_declared" }, { status: 403 });
     const currentGrant = queryOne<{ manifest_sha256: string; resource_sha256: string; installation_generation: number;
-      operations_json: string; tables_json: string; status: string; revision: number }>(this.ctx.storage.sql as never,
-      `SELECT manifest_sha256,resource_sha256,installation_generation,operations_json,tables_json,status,revision
+      operations_json: string; tables_json: string; status: string; revision: number; shared_provider_instance_id: string | null;
+      shared_provider_generation: number | null }>(this.ctx.storage.sql as never,
+      `SELECT manifest_sha256,resource_sha256,installation_generation,operations_json,tables_json,status,revision,
+        shared_provider_instance_id,shared_provider_generation
        FROM extension_resource_grants WHERE tenant_id=? AND space_id=? AND project_id=? AND instance_id=? AND requirement_id=?`,
       tenantId, spaceId, projectId, instanceId, requirementId);
     const resourceDigest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(requirement))))]
@@ -22909,7 +22917,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (!currentGrant || currentGrant.status !== "approved" || currentGrant.revision !== revision
       || currentGrant.manifest_sha256 !== manifestSha256 || currentGrant.resource_sha256 !== resourceSha256 || resourceDigest !== resourceSha256
       || currentGrant.installation_generation !== generation || !Array.isArray(approvedOperations) || !approvedOperations.includes(operationId)
-      || !Array.isArray(approvedTables) || (objectResource || jobsResource || knowledgeResource ? approvedTables.length !== 0 : !approvedTables.includes(table)))
+      || !Array.isArray(approvedTables) || (objectResource || jobsResource || knowledgeResource ? approvedTables.length !== 0 : !approvedTables.includes(table))
+      || sharedRecordsResource && (currentGrant.shared_provider_instance_id !== body.sharedProviderInstanceId
+        || currentGrant.shared_provider_generation !== body.sharedProviderGeneration))
       return Response.json({ error_code: "extension_resource_grant_revoked_or_stale" }, { status: 403 });
     const leaseId = crypto.randomUUID(), now = new Date().toISOString(), expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     const outcome: { value: "claimed" | "rate_limit" | "concurrency_limit" | "stale" } = { value: "stale" };

@@ -34,26 +34,31 @@ describe("runtime extension installation", () => {
     const space = new SpaceDO({ storage } as never, { PLATFORM_DB: planDb, PLATFORM_SECRET: secret } as never);
     await space.fetch(new Request("http://space/container-installations?tenant_id=tenant&space_id=space&user_id=user&project_id=project-a"));
     storage.sql.exec("INSERT INTO projects(id,space_id,name,status) VALUES('project-a','space','A','active')");
-    const recordType = { typeId: "naelao.product@1", table: "products", fields: ["id", "name"] };
-    const providerManifest = validateExtensionManifest({ id: "ext_store", type: "extension", declaredPermissions: [], capabilityRequirements: ["extension.gadget.read"],
+    const recordType = { typeId: "naelao.product@1", table: "inventory", fields: ["id", "quantity", "version"] };
+    const action = { schemaVersion: 1, id: "receivestock", name: "Receive stock", description: "Record a stock delivery.",
+      operation: "inventory.receiveStock.v1", installationScope: "PROJECT_BOUND", dataScope: "PROJECT_BOUND", table: "inventory", idColumn: "id",
+      quantityColumn: "quantity", versionColumn: "version", permission: "inventory.stock.receive", roles: ["owner", "admin"],
+      effects: "transactional_write", idempotency: "required", approval: "none", inputSchema: RECEIVE_STOCK_INPUT_SCHEMA, outputSchema: RECEIVE_STOCK_OUTPUT_SCHEMA };
+    const providerManifest = validateExtensionManifest({ id: "ext_store", type: "extension", declaredPermissions: ["inventory.stock.receive"], capabilityRequirements: ["extension.gadget.read", "extension.gadget.business_action"],
       gadgets: [], daemons: [], commands: [], bundle: { schemaVersion: "1.0", kind: "extension_bundle", id: "ext_store", version: "1.0.0",
-        primitives: [{ schemaVersion: "1.0", kind: "gadget", id: "store", version: "1.0.0", permissions: [], capabilityRequirements: [], lifecycle: {},
-          scope: "PROJECT_BOUND", schemaSql: "CREATE TABLE products(id TEXT PRIMARY KEY,name TEXT NOT NULL)", shared: ["products"], recordTypes: [recordType] }] } });
+        primitives: [{ schemaVersion: "1.0", kind: "gadget", id: "store", version: "1.0.0", permissions: [{ scope: "PROJECT_BOUND", actions: ["write"], resource: "inventory.stock.receive" }], capabilityRequirements: ["extension.gadget.business_action"], lifecycle: {},
+          scope: "PROJECT_BOUND", schemaSql: "CREATE TABLE inventory(id TEXT PRIMARY KEY,quantity INTEGER NOT NULL DEFAULT 0,version INTEGER NOT NULL DEFAULT 1)",
+          shared: ["inventory"], recordTypes: [recordType], businessActions: [action] }] } });
     const sharedRequirement = { id: "shared_products", kind: "shared_records", apiVersion: "1.0", scope: "project",
-      binding: { from: "ext_store", gadgetId: "store", typeId: recordType.typeId, table: recordType.table, fields: recordType.fields },
-      operations: ["read", "events"].map(id => ({ id, input: { schemaVersion: "1.0", fields: {} }, output: { schemaVersion: "1.0", fields: {} },
-        idempotency: "none", meteringUnit: "request" })), limits: { requestsPerMinute: 60, maxConcurrent: 4, maxBytesPerOperation: 32768 } };
+      binding: { from: "ext_store", gadgetId: "store", typeId: recordType.typeId, table: recordType.table, fields: recordType.fields, actionIds: ["receivestock"] },
+      operations: ["read", "events", "ask_to_change.receivestock"].map(id => ({ id, input: { schemaVersion: "1.0", fields: {} }, output: { schemaVersion: "1.0", fields: {} },
+        idempotency: id.startsWith("ask_to_change.") ? "required" : "none", meteringUnit: "request" })), limits: { requestsPerMinute: 60, maxConcurrent: 1, maxBytesPerOperation: 32768 } };
     const consumerManifest = validateExtensionManifest({ id: "ext_reader", type: "extension", declaredPermissions: ["extension.gadget.read"],
       capabilityRequirements: ["extension.gadget.read"], gadgets: [], daemons: [], commands: [], resourceRequirements: [sharedRequirement],
       bundle: { schemaVersion: "1.0", kind: "extension_bundle", id: "ext_reader", version: "1.0.0", primitives: [
         { schemaVersion: "1.0", kind: "canvas", id: "catalog", version: "1.0.0", permissions: [], capabilityRequirements: ["extension.gadget.read"], lifecycle: {},
           layout: "DualPane.DataGrid", component: "./catalog.tsx", dynamicPage: false, gadgetReads: [{ gadgetId: "store", from: "ext_store",
-            tables: ["products"], events: true, recordTypes: [recordType] }] }], workerRoles: [] } });
+            tables: ["inventory"], events: true, askToChange: ["receivestock"], recordTypes: [recordType] }] }], workerRoles: [] } });
     const publisher = { artifactSha256: "a".repeat(64), publisherId: "pub_example", publisherKeyId: "b".repeat(64),
       publisherSignature: "signed-release", publisherPayloadSha256: "c".repeat(64) };
     const install = (manifest: unknown, deferActivation = false, instanceKey = "default") => space.fetch(new Request("http://space/extensions", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ manifest, installedBy: "owner", tenantId: "tenant", spaceId: "space", projectId: "project-a", scope: "PROJECT_BOUND",
-        instanceKey, gatekeeperCapabilities: ["extension.gadget.read"], ...publisher, ...(deferActivation ? { deferActivation: true } : {}) }) }));
+        instanceKey, gatekeeperCapabilities: ["extension.gadget.read", "extension.gadget.business_action"], ...publisher, ...(deferActivation ? { deferActivation: true } : {}) }) }));
     const providerResponse = await install(providerManifest);
     expect(providerResponse.status, await providerResponse.clone().text()).toBe(201);
     await providerResponse.json();
@@ -68,14 +73,33 @@ describe("runtime extension installation", () => {
       body: JSON.stringify({ tenantId: "tenant", spaceId: "space", projectId: "project-a", instanceId: readerId, requirementId: "shared_products",
         actorId: "owner", expectedRevision: 0, operations, tables, sourceInstallationId }) }));
     expect((await approve(["read"], ["private_records"])).status).toBe(400);
-    expect((await approve(["read"], ["products"], "removed_provider")).status).toBe(409);
-    const approved = await approve(["read", "events"], ["products"]);
+    expect((await approve(["read"], ["inventory"], "removed_provider")).status).toBe(409);
+    const approved = await approve(["read", "events", "ask_to_change.receivestock"], ["inventory"]);
     expect(approved.status, await approved.clone().text()).toBe(200);
-    expect(await approved.json()).toMatchObject({ shared_provider_instance_id: providerId, shared_provider_generation: 1, revision: 1 });
+    const approvedBody = await approved.json() as { shared_provider_instance_id: string; shared_provider_generation: number; revision: number;
+      manifest_sha256: string; resource_sha256: string };
+    expect(approvedBody).toMatchObject({ shared_provider_instance_id: providerId, shared_provider_generation: 1, revision: 1 });
+    const activate = await space.fetch(new Request("http://space/extension-installation/activate", { method: "POST", headers,
+      body: JSON.stringify({ installationId: readerId, extensionId: "ext_reader", version: "1.0.0", artifactSha256: publisher.artifactSha256,
+        tenantId: "tenant", spaceId: "space", projectId: "project-a", scope: "PROJECT_BOUND" }) }));
+    expect(activate.status, await activate.clone().text()).toBe(200);
+    const claim = await space.fetch(new Request("http://space/extension-resource-operation", { method: "POST", headers,
+      body: JSON.stringify({ tenantId: "tenant", spaceId: "space", projectId: "project-a", instanceId: readerId, requirementId: "shared_products",
+        operationId: "ask_to_change.receivestock", resourceKind: "shared_records", gadgetId: "store", table: "inventory",
+        manifestSha256: approvedBody.manifest_sha256, resourceSha256: approvedBody.resource_sha256, installationGeneration: 1, grantRevision: 1,
+        sharedProviderInstanceId: providerId, sharedProviderGeneration: 1 }) }));
+    expect(claim.status, await claim.clone().text()).toBe(200);
+    const { lease_id: actionLeaseId } = await claim.json() as { lease_id: string };
+    const revokePending = await space.fetch(new Request("http://space/extension-resource-grants/revoke", { method: "POST", headers,
+      body: JSON.stringify({ tenantId: "tenant", spaceId: "space", projectId: "project-a", instanceId: readerId, requirementId: "shared_products", actorId: "owner", expectedRevision: 1 }) }));
+    expect(revokePending.status).toBe(409);
+    const release = await space.fetch(new Request("http://space/extension-resource-operation/release", { method: "POST", headers,
+      body: JSON.stringify({ tenantId: "tenant", spaceId: "space", projectId: "project-a", instanceId: readerId, leaseId: actionLeaseId }) }));
+    expect(release.status).toBe(200);
     const snapshotUrl = "http://space/extension-resource-grants?" + new URLSearchParams({ tenant_id: "tenant", space_id: "space", project_id: "project-a", instance_id: readerId });
     const snapshot = await space.fetch(new Request(snapshotUrl, { headers }));
     expect(await snapshot.json()).toMatchObject({ grants: [expect.objectContaining({ requirement_id: "shared_products", status: "approved",
-      shared_provider_instance_id: providerId, shared_provider_generation: 1, operations: ["events", "read"], tables: ["products"] })] });
+      shared_provider_instance_id: providerId, shared_provider_generation: 1, operations: ["ask_to_change.receivestock", "events", "read"], tables: ["inventory"] })] });
     const revoked = await space.fetch(new Request("http://space/extension-resource-grants/revoke", { method: "POST", headers,
       body: JSON.stringify({ tenantId: "tenant", spaceId: "space", projectId: "project-a", instanceId: readerId, requirementId: "shared_products",
         actorId: "owner", expectedRevision: 1 }) }));

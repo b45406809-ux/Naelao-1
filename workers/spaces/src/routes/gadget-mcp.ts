@@ -637,9 +637,9 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
       manifest?: {
         id?: string;
         resourceRequirements?: Array<{ id: string; kind: string; scope: string; operations: Array<{ id: string }>;
-          binding?: { from?: string; gadgetId?: string; typeId?: string; table?: string; fields?: string[] } }>;
+          binding?: { from?: string; gadgetId?: string; typeId?: string; table?: string; fields?: string[]; actionIds?: string[] } }>;
         bundle?: { id?: string; primitives?: Array<{ id?: string; kind?: string;
-          gadgetReads?: Array<{ gadgetId: string; tables: string[]; from?: string; events?: boolean; recordTypes?: ExtensionRecordTypeV1[] }>;
+          gadgetReads?: Array<{ gadgetId: string; tables: string[]; from?: string; events?: boolean; recordTypes?: ExtensionRecordTypeV1[]; askToChange?: string[] }>;
           gadgetWrites?: Array<{ gadgetId: string; tables: string[]; operations: string[] }> }> };
       };
       release?: { signatureValid?: boolean; dependenciesResolved?: boolean; publisher?: { keyId?: string; revoked?: boolean } } | null;
@@ -664,14 +664,18 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
       let found = foundCandidates[0];
       if (!found) return c.json({ error_code: "extension_shared_source_disconnected", message: "This shared record source is no longer connected to this Project." }, 409);
       const requestedType = (declared as { recordTypes?: ExtensionRecordTypeV1[] } | undefined)?.recordTypes?.find(item => item.table === table);
+      const askToChangeAction = operation.startsWith("ask_to_change.") ? operation.slice("ask_to_change.".length) : undefined;
       if (operation === "events" && (!(declared as { events?: boolean } | undefined)?.events || !requestedType))
         return c.json({ error_code: "extension_shared_record_events_not_granted" }, 403);
+      if (askToChangeAction && (!(declared as { askToChange?: string[] } | undefined)?.askToChange?.includes(askToChangeAction) || !requestedType))
+        return c.json({ error_code: "extension_shared_record_action_not_declared" }, 403);
       if (await sharingIsOff(c.env, tenantId, spaceId, installationId, from))
         return c.json({ error_code: "extension_sharing_disabled", message: `Sharing with ${from.replace(/^ext_/, "").replaceAll("_", " ")} is off.` }, 409);
       const recordRequirement = installed.manifest.resourceRequirements?.find(item => item.kind === "shared_records" && item.scope === "project"
         && item.binding?.from === from && item.binding.gadgetId === gadgetId && item.binding.table === table
         && item.binding.typeId === requestedType?.typeId && JSON.stringify([...(item.binding.fields ?? [])].sort()) === JSON.stringify([...(requestedType?.fields ?? [])].sort())
-        && item.operations.some(resourceOperation => resourceOperation.id === (operation === "events" ? "events" : "read")));
+        && (!askToChangeAction || item.binding.actionIds?.includes(askToChangeAction))
+        && item.operations.some(resourceOperation => resourceOperation.id === (askToChangeAction ? operation : operation === "events" ? "events" : "read")));
       if (!recordRequirement || !requestedType) return c.json({ error_code: "extension_shared_record_install_approval_required" }, 403);
       const grantsUrl = new URL("http://space-do/extension-resource-grants");
       grantsUrl.search = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, project_id: projectId, instance_id: installationId }).toString();
@@ -688,10 +692,11 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
         && item.installation_generation === instance.generation
         && item.manifest_sha256 === grantSnapshot.installation?.manifest_sha256
         && foundCandidates.some(candidate => candidate.installationId === item.shared_provider_instance_id)
-        && item.operations?.includes(operation === "events" ? "events" : "read") && item.tables?.includes(table));
+        && item.operations?.includes(askToChangeAction ? operation : operation === "events" ? "events" : "read") && item.tables?.includes(table));
       found = foundCandidates.find(candidate => candidate.installationId === ownerGrant?.shared_provider_instance_id);
       if (!found) return c.json({ error_code: "extension_shared_record_install_not_approved" }, 403);
       const recordType = found.gadgets.flatMap(gadget => gadget.recordTypes ?? []).find(item => item.table === table);
+      const actionDeclared = !askToChangeAction || found.gadgets.find(gadget => gadget.id === gadgetId)?.businessActions?.some(action => action.id === askToChangeAction);
       const providerUrl = new URL("http://space-do/workflow-installation");
       providerUrl.search = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, project_id: projectId, instance_id: found.installationId }).toString();
       const providerResponse = await traced(spaceDo).fetch(await signInternalRequest(new Request(providerUrl, {
@@ -705,6 +710,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
         || providerSnapshot.instance?.instance_id !== found.installationId || providerSnapshot.instance.status !== "active"
         || providerSnapshot.instance.project_id !== projectId || !providerSnapshot.instance.generation
         || ownerGrant?.shared_provider_generation !== providerSnapshot.instance.generation || !recordType
+        || !actionDeclared
         || requestedType.typeId !== recordType.typeId || JSON.stringify([...requestedType.fields].sort()) !== JSON.stringify([...recordType.fields].sort())
         || ownerRequirement?.shared_record?.from !== from || ownerRequirement.shared_record.gadget_id !== gadgetId
         || ownerRequirement.shared_record.type_id !== recordType.typeId || ownerRequirement.shared_record.table !== table
@@ -842,6 +848,59 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
       if (!stillApproved) return c.json({ error_code: "extension_shared_record_install_revoked" }, 403);
     }
     return response;
+  });
+
+  // A shared record can be changed only through an exact provider-declared owner action. The
+  // host grant lease fences revocation until the audited provider action has returned.
+  app.post("/spaces/:spaceId/projects/:projectId/extensions/:installationId/canvases/:canvasId/gadgets/:gadgetId/actions/:actionId", async c => {
+    const blocked = await projectAccess(c, false);
+    if (blocked) return blocked;
+    const { spaceId = "", projectId = "", installationId = "", canvasId = "", gadgetId = "", actionId = "" } = c.req.param();
+    const table = c.req.query("table") ?? "";
+    if (!/^[A-Za-z0-9._:-]{1,768}$/.test(installationId) || !/^[a-z][a-z0-9._-]{1,63}$/.test(canvasId)
+      || !/^[a-z][a-z0-9._-]{1,63}$/.test(gadgetId) || !/^[a-z][a-zA-Z0-9]{0,63}$/.test(actionId)
+      || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(table)) return c.json({ error_code: "canvas_gadget_action_invalid" }, 400);
+    let bytes: Uint8Array;
+    try { bytes = await readBoundedRequestBytes(c.req.raw, 32_768); }
+    catch { return c.json({ error_code: "canvas_gadget_action_input_invalid" }, 413); }
+    let input: unknown;
+    try { input = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes)); }
+    catch { return c.json({ error_code: "canvas_gadget_action_input_invalid" }, 400); }
+    if (!input || typeof input !== "object" || Array.isArray(input)) return c.json({ error_code: "canvas_gadget_action_input_invalid" }, 400);
+    const store = await canvasStore(c, `ask_to_change.${actionId}`, table);
+    if (store instanceof Response) return store;
+    if (!store.sharedGrant) return c.json({ error_code: "extension_shared_record_action_not_granted" }, 403);
+    const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+    const spaceDoId = c.env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET));
+    const spaceDo = c.env.SPACE_DO.get(spaceDoId);
+    const claimUrl = new URL("http://space-do/extension-resource-operation");
+    const claim = await traced(spaceDo).fetch(await signInternalRequest(new Request(claimUrl, { method: "POST",
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
+        "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+      body: JSON.stringify({ tenantId, spaceId, projectId, instanceId: installationId, requirementId: store.sharedGrant.requirementId,
+        operationId: `ask_to_change.${actionId}`, resourceKind: "shared_records", gadgetId, table,
+        manifestSha256: store.sharedGrant.manifestSha256, resourceSha256: store.sharedGrant.resourceSha256,
+        installationGeneration: store.sharedGrant.generation, grantRevision: store.sharedGrant.revision,
+        sharedProviderInstanceId: store.sharedGrant.providerInstallationId, sharedProviderGeneration: store.sharedGrant.providerGeneration }),
+    }), c.env.PLATFORM_SECRET));
+    if (!claim.ok) return c.json({ error_code: "extension_shared_record_action_grant_changed" }, claim.status === 429 ? 429 : 403);
+    const lease = await claim.json<{ lease_id?: string }>();
+    if (!lease.lease_id) return c.json({ error_code: "extension_shared_record_action_lease_invalid" }, 503);
+    try {
+      const targetPath = `/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/apps/${encodeURIComponent(store.appId)}/business-actions/${encodeURIComponent(actionId)}`;
+      const targetHeaders = new Headers(c.req.raw.headers);
+      targetHeaders.set("content-type", "application/json");
+      const nested = await upgradeInternalRequest(new Request(`http://spaces${targetPath}`, { method: "POST", headers: targetHeaders,
+        body: JSON.stringify(input) }), c.env.PLATFORM_SECRET);
+      return await app.request(nested, undefined, c.env);
+    } finally {
+      const releaseUrl = new URL("http://space-do/extension-resource-operation/release");
+      await traced(spaceDo).fetch(await signInternalRequest(new Request(releaseUrl, { method: "POST",
+        headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
+          "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+        body: JSON.stringify({ tenantId, spaceId, projectId, instanceId: installationId, leaseId: lease.lease_id }),
+      }), c.env.PLATFORM_SECRET));
+    }
   });
 
   // Saving from a screen. Off unless the host turns it on.

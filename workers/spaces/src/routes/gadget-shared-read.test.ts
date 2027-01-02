@@ -10,17 +10,18 @@ function world() {
     readerType: "naelao.product@1", approved: true, revokeDuringSource: false, generation: 1,
     providerInstallationId: "install-store", providerGeneration: 1, approvedProviderGeneration: 1, additionalStore: false };
   const sharedRequirement = { id: "store_records", kind: "shared_records", apiVersion: "1.0", scope: "project",
-    binding: { from: "ext_store", gadgetId: "store", typeId: "naelao.product@1", table: "products", fields: ["id", "name"] },
-    operations: [{ id: "read" }, { id: "events" }], limits: { requestsPerMinute: 60, maxConcurrent: 4, maxBytesPerOperation: 32768 } };
+    binding: { from: "ext_store", gadgetId: "store", typeId: "naelao.product@1", table: "products", fields: ["id", "name"], actionIds: ["receivestock"] },
+    operations: [{ id: "read" }, { id: "events" }, { id: "ask_to_change.receivestock" }], limits: { requestsPerMinute: 60, maxConcurrent: 4, maxBytesPerOperation: 32768 } };
   const calls: string[] = [];
   const rpcCalls: Array<{ name?: string; arguments?: Record<string, unknown> }> = [];
   const manifest = (id: string) => {
     const value = JSON.parse(JSON.stringify(COURSE_BUSINESS_EXTENSIONS.find(item => item.manifest.id === id)!.manifest));
     for (const part of value.bundle.primitives) {
       if (part.shared) part.shared = state.shared;
-      if (part.kind === "gadget" && id === "ext_store") part.recordTypes = [{ typeId: "naelao.product@1", table: "products", fields: ["id", "name"] }];
+      if (part.kind === "gadget" && id === "ext_store") { part.recordTypes = [{ typeId: "naelao.product@1", table: "products", fields: ["id", "name"] }];
+        part.businessActions = [{ id: "receivestock" }]; }
       for (const grant of part.gadgetReads ?? []) if (grant.from) { grant.tables = state.reads; grant.events = state.events;
-        grant.recordTypes = [{ typeId: state.readerType, table: "products", fields: ["id", "name"] }]; }
+        grant.recordTypes = [{ typeId: state.readerType, table: "products", fields: ["id", "name"] }]; grant.askToChange = ["receivestock"]; }
     }
     if (id === "ext_courses") value.resourceRequirements = [JSON.parse(JSON.stringify(sharedRequirement))];
     return value;
@@ -33,6 +34,8 @@ function world() {
     SPACE_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => {
       const url = new URL(request.url);
       if (url.pathname === "/extension-runtime-work") return Response.json({ acquired: true, released: true });
+      if (url.pathname === "/extension-resource-operation") return Response.json({ lease_id: "00000000-0000-4000-8000-000000000001" });
+      if (url.pathname === "/extension-resource-operation/release") return Response.json({ released: true });
       if (url.pathname === "/project-extension-runtime") return Response.json({ active: true, releaseValid: true, dependenciesResolved: true });
       if (url.pathname === "/extension-resource-grants") {
         const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(sharedRequirement))))]
@@ -41,7 +44,7 @@ function world() {
           requirements: [{ requirement_id: "store_records", kind: "shared_records", shared_record: { from: "ext_store", gadget_id: "store",
             type_id: "naelao.product@1", table: "products", fields: ["id", "name"] } }],
           grants: state.approved ? [{ requirement_id: "store_records", status: "approved", revision: 1, installation_generation: 1,
-            manifest_sha256: "manifest-courses", resource_sha256: digest, operations: ["read", "events"], tables: ["products"],
+            manifest_sha256: "manifest-courses", resource_sha256: digest, operations: ["read", "events", "ask_to_change.receivestock"], tables: ["products"],
             shared_provider_instance_id: state.providerInstallationId, shared_provider_generation: state.approvedProviderGeneration }] : [] });
       }
       if (url.pathname.startsWith("/projects/")) return Response.json({});
@@ -56,7 +59,7 @@ function world() {
         release: { signatureValid: true, dependenciesResolved: true }, manifest: manifest(isStore ? "ext_store" : "ext_courses") });
     } }) },
     MICRO_APP_DO: { idFromName: (name: string) => name, get: (name: string) => ({ fetch: async (request: Request) => {
-      calls.push(`${name} ${request.headers.get("x-naelao-installation-id")}`);
+      calls.push(`${name} ${request.headers.get("x-naelao-installation-id")} ${new URL(request.url).pathname}`);
       if (new URL(request.url).pathname === "/mcp") {
         const rpc = await request.clone().json() as { params?: { name?: string; arguments?: Record<string, unknown> } };
         rpcCalls.push({ name: rpc.params?.name, arguments: rpc.params?.arguments });
@@ -75,8 +78,10 @@ function world() {
     "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-role": "admin",
     "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
   } }, env);
+  const askToChange = async () => app.request(`/spaces/space-a/projects/project-a/extensions/install-courses/canvases/courses/gadgets/store/actions/receivestock?table=products`,
+    { method: "POST", headers: await headers(), body: JSON.stringify({ productId: "p-1", quantity: 2, expectedVersion: 1, reason: "delivery", idempotencyKey: "local-test-key-0001" }) }, env);
   const write = async () => app.request(path, { method: "POST", headers: await headers(), body: JSON.stringify({ operation: "delete", table: "products", id: "c1" }) }, env);
-  return { state, calls, rpcCalls, read, readEvents, write, off };
+  return { state, calls, rpcCalls, read, readEvents, write, askToChange, off };
 }
 
 describe("a screen reading another add-on's shared table", () => {
@@ -129,6 +134,19 @@ describe("a screen reading another add-on's shared table", () => {
     expect(await response.json()).toMatchObject({ events: [{ sequence: 1, eventId: "event-1", typeId: "naelao.product@1", recordId: "p-1" }], nextCursor: 1 });
     expect(w.calls).toEqual([expect.stringContaining("install-store")]);
     expect(w.rpcCalls).toEqual([{ name: "app_store_events", arguments: { table: "products", typeId: "naelao.product@1", after: 0, limit: 50 } }]);
+  });
+
+  it("runs only an owner-approved shared provider action and holds the grant lease", async () => {
+    const w = world();
+    const response = await w.askToChange();
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(w.calls).toEqual([expect.stringContaining("/business-actions/receivestock")]);
+  });
+
+  it("denies a shared provider action before any provider call when its owner grant is absent", async () => {
+    const w = world(); w.state.approved = false;
+    expect((await w.askToChange()).status).toBe(403);
+    expect(w.calls).toEqual([]);
   });
 
   it("cannot write there, or read a table it was not granted", async () => {

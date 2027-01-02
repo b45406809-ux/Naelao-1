@@ -66,7 +66,7 @@ export interface ExtensionStructuredDataBinding { gadgetId: string; tables: read
 /** A jobs declaration can target only signed workflows from the same package. */
 export interface ExtensionJobsBinding { workflowIds: readonly string[] }
 export interface ExtensionKnowledgeBinding { publicationIds: readonly string[] }
-export interface ExtensionSharedRecordsBinding { from: string; gadgetId: string; typeId: string; table: string; fields: readonly string[] }
+export interface ExtensionSharedRecordsBinding { from: string; gadgetId: string; typeId: string; table: string; fields: readonly string[]; actionIds?: readonly string[] }
 export interface ExtensionResourceRequirement {
   id: string; kind: ExtensionResourceKind; apiVersion: "1.0"; scope: ExtensionResourceScope;
   operations: readonly ExtensionResourceOperation[];
@@ -82,13 +82,14 @@ export const EXTENSION_RESOURCE_CAPABILITIES = Object.freeze([
   Object.freeze({ kind: "structured_data" as const, apiVersion: "1.0" as const, status: "unavailable" as const, operations: Object.freeze([] as string[]) }),
   Object.freeze({ kind: "jobs" as const, apiVersion: "1.0" as const, status: "unavailable" as const, operations: Object.freeze([] as string[]) }),
   Object.freeze({ kind: "knowledge" as const, apiVersion: "1.0" as const, status: "unavailable" as const, operations: Object.freeze([] as string[]) }),
-  Object.freeze({ kind: "shared_records" as const, apiVersion: "1.0" as const, status: "available" as const, operations: Object.freeze(["read", "events"]) }),
+  Object.freeze({ kind: "shared_records" as const, apiVersion: "1.0" as const, status: "available" as const, operations: Object.freeze(["read", "events", "ask_to_change"]) }),
 ]);
 export function findUnsupportedExtensionResources(requirements: readonly ExtensionResourceRequirement[],
   capabilities: readonly ExtensionResourceCapabilityDescriptor[] = EXTENSION_RESOURCE_CAPABILITIES): Array<{ requirementId: string; kind: ExtensionResourceKind; operations: string[] }> {
   return requirements.flatMap(requirement => {
     const capability = capabilities.find(item => item.kind === requirement.kind && item.apiVersion === requirement.apiVersion && item.status === "available");
-    const missing = requirement.operations.map(operation => operation.id).filter(operation => !capability?.operations.includes(operation));
+    const missing = requirement.operations.map(operation => operation.id).filter(operation => !capability?.operations.includes(operation)
+      && !(requirement.kind === "shared_records" && operation.startsWith("ask_to_change.") && capability?.operations.includes("ask_to_change")));
     return missing.length ? [{ requirementId: requirement.id, kind: requirement.kind, operations: missing }] : [];
   });
 }
@@ -330,16 +331,19 @@ function parseResourceRequirements(value: unknown): ExtensionResourceRequirement
           && bindingRaw.publicationIds.every(id => typeof id === "string" && /^[a-z][a-z0-9_-]{2,63}$/.test(id)), "invalid_resource_binding_publications");
         binding = Object.freeze({ publicationIds: Object.freeze([...(bindingRaw.publicationIds as string[])].sort()) });
       } else {
-        assert(Object.keys(bindingRaw).every(key => ["from", "gadgetId", "typeId", "table", "fields"].includes(key)), "invalid_resource_binding_field");
+        assert(Object.keys(bindingRaw).every(key => ["from", "gadgetId", "typeId", "table", "fields", "actionIds"].includes(key)), "invalid_resource_binding_field");
         assert(typeof bindingRaw.from === "string" && /^[a-z][a-z0-9_-]{1,63}$/.test(bindingRaw.from)
           && typeof bindingRaw.gadgetId === "string" && /^[a-z][a-z0-9_-]{1,63}$/.test(bindingRaw.gadgetId)
           && typeof bindingRaw.typeId === "string" && /^[a-z][a-z0-9_-]{1,63}\.[a-z][a-z0-9_-]{0,63}@[1-9][0-9]{0,4}$/.test(bindingRaw.typeId)
           && typeof bindingRaw.table === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(bindingRaw.table)
           && Array.isArray(bindingRaw.fields) && bindingRaw.fields.length > 0 && bindingRaw.fields.length <= 64
           && new Set(bindingRaw.fields).size === bindingRaw.fields.length
-          && bindingRaw.fields.every(field => typeof field === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(field)), "invalid_shared_records_binding");
+          && bindingRaw.fields.every(field => typeof field === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(field))
+          && (bindingRaw.actionIds === undefined || Array.isArray(bindingRaw.actionIds) && bindingRaw.actionIds.length > 0 && bindingRaw.actionIds.length <= 32
+            && new Set(bindingRaw.actionIds).size === bindingRaw.actionIds.length
+            && bindingRaw.actionIds.every(action => typeof action === "string" && /^[a-z][a-zA-Z0-9]{0,63}$/.test(action))), "invalid_shared_records_binding");
         binding = Object.freeze({ from: bindingRaw.from, gadgetId: bindingRaw.gadgetId, typeId: bindingRaw.typeId, table: bindingRaw.table,
-          fields: Object.freeze([...(bindingRaw.fields as string[])].sort()) });
+          fields: Object.freeze([...(bindingRaw.fields as string[])].sort()), ...(bindingRaw.actionIds ? { actionIds: Object.freeze([...(bindingRaw.actionIds as string[])].sort()) } : {}) });
       }
     }
     assert(raw.kind !== "structured_data" || (raw.scope === "project" && binding !== undefined && "gadgetId" in binding), "structured_data_project_gadget_binding_required");
@@ -455,8 +459,11 @@ function parseResourceRequirements(value: unknown): ExtensionResourceRequirement
         && outputFields.resultJson.required === true && outputFields.resultJson.maxLength !== undefined
         && outputFields.resultJson.maxLength <= 32_768, "knowledge_search_output_schema_invalid");
     } else if (raw.kind === "shared_records") {
-      assert(operations.length >= 1 && operations.length <= 2 && operations.some(operation => operation.id === "read")
-        && operations.every(operation => ["read", "events"].includes(operation.id) && operation.idempotency === "none"
+      const requestedActions = operations.filter(operation => operation.id.startsWith("ask_to_change.")).map(operation => operation.id.slice("ask_to_change.".length)).sort();
+      assert(operations.length >= 1 && operations.length <= 34 && operations.some(operation => operation.id === "read")
+        && operations.every(operation => ["read", "events"].includes(operation.id) || /^ask_to_change\.[a-z][a-zA-Z0-9]{0,63}$/.test(operation.id))
+        && JSON.stringify(requestedActions) === JSON.stringify([...(binding && "actionIds" in binding ? binding.actionIds ?? [] : [])].sort())
+        && operations.every(operation => operation.idempotency === (operation.id.startsWith("ask_to_change.") ? "required" : "none")
           && operation.meteringUnit === "request" && Object.keys(operation.input.fields).length === 0
           && Object.keys(operation.output.fields).length === 0), "shared_records_operation_unsupported");
     }
@@ -885,7 +892,8 @@ export function validateExtensionManifest(value: unknown, context?: ExtensionVal
       .flatMap(canvas => canvas.gadgetReads ?? []).some(read => read.from === binding.from && read.gadgetId === binding.gadgetId
         && read.tables.includes(binding.table) && read.recordTypes?.some(type => type.typeId === binding.typeId
           && type.table === binding.table && JSON.stringify([...type.fields].sort()) === JSON.stringify([...binding.fields].sort()))
-        && (requirement.operations.some(operation => operation.id === "events") ? read.events === true : true));
+        && (requirement.operations.some(operation => operation.id === "events") ? read.events === true : true)
+        && JSON.stringify([...(read.askToChange ?? [])].sort()) === JSON.stringify([...(binding.actionIds ?? [])].sort()));
     assert(declared, "shared_records_binding_exceeds_signed_canvas_read");
   }
   const scopes = new Set<GadgetScope>(["SPACE_WIDE", "PROJECT_BOUND", "USER_PRIVATE", "PROJECT_SHARED", "PROJECT_USER", "SPACE_SHARED", "SPACE_USER"]);
@@ -1082,7 +1090,7 @@ export interface CanvasContract extends ExtensionContractBase {
   dynamicPage: boolean;
   /** Read-only Gadget tables this canvas may render. Mutations still go through worker/tool grants. */
   /** `from` names another add-on in this Project: its gadget's `shared` tables, read only. */
-  gadgetReads?: readonly { gadgetId: string; tables: readonly string[]; from?: string; events?: boolean; recordTypes?: readonly ExtensionRecordTypeV1[] }[];
+  gadgetReads?: readonly { gadgetId: string; tables: readonly string[]; from?: string; events?: boolean; recordTypes?: readonly ExtensionRecordTypeV1[]; askToChange?: readonly string[] }[];
   /** Rows a person using this screen may save in the extension's own tables. Needs `extension.gadget.write`. */
   gadgetWrites?: readonly { gadgetId: string; tables: readonly string[]; operations: readonly ("insert" | "update" | "delete")[] }[];
 }
@@ -1352,9 +1360,12 @@ export function parseExtensionPrimitive(value: unknown): ExtensionPrimitiveManif
       for (const item of raw.gadgetReads as unknown[]) {
         contractAssert(item !== null && typeof item === "object" && !Array.isArray(item), "invalid_canvas_gadget_read");
         const grant = item as Record<string, unknown>;
-        rejectUnknownContractKeys(grant, new Set(["gadgetId", "tables", "from", "events", "recordTypes"]));
+        rejectUnknownContractKeys(grant, new Set(["gadgetId", "tables", "from", "events", "recordTypes", "askToChange"]));
         contractAssert(grant.from === undefined || typeof grant.from === "string" && CONTRACT_ID.test(grant.from), "invalid_canvas_gadget_source");
         contractAssert(grant.events === undefined || typeof grant.events === "boolean" && typeof grant.from === "string", "canvas_gadget_events_require_shared_source");
+        contractAssert(grant.askToChange === undefined || typeof grant.from === "string" && Array.isArray(grant.askToChange)
+          && grant.askToChange.length > 0 && grant.askToChange.length <= 32 && new Set(grant.askToChange).size === grant.askToChange.length
+          && grant.askToChange.every(action => typeof action === "string" && /^[a-z][a-zA-Z0-9]{0,63}$/.test(action)), "canvas_gadget_actions_require_shared_source");
         contractAssert(grant.recordTypes === undefined || typeof grant.from === "string" && Array.isArray(grant.recordTypes) && grant.recordTypes.length > 0 && grant.recordTypes.length <= 16,
           "canvas_gadget_record_types_require_shared_source");
         if (grant.recordTypes !== undefined) {

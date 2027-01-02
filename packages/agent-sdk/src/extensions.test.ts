@@ -105,6 +105,27 @@ describe("immutable extension kernel", () => {
     }] }], bundle: { schemaVersion: "1.0", kind: "extension_bundle", id: valid.id, version: "1.0.0", primitives: [reader], workerRoles: [] } }))
       .toThrow("shared_records_operation_unsupported");
   });
+  it("limits shared ask-to-change declarations to exact provider action IDs", () => {
+    const reader = { schemaVersion: "1.0", kind: "canvas", id: "catalog", version: "1.0.0", permissions: [], capabilityRequirements: ["extension.gadget.read"], lifecycle: {},
+      layout: "DualPane.DataGrid", component: "./catalog.tsx", dynamicPage: false,
+      gadgetReads: [{ gadgetId: "products", from: "ext_store", tables: ["products"], askToChange: ["receivestock"],
+        recordTypes: [{ typeId: "naelao.product@1", table: "products", fields: ["id", "name"] }] }] };
+    const requirement = { id: "shared_products", kind: "shared_records", apiVersion: "1.0", scope: "project",
+      binding: { from: "ext_store", gadgetId: "products", typeId: "naelao.product@1", table: "products", fields: ["id", "name"], actionIds: ["receivestock"] },
+      operations: ["read", "ask_to_change.receivestock"].map(id => ({ id, input: { schemaVersion: "1.0", fields: {} }, output: { schemaVersion: "1.0", fields: {} },
+        idempotency: id === "read" ? "none" : "required", meteringUnit: "request" })),
+      limits: { requestsPerMinute: 60, maxConcurrent: 1, maxBytesPerOperation: 32768 } };
+    const manifest = validateExtensionManifest({ ...valid, id: "ext_reader", capabilityRequirements: ["extension.gadget.read"], resourceRequirements: [requirement], bundle: {
+      schemaVersion: "1.0", kind: "extension_bundle", id: "ext_reader", version: "1.0.0", primitives: [reader], workerRoles: [],
+    } });
+    expect(findUnsupportedExtensionResources(manifest.resourceRequirements!)).toEqual([]);
+    expect(manifest.resourceRequirements?.[0]?.binding).toMatchObject({ actionIds: ["receivestock"] });
+    expect(() => validateExtensionManifest({ ...valid, id: "ext_reader", capabilityRequirements: ["extension.gadget.read"],
+      resourceRequirements: [{ ...requirement, operations: requirement.operations.map(operation => operation.id.startsWith("ask_to_change.")
+        ? { ...operation, id: "ask_to_change.adjuststock" } : operation) }], bundle: {
+        schemaVersion: "1.0", kind: "extension_bundle", id: "ext_reader", version: "1.0.0", primitives: [reader], workerRoles: [],
+      } })).toThrow("shared_records_operation_unsupported");
+  });
   it("binds structured data requests to existing project workflow Gadget grants", () => {
     const structured = {
       id: "records", kind: "structured_data", apiVersion: "1.0", scope: "project", binding: { gadgetId: "catalog", tables: ["records"] },
