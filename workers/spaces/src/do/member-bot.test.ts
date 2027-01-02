@@ -54,7 +54,7 @@ describe("a member's own bot", () => {
     }
   });
 
-  it("D34.05: its instructions and notes are closed to everyone else, admins included", async () => {
+  it("D35.05: its instructions and notes are closed to everyone else, admins included", async () => {
     const storage = createDOStorage();
     const space = new SpaceDO({ storage, waitUntil: () => undefined } as never, { PLATFORM_SECRET: "member-bot-test" } as never);
     await space.fetch(new Request("http://space/"));

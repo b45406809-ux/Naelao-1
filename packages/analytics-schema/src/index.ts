@@ -398,7 +398,7 @@ export const FAILURE_ERROR_CODE_KINDS = {
   unsupported_base_model: "model_unavailable",
   voice_transcription_not_available_for_selected_model: "model_unavailable",
   user_cancelled: "user_cancelled",
-  // Refused edits of a bot's files (Part 34).
+  // Refused edits of a bot's files (Part 35).
   text_trimmed: "tool_error",
   skill_renamed: "tool_error",
 } as const satisfies Record<string, FailureKindName>;

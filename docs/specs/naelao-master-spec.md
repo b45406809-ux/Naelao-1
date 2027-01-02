@@ -2297,6 +2297,33 @@ D19.M1 (run trace), D07.P13 (scoped approval), D14 (privacy and injection).
   the learned skill/memory (publish in `docs/quality/memory-bench.md` as NMB-7). Metrics: memory precision on held-out labels,
   skill acceptance rate, regression rate after activation (target 0 on the replay set), credits per night, share of nights
   skipped.
+- **D05.M8.10 Nightly learning, first build (owner agreed 2027-01-01)** — *Agreed:* each night the bot studies what failed,
+  writes better skills, tests them, keeps only what scores higher, and the person can undo it. No model is trained or
+  fine-tuned. Where this differs from D05.M8.4 and R-M8-1 (owner approval before a skill is used), this wins for the short
+  habit notes below, because they hold no code and can grant nothing. Memory facts, dream notes and the full day log
+  (M8.1, M8.3, M8.5) are not part of it. Lines marked **(proposed)** are not confirmed by the owner.
+  - *What it learns from.* Each finished run of a person's own request leaves a case: the words they typed (500 characters,
+    pasted material dropped), and either the failed operation names with error codes or their next message, which may be a
+    correction. No tool result, web page, email, customer message or bot reply is ever collected **(proposed)**. Secrets are
+    removed. Cases are deleted after 14 days, and cases from chats the person can no longer open are dropped.
+  - *Whose it is (proposed, follows Part 28).* Cases and tips belong to one person and one bot. A tip from a private chat is
+    used only in that person's private chats. Shared Project runs, helpers, schedules and channel messages are left out.
+  - *What a tip is (proposed).* One or two sentences of advice, at most 400 characters, with no address, number, key or
+    permission wording, checked by Jev. It is added to the run's context as advice. It is not a skill file, holds no code and
+    changes no tool, account, approval or spend limit.
+  - *Test (proposed).* The request and three rewordings of it are planned twice each, with and without the tip; Jev judges
+    whether the plan avoids the problem. No tool is bound, so nothing can be sent, paid, changed or deleted. Kept only if the
+    tip wins at least 5 of the 8 pairs and a one-sided sign test on the differing pairs gives at most 0.05, and no request that
+    used to go well comes out worse. At most one tip per bot per night.
+  - *Limits of the test.* It measures what the bot plans to do, not what happens when it does it. The eight tries share one
+    request, so they rule out a lucky sample, not a habit that only suits that request. If the same failure happens twice
+    again with the tip on, the tip is turned off.
+  - *Limits of use (proposed).* Off until the person switches it on in Skills. Runs between 03:00 and 05:59 in their time
+    zone, once per date, only when there is a failure or a possible correction (a failure must have happened twice). At most
+    40 model calls a night on `openrouter/z-ai/glm-5.3-flash`, billed to the person. Each tip shows in plain words why it was
+    kept or not, with Undo; an undone tip is not learned again.
+  - *Code:* `script-engine/night-learning/`, `night-learning-routes.ts`, migration 0389, Skills tab. Flag
+    `NIGHT_LEARNING_ENABLED`, staging only. *Not yet shown:* a live night on staging, and that tips improve real runs (NMB-7).
 - *Ruling R-M8-1:* reflection proposes, the owner decides, and nothing learned is used to train models — because a bot that
   rewrites its own memory and skills from logs that contain untrusted text is an injection target, and the privacy page promises
   no training — cost if wrong: slower learning (one review tap a day); loosen via the auto-apply settings, not by default.
@@ -12992,22 +13019,61 @@ into Settings.
 3. When a partner leaves, customers keep the paid period, then choose a Naelao plan or Free. All data is
    kept. No extra month at Naelao's cost.
 
-## Part 34 — Bot files: instructions, notes and skills as .md (owner, 2027-01-01)
+## Part 34 — A Space's own OpenRouter key
+
+**Owner direction · 2027-01-01.** Space admins can use their own model provider. The owner then narrowed it:
+**the only own key Naelao accepts is an OpenRouter key.** Someone who wants their own OpenAI, Anthropic or Google
+account adds it inside their own OpenRouter account. Naelao does not take provider keys and does not use
+OpenRouter's key management API. This part adds no leaf to the wave counts and authorizes no deploy or spend.
+
+### 34.1 Rules
+
+- **P34.01** Only a Space owner or admin adds, picks or removes a key, or turns "Use my own OpenRouter key" on or
+  off. The key is encrypted in the vault, never shown again, and bots and scripts cannot use it by name or send
+  anything to the model APIs with it.
+- **P34.02** Answers on the Space's own key cost **no Naelao credits for the model** (owner, 2027-01-01). Cloud
+  computers, browsers and other non-model usage count as before.
+- **P34.03** With the setting on, bots' chat models run on that key only. A missing, refused or used-up key stops
+  the run with a plain message. It never moves to Naelao's key.
+- **P34.04** When the key is refused or used up, the Space's owners and admins get a notice, at most one a day.
+- **P34.05** Settings has one line and a link on adding providers inside OpenRouter.
+- **P34.06** Growth and Business only (owner, 2027-01-01). On Free no key can be added or switched on, and a saved
+  one is not used; with the setting still on, runs stop and say so. Removing a key and turning the setting off
+  always work.
+  Phone call audio runs only on an own key, so Free has none.
+- **P34.07** A run is recorded as the Space's own key only when that key pays. With no key and the setting off, a
+  run on Naelao's key is metered as Naelao's, and on Free it must use one of the plan's models (channel replies are
+  not yet held to that list).
+
+### 34.2 What uses the Space's key with the setting on
+
+Chat answers, helpers and sub-agents, schedules, Deep Solve, channel replies, plan reviews, conversation summaries,
+translation, fact learning, dictation, voice calls and phone call audio.
+
+**Still on Naelao's key** (gap, not yet decided): typed decisions and safety checks (Jev), search embeddings and
+reranking, picture and sound making, reading pages and files for knowledge, reply format repair, evaluations, and
+the models of managed phone and email services. These are counted against the plan as before.
+
+### 34.3 Not yet proven
+
+Mocked tests only. A live check needs a real OpenRouter key that the owner enters in the app.
+
+## Part 35 — Bot files: instructions, notes and skills as .md (owner, 2027-01-01)
 
 A person can open, edit, import and export what they write for a bot, as Markdown files.
 
-### 34.1 The files
+### 35.1 The files
 
 - **Instructions** (`INSTRUCTIONS.md`, one per bot, the Space bot included). The bot reads it on every run, as its
   own prompt layer after the built-in rules. People outside the Space never get it: they are guests, with their own
-  text (34.6). An AGENTS.md from another tool is imported here.
+  text (35.6). An AGENTS.md from another tool is imported here.
 - **Notes** (`PROJECT.md`, one per bot). The editable parts are Goal, Instructions, Rules, Status and Todos. The
   activity log, the archive and the reviewed decisions are kept as they are and cannot be edited here.
 - **Skills** (SKILL.md). A skill that is written instructions only can be edited. A skill with code stays read-only.
   A skill folder's scripts and extra files are not supported.
 - A bot with its own setup also shows the role it came with, read-only. The built-in rules are never shown or edited.
 
-### 34.2 Who can see and change
+### 35.2 Who can see and change
 
 - Instructions and notes: the people who manage the bot (its owner, project editors, Space owners and admins).
   A bot that answers only its owner is closed to everyone else. The Space bot's files need a Space owner or admin.
@@ -13015,24 +13081,24 @@ A person can open, edit, import and export what they write for a bot, as Markdow
   text from other people's chats.
 - Skills: Space owners and admins, as before.
 
-### 34.3 Safety
+### 35.3 Safety
 
 - The text cannot grant tools, skip an approval or change a safety rule. Approvals are enforced in code.
 - An import shows what it adds, and what will be ignored, before it is saved. Nothing is saved without that step.
 
-### 34.4 Versions
+### 35.4 Versions
 
 - The last 20 versions of each file are kept, and any one can be brought back (which is itself a new version).
 - A save names the version it started from. If the file changed since (a bot or another person), nothing is saved
   and both texts are shown.
 
-### 34.5 Accept
+### 35.5 Accept
 
-- D34.01 Edit, save, and the bot's next run follows it. D34.02 Import and export round trip. D34.03 Undo.
-  D34.04 A stale save is refused. D34.05 Another person's private bot is closed, including to admins.
-  D34.06 An import that asks for tools or to skip approval changes neither.
+- D35.01 Edit, save, and the bot's next run follows it. D35.02 Import and export round trip. D35.03 Undo.
+  D35.04 A stale save is refused. D35.05 Another person's private bot is closed, including to admins.
+  D35.06 An import that asks for tools or to skip approval changes neither.
 
-### 34.6 Instructions for each role, and guests (owner, 2027-01-01)
+### 35.6 Instructions for each role, and guests (owner, 2027-01-01)
 
 - The main instructions are for everyone in the Space. Owner, Admin, Member and Viewer can each have extra ones,
   added after the main ones. An empty role uses the main ones alone.
@@ -13047,5 +13113,5 @@ A person can open, edit, import and export what they write for a bot, as Markdow
   ask in their private chat, and other people's messages wait for a person.
 - Role text changes how a bot talks and what it focuses on. It grants nothing.
 - Scripted replies from a channel extension run no model, so no instructions apply to them.
-- D34.07 A guest cannot get other text out. D34.08 Each role gets its own extra text and no other.
+- D35.07 A guest cannot get other text out. D35.08 Each role gets its own extra text and no other.
 

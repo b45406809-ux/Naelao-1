@@ -1,4 +1,4 @@
-// D34.07: an outside group chat is one conversation of its own, and everyone in it, the Space's owner included, is
+// D35.07: an outside group chat is one conversation of its own, and everyone in it, the Space's owner included, is
 // treated as a guest. The real Agent DO.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NaelaoAgentDO } from "../../workers/agents/src/do/NaelaoAgentDO.js";

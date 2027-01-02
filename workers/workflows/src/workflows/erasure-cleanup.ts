@@ -8,6 +8,9 @@ const R2_DELETE_BATCH_SIZE = 100;
 const KV_DELETE_BATCH_SIZE = 100;
 export const SPACE_ERASURE_TABLES = [
   "bot_models",
+  "night_learning_cases",
+  "night_learning_settings",
+  "night_learning_tips",
   "space_credit_alerts",
   "space_default_languages",
   "space_incident_subscriptions",

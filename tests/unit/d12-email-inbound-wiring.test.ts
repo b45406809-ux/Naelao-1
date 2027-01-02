@@ -99,7 +99,7 @@ describe("D12b email inbound wiring", () => {
     expect(sent.content).not.toContain("QUOTED-HISTORY");
   });
 
-  // D34.07: mail with other people on it is a group.
+  // D35.07: mail with other people on it is a group.
   it("runs no owner command and keeps its own conversation when other people are on the mail", async () => {
     const f = fixture();
     const identity = await ensureIdentity(f.env, scope);

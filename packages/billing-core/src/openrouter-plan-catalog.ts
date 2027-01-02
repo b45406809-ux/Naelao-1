@@ -11,7 +11,7 @@
  * and `isOpenRouterModel` already use). A catalog model still needs an authorized OpenRouter key
  * for the Space; this module never grants provider entitlement or payer rights.
  */
-import { PLAN_CATALOG_DATA, PLAN_CATALOG_DEFAULTS, PLAN_CATALOG_SNAPSHOT_DATE } from "./openrouter-plan-catalog.data.js";
+import { PLAN_CATALOG_DATA, PLAN_CATALOG_DEFAULTS, PLAN_CATALOG_SNAPSHOT_DATE, WORKER_ONLY_CATALOG_DATA } from "./openrouter-plan-catalog.data.js";
 
 export type CatalogPlan = "free" | "growth" | "business" | "enterprise";
 export const CATALOG_PLANS: readonly CatalogPlan[] = ["free", "growth", "business", "enterprise"];
@@ -39,7 +39,7 @@ export interface PlanCatalogModel extends PlanCatalogEntry {
 }
 
 /** Plan-catalog models whose OpenRouter entry lists no image input (checked 2026-12-24); every other one reads pictures. */
-const TEXT_ONLY_PLAN_MODELS = new Set(["inclusionai/ling-3.1-flash", "z-ai/glm-5.3"]);
+const TEXT_ONLY_PLAN_MODELS = new Set(["z-ai/glm-5.3"]);
 export function planModelReadsImages(model: string): boolean {
   return !TEXT_ONLY_PLAN_MODELS.has(model.replace(/^openrouter\//, ""));
 }
@@ -74,6 +74,56 @@ export const OPENROUTER_CHEAPEST_PROVIDER_ROUTING = Object.freeze({
     quantizations: Object.freeze(["fp8", "fp16", "bf16", "unknown"]),
     preferred_min_throughput: Object.freeze({ p90: 50 }), preferred_max_latency: Object.freeze({ p90: 3 }) }),
 });
+
+/** Owner decision (2027-01-01): customer content only goes to hosts that neither store nor train on prompts. */
+export const OPENROUTER_PRIVATE_HOSTS = Object.freeze({ data_collection: "deny", zdr: true });
+
+/** Speech and voice models Naelao calls that had no zero-data-retention host (checked 2027-01-01). They
+ * keep working as before until the owner decides; every other model, listed or not, needs such a host. */
+export const OPENROUTER_MODELS_WITHOUT_PRIVATE_HOST: ReadonlySet<string> = new Set([
+  "openai/gpt-audio", "openai/gpt-audio-mini", "qwen/qwen-audio-3.1-tts-flash",
+  "x-ai/grok-voice-tts-1.0", "x-ai/grok-stt-2.0", "openai/whisper-1", "openai/gpt-transcribe", "openai/gpt-4o-transcribe",
+  "openai/gpt-4o-mini-transcribe", "google/gemini-3.5-transcribe", "meta/muse-voice-transcribe-1.0", "fish-audio/transcribe-1-pro",
+]);
+
+/** Chat models Naelao stopped offering because no host keeps nothing (checked 2027-01-01). A saved choice of one
+ * runs on the default instead. */
+export const OPENROUTER_CHAT_MODELS_WITHOUT_PRIVATE_HOST: ReadonlySet<string> = new Set([
+  "qwen/qwen3.8-flash", "qwen/qwen3.8-omni-flash", "inclusionai/ling-3.1-flash", "google/gemini-2.5-flash-lite",
+  "anthropic/claude-fable-5.2",
+]);
+
+/** `model`, or the default model when `model` can no longer be used. */
+export function modelWithPrivateHost(model: string): string {
+  return OPENROUTER_CHAT_MODELS_WITHOUT_PRIVATE_HOST.has(model.replace(/^openrouter\//, "")) ? GLM_5_3_FLASH_MODEL : model;
+}
+
+/**
+ * Worker models per plan (owner approved 2027-01-01). Workers come from this pool, never from the planner's
+ * model unless it is in the pool. A higher plan includes the lower plan's pool.
+ */
+const FREE_WORKERS = [
+  "deepseek/deepseek-v4.1-flash-1214", "deepseek/deepseek-v4.1-flash-1017", GLM_5_3_FLASH_OPENROUTER_ID,
+  "anthropic/claude-haiku-5.5", "openai/gpt-6-luna", "meta/muse-ember", "thinkingmachines/inkling-2-small",
+  "minimax/minimax-m3.1-flash", "xiaomi/mimo-v2.6-flash", "meta/muse-ember-1.1",
+];
+const GROWTH_WORKERS = [...FREE_WORKERS, "qwen/qwen4-35b-a3b", "mistralai/mistral-5-nano"];
+const BUSINESS_WORKERS = [...GROWTH_WORKERS, "moonshotai/kimi-k3.2-flash", "mistralai/mistral-5-flash"];
+const WORKER_POOL_IDS: Record<CatalogPlan, readonly string[]> = {
+  free: FREE_WORKERS, growth: GROWTH_WORKERS, business: BUSINESS_WORKERS, enterprise: BUSINESS_WORKERS,
+};
+
+/** The plan's worker models, as Naelao ids (`openrouter/<id>`). */
+export function planWorkerPool(plan: string | null | undefined): string[] {
+  return WORKER_POOL_IDS[normalizeCatalogPlan(plan)].map((id) => `${OPENROUTER_MODEL_PREFIX}${id}`);
+}
+
+/** `body` with the private-host preferences added to its `provider` object. Wrap every OpenRouter request body in this. */
+export function withPrivateHosts<T extends object>(body: T): T {
+  const { model, provider } = body as { model?: unknown; provider?: object };
+  if (typeof model === "string" && OPENROUTER_MODELS_WITHOUT_PRIVATE_HOST.has(model.replace(/^openrouter\//, ""))) return body;
+  return { ...body, provider: { ...provider, ...OPENROUTER_PRIVATE_HOSTS } };
+}
 
 /** Request fields to merge into an OpenRouter body for `model`, or undefined for other models. */
 export type OpenRouterProviderRouting = { sort: string; require_parameters: boolean; quantizations: string[];
@@ -115,18 +165,18 @@ function bareId(model: string): string {
 
 /** True when `model` (with or without the `openrouter/` prefix) is in any plan's curated ten. */
 export function isPlanCatalogModel(model: string): boolean {
+  return Boolean(catalogEntry(model));
+}
+
+/** The snapshot entry for a model Naelao offers: any plan's list, or a worker-only model. */
+export function catalogEntry(model: string): PlanCatalogEntry | undefined {
   const id = bareId(model);
-  return CATALOG_PLANS.some((plan) => PLAN_CATALOG_DATA[plan].some((entry) => entry.id === id));
+  return [...CATALOG_PLANS.flatMap((plan) => PLAN_CATALOG_DATA[plan]), ...WORKER_ONLY_CATALOG_DATA].find((entry) => entry.id === id);
 }
 
 /** Display label for a curated catalog model (any plan), or undefined for other ids. */
 export function labelForCatalogModel(model: string): string | undefined {
-  const id = bareId(model);
-  for (const plan of CATALOG_PLANS) {
-    const hit = PLAN_CATALOG_DATA[plan].find((entry) => entry.id === id);
-    if (hit) return hit.label;
-  }
-  return undefined;
+  return catalogEntry(model)?.label;
 }
 
 export function isInPlanCatalog(plan: string | null | undefined, model: string): boolean {
@@ -134,10 +184,11 @@ export function isInPlanCatalog(plan: string | null | undefined, model: string):
   return PLAN_CATALOG_DATA[normalizeCatalogPlan(plan)].some((entry) => entry.id === id);
 }
 
-/** In the plan's own ten or any lower plan's ten (an upgrade never removes a model). */
+/** In the plan's worker pool, its own list or any lower plan's list (an upgrade never removes a model). */
 export function isInPlanOrLowerCatalog(plan: string | null | undefined, model: string): boolean {
   const upTo = CATALOG_PLANS.indexOf(normalizeCatalogPlan(plan));
-  return CATALOG_PLANS.slice(0, upTo + 1).some((candidate) => isInPlanCatalog(candidate, model));
+  return CATALOG_PLANS.slice(0, upTo + 1).some((candidate) => isInPlanCatalog(candidate, model))
+    || WORKER_POOL_IDS[CATALOG_PLANS[upTo]!].includes(bareId(model));
 }
 
 /**
@@ -164,6 +215,11 @@ function nextPlan(plan: CatalogPlan): CatalogPlan | null {
   return CATALOG_PLANS[CATALOG_PLANS.indexOf(plan) + 1] ?? null;
 }
 
+/** Where AI use is limited by the plan's money (credit limits), paid plans may pick any model: owner 2027-01-01. */
+export function planOpensAnyModel(plan: string | null | undefined, creditLimitsOn: boolean | undefined): boolean {
+  return creditLimitsOn === true && normalizeCatalogPlan(plan) !== "free";
+}
+
 /**
  * Whether `plan` may select `model`. In the plan's ten: always. Outside: only when the caller
  * supplies the model's catalog price and it is within the plan's blended cap. Unknown price fails
@@ -173,10 +229,12 @@ export function evaluatePlanModelAccess(
   plan: string | null | undefined,
   model: string,
   price?: { inUsdPer1M: number; outUsdPer1M: number } | null,
+  options: { creditLimitsOn?: boolean | undefined } = {},
 ): PlanModelAccess {
   const key = normalizeCatalogPlan(plan);
   if (isInPlanOrLowerCatalog(key, model)) return { allowed: true, reason: "in_plan_catalog" };
-  const cap = PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[key];
+  const cap = planOpensAnyModel(key, options.creditLimitsOn) && price && Number.isFinite(price.inUsdPer1M) && Number.isFinite(price.outUsdPer1M)
+    ? Number.POSITIVE_INFINITY : PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[key];
   if (cap === 0) {
     return { allowed: false, reason: "plan_does_not_include_extra_models", upgradeTo: nextPlan(key),
       message: "The free plan includes its ten listed models. Upgrade to choose from the full OpenRouter catalog." };
@@ -190,16 +248,19 @@ export function evaluatePlanModelAccess(
     message: `This model costs more than the ${key} plan's ceiling of about $${cap} per 1M tokens (3:1 input to output). Upgrade to use it.` };
 }
 
-/** Sanity check used by tests: ten distinct models per plan, a default inside the ten. */
-/** Models the owner added on top of a plan's ten (2026-12-29). */
-const PLAN_ADDED_MODELS: Partial<Record<CatalogPlan, readonly string[]>> = { free: ["deepseek/deepseek-v4.1-flash-1214"] };
+/** Sanity check used by tests: distinct models, a default inside each list, and every model usable. */
+const PLAN_LIST_SIZES: Record<CatalogPlan, number> = { free: 11, growth: 10, business: 10, enterprise: 9 };
 
 export function validatePlanCatalog(): void {
   for (const plan of CATALOG_PLANS) {
     const list = PLAN_CATALOG_DATA[plan];
-    const size = 10 + (PLAN_ADDED_MODELS[plan]?.length ?? 0);
+    const size = PLAN_LIST_SIZES[plan];
     if (list.length !== size) throw new Error(`plan catalog '${plan}' must list exactly ${size} models, has ${list.length}`);
     if (new Set(list.map((m) => m.id)).size !== size) throw new Error(`plan catalog '${plan}' has duplicate ids`);
     if (!list.some((m) => m.id === PLAN_CATALOG_DEFAULTS[plan])) throw new Error(`plan catalog '${plan}' default is not in its list`);
+    for (const id of [...list.map((m) => m.id), ...WORKER_POOL_IDS[plan]]) {
+      if (OPENROUTER_CHAT_MODELS_WITHOUT_PRIVATE_HOST.has(id)) throw new Error(`'${id}' has no host that keeps nothing`);
+      if (!catalogEntry(id)) throw new Error(`worker model '${id}' has no catalog entry`);
+    }
   }
 }

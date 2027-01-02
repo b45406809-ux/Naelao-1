@@ -1,6 +1,6 @@
 "use client";
 
-// Part 34: what a bot is told (INSTRUCTIONS.md) and its notes (PROJECT.md), to read, change, bring in and take away.
+// Part 35: what a bot is told (INSTRUCTIONS.md) and its notes (PROJECT.md), to read, change, bring in and take away.
 
 import * as React from "react";
 import { getBotFileHistory, getBotFiles, INSTRUCTION_ROLES, saveBotFile, type BotFile, type BotFileState, type BotFiles, type InstructionRole } from "@/lib/api";

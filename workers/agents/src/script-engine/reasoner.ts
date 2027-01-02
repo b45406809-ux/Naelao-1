@@ -65,6 +65,7 @@ import {
   type ReasoningRequest,
   type ProviderAssistantMessage,
 } from "../shared/ai-client.js";
+import { OWN_KEY_FAILURES, ownKeyFailure, type OwnKeyFailure } from "../shared/own-key.js";
 
 /**
  * D06.8.11 `REASONER_MESSAGE_LAYOUT`: how each call's messages are assembled.
@@ -82,6 +83,8 @@ export function resolveReasonerMessageLayout(value: unknown): ReasonerMessageLay
 
 export interface ReasonerDeps {
   gateway: GatewayOpts;
+  /** Called when the Space's own key is refused or used up, so its admins can be told. */
+  onOwnKeyFailure?: (failure: OwnKeyFailure) => void;
   /** Raw `REASONER_MESSAGE_LAYOUT` value, resolved by `resolveReasonerMessageLayout`. Absent = `digest`. */
   messageLayout?: string;
   /** Host-owned transport override for isolated deterministic integration tests. Production callers
@@ -127,7 +130,7 @@ export interface ReasonerDeps {
   agentPrompt?: string;
   /** Highest-precedence, versioned human directives loaded from AGENTS.md. */
   founderDirectives?: string;
-  /** Part 34: the bot's INSTRUCTIONS.md. */
+  /** Part 35: the bot's INSTRUCTIONS.md. */
   ownerInstructions?: string;
   /**
    * Which Space this run is for and whether its setup is finished.
@@ -1156,7 +1159,7 @@ export class GatewayReasoner implements Reasoner {
     question: string;
     sources: readonly { title: string; content: string }[];
     maxOutputTokens?: number;
-    /** Part 34: what the owner wrote for guests. */
+    /** Part 35: what the owner wrote for guests. */
     guestInstructions?: string;
   }): Promise<{ text: string; usage?: { input_tokens: number; output_tokens: number } }> {
     const question = input.question.trim();
@@ -1203,7 +1206,11 @@ export class GatewayReasoner implements Reasoner {
             payloadHash: await auditPayloadHash(typeof externalBody === "string" ? externalBody : JSON.stringify(externalBody)), ...this.auditStep("external_answer") }, externalDispatch)
         : await externalDispatch();
     }
-    if (!response.ok) throw new Error(`external_answer_provider_error:${response.status}`);
+    if (!response.ok) {
+      const own = this.deps.gateway.openRouterOwnKey ? ownKeyFailure(response.status, await response.text().catch(() => "")) : null;
+      if (own) this.deps.onOwnKeyFailure?.(own);
+      throw new Error(`external_answer_provider_error:${response.status}`);
+    }
     const reply = await response.json() as { choices?: Array<{ finish_reason?: unknown }> };
     const normalized = normalizeUniversalResponse(reply);
     // A reply that ran out of room goes to a person, never to the customer half written.
@@ -1733,6 +1740,11 @@ export class GatewayReasoner implements Reasoner {
       const wait = transientRetries < MAX_TRANSIENT_RETRIES
         ? retryDelayMs(resp.status, resp.headers, detail, transientRetries)
         : undefined;
+      const own = isByok && this.deps.gateway.openRouterOwnKey ? ownKeyFailure(resp.status, detail) : null;
+      if (own) {
+        this.deps.onOwnKeyFailure?.(own);
+        return { action: "give_up", reason: `${own}: ${OWN_KEY_FAILURES[own]}` };
+      }
       if (wait !== undefined && retryWaitMs + wait <= MAX_RETRY_WAIT_MS) {
         transientRetries++;
         retryWaitMs += wait;

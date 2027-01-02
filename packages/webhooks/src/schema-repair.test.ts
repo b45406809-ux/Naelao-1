@@ -31,7 +31,7 @@ describe("AI schema repair boundaries", () => {
     });
     await expect(repairPayloadSchema({ customer_id: "cus_1" }, z.object({ customerId: z.string() }), envWith(run)))
       .resolves.toEqual({ customerId: "fixed" });
-    expect(requestBody?.provider).toEqual(OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider);
+    expect(requestBody?.provider).toEqual({ ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider, data_collection: "deny", zdr: true });
   });
 
   it("does not call the model for already-valid input", async () => {

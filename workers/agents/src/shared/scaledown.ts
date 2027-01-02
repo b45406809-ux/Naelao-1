@@ -1,3 +1,4 @@
+import { withPrivateHosts } from "@naelao/billing-core";
 import {
   DOCUMENT_MODELS,
   type DocumentProcessingGateway,
@@ -171,14 +172,14 @@ export function createScaleDownProcessor(
     const serialized = JSON.stringify(
       native
         ? body
-        : {
+        : withPrivateHosts({
             ...body,
             model: openRouterModelId(model),
             provider: {
               ...((body["provider"] as Record<string, unknown> | undefined) ?? {}),
               ...openRouterChatRouting().provider,
             },
-          }
+          })
     );
     await options.authorize({
       model,

@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { withPlatformAudioKey } from "./platform-audio-key.js";
 
 const URL_ = "https://openrouter.ai/api/v1/audio/transcriptions";
-const env = (config = "{}", key: string | undefined = "platform-key") => ({
+const env = (config = "{}", key: string | undefined = "platform-key", plan = "pro") => ({
   OPENROUTER_API_KEY: key,
-  PLATFORM_DB: { prepare: () => ({ bind: () => ({ first: async () => ({ config_json: config }) }) }) },
+  PLATFORM_DB: { prepare: () => ({ bind: () => ({ first: async () => ({ config_json: config, plan_tier: plan }) }) }) },
 }) as never;
 const noKey = () => ({ fetchWithAuth: vi.fn(async () => { throw new Error('Vault egress failed (404): {"error_code":"not_found","message":"Credential not found"}'); }) });
 const init = { credentialName: "llm_byok_active::openrouter", method: "POST", body: { model: "m", input_audio: { data: "AAAA" } } } as never;
-const scope = { spaceId: "s", runId: "voice-1" };
+const scope = { tenantId: "t", spaceId: "s", runId: "voice-1" };
 
 describe("who pays for a voice call", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -17,6 +17,14 @@ describe("who pays for a voice call", () => {
     const own = { fetchWithAuth: vi.fn(async () => new Response("own")) };
     expect(await (await withPlatformAudioKey(own as never, env(), scope).fetchWithAuth(URL_, init)).text()).toBe("own");
     expect(platform).not.toHaveBeenCalled();
+  });
+  it("does not use a saved key on Free, and stops when the setting asks for it", async () => {
+    const platform = vi.fn(async () => new Response("platform")); vi.stubGlobal("fetch", platform);
+    const own = { fetchWithAuth: vi.fn(async () => new Response("own")) };
+    expect(await (await withPlatformAudioKey(own as never, env("{}", "platform-key", "free"), scope).fetchWithAuth(URL_, init)).text()).toBe("platform");
+    const on = JSON.stringify({ productConfig: { modelConfig: { useOwnOpenRouterKey: true } } });
+    await expect(withPlatformAudioKey(own as never, env(on, "platform-key", "free"), scope).fetchWithAuth(URL_, init)).rejects.toThrow("own_key_plan_required");
+    expect(own.fetchWithAuth).not.toHaveBeenCalled();
   });
   it("uses Naelao's key when the Space has none, and asks the vault only once", async () => {
     const platform = vi.fn(async (_url: string, _init: RequestInit) => new Response("platform")); vi.stubGlobal("fetch", platform);

@@ -18,7 +18,7 @@ function env(access: Response | (() => Response)) {
 }
 const path = "/spaces/s1/projects/p1/assistant/bot-files";
 
-describe("bot files routes (Part 34)", () => {
+describe("bot files routes (Part 35)", () => {
   it("gives a manager both files, without the log unless it is theirs alone", async () => {
     const f = env(() => Response.json({ manage: true, log: false, agent_id: "naelao-agent" }));
     const response = await app.request(path, { headers: await headers() }, f.env);
@@ -49,7 +49,7 @@ describe("bot files routes (Part 34)", () => {
     expect(await response.json()).toMatchObject({ error_code: "file_changed", current: { text: "" } });
   });
 
-  it("D34.07: lists each role's file and saves guests' own, refusing other names", async () => {
+  it("D35.07: lists each role's file and saves guests' own, refusing other names", async () => {
     const f = env(() => Response.json({ manage: true, log: false, agent_id: null }));
     const body = await (await app.request(path, { headers: await headers() }, f.env)).json() as { roles: Record<string, unknown> };
     expect(Object.keys(body.roles).sort()).toEqual(["admin", "guest", "member", "owner", "viewer"]);

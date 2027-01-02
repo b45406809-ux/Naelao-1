@@ -1,4 +1,4 @@
-// Part 34: the files a person writes for a bot. Instructions are theirs alone (the bot has no operation that writes
+// Part 35: the files a person writes for a bot. Instructions are theirs alone (the bot has no operation that writes
 // them). Notes are the editable sections of the project journal, which the bot also writes: a save never touches the
 // log, the archive or the reviewed decisions. Every earlier text is kept so it can be brought back.
 

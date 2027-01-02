@@ -1,5 +1,5 @@
 [begin] (Apps)
-  [exec] (Web browser) {chromium}
+  [exec] (Web browser) {chromium --user-data-dir=/home/desktop/browser --remote-debugging-port=9222}
   [exec] (Text editor) {mousepad}
   [exec] (Files) {pcmanfm}
   [exec] (Terminal) {xterm}

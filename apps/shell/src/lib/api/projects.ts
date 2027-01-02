@@ -472,9 +472,9 @@ export async function deleteDomainGlossary(spaceId: string, session: SessionCred
 }
 
 /** GET /v1/spaces/:spaceId/llm-byok — which providers are wired (member+). */
-export async function getByokStatus(spaceId: string, session: SessionCredentials): Promise<ByokProviderStatus[]> {
-  const res = await apiFetch<{ providers: ByokProviderStatus[] }>(`/v1/spaces/${spaceId}/llm-byok`, { session });
-  return res.providers;
+export async function getByokStatus(spaceId: string, session: SessionCredentials): Promise<{ providers: ByokProviderStatus[]; planAllowed: boolean }> {
+  const res = await apiFetch<{ providers: ByokProviderStatus[]; plan_allowed?: boolean }>(`/v1/spaces/${spaceId}/llm-byok`, { session });
+  return { providers: res.providers, planAllowed: res.plan_allowed !== false };
 }
 
 /** Fetch the public OpenRouter model catalog after the selected Space key is validated. Catalog
@@ -556,7 +556,7 @@ export function restoreDeletedBot(spaceId: string, botId: string, session: Sessi
   return apiFetch(`/v1/spaces/${spaceId}/deleted-bots/${botId}/restore`, { method: "POST", body: "{}", session });
 }
 
-/** Part 34: a bot's instructions and notes. */
+/** Part 35: a bot's instructions and notes. */
 export interface BotFileState { text: string; hash: string; max: number; versions: number }
 export interface BotFileVersion { id: string; replaced_at: string; text: string }
 export const INSTRUCTION_ROLES = ["owner", "admin", "member", "viewer", "guest"] as const;

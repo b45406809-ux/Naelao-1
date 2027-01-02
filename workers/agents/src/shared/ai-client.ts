@@ -15,7 +15,7 @@
  * vision, which do not go through this module.
  */
 
-import { OPENROUTER_CHEAPEST_PROVIDER_ROUTING, type OpenRouterProviderRouting } from "@naelao/billing-core";
+import { withPrivateHosts, OPENROUTER_CHEAPEST_PROVIDER_ROUTING, type OpenRouterProviderRouting } from "@naelao/billing-core";
 
 export interface AIClientContext {
   spaceId: string;
@@ -35,6 +35,8 @@ export interface GatewayOpts {
   openRouterApiKey?: string;
   /** Additional space-owned OpenRouter keys for controlled failover. */
   openRouterApiKeys?: string[];
+  /** True when `openRouterApiKey` is the Space's own key, so a refusal of it is reported as theirs. */
+  openRouterOwnKey?: boolean;
 }
 
 /** Error code surfaced when no OpenRouter key is available. */
@@ -253,7 +255,7 @@ export function buildUniversalBody(opts: {
 }): string {
   const { query, tools, reasoning } = opts;
   const minimal = opts.compatibilityMode === "minimal";
-  return JSON.stringify({
+  return JSON.stringify(withPrivateHosts({
     model: query.model,
     max_tokens: query.max_tokens,
     ...(opts.ctx.sessionId ? { user: opts.ctx.sessionId.slice(0, 128), session_id: opts.ctx.sessionId.slice(0, 128) } : {}),
@@ -271,7 +273,7 @@ export function buildUniversalBody(opts: {
     // OpenRouter usage accounting: puts the served endpoint's real charge in usage.cost.
     ...(!minimal ? { usage: { include: true } } : {}),
     ...(opts.providerRouting ?? openRouterChatRouting()),
-  });
+  }));
 }
 
 /**

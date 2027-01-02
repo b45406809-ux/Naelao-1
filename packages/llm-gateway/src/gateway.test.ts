@@ -67,7 +67,7 @@ describe("LLM gateway (OpenRouter direct)", () => {
     expect(headers.has("cf-aig-authorization")).toBe(false);
     const body = JSON.parse(String(init?.body));
     expect(body.model).toBe(GLM_5_3_FLASH_OPENROUTER_ID);
-    expect(body.provider).toEqual(OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider);
+    expect(body.provider).toEqual({ ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider, data_collection: "deny", zdr: true });
     expect(body.messages[0]).toMatchObject({ role: "system" });
     expect(result).toMatchObject({
       id: "resp-1",

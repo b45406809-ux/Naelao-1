@@ -1253,7 +1253,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // The Memory/Channels/Sub-agents/Files panels — additionally gated by
 // requireEndUserSpaceMembership on the agents worker (same floor, different worker since
   // these routes live there).
-  /^\/spaces\/([^/]+)\/assistant\/(memory|channels|channel-capabilities|sub-agents|files|capabilities)$/,
+  /^\/spaces\/([^/]+)\/assistant\/(memory|channels|channel-capabilities|sub-agents|files|capabilities|night-learning)$/,
   // The same panels' per-item routes. These were unreachable because the pattern above is anchored
   // with `$`: the Files panel could LIST files but opening one 401'd, and the Artifacts panel was
   // never reachable at all. `files` takes an arbitrary nested path; `artifacts` takes an id (and
@@ -1265,7 +1265,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/assistant\/files\/.+$/,
   // Skills as SKILL.md files; owners and admins only, checked on the agents worker.
   /^\/spaces\/([^/]+)\/assistant\/skills\/(import|[^/]+\/(export|edit))$/,
-  // Part 34: a bot's instructions and notes; the agents worker asks the spaces worker who may.
+  // Part 35: a bot's instructions and notes; the agents worker asks the spaces worker who may.
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/assistant\/bot-files(?:\/(notes|instructions(?:-(?:owner|admin|member|viewer|guest))?))?$/,
   /^\/spaces\/([^/]+)\/assistant\/artifacts(\/[^/]+)?$/,
   // Planner/worker review previews and checked resolutions keep the project-scoped authorization

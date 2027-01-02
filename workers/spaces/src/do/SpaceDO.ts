@@ -13672,7 +13672,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     });
   }
 
-  /** Part 34: who may read and change a bot's instructions and notes. The log can repeat other people's chats, so
+  /** Part 35: who may read and change a bot's instructions and notes. The log can repeat other people's chats, so
    *  only the owner of a bot that answers nobody else sees it. */
   private botFilesAccess(projectId: string, userId: string): { manage: boolean; log: boolean; agent_id: string | null } {
     const bot = userId ? queryOne<{ space_id: string; role: string | null; created_by: string | null; private_to_owner: number; default_agent_id: string | null }>(this.ctx.storage.sql as never,
@@ -14794,7 +14794,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       );
     }
     // D21.7: one notice per incident update, however often it is sent.
-    const id = body.kind === "status_incident" && body.related_id ? body.related_id : crypto.randomUUID();
+    const id = (body.kind === "status_incident" || body.kind === "own_key_failed") && body.related_id ? body.related_id : crypto.randomUUID();
     execute(
       this.ctx.storage.sql as never,
       `INSERT INTO notifications (id, space_id, project_id, kind, title, body, severity, source_agent_id, related_id, recipient_user_id)

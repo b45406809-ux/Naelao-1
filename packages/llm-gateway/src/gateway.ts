@@ -17,7 +17,7 @@ import type {
   LlmResponse,
   SystemBlock,
 } from "./types.js";
-import { DEFAULT_WORKING_MODEL, OPENROUTER_CHEAPEST_PROVIDER_ROUTING } from "@naelao/billing-core";
+import { withPrivateHosts, DEFAULT_WORKING_MODEL, OPENROUTER_CHEAPEST_PROVIDER_ROUTING } from "@naelao/billing-core";
 
 export type { LlmMessage, LlmRequest, LlmResponse, ContentBlock, SystemBlock };
 export type { LlmTool, TokenBudget } from "./types.js";
@@ -325,7 +325,7 @@ function buildRequestBody(request: LlmRequest): Record<string, unknown> {
       "LLM request could not be serialized"
     );
   }
-  return body;
+  return withPrivateHosts(body);
 }
 
 // ── Response translation (OpenAI-compatible -> Anthropic-shaped LlmResponse) ──

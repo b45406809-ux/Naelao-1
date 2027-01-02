@@ -7,6 +7,7 @@ import { actorAddress } from "@naelao/agent-sdk";
 import { mintInternalToken, signInternalRequest, verifyInternalRequest } from "@naelao/http";
 import { traced } from "@naelao/tracing";
 import type { Hono } from "hono";
+import { nightLearningData } from "./script-engine/night-learning/store.js";
 import { goalJournals, transcripts, type Kv } from "./session-memory-transcripts.js";
 
 const PATH = "/internal/session-memory";
@@ -70,6 +71,7 @@ interface RouteEnv {
   PLATFORM_SECRET: string;
   NAELAO_AGENT_DO: { idFromName(name: string): unknown; get(id: never): { fetch(request: Request): Promise<Response> } };
   SCRIPTS_R2?: R2Bucket;
+  PLATFORM_DB?: D1Database;
 }
 /** `runs`: every transcript in the DO is the person's (default: `own` for chats and their private space). */
 interface Target { source: string; name: string; own: boolean; runs?: boolean }
@@ -120,6 +122,11 @@ export function registerSessionMemoryRoutes<E extends RouteEnv>(app: Hono<{ Bind
     const all = await targets(env, body), data: unknown[] = [];
     try {
       for (let at = 0; at < all.length; at += 10) data.push(...(await Promise.all(all.slice(at, at + 10).map(ask))).filter(Boolean));
+      // D05.M8.10: what was collected and learned overnight.
+      if (body.base === true && env.PLATFORM_DB) {
+        const learned = await nightLearningData(env.PLATFORM_DB, { tenantId, spaceId: body.spaceId, userId: body.userId as string }, body.action as "export" | "erase");
+        if (Object.keys(learned).length) data.push({ source: "night-learning", ...learned });
+      }
       // Wiki mirrors in R2 are filed by person.
       if (body.action === "erase" && body.base === true && env.SCRIPTS_R2 && /^[A-Za-z0-9._:-]{1,160}$/.test(body.userId as string)) {
         for (let more = true; more;) {

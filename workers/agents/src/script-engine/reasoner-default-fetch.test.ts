@@ -58,7 +58,7 @@ describe("GatewayReasoner default fetch", () => {
     expect(limit).toBe(1_920);
   });
 
-  it("D34.07: adds guest instructions to an outside answer, closed off from markup", async () => {
+  it("D35.07: adds guest instructions to an outside answer, closed off from markup", async () => {
     const bodies: string[] = [];
     vi.stubGlobal("fetch", (_input: string, init?: RequestInit) => {
       bodies.push(String(init?.body));
