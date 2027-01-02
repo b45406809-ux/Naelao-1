@@ -15,7 +15,7 @@ import { DesktopEgress, refusedDesktopRequest } from "./desktop-egress.js";
 
 const SECRET = "test-secret-test-secret-test-secret";
 
-function harness(tier = "growth") {
+function harness(tier = "growth", person: Record<string, unknown> | null = null) {
   vi.spyOn(EntitlementsChecker.prototype, "getTenantTier").mockResolvedValue(tier as never);
   const store = new Map<string, unknown>(), alarms: number[] = [], sent: unknown[] = [];
   const container = {
@@ -37,7 +37,7 @@ function harness(tier = "growth") {
     deleteAlarm: async () => undefined,
   } };
   const env = { PLATFORM_SECRET: SECRET, CLOUD_DESKTOP_ENABLED: "true",
-    PLATFORM_DB: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "s" }), all: async () => ({ results: [] }) }) }) },
+    PLATFORM_DB: { prepare: (sql: string) => ({ bind: () => ({ first: async () => sql.includes("product_end_users") ? person : { id: "s" }, all: async () => ({ results: [] }) }) }) },
     CONCURRENCY_DO: { idFromName: (n: string) => n, get: () => ({ fetch: async (request: Request) =>
       Response.json(request.url.endsWith("request") ? { status: "admitted", fencing_token: 1 } : { released: true }) }) } };
   const desktop = new CloudDesktopDO(ctx as never, env as never);
@@ -68,6 +68,15 @@ describe("cloud desktop", () => {
     expect(await h.call("/start")).toMatchObject({ ok: false, error: "desktop_plan_required" });
     expect(h.container.start).not.toHaveBeenCalled();
     expect(budget.reserve).not.toHaveBeenCalled();
+  });
+
+  it("goes by a signed-up person's own plan, not the product organisation's", async () => {
+    const paid = harness("free", { plan_tier: "growth", status: "active" });
+    expect(await paid.call("/start")).toMatchObject({ ok: true });
+    const unpaid = harness("growth", { plan_tier: null, status: null });
+    expect(await unpaid.call("/start")).toMatchObject({ error: "desktop_plan_required" });
+    const ended = harness("growth", { plan_tier: "growth", status: "cancelled", current_period_end: "2000-01-01" });
+    expect(await ended.call("/start")).toMatchObject({ error: "desktop_plan_required" });
   });
 
   it("makes the bot wait while a person has control, and refuses a person who has not taken it", async () => {
