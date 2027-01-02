@@ -187,28 +187,34 @@ export function isFeatureAllowed(tier: PlanTier, feature: keyof PlanLimits): boo
   return (val as number) > 0;
 }
 
+type Subscription = { plan_tier: string | null; status: string | null; current_period_end: string | null } | null;
+
+/** No subscription, or a cancelled one whose paid time has run out, is Free. */
+const paidTier = (row: Subscription) => !row?.plan_tier || (row.status === "cancelled" && !(Date.parse(row.current_period_end ?? "") > Date.now())) ? "free" : row.plan_tier;
+
 /** The plan a signed-up person pays for, else Free. */
 export async function personPlanTier(db: D1Database, tenantId: string, endUserId: string): Promise<string> {
-  const row = await db.prepare(`SELECT s.plan_tier,s.status,s.current_period_end FROM product_user_subscriptions s JOIN products p ON p.id=s.product_id
+  return paidTier(await db.prepare(`SELECT s.plan_tier,s.status,s.current_period_end FROM product_user_subscriptions s JOIN products p ON p.id=s.product_id
       WHERE p.tenant_id=? AND s.end_user_id=? AND s.status IN ('active','trialing','cancelled','past_due') LIMIT 1`)
-    .bind(tenantId, endUserId).first<{ plan_tier: string; status: string; current_period_end: string | null }>();
-  if (!row || (row.status === "cancelled" && !(Date.parse(row.current_period_end ?? "") > Date.now()))) return "free";
-  return row.plan_tier;
+    .bind(tenantId, endUserId).first<Subscription>());
 }
 
 /**
  * The plan that applies. A product's signed-up person is on the plan they pay for, never the product
  * organisation's: the person asking (`userId`) if they are one, else the owner of the Space (`spaceId`) if that is
  * one, else the organisation. Pass only `spaceId` for a limit that belongs to the Space's account.
+ * One query for a signed-up person, two otherwise.
  */
 export async function payerTier(db: D1Database, tenantId: string, who: { userId?: string | null | undefined; spaceId?: string | null | undefined } = {}): Promise<PlanTier> {
   if (who.userId || who.spaceId) {
-    const person = await db.prepare(`SELECT e.end_user_id AS person FROM product_end_users e JOIN products p ON p.id=e.product_space_id
+    const person = await db.prepare(`SELECT e.end_user_id AS person,s.plan_tier,s.status,s.current_period_end
+        FROM product_end_users e JOIN products p ON p.id=e.product_space_id
+        LEFT JOIN product_user_subscriptions s ON s.product_id=p.id AND s.end_user_id=e.end_user_id AND s.status IN ('active','trialing','cancelled','past_due')
         WHERE p.tenant_id=?1 AND e.end_user_id IN (?2,(SELECT created_by FROM spaces WHERE id=?3 AND tenant_id=?1))
-        ORDER BY e.end_user_id=?2 DESC LIMIT 1`)
-      .bind(tenantId, who.userId ?? null, who.spaceId ?? null).first<{ person?: string }>();
+        ORDER BY e.end_user_id=?2 DESC, s.plan_tier IS NULL LIMIT 1`)
+      .bind(tenantId, who.userId ?? null, who.spaceId ?? null).first<NonNullable<Subscription> & { person?: string }>();
     if (typeof person?.person === "string") {
-      const tier = await personPlanTier(db, tenantId, person.person);
+      const tier = paidTier(person);
       return isPlanTier(tier) ? tier : tier === "starter" ? "growth" : tier === "pro" ? "business" : "free";
     }
   }

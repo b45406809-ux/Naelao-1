@@ -70,7 +70,7 @@ async function installedForms(env: Env, tenantId: string, spaceId: string, insta
   return { projectId: instance.project_id, instanceKey: instance.instance_key || "default", gadgets };
 }
 
-async function activeSpace(db: D1Database, tenantId: string, spaceId: string) {
+export async function activeSpace(db: D1Database, tenantId: string, spaceId: string) {
   const space = await db.prepare(`SELECT s.name FROM spaces s JOIN orgs o ON o.id=s.tenant_id
     WHERE s.id=? AND s.tenant_id=? AND s.status='active' AND o.status='active'`).bind(spaceId, tenantId).first<{ name: string }>();
   return space ? { name: space.name, plan_tier: await payerTier(db, tenantId, { spaceId }) as string } : null;

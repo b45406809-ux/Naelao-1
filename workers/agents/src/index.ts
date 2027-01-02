@@ -2535,12 +2535,13 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   const rawBodyP = early(c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; speed?: string; progressive_tool_disclosure?: boolean; upload_names?: string[]; app_tools?: unknown; app_tool_source?: unknown; memory?: unknown; client_message_id?: unknown; deep_solve_budget?: unknown }>());
   const resolvedGoalP = early(rawBodyP.then((b) => resolveRunGoal(c.env, tenantId, spaceId, sessionId, b.goal, userId)));
   const spaceRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT * FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<SpaceRow>())());
-  const planRowP = early((async (): Promise<{ plan_tier: string | null }> => ({ plan_tier: await payerTier(c.env.PLATFORM_DB, tenantId, { userId, spaceId }) }))().catch(() => null));
+  const tierP = early((async () => payerTier(c.env.PLATFORM_DB, tenantId, { userId, spaceId }))());
+  const planRowP = early(tierP.then((plan_tier): { plan_tier: string | null } => ({ plan_tier })).catch(() => null));
   const monthStart = new Date();
   monthStart.setUTCDate(1);
   monthStart.setUTCHours(0, 0, 0, 0);
   const quotaP = early(Promise.allSettled([
-    (async () => payerTier(c.env.PLATFORM_DB, tenantId, { userId, spaceId }))(),
+    tierP,
     // A product's signed-up person is measured on their own use; the billing worker holds the exact limit.
     (async () => c.env.PLATFORM_DB.prepare(
       `SELECT COALESCE(SUM(quantity), 0) as total FROM usage_events
