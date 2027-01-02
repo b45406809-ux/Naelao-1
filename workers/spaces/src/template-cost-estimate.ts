@@ -1,3 +1,4 @@
+import { payerTier } from "@naelao/entitlements";
 export interface TemplateCostEstimate {
   status: "partial" | "unavailable";
   currency: "USD";
@@ -103,13 +104,14 @@ type CostDb = {
 
 type ManagedModelCostRate = NonNullable<TemplateCostEstimate["available_managed_models"][number]>;
 
-async function loadAvailableManagedModelRates(db: CostDb, tenantId: string, now: Date): Promise<{
+async function loadAvailableManagedModelRates(db: CostDb, tenantId: string, now: Date, spaceId?: string): Promise<{
   status: "available" | "unavailable";
   models: ManagedModelCostRate[];
 }> {
   try {
-    const org = await db.prepare("SELECT plan_tier FROM orgs WHERE id=? AND status='active'")
-      .bind(tenantId).first<{ plan_tier: string }>();
+    const active = await db.prepare("SELECT 1 AS ok FROM orgs WHERE id=? AND status='active'")
+      .bind(tenantId).first<{ ok: number }>();
+    const org = active ? { plan_tier: await payerTier(db as D1Database, tenantId, { spaceId }) as string } : null;
     if (!org?.plan_tier) return { status: "unavailable", models: [] };
     const query = db.prepare(`SELECT e.provider,e.service_id,e.operation_name,e.model_id,e.region,e.price_version,
         e.credits_per_operation,e.max_credits_per_operation,e.max_output_tokens,e.max_operations_per_period,e.valid_until,
@@ -187,9 +189,10 @@ export async function loadTemplateCostEstimate(
   now = new Date(),
   rawExpectedUsage?: unknown,
   usageSource: "customer" | "template_author" = "customer",
+  spaceId?: string,
 ): Promise<TemplateCostEstimate> {
   const expectedUsage = rawExpectedUsage === undefined ? null : validateTemplateExpectedUsage(rawExpectedUsage);
-  const modelRates = await loadAvailableManagedModelRates(db, tenantId, now);
+  const modelRates = await loadAvailableManagedModelRates(db, tenantId, now, spaceId);
   const base = {
     currency: "USD" as const,
     as_of: now.toISOString(),

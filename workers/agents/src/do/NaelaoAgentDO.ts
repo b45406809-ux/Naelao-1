@@ -161,7 +161,7 @@ import { renderExtensionVoiceResponse } from "../communications/voice-response.j
 import { moderateInput } from "@naelao/llm-gateway";
 import { moderateOutboundText } from "@naelao/moderation";
 import { isPlatformPaidModel, evaluatePlanModelAccess, normalizeCatalogPlan, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, tokenChargeMicrosAtPrice, tokenChargeMicros, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
-import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
+import { getExecutionLimits, getPlanLimits, payerTier } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
 import { channelConnectorCallUsageEvent, chargeMicrosFromCredits, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage.js";
 import { enqueueUsageEvent, flushUsageEventOutbox, initUsageEventOutbox, type UsageEventOutboxSql } from "./usage-event-outbox.js";
@@ -9800,7 +9800,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         let planReserved = false, projectReserved = false;
         if (!byok) {
           if (body.openRouterCapabilityEvidence?.payer === "platform"
-            && !await this.platformModelStillAdmitted(tenantId, requestedModel, body.openRouterCapabilityEvidence)) throw new Error("plan_review_model_not_admitted");
+            && !await this.platformModelStillAdmitted(tenantId, spaceId, requestedModel, body.openRouterCapabilityEvidence)) throw new Error("plan_review_model_not_admitted");
           const allowed = await this.reserveRunInferenceCost({ spaceId, tenantId, projectId, userId, callerRole, hasSpendCap, chatId: sessionId,
             runId: callRunId, model: requestedModel, serializedRequestBytes: new TextEncoder().encode(system + prompt).byteLength, maxOutputTokens: maxTokens,
             sequence: 1, modelPricing, payerUserId: userId,
@@ -9853,7 +9853,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           planReserved = false; projectReserved = false; sequence++;
           if (byok) return true;
           if (body.openRouterCapabilityEvidence?.payer === "platform"
-            && !await this.platformModelStillAdmitted(tenantId, requestedModel, body.openRouterCapabilityEvidence)) return false;
+            && !await this.platformModelStillAdmitted(tenantId, spaceId, requestedModel, body.openRouterCapabilityEvidence)) return false;
           return this.reserveRunInferenceCost({ spaceId, tenantId, projectId, userId, callerRole, hasSpendCap, chatId: sessionId,
             runId: `${askRunId}:${sequence}`, model: requestedModel, ...estimate, sequence: 1, modelPricing, payerUserId: userId,
             ...(groupBillingAttribution ? { botOwnerId: groupBillingAttribution.botOwnerId, groupId: groupBillingAttribution.groupId } : {}),
@@ -9922,7 +9922,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           ? body.openRouterCapabilityEvidence
           : verifiedGroupGuestFallback?.model === inference.model ? verifiedGroupGuestFallback.evidence : undefined;
         if (dispatchEvidence?.payer === "platform"
-          && !await this.platformModelStillAdmitted(tenantId, inference.model, dispatchEvidence)) return "model_not_in_plan";
+          && !await this.platformModelStillAdmitted(tenantId, spaceId, inference.model, dispatchEvidence)) return "model_not_in_plan";
         const inferencePricing = verifiedGroupGuestFallback?.model === inference.model ? fallbackModelPricing : modelPricing;
         const estimate = estimateRequestCostCredits(inference.serializedRequestBytes, inference.maxOutputTokens, inference.model,
           inference.model.startsWith("openrouter/") ? inferencePricing : undefined);
@@ -11251,12 +11251,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   /** Speech to text for a sound the bot holds, through the billed dictation path. */
   private async transcribeSound(input: { tenantId: string; spaceId: string; projectId?: string | undefined; userId?: string | undefined; bytes: Uint8Array; mimeType: string; runId?: string }) {
-    const [space, org] = await Promise.all([
+    const [space, tier] = await Promise.all([
       this.env.PLATFORM_DB!.prepare("SELECT config_json FROM spaces WHERE id = ? AND tenant_id = ? AND status != 'deleted'").bind(input.spaceId, input.tenantId).first<{ config_json: string | null }>().catch(() => null),
-      this.env.PLATFORM_DB!.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(input.tenantId).first<{ plan_tier: string | null }>().catch(() => null),
+      payerTier(this.env.PLATFORM_DB!, input.tenantId, { userId: input.userId, spaceId: input.spaceId }).catch(() => "free"),
     ]);
     return transcribeDictation(this.env, {
-      tenantId: input.tenantId, spaceId: input.spaceId, plan: normalizeCatalogPlan(org?.plan_tier), configJson: space?.config_json,
+      tenantId: input.tenantId, spaceId: input.spaceId, plan: normalizeCatalogPlan(tier), configJson: space?.config_json,
       projectId: input.projectId ?? null, originatorUserId: input.userId ?? null, bytes: input.bytes, contentType: input.mimeType,
       ...(input.runId ? { runId: input.runId } : {}), loadByokKey: async () => null,
     });
@@ -13842,7 +13842,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (this.env.BILLING_WORKER) {
         try {
           const quotaRes = await traced(this.env.BILLING_WORKER).fetch(await signInternalRequest(new Request(
-            "http://billing-worker/internal/usage/llm-tokens/check",
+            `http://billing-worker/internal/usage/llm-tokens/check?space_id=${encodeURIComponent(spaceId)}`,
             { headers: await this.internalHeaders(tenantId) }
           ), this.env.PLATFORM_SECRET));
           if (quotaRes.ok) {
@@ -13866,7 +13866,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // separate monthly ceiling per @naelao/entitlements' monthly_infra_credits.
         try {
           const infraQuotaRes = await traced(this.env.BILLING_WORKER).fetch(await signInternalRequest(new Request(
-            "http://billing-worker/internal/usage/infra-credits/check",
+            `http://billing-worker/internal/usage/infra-credits/check?space_id=${encodeURIComponent(spaceId)}`,
             { headers: await this.internalHeaders(tenantId) }
           ), this.env.PLATFORM_SECRET));
           if (infraQuotaRes.ok) {
@@ -16876,11 +16876,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   }
 
   /** Recheck plan admission at each actual inference reservation, since a run can outlive a plan change. */
-  private async platformModelStillAdmitted(tenantId: string, model: string, evidence: OpenRouterModelCandidate): Promise<boolean> {
+  private async platformModelStillAdmitted(tenantId: string, spaceId: string, model: string, evidence: OpenRouterModelCandidate): Promise<boolean> {
     if (!this.env.BILLING_WORKER) return false;
     return recheckPlatformModelPlan({
       fetchBilling: (request) => traced(signingFetcher(this.env.BILLING_WORKER!, this.env.PLATFORM_SECRET)).fetch(request),
       headers: await this.internalHeaders(tenantId),
+      spaceId,
       model,
       evidence,
     });

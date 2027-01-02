@@ -1,13 +1,14 @@
 // 11.G9: the model a bot's owner chose, read by every run of that bot (written by the Spaces worker).
+import { payerTier } from "@naelao/entitlements";
 import { planModelCatalog } from "@naelao/billing-core";
 
 /** Undefined means "use the Space default": no choice, a model the plan has since dropped, or a failed read. */
 export async function readBotModel(db: D1Database, tenantId: string, spaceId: string, projectId: string | null | undefined): Promise<string | undefined> {
   if (!projectId) return undefined;
   try {
-    const row = await db.prepare(`SELECT b.model, o.plan_tier FROM bot_models b JOIN orgs o ON o.id = b.tenant_id
-      WHERE b.tenant_id = ? AND b.space_id = ? AND b.project_id = ?`).bind(tenantId, spaceId, projectId).first<{ model: string; plan_tier: string | null }>();
-    return row && planModelCatalog(row.plan_tier ?? "free").some((one) => one.model === row.model) ? row.model : undefined;
+    const row = await db.prepare("SELECT model FROM bot_models WHERE tenant_id = ? AND space_id = ? AND project_id = ?")
+      .bind(tenantId, spaceId, projectId).first<{ model: string }>();
+    return row && planModelCatalog(await payerTier(db, tenantId, { spaceId })).some((one) => one.model === row.model) ? row.model : undefined;
   } catch {
     return undefined;
   }

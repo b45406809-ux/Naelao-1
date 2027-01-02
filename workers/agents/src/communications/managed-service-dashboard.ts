@@ -1,3 +1,4 @@
+import { payerTier } from "@naelao/entitlements";
 import type { AgentsEnv } from "../index.js";
 import type { CommunicationScope } from "./core.js";
 import { listManagedServiceCostBudgetAlerts, listManagedServiceCostBudgets } from "./managed-service-cost-budgets.js";
@@ -36,9 +37,7 @@ function jsonObject(value: string): Record<string, unknown> {
 
 /** A read-only, secret-free control-plane view for the authenticated workspace owner. */
 export async function getManagedServiceDashboard(env: AgentsEnv, scope: CommunicationScope, now = new Date()) {
-  const planTier = await env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id=? AND status='active'")
-    .bind(scope.tenantId).first<{ plan_tier: string }>();
-  const tier = planTier?.plan_tier ?? "free";
+  const tier = await payerTier(env.PLATFORM_DB, scope.tenantId, { spaceId: scope.spaceId });
 
   // Only the newest manifest version can be offered. A newer draft or disabled record must not
   // accidentally leave an older verified version discoverable as an active product option.

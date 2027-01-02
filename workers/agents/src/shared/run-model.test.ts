@@ -22,16 +22,16 @@ describe("D06.M1.1.b run model admission", () => {
     expect(platformModelAllowedForCurrentPlan(model, evidence, "growth")).toBe(true);
     expect(platformModelAllowedForCurrentPlan(model, evidence, "free")).toBe(false);
     const fetchBilling = vi.fn(async () => Response.json({ plan_tier: "free" }));
-    await expect(recheckPlatformModelPlan({ fetchBilling, headers: {}, model, evidence })).resolves.toBe(false);
+    await expect(recheckPlatformModelPlan({ fetchBilling, headers: {}, spaceId: "space-a", model, evidence })).resolves.toBe(false);
     expect(fetchBilling).toHaveBeenCalledOnce();
   });
 
   it("asks once more when the billing request fails", async () => {
     const fetchBilling = vi.fn().mockResolvedValueOnce(new Response(null, { status: 500 })).mockResolvedValueOnce(Response.json({ plan_tier: "growth" }));
-    await expect(recheckPlatformModelPlan({ fetchBilling, headers: {}, model, evidence })).resolves.toBe(true);
+    await expect(recheckPlatformModelPlan({ fetchBilling, headers: {}, spaceId: "space-a", model, evidence })).resolves.toBe(true);
   });
 
   it("fails closed when current plan evidence cannot be read", async () => {
-    await expect(recheckPlatformModelPlan({ fetchBilling: async () => new Response(null, { status: 503 }), headers: {}, model, evidence })).resolves.toBe(false);
+    await expect(recheckPlatformModelPlan({ fetchBilling: async () => new Response(null, { status: 503 }), headers: {}, spaceId: "space-a", model, evidence })).resolves.toBe(false);
   });
 });

@@ -37,7 +37,8 @@ function harness(tier = "growth", person: Record<string, unknown> | null = null)
     deleteAlarm: async () => undefined,
   } };
   const env = { PLATFORM_SECRET: SECRET, CLOUD_DESKTOP_ENABLED: "true",
-    PLATFORM_DB: { prepare: (sql: string) => ({ bind: () => ({ first: async () => sql.includes("product_end_users") ? person : { id: "s" }, all: async () => ({ results: [] }) }) }) },
+    PLATFORM_DB: { prepare: (sql: string) => ({ bind: () => ({ first: async () => sql.includes("product_user_subscriptions") ? (person?.plan_tier ? person : null)
+      : sql.includes("product_end_users") ? (person ? { person: "u" } : null) : { id: "s" }, all: async () => ({ results: [] }) }) }) },
     CONCURRENCY_DO: { idFromName: (n: string) => n, get: () => ({ fetch: async (request: Request) =>
       Response.json(request.url.endsWith("request") ? { status: "admitted", fencing_token: 1 } : { released: true }) }) } };
   const desktop = new CloudDesktopDO(ctx as never, env as never);

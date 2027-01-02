@@ -66,7 +66,7 @@ import { roleRankFor } from "./script-engine/project-memory-client.js";
 import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES } from "./voice/dictation-stt.js";
 import { planSttCatalog, DEFAULT_STT_MODEL } from "@naelao/billing-core";
 import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyQaSeedRequest, isQaLabTenant, deriveSubkey, verifyInternalRequest, signInternalRequest, resignForwardedRequest, upgradeInternalRequest, upgradeInternalInit, signingFetcher } from "@naelao/http";
-import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
+import { getPlanLimits, payerTier, isFeatureAllowed } from "@naelao/entitlements";
 import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, isSpeedLevel, applyPlanSpeedPolicy, type EffortLevel } from "@naelao/billing-core";
 import { isValidWorkerUsageSelector } from "./worker-usage-selector.js";
 import { getDOName, signHmac, verifyHmac } from "@naelao/crypto";
@@ -2535,12 +2535,12 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   const rawBodyP = early(c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; speed?: string; progressive_tool_disclosure?: boolean; upload_names?: string[]; app_tools?: unknown; app_tool_source?: unknown; memory?: unknown; client_message_id?: unknown; deep_solve_budget?: unknown }>());
   const resolvedGoalP = early(rawBodyP.then((b) => resolveRunGoal(c.env, tenantId, spaceId, sessionId, b.goal, userId)));
   const spaceRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT * FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<SpaceRow>())());
-  const planRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>())().catch(() => null));
+  const planRowP = early((async (): Promise<{ plan_tier: string | null }> => ({ plan_tier: await payerTier(c.env.PLATFORM_DB, tenantId, { userId, spaceId }) }))().catch(() => null));
   const monthStart = new Date();
   monthStart.setUTCDate(1);
   monthStart.setUTCHours(0, 0, 0, 0);
   const quotaP = early(Promise.allSettled([
-    (async () => new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId))(),
+    (async () => payerTier(c.env.PLATFORM_DB, tenantId, { userId, spaceId }))(),
     // A product's signed-up person is measured on their own use; the billing worker holds the exact limit.
     (async () => c.env.PLATFORM_DB.prepare(
       `SELECT COALESCE(SUM(quantity), 0) as total FROM usage_events
@@ -4136,7 +4136,7 @@ async function wakeAgentGoal(
   // first action. On lookup failure retain the restrictive free allowance.
   let workerTokenBudget = getPlanLimits("free").max_worker_tokens;
   try {
-    const tier = await new EntitlementsChecker(env.PLATFORM_DB).getTenantTier(params.tenantId);
+    const tier = await payerTier(env.PLATFORM_DB, params.tenantId, { userId: params.userId, spaceId: params.spaceId });
     workerTokenBudget = getPlanLimits(tier).max_worker_tokens;
   } catch {
     // Missing entitlement data must never increase the worker ceiling.
@@ -5083,7 +5083,8 @@ app.get(
       // A plan without streaming is an expected refusal, not a server fault: answer 403 so the
       // client falls back to polling instead of logging a 500 on every free-plan run.
       try {
-        await new EntitlementsChecker(c.env.PLATFORM_DB).requireFeature(tenantId, "sse_streaming");
+        const tier = await payerTier(c.env.PLATFORM_DB, tenantId, { userId: c.req.header("x-naelao-user-id"), spaceId });
+        if (!isFeatureAllowed(tier, "sse_streaming")) throw Object.assign(new Error("sse_streaming"), { error_code: "feature_not_available" });
       } catch (error) {
         if ((error as { error_code?: string }).error_code !== "feature_not_available") throw error;
         return c.json({ error_code: "feature_not_available", message: "Live streaming is not included in this plan; progress updates by polling." }, 403);
@@ -5503,14 +5504,14 @@ app.get("/spaces/:spaceId/sessions/:sessionId/context-usage", async (c) => {
 // P24.07: ask a bot that joined a shared Project to answer in its chat. Membership is decided by Spaces.
 async function sharedReply(env: AgentsEnv, input: Parameters<typeof replyInSharedProject>[1], options: { queue?: boolean } = {}) {
   if (env.SHARED_PROJECT_RUN_ENABLED !== "true") return { status: 403, body: { error_code: "not_enabled" } };
-  const plan = await env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(input.tenantId).first<{ plan_tier: string | null }>();
+  const plan = await payerTier(env.PLATFORM_DB, input.tenantId, { userId: input.userId, spaceId: input.spaceId });
   const spaceRole = input.callerRole === "product_end_user" ? await resolveEndUserSpaceRole(env.PLATFORM_DB, input.spaceId, input.userId) : undefined;
   return replyInSharedProject({
     spaces: (request) => traced(env.SPACES_WORKER).fetch(request),
     agent: async (sessionId, agentId, request) => traced(await getAgentDO(env, input.tenantId, `${sessionId}:${agentId}`)).fetch(request),
     secret: env.PLATFORM_SECRET,
     ...(options.queue && env.CONCURRENCY_DO ? { slot: projectReplySlot(env.CONCURRENCY_DO, input.spaceId, env.SHARED_PROJECT_MAX_REPLIES) } : {}),
-    model: platformCandidateForModel(SHARED_REPLY_MODEL, normalizeCatalogPlan(plan?.plan_tier), platformModelPricing(SHARED_REPLY_MODEL)),
+    model: platformCandidateForModel(SHARED_REPLY_MODEL, normalizeCatalogPlan(plan), platformModelPricing(SHARED_REPLY_MODEL)),
   }, { ...input, ...(spaceRole ? { spaceRole } : {}) });
 }
 
@@ -6956,7 +6957,7 @@ export async function validateDynamicOpenRouterPlannerModel(
   const [planRow, spaceRow] = known
     ? [known.planRow, { config_json: known.configJson ?? null }]
     : await Promise.all([
-        env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>().catch(() => null),
+        payerTier(env.PLATFORM_DB, tenantId, { spaceId }).then((plan_tier) => ({ plan_tier: plan_tier as string | null })).catch(() => null),
         env.PLATFORM_DB.prepare("SELECT config_json FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<{ config_json: string | null }>().catch(() => null),
       ]);
   const plan = planRow?.plan_tier ?? "free";
@@ -7049,12 +7050,12 @@ app.get("/spaces/:spaceId/models/catalog", async (c) => {
   const own = await c.env.PLATFORM_DB.prepare("SELECT 1 AS ok FROM spaces WHERE id = ? AND tenant_id = ? AND status != 'deleted' UNION SELECT 1 FROM products WHERE id = ? AND tenant_id = ?")
     .bind(spaceId, tenantId, spaceId, tenantId).first<{ ok: number }>().catch(() => null);
   if (!own) throw notFound("Space");
-  return modelCatalogResponse(c, tenantId);
+  return modelCatalogResponse(c, tenantId, spaceId);
 });
 app.get("/models/catalog", async (c) => modelCatalogResponse(c, await requireVerifiedTenant(c)));
-async function modelCatalogResponse(c: Context<{ Bindings: AgentsEnv }>, tenantId: string) {
-  const row = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>().catch(() => null);
-  const plan = normalizeCatalogPlan(row?.plan_tier);
+async function modelCatalogResponse(c: Context<{ Bindings: AgentsEnv }>, tenantId: string, spaceId?: string) {
+  const tier = await payerTier(c.env.PLATFORM_DB, tenantId, { userId: c.req.header("x-naelao-user-id"), spaceId }).catch(() => "free");
+  const plan = normalizeCatalogPlan(tier);
   let catalog: Awaited<ReturnType<typeof fetchPublicOpenRouterCatalog>> | null = null;
   try { catalog = await fetchPublicOpenRouterCatalog(c.env.AGENT_CACHE); } catch { catalog = null; }
   c.header("cache-control", "private, max-age=300");
@@ -7075,12 +7076,12 @@ async function modelCatalogResponse(c: Context<{ Bindings: AgentsEnv }>, tenantI
 // Dictation (mic button): POST /spaces/:spaceId/voice/transcribe (router: /v1/...) sends the recorded audio to OpenRouter STT.
 // The model is never caller-selected: Project setting, Space setting (spaces PATCH model-config `stt_model`), then the plan default.
 async function loadDictationSpace(c: Context<{ Bindings: AgentsEnv }>, tenantId: string, spaceId: string) {
-  const [space, org] = await Promise.all([
+  const [space, tier] = await Promise.all([
     c.env.PLATFORM_DB.prepare("SELECT config_json FROM spaces WHERE id = ? AND tenant_id = ? AND status != 'deleted'").bind(spaceId, tenantId).first<{ config_json: string | null }>().catch(() => null),
-    c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>().catch(() => null),
+    payerTier(c.env.PLATFORM_DB, tenantId, { userId: c.req.header("x-naelao-user-id"), spaceId }).catch(() => "free"),
   ]);
   if (!space) throw notFound("Space");
-  return { configJson: space.config_json, plan: normalizeCatalogPlan(org?.plan_tier) };
+  return { configJson: space.config_json, plan: normalizeCatalogPlan(tier) };
 }
 app.post("/spaces/:spaceId/voice/transcribe", async (c) => {
   const spaceId = c.req.param("spaceId");
@@ -7118,7 +7119,7 @@ app.get("/spaces/:spaceId/voice/stt-models", async (c) => {
   let usage: unknown = null;
   if (c.env.BILLING_WORKER) {
     try {
-      const resp = await traced(c.env.BILLING_WORKER).fetch(await signInternalRequest(new Request("http://billing-worker/internal/usage/stt/summary", { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }), c.env.PLATFORM_SECRET));
+      const resp = await traced(c.env.BILLING_WORKER).fetch(await signInternalRequest(new Request(`http://billing-worker/internal/usage/stt/summary?space_id=${encodeURIComponent(spaceId)}`, { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }), c.env.PLATFORM_SECRET));
       if (resp.ok) usage = await resp.json();
     } catch { usage = null; }
   }
@@ -7826,7 +7827,7 @@ app.put("/spaces/:spaceId/projects/:projectId/runtime-installations/:installatio
 app.get("/spaces/:spaceId/projects/:projectId/main-runtime-profile", async c => {
   const { spaceId, projectId } = c.req.param();
   const { tenantId } = await requireProjectAccessForManagedProfile(c, spaceId, projectId, false);
-  const planTier = await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId);
+  const planTier = await payerTier(c.env.PLATFORM_DB, tenantId, { spaceId });
   let imageProfiles: EligibleProjectRuntimeImageProfile[];
   try { imageProfiles = await projectMainRuntimeImageProfiles(c.env); }
   catch { return c.json({ error_code: "project_main_runtime_profile_unavailable" }, 503); }
@@ -7981,7 +7982,7 @@ app.put("/spaces/:spaceId/projects/:projectId/main-runtime-profile", async c => 
   if (!body || typeof body.profile !== "string" || typeof body.expected_version !== "number"
     || body.image_profile_id !== undefined && typeof body.image_profile_id !== "string")
     return c.json({ error_code: "project_main_runtime_profile_invalid" }, 400);
-  const planTier = await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId);
+  const planTier = await payerTier(c.env.PLATFORM_DB, tenantId, { spaceId });
   let imageProfiles: EligibleProjectRuntimeImageProfile[];
   try { imageProfiles = await projectMainRuntimeImageProfiles(c.env); }
   catch { return c.json({ error_code: "project_main_runtime_profile_unavailable" }, 503); }
@@ -8953,7 +8954,7 @@ app.post("/connectors/:platform/provider-connect/start", async (c) => {
   let another = false;
   if (provider === "composio" && userId) {
     const next = await accountNameFor(c.env.PLATFORM_DB, { tenantId, spaceId: body.space_id }, { app: connectorId, userId, admin,
-      another: body.add_account === true, limit: ACCOUNTS_PER_APP[await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId)] ?? 1 });
+      another: body.add_account === true, limit: ACCOUNTS_PER_APP[await payerTier(c.env.PLATFORM_DB, tenantId, { spaceId: body.space_id })] ?? 1 });
     if (next === "limit") return c.json({ error_code: "account_limit", message: `Your plan allows no more ${displayName} accounts. Disconnect one or change plan.` }, 409);
     if (next.name !== connectorId) registerAs = next.name;
     another = next.existing;
