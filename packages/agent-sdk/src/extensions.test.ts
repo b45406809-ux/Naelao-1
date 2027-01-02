@@ -37,6 +37,25 @@ function jobsRequirement(maxBytesPerOperation = 1024) {
     ], limits: { requestsPerMinute: 2, maxConcurrent: 1, maxBytesPerOperation } };
 }
 describe("immutable extension kernel", () => {
+  it("accepts versioned provider-neutral offers and rejects writes or widened scope", () => {
+    const commerce = { version: 1, offers: [{ id: "bread_101", name: "Bread basics", description: "Lessons", priceCents: 4900, billing: "once" }] };
+    const gadget = { schemaVersion: "1.0", kind: "gadget", id: "store", version: "1.0.0", permissions: [],
+      capabilityRequirements: ["extension.commerce.offer"], lifecycle: {}, scope: "PROJECT_BOUND", commerce };
+    const parsed = parseExtensionPrimitive(gadget);
+    const parsedGadget = parsed as typeof gadget;
+    expect(parsed).toMatchObject({ kind: "gadget", scope: "PROJECT_BOUND", commerce });
+    expect(Object.keys(parsedGadget.commerce.offers[0]!).sort()).toEqual(["billing", "description", "id", "name", "priceCents"]);
+    expect(JSON.stringify(parsedGadget.commerce)).not.toMatch(/orders|charges|refunds|grants|checkout/i);
+    expect(() => parseExtensionPrimitive({ ...gadget, commerce: { ...commerce, extra: true } })).toThrow("invalid_extension_commerce");
+    expect(() => parseExtensionPrimitive({ ...gadget, commerce: { version: 1, offers: [{ ...commerce.offers[0], hostOrderId: "order_1" }] } }))
+      .toThrow("invalid_extension_commerce_offer");
+    expect(() => parseExtensionPrimitive({ ...gadget, scope: "PROJECT_SHARED" })).toThrow("commerce_project_bound_required");
+    expect(() => parseExtensionPrimitive({ ...gadget, capabilityRequirements: [] })).toThrow("commerce_offer_capability_required");
+    expect(() => parseExtensionPrimitive({ ...gadget, commerce: { version: 1, offers: [commerce.offers[0], commerce.offers[0]] } }))
+      .toThrow("invalid_extension_commerce_offer");
+    expect(() => parseExtensionPrimitive({ ...gadget, commerce: { version: 1, offers: [{ ...commerce.offers[0], priceCents: 99 }] } }))
+      .toThrow("invalid_extension_commerce_offer");
+  });
   it("binds structured data requests to existing project workflow Gadget grants", () => {
     const structured = {
       id: "records", kind: "structured_data", apiVersion: "1.0", scope: "project", binding: { gadgetId: "catalog", tables: ["records"] },

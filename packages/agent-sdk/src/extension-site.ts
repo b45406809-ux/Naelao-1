@@ -31,7 +31,11 @@ export const EXTENSION_SITE_COLUMNS: Record<string, readonly string[]> = {
 };
 export const EXTENSION_SITE_MAX_PRODUCTS = 20;
 
-export interface ExtensionSiteProduct { id: string; name: string; description: string; priceCents: number; billing: "once" | "monthly" }
+/** A provider-neutral offer declaration. It contains no order, charge, refund or access state. */
+export interface ExtensionOfferV1 { id: string; name: string; description: string; priceCents: number; billing: "once" | "monthly" }
+/** The current site API keeps this historical name for source compatibility. */
+export type ExtensionSiteProduct = ExtensionOfferV1;
+export interface ExtensionCommerceV1 { version: 1; offers: readonly ExtensionOfferV1[] }
 
 const COLUMN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const line = (value: unknown, max: number): value is string => typeof value === "string" && value.trim().length > 0 && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
@@ -92,4 +96,22 @@ export function extensionSiteProducts(rows: readonly unknown[]): { products: Ext
   }
   if (products.length > EXTENSION_SITE_MAX_PRODUCTS) return { problem: `more than ${EXTENSION_SITE_MAX_PRODUCTS} products` };
   return { products };
+}
+
+/** Validates an extension's data-only commerce declaration, using the established site offer terms. */
+export function extensionCommerceProblem(value: unknown): string | null {
+  if (!record(value) || Object.keys(value).some(key => key !== "version" && key !== "offers") || value.version !== 1
+    || !Array.isArray(value.offers) || value.offers.length < 1 || value.offers.length > EXTENSION_SITE_MAX_PRODUCTS) return "invalid_extension_commerce";
+  const ids = new Set<string>();
+  for (const offer of value.offers) {
+    if (!record(offer) || Object.keys(offer).some(key => !["id", "name", "description", "priceCents", "billing"].includes(key)))
+      return "invalid_extension_commerce_offer";
+    const { id, name, description, priceCents, billing } = offer;
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || ids.has(id)
+      || !line(name, 80) || typeof description !== "string" || description.length > 600
+      || !Number.isInteger(priceCents) || Number(priceCents) < 100 || Number(priceCents) > 1_000_000
+      || (billing !== "once" && billing !== "monthly")) return "invalid_extension_commerce_offer";
+    ids.add(id);
+  }
+  return null;
 }

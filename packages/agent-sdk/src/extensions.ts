@@ -1,4 +1,4 @@
-import { extensionMemberPagesProblem, extensionSiteProblem, type ExtensionMemberPages, type ExtensionSite } from "./extension-site.js";
+import { extensionCommerceProblem, extensionMemberPagesProblem, extensionSiteProblem, type ExtensionCommerceV1, type ExtensionMemberPages, type ExtensionSite } from "./extension-site.js";
 import { extensionFormsProblem, type ExtensionForm } from "./extension-forms.js";
 import { assertExtensionId, type ExtensionId, type GadgetScope, type GadgetTier, type RuntimeScope, type ExecutionMode, type PermissionAction } from "./types.js";
 import type { CanvasLayout } from "./canvas-runtime.js";
@@ -1029,6 +1029,8 @@ export interface GadgetContract extends ExtensionContractBase {
   forms?: readonly ExtensionForm[];
   /** A members' site drawn by Naelao from these tables once an owner publishes it. Needs `extension.member.site`. */
   site?: ExtensionSite;
+  /** Data-only sellable offers. Host-owned orders, charges, refunds and access are deliberately not part of this declaration. */
+  commerce?: ExtensionCommerceV1;
   /** Pages this gadget adds behind the sign-in of the Project's members' site. Needs `extension.member.pages`. */
   memberPages?: ExtensionMemberPages;
   /** Tables another add-on in the same Project may read, once a person adds it. */
@@ -1199,7 +1201,7 @@ const CONTRACT_BASE_KEYS = new Set(["schemaVersion", "kind", "id", "version", "p
 function contractAssert(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(`invalid_extension_contract:${message}`); }
 function rejectUnknownContractKeys(raw: Record<string, unknown>, allowed: Set<string>): void { for (const key of Object.keys(raw)) contractAssert(allowed.has(key), `unknown_field:${key}`); }
 function validateContractBase(raw: Record<string, unknown>, kind: ExtensionPrimitiveKind): void {
-  const specific = kind === "gadget" ? ["scope", "schemaSql", "migrations", "businessActions", "forms", "site", "memberPages", "shared"] : kind === "canvas" ? ["layout", "component", "dynamicPage", "gadgetReads", "gadgetWrites"] : kind === "channel" ? ["provider", "connectionId", "handlerScript", "context", "inboundEvents", "outboundEvents", "knowledgeCollections", "attachmentAccess", "session", "saves"] : kind === "container" ? ["image", "resources", "exportedBinaries", "parallelExecution", "mounts", "networkPolicy", "webContainerCompatible"] : kind === "linter" ? ["mode", "entry", "failureMode"] : ["executionMode", "entry", "steps", "toolNames", "schedule"];
+  const specific = kind === "gadget" ? ["scope", "schemaSql", "migrations", "businessActions", "forms", "site", "commerce", "memberPages", "shared"] : kind === "canvas" ? ["layout", "component", "dynamicPage", "gadgetReads", "gadgetWrites"] : kind === "channel" ? ["provider", "connectionId", "handlerScript", "context", "inboundEvents", "outboundEvents", "knowledgeCollections", "attachmentAccess", "session", "saves"] : kind === "container" ? ["image", "resources", "exportedBinaries", "parallelExecution", "mounts", "networkPolicy", "webContainerCompatible"] : kind === "linter" ? ["mode", "entry", "failureMode"] : ["executionMode", "entry", "steps", "toolNames", "schedule"];
   rejectUnknownContractKeys(raw, new Set([...CONTRACT_BASE_KEYS, ...specific]));
   contractAssert(raw.schemaVersion === "1.0", `unsupported_schema_version:${String(raw.schemaVersion)}`);
   contractAssert(raw.kind === kind, `kind_mismatch:${kind}`);
@@ -1245,6 +1247,12 @@ export function parseExtensionPrimitive(value: unknown): ExtensionPrimitiveManif
     }
     if (raw.site !== undefined) {
       const problem = extensionSiteProblem(raw.site);
+      contractAssert(!problem, problem ?? "");
+    }
+    if (raw.commerce !== undefined) {
+      contractAssert(raw.scope === "PROJECT_BOUND", "commerce_project_bound_required");
+      contractAssert((raw.capabilityRequirements as unknown[]).includes("extension.commerce.offer"), "commerce_offer_capability_required");
+      const problem = extensionCommerceProblem(raw.commerce);
       contractAssert(!problem, problem ?? "");
     }
     if (raw.memberPages !== undefined) {

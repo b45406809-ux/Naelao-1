@@ -4855,3 +4855,47 @@ Help articles and shared-helper words translated; J1.3, J1.6, J3.1, J3.5 steps u
 ### 2027-01-01 — W7: the eight missing J1/J3 journeys
 
 Steps added (scripts/qa). J1 mail cases need NAELAO_MAIL_LINK_CMD; none exists for staging, since bot output redacts links. Found: the model panel shows no catalog search or plan-gated reason (part of J3.3 unreachable), no DEFAULT badge; resend now says when it was rate limited. Next: push, then J3.2, J3.3, J3.4, J3.6 on staging.
+
+## Part 36 continuation — extension SDK gaps (owner authorization, 2027-01-02)
+
+Part 36 was research-only when written. The owner has now explicitly authorized this implementation on
+`codex/thread2-extension-sdk`, based on the fresh `origin/Mcbt5s-Backup-2` tip `cb6dd8444`. This is a narrow
+authorization for the listed Part 36 SDK gaps and local synthetic verification. It does not authorize live payment
+provider calls, real checkout, money, sign-ups, outward messages, staging/production mutation or deploy, rollout
+flags, default-branch pushes, merge, cherry-pick, or live model calls. The earlier manifest fix is already present
+on the default branch; do not duplicate it. Part 37's course-specific site checkout remains the compatibility
+baseline, not a second commerce authority.
+
+**Dependency sequence:** (1) C — host-owned payment/order/access records and provider-neutral extension offers;
+(2) A — shared records and host change events; (3) B — workflow event triggers and approved outward actions; (4) D —
+general customer pages; (5) E — reviewed cross-customer extension publication/install; (6) F — owner-approved
+business-system connections and signed inbound events. Keep each item in its own verified checkpoint and do not
+skip a dependency merely because a later piece is convenient to prototype.
+
+**C1 — first eligible increment:** extract the current offer semantics into an SDK-level, versioned, data-only
+contract that any Project-bound extension can declare, while preserving the existing Part 37 site contract and
+course fixtures. The contract describes a sellable offer only; extension code cannot create or mutate host orders,
+charges, refunds, or access grants. Host-owned payment/access record shapes and deterministic event reconciliation
+must be specified for the next C increment before any provider integration. No provider request or external side
+effect is part of C1.
+
+**C1 acceptance:** strict manifest validation rejects unknown fields, malformed price/billing terms, duplicate offer
+IDs, and declarations outside the eligible Project-bound gadget contract; current course site offers remain valid
+without behavior changes. Parsed offers contain only offer fields and expose no host payment/access mutation fields.
+This slice defines no provider or persistence operation; cross-tenant denial and side-effect assertions belong to the
+host runtime increment. Use synthetic fixtures only. Run SDK and dependent worker typechecks/tests, build workspace
+dependencies first with pinned pnpm 9.12.0 and a fresh writable pnpm store, and record exact counts plus local/model-
+free evidence. Use the existing USD cents and `once`/`monthly` terms; do not add currency or other offer rules in this
+increment. Benchmark contract validation against the current site offer validator on the same 20 synthetic offers;
+keep any optimization only if it improves measured runtime without changing acceptance.
+
+**C1 checkpoint:** SDK contract and tests implemented locally. Built the 14 workspace dependencies of Spaces through
+their package-local TypeScript build commands after the Turbo wrapper tried nested installs with a non-writable
+store. Passed: agent-sdk suite 57 files/380 tests; focused course site suite 13/13; agent-sdk and Spaces typechecks;
+inventory check (9 files up to date); `git diff --check`. Synthetic validator benchmark (20 offers, 5 rounds ×
+10,000 validations, median): existing site validator 30.20 ms; strict commerce declaration 33.45 ms (+10.7% for
+version and unknown-field checks). No optimization was kept; this slice adds validation guarantees. No live provider,
+checkout, model or staging call. Next: review diff, commit and push C1 on `codex/thread2-extension-sdk`; then specify
+and implement the host record/reconciliation increment with tenant-denial and zero-side-effect tests before any
+provider wiring. No Part 36/37 leaf is marked complete. Live payment execution remains blocked on tax remittance
+owner decision and separate live-payment authorization.
