@@ -7,6 +7,9 @@ const form = { id: "signup", title: "Join <us>", table: "leads", fields: [
   { name: "email", label: "Email", type: "email", required: true }, { name: "news", label: "News", type: "yes_no" }] };
 vi.mock("../space-auth.js", () => ({ requireSpaceMembership: () => async (_c: unknown, next: () => Promise<void>) => next() }));
 
+/** As long as a real one: a 160-character limit here once answered every publish with "space not found" on staging. */
+const INSTALL = `installation:${"a".repeat(36)}:ext_support_desk_forms:space:${"b".repeat(36)}:project:${"c".repeat(36)}:bound`;
+
 function world(options: { plan?: string } = {}) {
   const files = new Map<string, string>(), counts = new Map<string, number>(), saved: Array<{ headers: Headers; body: any }> = [];
   const state = { status: "active", forms: [form] as unknown[] };
@@ -25,7 +28,7 @@ function world(options: { plan?: string } = {}) {
     } }) }) },
     SPACE_DO: { idFromName: () => "id", get: () => ({ fetch: async (request: Request) => new URL(request.url).pathname === "/extension-runtime-work"
       ? Response.json({ acquired: true, released: true })
-      : Response.json({ instance: { instance_id: "install-a", tenant_id: "tenant-a", space_id: "space-a", project_id: "project-a", instance_key: "default", status: state.status, scope: "PROJECT_BOUND" },
+      : Response.json({ instance: { instance_id: INSTALL, tenant_id: "tenant-a", space_id: "space-a", project_id: "project-a", instance_key: "default", status: state.status, scope: "PROJECT_BOUND" },
         release: { signatureValid: true, dependenciesResolved: true },
         manifest: { capabilityRequirements: ["extension.public.form"], bundle: { primitives: [{ id: "desk", kind: "gadget", forms: state.forms }] } } }) }) },
     MICRO_APP_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => {
@@ -34,7 +37,7 @@ function world(options: { plan?: string } = {}) {
     } }) },
   };
   const app = new Hono(); registerExtensionFormRoutes(app as never, async () => null);
-  const owner = async (path: string, method = "GET") => app.request(`/spaces/space-a/projects/project-a/extensions/install-a/forms${path}`, {
+  const owner = async (path: string, method = "GET") => app.request(`/spaces/space-a/projects/project-a/extensions/${INSTALL}/forms${path}`, {
     method, headers: { "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, "tenant-a") } }, env as never);
   const publish = async () => {
     const response = await owner("/desk/signup", "POST");
@@ -94,13 +97,13 @@ describe("extension public forms", () => {
     expect((await w.owner("/desk/signup", "DELETE")).status).toBe(200);
     expect(await show()).toBe(404);
     await w.publish();
-    await removePublicForms(w.env as never, "tenant-a", "space-a", "install-a");
+    await removePublicForms(w.env as never, "tenant-a", "space-a", INSTALL);
     expect([...w.files.keys()]).toEqual([]);
   });
 
   it("needs a signed internal request, and forgets forms of a removed extension at the limit", async () => {
     const w = world();
-    const unsigned = await w.app.request("/spaces/space-a/projects/project-a/extensions/install-a/forms/desk/signup", { method: "POST", headers: { "x-naelao-tenant-id": "tenant-a" } }, w.env as never);
+    const unsigned = await w.app.request(`/spaces/space-a/projects/project-a/extensions/${INSTALL}/forms/desk/signup`, { method: "POST", headers: { "x-naelao-tenant-id": "tenant-a" } }, w.env as never);
     expect(unsigned.status).toBeGreaterThanOrEqual(400);
     expect(w.files.size).toBe(0);
     w.files.set("public-forms-index/tenant-a/space-a/install-old/desk.signup", "b".repeat(32));

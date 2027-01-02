@@ -1237,6 +1237,8 @@ export interface ScriptEngineEnv {
    *  `local-machine` prebuilt reports itself unavailable, not degraded, when absent (unlike
    *  lockGateway, there's no safe fallback behavior for "pretend the local machine exists"). */
   localTunnel?: LocalTunnelGateway;
+  /** One look or one input on this Project's cloud desktop. Absent where the run may not use it. */
+  cloudDesktop?: (input?: Record<string, unknown>) => Promise<{ ok?: boolean; error?: string; result?: unknown }>;
   /** Explicit, scoped transfer to an installed Cloudflare sidecar's private filesystem. */
   transferContainerArtifact?: (input: { installationId: string; direction: "import" | "export"; path: string; requestId: string;
     digest?: string; expectedHash?: string | null; workspacePath?: string }) => Promise<{ request_id: string; direction: "import" | "export"; path: string; digest: string; bytes: number; status: "complete" | "indeterminate" }>;

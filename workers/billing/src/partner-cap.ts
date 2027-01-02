@@ -11,7 +11,7 @@ const CAPS = `SELECT pc.cap_credits * 10000 AS cap FROM partner_clients pc
 /** This calendar month's spend plus what running calls hold, in millionths of a dollar. Binds: org, space, three times. */
 const USED = `(SELECT COALESCE(SUM(CASE WHEN charge_micros IS NOT NULL THEN charge_micros ELSE cost_credits * 10000 END),0) FROM usage_events
     WHERE org_id = ? AND space_id = ? AND recorded_at >= strftime('%Y-%m-01','now'))
-  + (SELECT COALESCE(SUM(COALESCE(max_charge_micros, estimated_tokens * ${UNPRICED_TOKEN_MICROS})),0) FROM llm_token_reservations
+  + (SELECT COALESCE(SUM(COALESCE(hold_micros, max_charge_micros, estimated_tokens * ${UNPRICED_TOKEN_MICROS})),0) FROM llm_token_reservations
     WHERE org_id = ? AND space_id = ? AND status = 'held' AND julianday(expires_at) > julianday('now'))
   + (SELECT COALESCE(SUM(max_credits * 100),0) FROM decision_call_reservations
     WHERE org_id = ? AND space_id = ? AND status IN ('held','uncertain') AND created_at >= strftime('%Y-%m-01','now'))`;

@@ -54,7 +54,7 @@ describe("explicit email image OCR", () => {
       prepare(sql: string) {
         expect(sql).toBe(EMAIL_OCR_ADMISSION_SQL);
         return { bind(...values: unknown[]) {
-          return { run: async () => ({ meta: { changes: storage.sql.exec(sql, ...values).rowsWritten } }) };
+          return { run: async () => ({ meta: { changes: storage.sql.exec(sql, ...values).changes } }) };
         } };
       },
     };
@@ -76,7 +76,7 @@ describe("explicit email image OCR", () => {
     const storage = createDOStorage();
     storage.sql.exec(readFileSync(join(__dirname, "../../../../infra/migrations/0100_email_attachment_ocr_usage.sql"), "utf8"));
     const db = { prepare(sql: string) { return { bind(...values: unknown[]) {
-      return { run: async () => ({ meta: { changes: storage.sql.exec(sql, ...values).rowsWritten } }) };
+      return { run: async () => ({ meta: { changes: storage.sql.exec(sql, ...values).changes } }) };
     } }; } };
     const now = new Date("2026-10-15T12:00:00.000Z");
     for (let attempt = 0; attempt < EMAIL_OCR_MAX_ATTEMPTS_PER_SPACE_PER_DAY - 2; attempt++) {

@@ -1,0 +1,6 @@
+[begin] (Apps)
+  [exec] (Web browser) {chromium}
+  [exec] (Text editor) {mousepad}
+  [exec] (Files) {pcmanfm}
+  [exec] (Terminal) {xterm}
+[end]

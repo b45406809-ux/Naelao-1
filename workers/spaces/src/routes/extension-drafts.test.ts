@@ -4,9 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import spacesWorker from "../index.js";
 
 const secret = "extension-draft-test-secret";
-const example = "../../packages/sdk/examples/support-desk/";
-const manifest = JSON.parse(readFileSync(example + "manifest.json", "utf8"));
-const artifacts = { "./board.html": readFileSync(example + "board.html", "utf8"), "./chase.ts": readFileSync(example + "chase.ts", "utf8") };
+// Relative to this file, so the test passes from this Worker and from the repository root (as CI runs it).
+const example = (name: string) => readFileSync(new URL(`../../../../packages/sdk/examples/support-desk/${name}`, import.meta.url), "utf8");
+const manifest = JSON.parse(example("manifest.json"));
+const artifacts = { "./board.html": example("board.html"), "./chase.ts": example("chase.ts") };
 
 function setup(enabled = true) {
   const store = new Map<string, string>(), keys: unknown[][] = [], releases: Array<Record<string, unknown>> = [];

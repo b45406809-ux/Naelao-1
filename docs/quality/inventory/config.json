@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 536,
+    "rows": 539,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -35,6 +35,7 @@
     {"worker":"agents","scope":"any","kind":"secret_candidate","name":"WORKFLOW_BUILD_ID","optional":true,"source":"Env interface (heuristic): workers/agents/src/env.ts:7"},
     {"worker":"agents","scope":"any","kind":"secret_declared","name":"OPENROUTER_API_KEY","source":"wrangler.toml comments (wrangler secret put)"},
     {"worker":"agents","scope":"production","kind":"var","name":"AUDIT_SPEND_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"agents","scope":"production","kind":"var","name":"CLOUD_DESKTOP_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"production","kind":"var","name":"DEEP_SOLVE_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"production","kind":"var","name":"DYNAMIC_CONTAINER_BASE_PROFILE","class":"public","value":"standard-1"},
     {"worker":"agents","scope":"production","kind":"var","name":"DYNAMIC_CONTAINER_MAX_INSTANCES","class":"public","value":"5"},
@@ -81,6 +82,7 @@
     {"worker":"agents","scope":"staging","kind":"var","name":"AUDIT_SPEND_CONFIG","class":"public","value":"{\"run\":{\"maxMicroUsd\":50000,\"maxRequests\":12},\"day\":{\"maxMicroUsd\":50000,\"maxRequests\":12},\"campaign\":{\"maxMicroUsd\":50000,\"maxRequests\":12},\"maxConcurrent\":1,\"priceBounds\":{\"inputUsdPerMTok\":0.15,\"outputUsdPerMTok\":0.5}}"},
     {"worker":"agents","scope":"staging","kind":"var","name":"AUDIT_SPEND_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"CHANNEL_INGRESS_QUEUE_ENABLED","class":"public","flag":true,"value":"true"},
+    {"worker":"agents","scope":"staging","kind":"var","name":"CLOUD_DESKTOP_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"agents","scope":"staging","kind":"var","name":"CREDIT_LIMITS_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"agents","scope":"staging","kind":"var","name":"CUSTOMER_CHAT_SHARDS","class":"public","value":"16"},
     {"worker":"agents","scope":"staging","kind":"var","name":"DEEP_SOLVE_ENABLED","class":"public","flag":true,"value":"true"},
@@ -137,6 +139,7 @@
     {"worker":"agents","scope":"staging","kind":"var","name":"WORKER_PREFERENCES_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"WORKSPACE_DUAL_READ_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"AUDIT_SPEND_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"agents","scope":"top-level","kind":"var","name":"CLOUD_DESKTOP_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"DEEP_SOLVE_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"DYNAMIC_CONTAINER_BASE_PROFILE","class":"public","value":"standard-1"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"DYNAMIC_CONTAINER_MAX_INSTANCES","class":"public","value":"5"},
