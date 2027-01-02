@@ -20,7 +20,7 @@ A folder with `manifest.json` and the files it names.
 | `channel` with `saves` | Also adds a row from a customer message | `extension.channel.save` |
 | `gadget` with `forms` | A public form that adds a row | `extension.public.form` |
 | `gadget` with `site` | A website where paying members get in | `extension.member.site` |
-| `gadget` with `memberPages` | Lessons or a chat on another extension's members' site | `extension.member.pages` |
+| `gadget` with `memberPages` | Lessons, a chat, a list or requests on another extension's members' site | `extension.member.pages` |
 | `bundle.apps` with a `workflow` | Reads the person's apps (Gmail, calendar, accounting) | `extension.apps.read` |
 | `widgetSubscriptions` | A widget fed by events | `events.subscribe` |
 
@@ -152,10 +152,25 @@ A gadget may declare one `site`: `{ "title": "...", "intro": "...", "tables": { 
 with `extension.member.site`. Naelao draws the pages, takes payment and lets only paying members in; the extension
 supplies rows only. Staging takes no money (a test checkout). Master spec Part 35 has the limits.
 
-Another extension in the same Project can add pages for those members with
-`memberPages: { "lessons": { "lessons": "...", "progress": "..." }, "chat": { "chat": "..." } }` (either or both) and
-`extension.member.pages`. The columns each table needs are in
-[`extension-site.ts`](../../packages/agent-sdk/src/extension-site.ts).
+Another extension in the same Project can add pages for those members with `memberPages` and `extension.member.pages`.
+Any of four, so the same site serves a course, a client portal or a membership:
+
+| Page | Declare | The member |
+|---|---|---|
+| `lessons` | `{ "lessons", "progress" }` | reads lessons and marks them done |
+| `chat` | `{ "chat" }` | talks with the other members |
+| `list` | `{ "title", "items" }` | sees rows: documents, updates, links |
+| `requests` | `{ "title", "requests", "fields" }` | sends a form and sees their own, with `status` and `reply` |
+
+The columns each table needs are in [`extension-site.ts`](../../packages/agent-sdk/src/extension-site.ts).
+
+- A `list` row with an empty `email` is shown to every paying member (or those of its `product_id`). A row with an
+  `email` is shown to that member only. Write addresses in lower case.
+- `requests` fields follow the public form rules, so a page cannot ask for passwords or card numbers. The row also gets
+  the signed-in member's `email`, `status` "new" and an empty `reply`. Your screen or bot changes those two.
+
+A business paid somewhere else does not need to charge here: the owner can add a customer by email, and that person
+asks for their own sign-in link on the site.
 
 ## Sharing data between extensions
 

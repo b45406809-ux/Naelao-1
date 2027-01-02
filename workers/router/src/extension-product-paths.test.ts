@@ -12,6 +12,7 @@ describe("product session routes for composed project extensions", () => {
     "/spaces/s/projects/p/extensions/install-a/site/preview",
     "/spaces/s/projects/p/extensions/install-a/site/payments",
     "/spaces/s/projects/p/extensions/install-a/site/members/remove",
+    "/spaces/s/projects/p/extensions/install-a/site/members/add",
     "/spaces/s/projects/p/extensions/install-a/sharing",
     "/spaces/s/projects/p/extensions/install-a/forms/desk/signup",
     "/spaces/s/projects/p/extension-drafts/0123456789abcdef0123456789abcdef/install",

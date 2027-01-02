@@ -1,4 +1,4 @@
-import { EXTENSION_SITE_COLUMNS } from "./extension-site.js";
+import { EXTENSION_SITE_COLUMNS, extensionMemberPageTables } from "./extension-site.js";
 import type { ExtensionManifest } from "./extensions.js";
 import { validateExtensionManifest } from "./extensions.js";
 import { isTimedWorkflowSchedule, TIMED_WORKFLOW_TOOLS } from "./extension-timers.js";
@@ -46,18 +46,19 @@ export function checkProjectInstallRules(manifest: ExtensionManifest): void {
       .some(name => !new RegExp(`\\b${name}\\b`, "i").test(schema))) throw new Error("extension_form_columns_missing");
     requiredCapabilities.add("extension.public.form");
   }
-  const columnsIn = (item: { schemaSql?: string; migrations?: readonly { up: string }[] }, roles: Record<string, string>) => {
+  const needs = (item: { schemaSql?: string; migrations?: readonly { up: string }[] }, table: string, columns: readonly string[]) => {
     const schema = [item.schemaSql ?? "", ...(item.migrations ?? []).map(migration => migration.up)].join("\n");
-    for (const [role, table] of Object.entries(roles)) {
-      const definition = new RegExp(`CREATE TABLE\\s+(?:IF NOT EXISTS\\s+)?${table}\\s*\\(([\\s\\S]*?)\\)\\s*(?:;|$)`, "i").exec(schema)?.[1];
-      if (!definition || (EXTENSION_SITE_COLUMNS[role] ?? []).some(column => !new RegExp(`\\b${column}\\b`, "i").test(definition))) throw new Error("extension_site_columns_missing");
-    }
+    const definition = new RegExp(`CREATE TABLE\\s+(?:IF NOT EXISTS\\s+)?${table}\\s*\\(([\\s\\S]*?)\\)\\s*(?:;|$)`, "i").exec(schema)?.[1];
+    if (!definition || columns.some(column => !new RegExp(`\\b${column}\\b`, "i").test(definition))) throw new Error("extension_site_columns_missing");
+  };
+  const columnsIn = (item: Parameters<typeof needs>[0], roles: Record<string, string>) => {
+    for (const [role, table] of Object.entries(roles)) needs(item, table, EXTENSION_SITE_COLUMNS[role] ?? []);
   };
   if (bundle.primitives.filter(item => item.kind === "gadget" && item.site !== undefined).length > 1) throw new Error("extension_site_only_one");
   for (const item of bundle.primitives) if (item.kind === "gadget") {
     if (item.site) { columnsIn(item, item.site.tables); requiredCapabilities.add("extension.member.site"); }
     if (item.memberPages) {
-      for (const tables of Object.values(item.memberPages)) columnsIn(item, tables as Record<string, string>);
+      for (const page of extensionMemberPageTables(item.memberPages)) needs(item, page.table, page.columns);
       requiredCapabilities.add("extension.member.pages");
     }
     if (item.shared) columnsIn(item, Object.fromEntries(item.shared.map(table => [`shared:${table}`, table])));
@@ -151,9 +152,9 @@ const HINTS: Readonly<Record<string, string>> = {
   channel_saves_target_invalid: "A channel's saves must name a gadget of this extension. Phone channels cannot save yet.",
   extension_form_columns_missing: "The table named in a form needs every listed field and an outside_content TEXT column, which the host fills in.",
   invalid_extension_site: "A gadget's site: a title, an optional intro and tables { products, members }, each a different table.",
-  invalid_extension_member_pages: "A gadget's memberPages: { lessons: { lessons, progress } } and/or { chat: { chat } }, naming its tables.",
+  invalid_extension_member_pages: "A gadget's memberPages: any of lessons { lessons, progress }, chat { chat }, list { title, items } and requests { title, requests, fields }, naming its tables.",
   extension_site_only_one: "An extension may have one site.",
-  extension_site_columns_missing: "The tables need these columns: products(id, name, description, price_cents, billing), lessons(id, product_id, section, position, title, body, video_url), chat(id, product_id, author, body, outside_content), progress(id, member, lesson_id, outside_content), members(id, email, product_id, status, outside_content).",
+  extension_site_columns_missing: "The tables need these columns: products(id, name, description, price_cents, billing), lessons(id, product_id, section, position, title, body, video_url), chat(id, product_id, author, body, outside_content), progress(id, member, lesson_id, outside_content), members(id, email, product_id, status, outside_content), items(id, product_id, email, title, body, link), requests(id, email, status, reply, outside_content and one per field).",
   invalid_extension_forms: "A gadget's forms: 1 to 3, each with a unique id, a title, an optional intro, a table and 1 to 12 fields.",
   invalid_extension_form_field: "A form field needs name, label and type (text, long_text, email, phone, number, yes_no or choice). Only choice takes options.",
   extension_form_asks_for_secret: "A public form may not ask for passwords, card or bank numbers, codes, keys or identity numbers.",

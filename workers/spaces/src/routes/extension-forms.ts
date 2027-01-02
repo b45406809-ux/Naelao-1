@@ -199,7 +199,7 @@ const message = (title: string, text: string, status: number) => page(title, `<h
 const closed = () => message("Form not available", "This form is closed or the address is wrong.", 404);
 const back = (text: string, status: number) => message("Not sent", `${text} Use your browser's back button to try again.`, status);
 
-function control(field: ExtensionFormField): string {
+export function control(field: ExtensionFormField): string {
   const name = escape(field.name), label = escape(field.label), need = field.required ? " required" : "";
   if (field.type === "yes_no") return `<label class="check"><input type="checkbox" name="${name}" value="yes"${need}> ${label}</label>`;
   const input = field.type === "long_text" ? `<textarea id="f_${name}" name="${name}" rows="5" maxlength="2000"${need}></textarea>`

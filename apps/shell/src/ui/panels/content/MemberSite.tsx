@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { getMemberSite, previewMemberCheckout, publishMemberSite, removeMemberSite, removeSiteMember, startSitePayments, type MemberSite as Site } from "@/lib/api";
-import { Button, Field, Input, Note, Row, Rows, TextArea, useFeedback, useLoad } from "../../kit";
+import { addSiteMember, getMemberSite, previewMemberCheckout, publishMemberSite, removeMemberSite, removeSiteMember, startSitePayments, type MemberSite as Site } from "@/lib/api";
+import { Button, Field, Input, Note, Row, Rows, Select, TextArea, useFeedback, useLoad } from "../../kit";
 import { useAct, type Scope } from "../bots/parts";
 import { t as st } from "@/lib/i18n/screens/content";
 
@@ -16,6 +16,8 @@ export function MemberSite({ spaceId, session, botId, installId }: Scope & { bot
   const { data, reload } = useLoad(() => getMemberSite(spaceId, botId, installId, session).catch(() => null), [spaceId, session, botId, installId]);
   const [words, setWords] = React.useState<{ title: string; intro: string } | null>(null);
   const [preview, setPreview] = React.useState("");
+  const [email, setEmail] = React.useState("");
+  const [product, setProduct] = React.useState("");
   if (!data) return null;
   const { title, intro } = words ?? data;
   const edited = title !== data.title || intro !== data.intro;
@@ -50,6 +52,14 @@ export function MemberSite({ spaceId, session, botId, installId }: Scope & { bot
         window.location.assign((await startSitePayments(spaceId, botId, installId, session)).url);
       })}>{st("content.site.setUpPayments")}</Button></span>}
     {!data.ready && <Note>{st("content.site.notReady")}</Note>}
+    {data.url && data.products.length > 0 && <form className="n-line" onSubmit={(event) => { event.preventDefault(); void act("add", async () => {
+      await addSiteMember(spaceId, botId, installId, email, product || data.products[0]!.id, session); setEmail(""); await reload(); say(st("content.site.added"));
+    }); }}>
+      <Input type="email" required maxLength={200} value={email} aria-label={st("content.site.customerEmail")} placeholder={st("content.site.customerEmail")} onChange={(event) => setEmail(event.target.value)} />
+      {data.products.length > 1 && <Select value={product} aria-label={st("content.site.gets")} onChange={(event) => setProduct(event.target.value)}>
+        {data.products.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select>}
+      <Button size="small" tone="line" busy={busy === "add"} disabled={Boolean(busy)}>{st("content.site.addCustomer")}</Button>
+    </form>}
     {data.members.length > 0 && <Rows label={st("content.site.buyers")}>
       {data.members.map((member) => <Row key={`${member.id}.${member.product_id}`} title={member.email} sub={`${courseName(member.product_id)} · ${st(`content.site.${member.status}`)}`}>
         {member.status === "active" && <Button size="small" tone="line" onClick={() => confirm({ title: st("content.site.removeAccess"), text: st("content.site.removeText", { email: member.email }), yes: st("content.site.removeAccess"), red: true,

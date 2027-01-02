@@ -1136,6 +1136,9 @@ export function previewMemberCheckout(spaceId: string, projectId: string, instal
 export function removeSiteMember(spaceId: string, projectId: string, installationId: string, member: string, productId: string, session: SessionCredentials) {
   return apiFetch<unknown>(`${sitePath(spaceId, projectId, installationId)}/members/remove`, { method: "POST", session, body: JSON.stringify({ member, product_id: productId }) });
 }
+export function addSiteMember(spaceId: string, projectId: string, installationId: string, email: string, productId: string, session: SessionCredentials) {
+  return apiFetch<unknown>(`${sitePath(spaceId, projectId, installationId)}/members/add`, { method: "POST", session, body: JSON.stringify({ email, product_id: productId }) });
+}
 export function startSitePayments(spaceId: string, projectId: string, installationId: string, session: SessionCredentials) {
   return apiFetch<{ url: string }>(`${sitePath(spaceId, projectId, installationId)}/payments`, { method: "POST", session, body: "{}" });
 }

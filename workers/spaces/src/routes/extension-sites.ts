@@ -13,7 +13,7 @@
  *   public-sites-data/<tenant>/<space>/account                 the Space's connected Whop account
  */
 import type { Context, Hono } from "hono";
-import { extensionSiteProblem, extensionSiteProducts, type ExtensionMemberPages, type ExtensionSite, type ExtensionSiteProduct } from "@naelao/agent-sdk";
+import { extensionFormRecord, extensionSiteProblem, extensionSiteProducts, type ExtensionMemberPages, type ExtensionSite, type ExtensionSiteProduct } from "@naelao/agent-sdk";
 import { getDOName, signHmac, verifyHmac } from "@naelao/crypto";
 import { deriveSubkey, readBoundedRequestBytes, requireInternalHmac, upgradeInternalRequest } from "@naelao/http";
 import { errorLabel } from "@naelao/http";
@@ -25,7 +25,7 @@ import { requireSpaceMembership } from "../space-auth.js";
 import { extensionRuntimeWork } from "./gadget-mcp.js";
 import { projectExtensions } from "../project-extensions.js";
 import { sharingIsOff } from "./extension-sharing.js";
-import { activeSpace, escape, installation, limitsOf, page, within } from "./extension-forms.js";
+import { activeSpace, control, escape, installation, limitsOf, page, within } from "./extension-forms.js";
 import { testCheckout, whopEvent, whopPayments } from "./site-payments.js";
 
 type Ctx = Context<{ Bindings: Env }>;
@@ -41,13 +41,15 @@ interface Installed { projectId: string; appId: string; site: ExtensionSite }
 /** One add-on's tables: where to call, and which installation to hold open meanwhile. */
 interface Target { tenantId: string; spaceId: string; projectId: string; installationId: string; appId: string }
 /** The pages plugged into a site. One of each is enough for now. */
-interface Pages { lessons?: Target & { tables: NonNullable<ExtensionMemberPages["lessons"]> }; chat?: Target & { tables: NonNullable<ExtensionMemberPages["chat"]> } }
+type Plugged<K extends keyof ExtensionMemberPages> = Target & { tables: NonNullable<ExtensionMemberPages[K]> };
+interface Pages { lessons?: Plugged<"lessons">; chat?: Plugged<"chat">; list?: Plugged<"list">; requests?: Plugged<"requests"> }
 
 const KEY = /^[a-f0-9]{32}$/;
 const HASH = /^[a-f0-9]{64}$/;
 const LINK_MINUTES = 30;
 const SESSION_DAYS = 30;
 const CHAT_SHOWN = 60;
+const HTTPS = /^https:\/\/[^\s"'<>]+$/;
 
 const recordPath = (key: string) => `public-sites/${key}.json`;
 const dataPath = (tenantId: string, spaceId: string, installationId?: string) =>
@@ -146,6 +148,8 @@ async function pagesOf(env: Env, site: Published): Promise<Pages> {
       const at = { tenantId, spaceId, projectId, installationId: item.installationId, appId };
       if (gadget.memberPages?.lessons) pages.lessons ??= { ...at, tables: gadget.memberPages.lessons };
       if (gadget.memberPages?.chat) pages.chat ??= { ...at, tables: gadget.memberPages.chat };
+      if (gadget.memberPages?.list) pages.list ??= { ...at, tables: gadget.memberPages.list };
+      if (gadget.memberPages?.requests) pages.requests ??= { ...at, tables: gadget.memberPages.requests };
     }
   }
   return pages;
@@ -192,7 +196,7 @@ async function setGrant(env: Env, site: Published, hash: string, productId: stri
   const order = `${of(site)}orders/${grant.ref}`;
   const known = await readJson<Order>(env, order);
   const product = site.products.find(item => item.id === productId);
-  await writeJson(env, order, { ...(known ?? { hash, productId, priceCents: product?.priceCents ?? 0, billing: product?.billing ?? "once", paidAt: grant.at }),
+  await writeJson(env, order, { ...(known ?? { hash, productId, priceCents: grant.ref.startsWith("owner_") ? 0 : product?.priceCents ?? 0, billing: product?.billing ?? "once", paidAt: grant.at }),
     status: grant.status, changedAt: grant.at } satisfies Order);
   await mirror(env, site, hash, productId, grant.status);
 }
@@ -230,7 +234,7 @@ async function sendLink(env: Env, site: Published, spaceName: string, email: str
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": site.tenantId },
     body: JSON.stringify({ channel: "email", space_id: site.spaceId, to: email, notification_id: `site-link-${crypto.randomUUID()}`,
       subject: `${testCheckout(env) ? "[Test] " : ""}Your sign-in link for ${site.site.title}`,
-      body: `Open your courses: ${link}\n\nThe link works for ${LINK_MINUTES} minutes. ${site.site.title} is run by ${spaceName}, using Naelao. If you did not ask for it, ignore this email.` }),
+      body: `Open your page: ${link}\n\nThe link works for ${LINK_MINUTES} minutes. ${site.site.title} is run by ${spaceName}, using Naelao. If you did not ask for it, ignore this email.` }),
   }));
   if (!response.ok) console.error("[sites] sign-in email not sent", response.status);
   else await response.arrayBuffer();
@@ -294,7 +298,7 @@ async function productsNow(env: Env, at: Target, table: string) {
 
 function registerOwnerRoutes(app: Hono<{ Bindings: Env }>, manageable: ProjectGate): void {
   const base = "/spaces/:spaceId/projects/:projectId/extensions/:installationId/site";
-  for (const path of [base, `${base}/preview`, `${base}/payments`, `${base}/members/remove`]) {
+  for (const path of [base, `${base}/preview`, `${base}/payments`, `${base}/members/add`, `${base}/members/remove`]) {
     app.use(path, requireInternalHmac(c => (c as unknown as Ctx).env.PLATFORM_SECRET ?? ""));
     app.use(path, requireSpaceMembership({ GET: "admin", POST: "admin", DELETE: "admin" }));
   }
@@ -396,6 +400,26 @@ function registerOwnerRoutes(app: Hono<{ Bindings: Env }>, manageable: ProjectGa
     return c.json({ html: await checkoutPage(draft, product, space.name, await checkoutMode(c.env, tenantId, spaceId)).text() });
   });
 
+  /** Gives a customer access without a payment here, for a business that is paid another way. Nothing is emailed:
+   * the customer asks for their own sign-in link on the site. */
+  app.post(`${base}/members/add`, async c => {
+    const here = await open(c);
+    if (here instanceof Response) return here;
+    const body = await c.req.json<{ email?: unknown; product_id?: unknown }>().catch(() => ({} as { email?: unknown; product_id?: unknown }));
+    const email = emailOf(String(body.email ?? ""));
+    if (!here.live || here.live.down) return c.json({ error_code: "extension_site_not_published", message: "Publish the website first." }, 409);
+    const product = here.live.products.find(item => item.id === body.product_id);
+    if (!email || !product) return c.json({ error_code: "extension_site_member_invalid", message: "Write an email address and choose what they get." }, 400);
+    if (!await within(c.env.PLATFORM_DB, here.spaceId, `site-add:${here.live.key}`, 500, 86400)) return c.json({ error_code: "rate_limited", message: "That is enough for one day." }, 429);
+    const hash = await rememberBuyer(c.env, here.live, email);
+    // Someone who is already in keeps the grant their payment made.
+    if (!(await access(c.env, here.live, hash)).has(product.id)) {
+      await setGrant(c.env, here.live, hash, product.id, { ref: `owner_${crypto.randomUUID()}`, status: "active", at: Date.now() });
+      await writeSiteAuditEvent(c, here.tenantId, here.installationId, "member_added", { member: memberId(hash), product: product.id });
+    }
+    return c.json({ added: true }, 201);
+  });
+
   app.post(`${base}/members/remove`, async c => {
     const here = await open(c);
     if (here instanceof Response) return here;
@@ -457,8 +481,8 @@ async function posted(c: Ctx, site: Published, what: string, perHour: number): P
   try { return new URLSearchParams(new TextDecoder().decode(await readBoundedRequestBytes(c.req.raw, 32 * 1024))); }
   catch { return note("Not sent", "That is too much text.", 413); }
 }
-const emailOf = (sent: URLSearchParams) => {
-  const email = (sent.get("email") ?? "").trim().toLowerCase();
+const emailOf = (value: string | null) => {
+  const email = (value ?? "").trim().toLowerCase();
   return email.length <= 200 && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email) ? email : null;
 };
 /** No more than a few sign-in emails to one address, or a site's daily share, however they are asked for. */
@@ -489,7 +513,7 @@ function registerVisitorRoutes(app: Hono<{ Bindings: Env }>): void {
     const { site, spaceName } = open;
     const sent = await posted(c, site, "buy", 20);
     if (sent instanceof Response) return sent;
-    const email = emailOf(sent);
+    const email = emailOf(sent.get("email"));
     if (!email) return note("Not sent", "Check your email address.", 400);
     const mode = await checkoutMode(c.env, site.tenantId, site.spaceId);
     if (mode === "test") return show("Test checkout", `${TEST_BANNER}<h1>Test checkout</h1><p>This stands in for the real payment page.</p>
@@ -514,7 +538,7 @@ function registerVisitorRoutes(app: Hono<{ Bindings: Env }>): void {
     if (!open || !product || !testCheckout(c.env)) return closed();
     const sent = await posted(c, open.site, "pay", 10);
     if (sent instanceof Response) return sent;
-    const email = emailOf(sent);
+    const email = emailOf(sent.get("email"));
     if (!email) return note("Not sent", "Check your email address.", 400);
     const hash = await rememberBuyer(c.env, open.site, email);
     await setGrant(c.env, open.site, hash, product.id, { ref: `test_${crypto.randomUUID()}`, status: "active", at: Date.now() });
@@ -524,7 +548,7 @@ function registerVisitorRoutes(app: Hono<{ Bindings: Env }>): void {
 
   app.get(`${root}/thanks`, async c => {
     const open = await openSite(c.env, param(c, "key"));
-    return open ? note("Thank you", "We emailed you a link to open your courses. It can take a minute.", 200,
+    return open ? note("Thank you", "We emailed you a link to sign in. It can take a minute.", 200,
       `<p><a href="/s/${open.site.key}/signin">Send the link again</a></p>`) : closed();
   });
 
@@ -540,7 +564,7 @@ function registerVisitorRoutes(app: Hono<{ Bindings: Env }>): void {
     if (!open) return closed();
     const sent = await posted(c, open.site, "signin", 10);
     if (sent instanceof Response) return sent;
-    const email = emailOf(sent);
+    const email = emailOf(sent.get("email"));
     if (!email) return note("Not sent", "Check your email address.", 400);
     const hash = await sha256(email);
     // The same answer whether or not the address has paid.
@@ -584,13 +608,13 @@ function registerVisitorRoutes(app: Hono<{ Bindings: Env }>): void {
     if (!has.size) return note("No access", "This membership has ended.", 403, `<p><a href="/s/${open.site.key}">See what is on sale</a></p>`);
     return { ...open, hash, has, name: (id: string) => open.site.products.find(item => item.id === id)?.name ?? "Course" };
   };
-  const nav = (key: string) => `<nav><a href="/s/${key}/learn">My courses</a><form method="post" action="/s/${key}/signout" style="margin-left:auto"><button type="submit" style="width:auto;margin:0;padding:.25rem .75rem">Sign out</button></form></nav>`;
+  const nav = (key: string) => `<nav><a href="/s/${key}/learn">My page</a><form method="post" action="/s/${key}/signout" style="margin-left:auto"><button type="submit" style="width:auto;margin:0;padding:.25rem .75rem">Sign out</button></form></nav>`;
   const ordered = (rows: Row[]) => rows.sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0) || Number(a.id ?? 0) - Number(b.id ?? 0));
 
   app.get(`${root}/learn`, async c => {
     const here = await member(c);
     if (here instanceof Response) return here;
-    const { site, hash, has } = here, { lessons: source, chat } = await pagesOf(c.env, site);
+    const { site, hash, has } = here, { lessons: source, chat, list, requests } = await pagesOf(c.env, site);
     const body = new Map<string, string>();
     if (source) {
       const refused = await held(c.env, source, async db => {
@@ -608,9 +632,60 @@ function registerVisitorRoutes(app: Hono<{ Bindings: Env }>): void {
       });
       if (refused) return refused;
     }
+    let shown = "";
+    if (list) {
+      const email = (await readJson<Profile>(c.env, `${memberPath(site, hash)}profile`))?.email ?? "";
+      const refused = await held(c.env, list, async db => {
+        // Two reads, so another customer's rows are never fetched and cannot crowd out this one's.
+        const rows = [...await db.list(list.tables.items, { email: "" }, true, 100), ...(email ? await db.list(list.tables.items, { email }, true, 200) : [])]
+          .filter(row => !row.product_id || has.has(String(row.product_id))).sort((a, b) => Number(b.id ?? 0) - Number(a.id ?? 0));
+        shown = rows.map(row => `<div class="card"><h3>${text(row.title)}</h3>${paragraphs(row.body)}${HTTPS.test(String(row.link ?? ""))
+          ? `<p><a href="${escape(String(row.link))}" target="_blank" rel="noreferrer noopener">Open</a></p>` : ""}</div>`).join("");
+      });
+      if (refused) return refused;
+      shown = `<h2>${text(list.tables.title)}</h2>${shown || "<p>Nothing here yet.</p>"}`;
+    }
     const cards = [...has].map(productId => `<div class="card"><h2>${text(here.name(productId))}</h2>${body.get(productId) ?? ""}${
       chat ? `<p><a href="/s/${site.key}/chat/${escape(productId)}">Members' chat</a></p>` : ""}</div>`);
-    return show(site.site.title, `${nav(site.key)}<h1>${text(site.site.title)}</h1>${cards.join("")}${footer(here.spaceName)}`);
+    return show(site.site.title, `${nav(site.key)}<h1>${text(site.site.title)}</h1>${cards.join("")}${
+      requests ? `<p><a class="buy" href="/s/${site.key}/requests">${text(requests.tables.title)}</a></p>` : ""}${shown}${footer(here.spaceName)}`);
+  });
+
+  app.get(`${root}/requests`, async c => {
+    const here = await member(c);
+    if (here instanceof Response) return here;
+    const { site, hash } = here, { requests: source } = await pagesOf(c.env, site);
+    const email = (await readJson<Profile>(c.env, `${memberPath(site, hash)}profile`))?.email;
+    if (!source || !email) return closed();
+    const { title, fields } = source.tables;
+    return held(c.env, source, async db => {
+      const rows = await db.list(source.tables.requests, { email }, true, 30);
+      const sent = rows.map(row => `<div class="card">${fields.filter(field => String(row[field.name] ?? "") !== "").map(field =>
+        `<p style="white-space:pre-wrap"><span class="who">${text(field.label)}:</span> ${text(field.type === "yes_no" ? (Number(row[field.name]) ? "Yes" : "No") : row[field.name])}</p>`).join("")}
+<p><strong>${text(row.status || "new")}</strong></p>${paragraphs(row.reply)}</div>`).join("");
+      return show(title, `${nav(site.key)}<h1>${text(title)}</h1><form method="post" action="/s/${site.key}/requests">${fields.map(control).join("")}<button type="submit">Send</button></form>
+${sent ? `<h2>What you sent</h2>${sent}` : ""}${footer(here.spaceName)}`);
+    });
+  });
+
+  app.post(`${root}/requests`, async c => {
+    const here = await member(c);
+    if (here instanceof Response) return here;
+    const { site, hash } = here, { requests: source } = await pagesOf(c.env, site);
+    const email = (await readJson<Profile>(c.env, `${memberPath(site, hash)}profile`))?.email;
+    if (!source || !email) return closed();
+    const sent = await posted(c, site, "request", 20);
+    if (sent instanceof Response) return sent;
+    const answer = extensionFormRecord({ id: "request", title: source.tables.title, table: source.tables.requests, fields: source.tables.fields }, name => sent.get(name));
+    if ("field" in answer) return note("Not sent", `Check "${source.tables.fields.find(field => field.name === answer.field)?.label}".`, 400);
+    if (!Object.keys(answer.record).length) return note("Not sent", "Fill in at least one field.", 400);
+    if (!await within(c.env.PLATFORM_DB, site.spaceId, `site-request-day:${site.key}:${hash}`, 20, 86400)) return note("Not sent", "That is enough for one day.", 429);
+    const row = Object.fromEntries(Object.entries(answer.record).map(([name, value]) => [name, typeof value === "boolean" ? Number(value) : value]));
+    return held(c.env, source, async db => {
+      // The address is the signed-in member's, never something they typed.
+      await db.insert(source.tables.requests, { ...row, email, status: "new", reply: "" }, "site_member");
+      return to(`/s/${site.key}/requests`);
+    });
   });
 
   /** One lesson the member may read, with the ones around it. */
@@ -631,7 +706,7 @@ function registerVisitorRoutes(app: Hono<{ Bindings: Env }>): void {
       const lessons = ordered(await db.list(source.tables.lessons, { product_id: row.product_id }));
       const next = lessons[lessons.findIndex(item => item.id === row.id) + 1];
       const done = (await db.list(source.tables.progress, { id: `${memberId(hash)}:${Number(row.id)}` }, false, 1)).length > 0;
-      const video = /^https:\/\/[^\s"'<>]+$/.test(String(row.video_url ?? "")) ? `<p><a href="${escape(String(row.video_url))}" target="_blank" rel="noreferrer noopener">Watch the video</a></p>` : "";
+      const video = HTTPS.test(String(row.video_url ?? "")) ? `<p><a href="${escape(String(row.video_url))}" target="_blank" rel="noreferrer noopener">Watch the video</a></p>` : "";
       return show(String(row.title ?? "Lesson"), `${nav(site.key)}<h1>${text(row.title)}</h1>${video}${paragraphs(row.body)}
 <form method="post" action="/s/${site.key}/lesson/${Number(row.id)}"><input type="hidden" name="done" value="${done ? "" : "yes"}"><button type="submit">${done ? "Mark as not done" : "Mark as done"}</button></form>
 ${next ? `<p><a href="/s/${site.key}/lesson/${Number(next.id)}">Next: ${text(next.title)}</a></p>` : ""}`);

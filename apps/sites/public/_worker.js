@@ -1,7 +1,7 @@
 // Passes /s/<key>/... and Whop's events to the spaces Worker, which draws the pages and checks who has paid. Nothing
 // else is forwarded: spaces trusts identity headers, so only the headers below cross. The only cookie that crosses
 // is the member's own, on the site it was set for.
-const SITE = /^\/s\/([a-f0-9]{32})(\/(?:(?:buy|test-pay|chat)\/[A-Za-z0-9_-]{1,64}|lesson\/\d{1,12}|thanks|signin|signout|enter|learn))?\/?$/;
+const SITE = /^\/s\/([a-f0-9]{32})(\/(?:(?:buy|test-pay|chat)\/[A-Za-z0-9_-]{1,64}|lesson\/\d{1,12}|thanks|signin|signout|enter|learn|requests))?\/?$/;
 const WEBHOOK = "/webhook/whop";
 const PAGE = ["content-type", "origin", "cf-connecting-ip"];
 const SIGNED = ["content-type", "webhook-id", "webhook-timestamp", "webhook-signature"];

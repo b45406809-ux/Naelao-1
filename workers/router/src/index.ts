@@ -1057,7 +1057,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // Publishing and taking down an extension's public forms; Spaces requires an owner or admin.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/[^/]+\/forms(\/[a-z][a-z0-9_-]*\/[a-z][a-z0-9_-]*)?$/,
   // A members' site and the switch between two add-ons; Spaces requires an owner or admin.
-  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/[^/]+\/(?:site(?:\/(?:preview|payments|members\/remove))?|sharing)$/,
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/[^/]+\/(?:site(?:\/(?:preview|payments|members\/(?:add|remove)))?|sharing)$/,
   // Canvas leases use the active Product session for identity; Spaces enforces Space membership
   // and then verifies access to the exact project before forwarding the lease.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/document-nodes\/([^/]+)\/lease$/,

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { mintInternalToken } from "@naelao/http";
-import { COURSE_BUSINESS_EXTENSIONS, checkProjectInstallArtifacts, checkProjectInstallRules, describeExtensionAccess, validateProjectInstallManifest } from "@naelao/agent-sdk";
+import { COURSE_BUSINESS_EXTENSIONS, checkProjectInstallArtifacts, checkProjectInstallRules, describeExtensionAccess, extensionMemberPageTables, extensionMemberPagesProblem, validateProjectInstallManifest } from "@naelao/agent-sdk";
 import { registerExtensionSharingRoutes } from "./extension-sharing.js";
 import { eraseSpaceSites, registerExtensionSiteRoutes, removeMemberSite } from "./extension-sites.js";
 
@@ -296,5 +296,67 @@ describe("members' sites", () => {
     await w.publish();
     await eraseSpaceSites(w.env, "tenant-a", "space-a");
     expect(w.files.size).toBe(0);
+  });
+});
+
+/** A business that is not a course: a practice that gives clients documents and takes their requests. */
+describe("customer pages for any business", () => {
+  const FIELDS = [{ name: "about", label: "What is it about", type: "choice", required: true, options: ["Contract", "Other"] }, { name: "details", label: "Details", type: "long_text" }];
+  const portal = { list: { title: "Your documents", items: "files" }, requests: { title: "Ask us", requests: "asks", fields: FIELDS } };
+
+  it("checks what a portal declares", () => {
+    expect(extensionMemberPagesProblem(portal)).toBeNull();
+    expect(extensionMemberPagesProblem({ list: { items: "files" } })).toBe("invalid_extension_member_pages");
+    expect(extensionMemberPagesProblem({ requests: { ...portal.requests, fields: [{ name: "card", label: "Card number", type: "text" }] } })).toBe("extension_form_asks_for_secret");
+    expect(extensionMemberPagesProblem({ requests: { ...portal.requests, fields: [{ name: "email", label: "Email", type: "email" }] } })).toBe("invalid_extension_form_field");
+    expect(extensionMemberPageTables(portal as never)).toEqual([{ table: "files", columns: ["id", "product_id", "email", "title", "body", "link"] },
+      { table: "asks", columns: ["id", "email", "status", "reply", "outside_content", "about", "details"] }]);
+  });
+
+  async function opened() {
+    const w = world();
+    const built = COURSE_BUSINESS_EXTENSIONS.find(item => item.manifest.id === "ext_courses")!;
+    const gadget = built.manifest.bundle.primitives[0] as { memberPages?: unknown };
+    const before = gadget.memberPages;
+    gadget.memberPages = portal;
+    Object.assign(w.tables, { files: [
+      { id: 1, product_id: "", email: "", title: "For everyone", body: "Opening hours", link: "https://docs.example/a" },
+      { id: 2, product_id: "c1", email: "ann@example.com", title: "Ann's contract", body: "", link: "javascript:alert(1)" },
+      { id: 3, product_id: "c1", email: "bob@example.com", title: "Bob's contract", body: "", link: "" },
+      { id: 4, product_id: "c2", email: "", title: "Club papers", body: "", link: "" }], asks: [] });
+    const { key } = await w.publish();
+    return { w, key, restore: () => { gadget.memberPages = before; } };
+  }
+
+  it("lets the owner add a customer who paid elsewhere, and shows each customer only their own rows", async () => {
+    const { w, key, restore } = await opened();
+    try {
+      expect((await w.owner("/members/add", "POST", { email: "not an address", product_id: "c1" })).status).toBe(400);
+      expect((await w.owner("/members/add", "POST", { email: "Ann@Example.com", product_id: "c1" })).status).toBe(201);
+      expect(w.mail).toEqual([]);
+      await w.send(key, "/signin", { email: "ann@example.com" });
+      const token = decodeURIComponent(w.mail.at(-1).body.match(/enter\?t=(\S+)/)![1]);
+      const cookie = (await w.send(key, "/enter", { t: token })).headers.get("set-cookie")!.split(";")[0]!;
+      const page = await (await w.visit(key, "/learn", cookie)).text();
+      expect(page).toContain("Your documents");
+      expect(page).toContain("For everyone");
+      expect(page).toContain("Ann&#39;s contract");
+      expect(page).not.toContain("Bob");
+      expect(page).not.toContain("Club papers");
+      expect(page).not.toContain("javascript:");
+
+      // A request carries the signed-in address, whatever the form says.
+      expect((await w.send(key, "/requests", { about: "Nonsense" }, cookie)).status).toBe(400);
+      expect((await w.send(key, "/requests", { about: "Contract", details: "<b>Soon</b>", email: "bob@example.com", status: "done" }, cookie)).status).toBe(303);
+      expect(w.tables.asks).toEqual([expect.objectContaining({ email: "ann@example.com", status: "new", reply: "", about: "Contract", outside_content: "site_member" })]);
+      Object.assign(w.tables.asks![0]!, { status: "answered", reply: "Ready Friday" });
+      w.tables.asks!.push({ id: 900, email: "bob@example.com", status: "new", reply: "", about: "Other", details: "Bob private" });
+      const asks = await (await w.visit(key, "/requests", cookie)).text();
+      expect(asks).toContain("Ready Friday");
+      expect(asks).toContain("&#60;b&#62;Soon");
+      expect(asks).not.toContain("Bob private");
+      expect((await w.visit(key, "/requests")).status).toBe(303);
+      expect((await w.send(key, "/requests", { about: "Contract" }, cookie, "https://evil.example")).status).toBe(403);
+    } finally { restore(); }
   });
 });
