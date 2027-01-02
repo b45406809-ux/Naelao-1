@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN mkdir -p /etc/chromium/policies/managed \
     && echo '{"BrowserSignin":0,"PasswordManagerEnabled":false,"SyncDisabled":true,"MetricsReportingEnabled":false,"DnsOverHttpsMode":"off","QuicAllowed":false,"DefaultBrowserSettingEnabled":false}' > /etc/chromium/policies/managed/naelao.json
 
-COPY container/desktop/server.mjs container/desktop/screen.mjs container/desktop/start.sh container/desktop/menu /app/
+COPY container/desktop/server.mjs container/desktop/screen.mjs container/desktop/inspect.mjs container/desktop/start.sh container/desktop/menu /app/
 
 # The screen and everything on it run as the ordinary user; only the start script is root, to trust the proxy's certificate.
 EXPOSE 8080

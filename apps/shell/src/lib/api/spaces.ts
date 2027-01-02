@@ -1,3 +1,4 @@
+import type { SkillFile } from "./projects";
 import { ApiError } from "../request";
 import { apiFetch } from "./core";
 import type { SessionCredentials } from "./core";
@@ -1492,6 +1493,6 @@ export async function importSkill(spaceId: string, markdown: string, session: Se
   return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/assistant/skills/import`, { method: "POST", body: JSON.stringify({ markdown }), session });
 }
 
-export async function exportSkill(spaceId: string, name: string, session: SessionCredentials): Promise<{ name: string; markdown: string }> {
+export async function exportSkill(spaceId: string, name: string, session: SessionCredentials): Promise<SkillFile> {
   return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/assistant/skills/${encodeURIComponent(name)}/export`, { session });
 }

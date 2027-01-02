@@ -274,13 +274,16 @@ export async function receiveAssistantEmail(
     )
     .run();
   if (!inserted.meta.changes || verification) return true;
+  // Mail with other people on it is a group: it runs no owner command and keeps a conversation of its own.
+  const others = (parsed.addressed ?? []).filter((address) => address !== recipient && address !== parsed.from.toLowerCase()
+    && address.split("+")[0]!.split("@")[0] + "@" + address.split("@")[1] !== base);
   let commandDispatched = false;
   const controller = await env.PLATFORM_DB.prepare(
     "SELECT user_id FROM assistant_communication_controllers WHERE identity_id=? AND channel='email' AND address=? AND status='active'"
   )
     .bind(identity.id, parsed.from.toLowerCase())
     .first<{ user_id: string }>();
-  if (controller) {
+  if (controller && !others.length) {
     const commandId = crypto.randomUUID();
     await env.PLATFORM_DB.prepare(
       "INSERT OR IGNORE INTO assistant_communication_commands(id,identity_id,message_id,controller_user_id) VALUES(?,?,?,?)"
@@ -335,7 +338,7 @@ export async function receiveAssistantEmail(
       tenant_id: identity.tenant_id,
       ...(identity.project_id ? { project_id: identity.project_id } : {}),
       request_id: crypto.randomUUID(),
-      end_user_id: parsed.from.toLowerCase(),
+      end_user_id: others.length ? `group:${prior?.thread ?? id}` : parsed.from.toLowerCase(),
       // D12b.8.3: the bot reads only the sender's new text; quoted history stays in R2 only.
       content: `Subject: ${subject}\n\n${stripQuotedText(parsed.text).replace(/\[naelao:[a-f0-9]{64}\]/gi, "[owner command]").slice(0, 8_000)}`,
       metadata: {

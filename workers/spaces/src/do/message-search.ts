@@ -12,6 +12,12 @@ const BESIDE = 0.5;
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
 const EXCERPT = 1_000;
+/** The words of a question that are worth looking for. */
+export function askedWords(query: string): string[] {
+  const all = [...new Set(query.normalize("NFKC").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((word) => [...word].length > 1))].slice(0, 24);
+  const asked = all.filter((word) => !ASKING.has(word));
+  return asked.length ? asked : all;
+}
 /** The part of a long message that holds the most of the words asked for, not just its beginning. */
 export function excerptFor(content: string, words: string[]): string {
   if (content.length <= EXCERPT) return content;
@@ -31,10 +37,8 @@ export function excerptFor(content: string, words: string[]): string {
   return `${start ? "…" : ""}${content.slice(start, start + EXCERPT)}${start + EXCERPT < content.length ? "…" : ""}`;
 }
 
-export function searchMessages(sql: Sql, sessionId: string, userId: string, query: string, limit: number) {
-  const all = [...new Set(query.normalize("NFKC").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((word) => [...word].length > 1))].slice(0, 24);
-  const asked = all.filter((word) => !ASKING.has(word)), words = asked.length ? asked : all;
-  if (!words.length) return [];
+/** The conversations a search from this one may reach. Word search and meaning search share this rule. */
+export function reachableSessions(sql: Sql, sessionId: string, userId: string): string[] {
   const thread = queryOne<{ project_id: string | null; chat_kind: string | null; created_by: string | null }>(sql,
     "SELECT project_id, chat_kind, created_by FROM threads WHERE session_id = ? LIMIT 1", sessionId);
   const sessions = new Set([sessionId]);
@@ -49,7 +53,13 @@ export function searchMessages(sql: Sql, sessionId: string, userId: string, quer
           AND s.end_user_id = (SELECT end_user_id FROM sessions WHERE id = ?) LIMIT 500`,
       thread.project_id, sessionId)) sessions.add(row.session_id);
   }
-  const ids = JSON.stringify([...sessions]);
+  return [...sessions];
+}
+
+export function searchMessages(sql: Sql, sessionId: string, userId: string, query: string, limit: number) {
+  const words = askedWords(query);
+  if (!words.length) return [];
+  const ids = JSON.stringify(reachableSessions(sql, sessionId, userId));
   const columns = "m.id AS message_id, m.session_id, m.role, m.created_at, substr(m.content, 1, 20000) AS content";
   const inScope = "m.session_id IN (SELECT value FROM json_each(?)) AND m.role IN ('user','assistant')";
   // ponytail: the word index keeps runs of Chinese or Japanese as one token, so those are matched as text.

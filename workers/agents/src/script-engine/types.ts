@@ -1147,6 +1147,8 @@ export interface ScriptEngineEnv {
   embedder?: Embedder;
   /** Embeds many texts at once, to rank a large app's tools by meaning (D11.8.14). Omitted for air-gapped runs. */
   embedTexts?: (texts: string[]) => Promise<number[][]>;
+  /** Counts what a search by meaning paid the embedding host toward the usage of the person who asked. */
+  recordSearchUsage?: (spent: { tokens: number; usd: number }) => Promise<void>;
   /** Runner for stored-code tiers (T2-T5). Optional — T1 always works without it. */
   codeRunner?: TieredCodeRunner;
   /** Set by the host tool surface; guest RPC cannot grant native execution. */
@@ -1236,7 +1238,12 @@ export interface ScriptEngineEnv {
    *  lockGateway, there's no safe fallback behavior for "pretend the local machine exists"). */
   localTunnel?: LocalTunnelGateway;
   /** One look or one input on this Project's cloud desktop. Absent where the run may not use it. */
-  cloudDesktop?: (input?: Record<string, unknown>) => Promise<{ ok?: boolean; error?: string; result?: unknown }>;
+  cloudDesktop?: (input?: Record<string, unknown>, ifSafe?: boolean) => Promise<{ ok?: boolean; error?: string; result?: unknown }>;
+  /** Whether the desktop is already on, and whether an input would do nothing but look around. */
+  cloudDesktopOpen?: () => Promise<boolean>;
+  cloudDesktopSafe?: (input: Record<string, unknown>) => Promise<boolean>;
+  /** Set by the approval gate when it let an input through unasked: the desktop checks it again as it acts. */
+  cloudDesktopGuard?: boolean;
   /** Explicit, scoped transfer to an installed Cloudflare sidecar's private filesystem. */
   transferContainerArtifact?: (input: { installationId: string; direction: "import" | "export"; path: string; requestId: string;
     digest?: string; expectedHash?: string | null; workspacePath?: string }) => Promise<{ request_id: string; direction: "import" | "export"; path: string; digest: string; bytes: number; status: "complete" | "indeterminate" }>;

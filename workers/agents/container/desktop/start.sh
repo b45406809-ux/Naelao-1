@@ -22,5 +22,5 @@ i=0; until xdpyinfo >/dev/null 2>&1; do i=$((i+1)); [ "$i" -lt 100 ] || exit 1; 
 as_desktop fluxbox >/tmp/fluxbox.log 2>&1 &
 # --no-sandbox: the container is the boundary (one bot's own virtual machine, thrown away when it stops).
 as_desktop chromium --no-sandbox --no-first-run --no-default-browser-check --disable-gpu --disable-dev-shm-usage \
-  --test-type --password-store=basic --window-position=0,0 --window-size=1280,775 about:blank >/tmp/chromium.log 2>&1 &
+  --test-type --password-store=basic --user-data-dir=/home/desktop/browser --remote-debugging-port=9222 --window-position=0,0 --window-size=1280,775 about:blank >/tmp/chromium.log 2>&1 &
 cd /app && exec setpriv --reuid=10001 --regid=10001 --clear-groups --no-new-privs node /app/server.mjs

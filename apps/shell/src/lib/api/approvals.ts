@@ -219,6 +219,17 @@ export async function saveNotificationPreferences(
   });
 }
 
+/** Whether a waiting approval is also emailed: the person's own channels for that kind of notice. On unless they chose otherwise. */
+export async function getApprovalEmail(spaceId: string, session: SessionCredentials): Promise<boolean> {
+  const { preferences } = await apiFetch<{ preferences: Array<{ kind: string; channels: string[] }> }>(`/v1/spaces/${spaceId}/notification-kinds`, { session });
+  return preferences.find((item) => item.kind === "approval_requested")?.channels.includes("email") ?? true;
+}
+export async function saveApprovalEmail(spaceId: string, on: boolean, session: SessionCredentials): Promise<void> {
+  await apiFetch(`/v1/spaces/${spaceId}/notification-kinds`, {
+    method: "PUT", body: JSON.stringify({ kind: "approval_requested", channels: on ? ["in_app", "push", "email"] : ["in_app", "push"] }), session,
+  });
+}
+
 // ── Context-window usage (§A1.27) ────────────────────────────────────────────
 
 export interface ContextUsageBreakdown {

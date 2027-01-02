@@ -616,7 +616,7 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
         }
         const updated = this.ctx.storage.sql.exec(`UPDATE ${table} SET ${quantity}=?,${version}=? WHERE ${key}=? AND ${version}=?`,
           nextQuantity, nextVersion, writeInput.productId, writeInput.expectedVersion);
-        if (updated.rowsWritten !== 1) { auditOutcome("version_conflict"); outcome = { status: 409, errorCode: "business_action_version_conflict" }; return; }
+        if (updated.rowsWritten < 1) { auditOutcome("version_conflict"); outcome = { status: 409, errorCode: "business_action_version_conflict" }; return; }
         const data = action.operation === "inventory.receiveStock.v1"
           ? validateBusinessActionOutput(action, { productId: writeInput.productId, quantity: nextQuantity, version: nextVersion, replayed: false })
           : validateBusinessActionOutput(action, { productId: writeInput.productId, previousQuantity: row.quantity, quantity: nextQuantity, version: nextVersion, replayed: false });
@@ -947,7 +947,7 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       for (const row of table.rows) {
         const result = this.ctx.storage.sql.exec(`INSERT OR IGNORE INTO "${table.name.replaceAll('"', '""')}" (${columns.map(column => `"${column.replaceAll('"', '""')}"`).join(",")}) VALUES (${placeholders})`,
           ...columns.map(column => row[column] as SqlStorageValue));
-        count += result.rowsWritten;
+        count += result.rowsWritten > 0 ? 1 : 0;
       }
       inserted[table.name] = count;
       skipped[table.name] = table.rows.length - count;
@@ -1088,7 +1088,12 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       return Response.json({ error: "extension_canvas_identity_immutable" }, { status: 409 });
     }
     const apply = () => {
-      for (const statement of validDdl(body.defaultSchemaSql ?? "")) this.ctx.storage.sql.exec(statement);
+      for (const statement of validDdl(body.defaultSchemaSql ?? "")) {
+        // Removing an add-on keeps its records, so installing it again meets its own tables: leave them as they are.
+        const created = existing && /^CREATE\s+(?:TABLE|INDEX)\s+(\w+)/i.exec(statement)?.[1];
+        if (created && [...this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE name=? COLLATE NOCASE", created)].length) continue;
+        this.ctx.storage.sql.exec(statement);
+      }
       for (const migration of migrations) {
         const applied = [...this.ctx.storage.sql.exec<{ version: number }>("SELECT version FROM gadget_schema_migrations WHERE version=?", migration.version)][0];
         if (applied) continue;
