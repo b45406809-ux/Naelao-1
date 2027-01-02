@@ -17,7 +17,7 @@ const SECRET = "test-secret-test-secret-test-secret";
 
 function harness(tier = "growth", person: Record<string, unknown> | null = null) {
   vi.spyOn(EntitlementsChecker.prototype, "getTenantTier").mockResolvedValue(tier as never);
-  const store = new Map<string, unknown>(), alarms: number[] = [], sent: unknown[] = [];
+  const store = new Map<string, unknown>(), alarms: number[] = [], sent: unknown[] = [], admissions: number[] = [];
   const container = {
     running: false, images: { base: "image" },
     start: vi.fn(() => { container.running = true; }),
@@ -38,8 +38,13 @@ function harness(tier = "growth", person: Record<string, unknown> | null = null)
   } };
   const env = { PLATFORM_SECRET: SECRET, CLOUD_DESKTOP_ENABLED: "true",
     PLATFORM_DB: { prepare: (sql: string) => ({ bind: () => ({ first: async () => sql.includes("product_end_users") ? (person ? { person: "u", ...person } : null) : { id: "s" }, all: async () => ({ results: [] }) }) }) },
-    CONCURRENCY_DO: { idFromName: (n: string) => n, get: () => ({ fetch: async (request: Request) =>
-      Response.json(request.url.endsWith("request") ? { status: "admitted", fencing_token: 1 } : { released: true }) }) } };
+    CONCURRENCY_DO: { idFromName: (n: string) => n, get: () => ({ fetch: async (request: Request) => {
+      if (!request.url.endsWith("request")) return Response.json({ released: true });
+      const { ttl_ms } = await request.json<{ ttl_ms: number }>();
+      admissions.push(ttl_ms);
+      // ConcurrencyDO's own limit.
+      return ttl_ms > 10 * 60_000 ? new Response("{}", { status: 400 }) : Response.json({ status: "admitted", fencing_token: 1 });
+    } }) } };
   const desktop = new CloudDesktopDO(ctx as never, env as never);
   const call = async (path: string, extra: Partial<DesktopCall> = {}) => {
     const body: DesktopCall = { tenantId: "t", spaceId: "s", projectId: "p", userId: "u", by: "person", ...extra };
@@ -47,7 +52,7 @@ function harness(tier = "growth", person: Record<string, unknown> | null = null)
       headers: { "x-naelao-tenant-id": body.tenantId, "x-naelao-internal-token": await mintInternalToken(SECRET, body.tenantId) } });
     return (await desktop.fetch(await signInternalRequest(request, SECRET))).json<Record<string, unknown>>();
   };
-  return { call, container, desktop, store, sent };
+  return { call, container, desktop, store, sent, admissions };
 }
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); budget.reserve.mockClear(); budget.finalize.mockClear(); });
 
@@ -77,6 +82,20 @@ describe("cloud desktop", () => {
     expect(await unpaid.call("/start")).toMatchObject({ error: "desktop_plan_required" });
     const ended = harness("growth", { plan_tier: "growth", status: "cancelled", current_period_end: "2000-01-01" });
     expect(await ended.call("/start")).toMatchObject({ error: "desktop_plan_required" });
+  });
+
+  it("renews its place in the shared capacity list while it runs", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    await h.call("/start");
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    await h.call("/screen");
+    await h.desktop.alarm();
+    expect(h.admissions).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    await h.call("/screen");
+    await h.desktop.alarm();
+    expect(h.admissions).toHaveLength(2);
   });
 
   it("makes the bot wait while a person has control, and refuses a person who has not taken it", async () => {
