@@ -53,16 +53,22 @@ describe("admission: payer selection", () => {
   it("model outside the plan's models requires BYOK when the Space has no key", async () => {
     // Free has no platform-paid extra models (paid plans may run extras on the platform key).
     const { env } = makeEnv({ plan: "free", platformKey: "or-platform" });
-    await expect(validateDynamicOpenRouterPlannerModel(env, TENANT, SPACE, OUTSIDE)).rejects.toThrow("byok_key_required");
+    await expect(validateDynamicOpenRouterPlannerModel(env, TENANT, SPACE, OUTSIDE)).rejects.toThrow("own_key_plan_required");
+  });
+
+  it("Free never uses a saved key, even with the setting on", async () => {
+    const { env, calls } = makeEnv({ useOwnKey: true, byokKey: "or-space-key", platformKey: "or-platform" });
+    await expect(validateDynamicOpenRouterPlannerModel(env, TENANT, SPACE, GLM_5_3_FLASH_MODEL)).rejects.toThrow("own_key_plan_required");
+    expect(calls).toEqual([]);
   });
 
   it("toggle ON with no Space key refuses and never falls back to the platform key", async () => {
-    const { env } = makeEnv({ useOwnKey: true, platformKey: "or-platform" });
+    const { env } = makeEnv({ plan: "pro", useOwnKey: true, platformKey: "or-platform" });
     await expect(validateDynamicOpenRouterPlannerModel(env, TENANT, SPACE, GLM_5_3_FLASH_MODEL)).rejects.toThrow("byok_toggle_requires_key");
   });
 
   it("toggle ON with a Space key routes a plan model through BYOK, not the platform", async () => {
-    const { env, calls } = makeEnv({ useOwnKey: true, byokKey: "or-space-key", platformKey: "or-platform" });
+    const { env, calls } = makeEnv({ plan: "pro", useOwnKey: true, byokKey: "or-space-key", platformKey: "or-platform" });
     const catalog = { data: [{ id: "z-ai/glm-5.3-flash", name: "GLM", context_length: 1_000_000, pricing: { prompt: "0.0000001", completion: "0.0000003" },
       architecture: { input_modalities: ["text"], output_modalities: ["text"] }, supported_parameters: ["tools"] }] };
     const seen: string[] = [];

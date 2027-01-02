@@ -1,5 +1,5 @@
 /**
- * The owner's switch between two add-ons in one Project (master spec Part 35). Off stops the reading add-on's screens
+ * The owner's switch between two add-ons in one Project (master spec Part 37). Off stops the reading add-on's screens
  * from reading the other's tables, and takes its pages off the other's members' site. Both stay added and keep their
  * rows. Sharing is on until turned off, because adding the reader is what approved it.
  */

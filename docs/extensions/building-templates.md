@@ -150,7 +150,7 @@ cannot declare forms.
 
 A gadget may declare one `site`: `{ "title": "...", "intro": "...", "tables": { "products": "...", "members": "..." } }`,
 with `extension.member.site`. Naelao draws the pages, takes payment and lets only paying members in; the extension
-supplies rows only. Staging takes no money (a test checkout). Master spec Part 35 has the limits.
+supplies rows only. Staging takes no money (a test checkout). Master spec Part 37 has the limits.
 
 Another extension in the same Project can add pages for those members with `memberPages` and `extension.member.pages`.
 Any of four, so the same site serves a course, a client portal or a membership:

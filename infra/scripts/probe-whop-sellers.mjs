@@ -1,7 +1,7 @@
 // Staging deploy check, Whop SANDBOX only: can our key make a seller account, open its identity checks, and take our
 // fee on a one-time and on a monthly payment? Prints statuses and Whop's error words, never a key, link or token.
 // No email address is sent, so Whop writes to nobody. It reuses one test seller and never fails the deploy.
-// Remove this script and its deploy step once the answers are written in master spec Part 35.
+// Remove this script and its deploy step once the answers are written in master spec Part 37.
 const API = "https://sandbox-api.whop.com/api/v1";
 const key = (process.env.WHOP_API_KEY ?? "").trim();
 const say = (line) => console.log(`::notice::whop sellers (sandbox): ${line}`);

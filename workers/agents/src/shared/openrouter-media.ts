@@ -8,6 +8,7 @@
  * a live call (no live spend was made); they are isolated in `parseAudioStream` /
  * `resamplePcm16` with unit tests of the parsers.
  */
+import { withPrivateHosts } from "@naelao/billing-core";
 import { OPENROUTER_CHAT_COMPLETIONS_URL, OPENROUTER_KEY_MISSING_CODE, openRouterChatHeaders, openRouterChatRouting, openRouterModelId } from "./ai-client.js";
 import { DEFAULT_MEDIA_MODELS, MEDIA_DEFAULT_STT_MODEL, type MediaModels } from "./media-models.js";
 
@@ -135,7 +136,7 @@ export function createMediaClient(opts: { apiKey: string | undefined; models?: P
     return openRouterChatHeaders({ openRouterApiKey: opts.apiKey });
   };
   async function chat(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
-    const init: RequestInit = { method: "POST", headers: headers(), body: JSON.stringify({ ...body, ...openRouterChatRouting() }) };
+    const init: RequestInit = { method: "POST", headers: headers(), body: JSON.stringify(withPrivateHosts({ ...body, ...openRouterChatRouting() })) };
     if (signal) init.signal = signal;
     const resp = await doFetch(OPENROUTER_CHAT_COMPLETIONS_URL, init);
     if (!resp.ok) { await resp.body?.cancel().catch(() => undefined); throw new Error(`openrouter_error:${resp.status}`); }
@@ -147,8 +148,8 @@ export function createMediaClient(opts: { apiKey: string | undefined; models?: P
       const input_audio = { data: base64Of(audio), format: audioFormatForMime(mimeType) };
       // The default is a speech model, served by the transcriptions route; the other choices are chat models.
       if (models.sttModel === MEDIA_DEFAULT_STT_MODEL) {
-        const init: RequestInit = { method: "POST", headers: headers(), body: JSON.stringify({ model: openRouterModelId(models.sttModel), input_audio,
-          ...(o?.languageHint ? { language: o.languageHint } : {}) }) };
+        const init: RequestInit = { method: "POST", headers: headers(), body: JSON.stringify(withPrivateHosts({ model: openRouterModelId(models.sttModel), input_audio,
+          ...(o?.languageHint ? { language: o.languageHint } : {}) })) };
         if (o?.signal) init.signal = o.signal;
         const heard = await doFetch(OPENROUTER_TRANSCRIPTIONS_URL, init);
         if (!heard.ok) { await heard.body?.cancel().catch(() => undefined); throw new Error(`openrouter_error:${heard.status}`); }
@@ -192,7 +193,7 @@ export function createMediaClient(opts: { apiKey: string | undefined; models?: P
       return textOfChat(await resp.json());
     },
     async embed(texts, o) {
-      const init: RequestInit = { method: "POST", headers: headers(), body: JSON.stringify({ model: openRouterModelId(models.embeddingModel), input: texts }) };
+      const init: RequestInit = { method: "POST", headers: headers(), body: JSON.stringify(withPrivateHosts({ model: openRouterModelId(models.embeddingModel), input: texts })) };
       if (o?.signal) init.signal = o.signal;
       const resp = await doFetch(OPENROUTER_EMBEDDINGS_URL, init);
       if (!resp.ok) { await resp.body?.cancel().catch(() => undefined); throw new Error(`openrouter_error:${resp.status}`); }

@@ -178,7 +178,7 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
       tenantId: ticket.tenantId, spaceId: ticket.spaceId, agentId: ticket.agentName,
       userId: ticket.userId, ...(ticket.projectId ? { projectId: ticket.projectId } : {}),
       runId, purpose: "assistant-audio",
-    }), this.env, { spaceId: ticket.spaceId, runId });
+    }), this.env, { tenantId: ticket.tenantId, spaceId: ticket.spaceId, runId });
   }
   private async initializeAudio(ticket: OwnerVoiceTicket, preferences: AssistantVoicePreferences): Promise<void> {
     if (!this.env.BILLING_WORKER) throw new Error("voice_billing_unavailable");

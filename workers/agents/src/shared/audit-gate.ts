@@ -7,7 +7,7 @@
  * thrown fetch). A missing/invalid `AUDIT_SPEND_CONFIG` or an absent binding denies everything (deny-by-default).
  * When the flag is absent or not "true" the gate is a passthrough: `dispatch()` is called exactly as before.
  */
-import {
+import { withPrivateHosts,
   usdToMicro, chatReserveMicroUsd, sttReserveMicroUsd, validPriceBounds, AUDIT_DEFAULT_MODEL, OPENROUTER_CHEAPEST_PROVIDER_ROUTING,
   type AuditCheckResult, type AuditDenyReason, type AuditHeadroom, type AuditPriceBounds, type AuditRecordedOutcome, type AuditSpendConfig,
   type ReserveRequest, type ReserveResult,
@@ -108,7 +108,7 @@ export function admitRequest(config: AuditSpendConfig, req: AuditGateRequest): A
     provider: { ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider, allow_fallbacks: false,
       max_price: { prompt: bounds.inputUsdPerMTok, completion: bounds.outputUsdPerMTok } },
   };
-  const lockedBody = JSON.stringify(locked);
+  const lockedBody = JSON.stringify(withPrivateHosts(locked));
   const maxOut = typeof parsed.max_tokens === "number" ? parsed.max_tokens : typeof parsed.max_completion_tokens === "number" ? parsed.max_completion_tokens : req.maxOutputTokens;
   if (typeof maxOut !== "number" || !Number.isFinite(maxOut) || maxOut <= 0) return { ok: false, reason: "invalid_request" };
   const reserve = chatReserveMicroUsd({ serializedRequestBytes: new TextEncoder().encode(lockedBody).byteLength, maxOutputTokens: maxOut,

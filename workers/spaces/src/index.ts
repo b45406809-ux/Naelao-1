@@ -62,7 +62,7 @@ import { requireSpaceMembership, resolveEndUserSpaceRole } from "./space-auth.js
 import { registerActionLimitRoutes } from "./routes/action-limits.js";
 import { traced, traceHandlers, traceparentFor, withTrace } from "@naelao/tracing";
 import { canAssignSubspaceMemberRole } from "./subspace-member-role.js";
-import { ALLOWED_MODELS, isAllowedModel, evaluatePlanModelAccess, isValidEffortLevel, priceExtensionResourceUnits, isKnownSttModel, isSttModelAllowedForPlan, MEDIA_MODEL_FIELDS, isValidMediaModel } from "@naelao/billing-core";
+import { ALLOWED_MODELS, isAllowedModel, evaluatePlanModelAccess, normalizeCatalogPlan, isValidEffortLevel, priceExtensionResourceUnits, isKnownSttModel, isSttModelAllowedForPlan, MEDIA_MODEL_FIELDS, isValidMediaModel } from "@naelao/billing-core";
 import { registerProjectMcpRoutes } from "./routes/mcp.js";
 import { copyGroupWorkspaceFile, listGroupWorkspacePublishCandidates, validGroupPublishPath } from "./group-workspace-publish.js";
 import { extensionRuntimeWork, registerGadgetMcpRoutes } from "./routes/gadget-mcp.js";
@@ -207,6 +207,8 @@ export interface Env {
   PROJECT_MEMORY_RETENTION_ENABLED?: string;
   PLATFORM_SECRET: string;
   QA_SEED_ENABLED?: string;
+  /** Staging only: AI use is limited by the plan's money, so paid plans may pick any model. */
+  CREDIT_LIMITS_ENABLED?: string;
   QA_SEED_SECRET?: string;
   QA_SEED_RUN_REQUEST?: string;
   QA_SEED_AUTH_WORKER?: Fetcher;
@@ -3214,6 +3216,7 @@ app.on(["GET", "PUT"], botModelPath, async (c) => {
   const result = await handleBotModel({ method: c.req.method, db: c.env.PLATFORM_DB, tenantId, spaceId, projectId, userId,
     isProductUser: c.req.header("x-naelao-role") === "product_end_user",
     body: c.req.method === "PUT" ? await c.req.json().catch(() => null) : null,
+    creditLimitsOn: c.env.CREDIT_LIMITS_ENABLED === "true",
     loadBot: async () => {
       const stub = await spaceDoStub(c.env, spaceId, tenantId);
       const res = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}?${userId ? `viewer_id=${encodeURIComponent(userId)}` : "space_manager=1"}`, "GET");
@@ -11091,6 +11094,11 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
   }
   // Toggle-only update: "Use my own OpenRouter key (BYOK)" never changes the selected model. Turning
   // it on needs no key here (the run prompts for one); the key check happens at admission.
+  // Own keys are for Growth and Business; turning the setting off is always possible.
+  if (body.use_own_openrouter_key === true) {
+    const ownPlan = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(owned.tenantId).first<{ plan_tier: string | null }>().catch(() => null);
+    if (normalizeCatalogPlan(ownPlan?.plan_tier) === "free") return c.json({ error_code: "own_key_plan_required", message: "Your own OpenRouter key needs the Growth or Business plan." }, 403);
+  }
   if (!body.model && typeof body.use_own_openrouter_key === "boolean") {
     let toggleConfig: { productConfig?: Partial<SpaceTypeProductConfig> } & Record<string, unknown> = {};
     if (owned.configJson) { try { toggleConfig = JSON.parse(owned.configJson); } catch { /* start clean on malformed */ } }
@@ -11119,7 +11127,7 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
         if (hit && hit.supported_parameters?.includes("tools")) price = { inUsdPer1M: Number(hit.pricing?.prompt) * 1e6, outUsdPer1M: Number(hit.pricing?.completion) * 1e6 };
       } catch { price = null; }
     }
-    const access = evaluatePlanModelAccess(planRow ? planRow.plan_tier : "free", body.model, price);
+    const access = evaluatePlanModelAccess(planRow ? planRow.plan_tier : "free", body.model, price, { creditLimitsOn: c.env.CREDIT_LIMITS_ENABLED === "true" });
     if (!access.allowed) return c.json({ error_code: "model_not_in_plan", message: access.message, upgrade_to: access.upgradeTo }, 403);
   }
   if (isCustomModel) {

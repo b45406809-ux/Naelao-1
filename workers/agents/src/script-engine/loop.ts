@@ -5,7 +5,7 @@ import { astCommandWords } from "./shell-ast-words.js";
 import {isReadSafeOperation} from "./assistant-access.js";
 import { auditGate } from "./action-audit.js";
 import { unquotedShellText } from "./shell-quote.js";
-import { validProviderUsage } from "@naelao/agent-sdk";
+import { enforceWriteGuardWithSentry, validProviderUsage } from "@naelao/agent-sdk";
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 /**
  * The script-first loop (spec §2) + escalation ladder (spec §5), implemented as the agent
@@ -39,7 +39,7 @@ type LoopResultCore = Omit<LoopResult, "trace">;
 
 /** Records one structured trace step. Bound to a specific run's `trace` array by closure. */
 type PushTrace = (step: Omit<TraceStep, "seq" | "ts">) => void;
-import { ScriptToolSurface } from "./tool-surface.js";
+import { mutationIntentOf, ScriptToolSurface } from "./tool-surface.js";
 import { runObserve } from "./observe.js";
 import { assessBudget, resolveLoopBudget, isContextOverflowError, type LoopBudget } from "./loop-budget.js";
 import { repeatedRefusal, MAX_SAME_REFUSAL } from "./repeated-refusal.js";
@@ -1139,13 +1139,26 @@ export async function runScriptLoop(
     return commandCarriesPrivateText(command, sources, allowed) ? { name: BASH_NETWORK_SUBJECT, params: subject.params } : subject;
   };
 
-  const gateCurrentPolicy = async (name: string, params: Record<string, unknown>): Promise<GateOutcome> => {
-    const outcome = await judgeByCurrentPolicy(name, params);
+  const gateCurrentPolicy = async (name: string, params: Record<string, unknown>, call?: { name: string; params: Record<string, unknown> }): Promise<GateOutcome> => {
+    const outcome = await judgeByCurrentPolicy(name, params, call);
     if (!rehearsal && outcome.verdict !== "proceed") await auditGate(env, name, params, outcome.verdict);
     return outcome;
   };
-  const judgeByCurrentPolicy = async (name: string, params: Record<string, unknown>): Promise<GateOutcome> => {
+  /** The write guard's answer for the call about to run. Where it wants authority, a person is asked for it: before,
+   *  the call was only refused, so nobody could say yes to what they had asked the bot to do. A guest is still refused. */
+  const writeGuard = async (call: { name: string; params: Record<string, unknown> }): Promise<{ intent: string; asks: boolean } | undefined> => {
+    if (env.mutationGrant || env.effectiveRole === "viewer" || env.groupGuestOwnerApprovalRequired === true) return undefined;
+    const runName = call.name === BASH_PLATFORM_COMMANDS_SUBJECT || call.name === BASH_NETWORK_SUBJECT ? "Bash" : call.name;
+    const intent = mutationIntentOf(runName, call.params);
+    try {
+      await enforceWriteGuardWithSentry(intent, undefined, env.platformSecret ?? "",
+        { subject: env.humanInvokerId ?? "system", resource: env.projectId ?? env.spaceId }, env.fastDecision);
+      return { intent, asks: false };
+    } catch { return { intent, asks: true }; }
+  };
+  const judgeByCurrentPolicy = async (name: string, params: Record<string, unknown>, call = { name, params }): Promise<GateOutcome> => {
     // A grant is scoped to one approved invocation and cannot survive the next gate.
+    delete env.writeCleared;
     delete env.authorizeBlackboardPublication;
     delete env.authorizeBlackboardAction;
     delete env.consumeGroupGuestOwnerApproval;
@@ -1230,9 +1243,13 @@ export async function runScriptLoop(
     // A made-up address, or anything with nobody to ask, is refused where it runs (runOnce) instead.
     const held = await heldByRule(name, params);
     const askAddress = asksPerson(held) && !env.webAddresses!.unattended;
+    const write = await writeGuard(call);
     const outcome: GateOutcome = held.length && !askAddress ? { verdict:"proceed" }
-      : !askAddress && (standingAllowed || appRead || shellRead || pageRead) ? { verdict:"proceed" }
-      : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason ?? (askAddress ? heldReason(held) : undefined));
+      : !askAddress && !write?.asks && (standingAllowed || appRead || shellRead || pageRead) ? { verdict:"proceed" }
+      : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason ?? (write?.asks ? `This '${name}' step looks like it deletes or changes something that may not be undone. Allow it this once?`
+        : askAddress ? heldReason(held) : undefined));
+    // An address the data rule holds back "proceeds" only to be refused at the run, so nobody judged the write.
+    if (write && outcome.verdict === "proceed" && !(held.length && !askAddress)) env.writeCleared = write.intent;
     if (askAddress && outcome.verdict === "proceed") approveHeld(env.webAddresses!, held);
     if (overreach && outcome.verdict === "proceed") env.groupGuestApprovedPath = overreach.path;
     // D14-04: the answer to a `Bash.network` request covers the hosts written in that command, this once.
@@ -2172,7 +2189,7 @@ export async function runScriptLoop(
 
           // HITL gate before execution
           const subject = await subjectFor(decision.name, decision.params, priorSteps);
-          const gate = await gateCurrentPolicy(subject.name, subject.params);
+          const gate = await gateCurrentPolicy(subject.name, subject.params, { name: decision.name, params: decision.params });
           if (gate.verdict === "pending" && opts.suspendOnApproval) return suspend(level, gate, subject.name, subject.params, priorSteps);
           if (gate.verdict === "pending") {
             // Park it and CARRY ON. Blocking the whole run here is what made an agent useless the

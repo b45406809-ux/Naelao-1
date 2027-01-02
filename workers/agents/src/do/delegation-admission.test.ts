@@ -339,7 +339,7 @@ describe("host delegation admission", () => {
     expect(f.requests).toHaveLength(0);
     expect(f.workers.get(workerId)).toMatchObject({ status: "failed", attempt: 2, tokens_used: 100 });
   });
-  it("does not change a resumed BYOK worker route when its planner model has changed", async () => {
+  it("keeps a resumed worker on its saved model, not the planner's current one", async () => {
     const f = fixture(), workerId = "byok-route-worker";
     f.runtime.airGappedOnly = false;
     f.runtime.localModelMachine = undefined;
@@ -349,11 +349,11 @@ describe("host delegation admission", () => {
     row.configuration_json = JSON.stringify({ actorId: "person", agentId: "parent", tenantId: "tenant", spaceId: "space",
       projectId: "project", model: "openrouter/vendor/pinned-worker", role: "worker", maxTier: 6 });
 
-    const result = await f.spawn(f.host(), [{ sub_agent_id: workerId, goal: "continue with its pinned route", resume: true }]);
-
-    expect(result.results[0]).toMatchObject({ id: workerId, ok: false, status: "failed", error: "byok_worker_model_route_changed_on_resume" });
-    expect(f.requests).toHaveLength(0);
-    expect(f.workers.get(workerId)).toMatchObject({ status: "failed", attempt: 2, tokens_used: 100 });
+    const run = f.spawn(f.host(), [{ sub_agent_id: workerId, goal: "continue with its pinned route", resume: true }]);
+    await vi.waitFor(() => expect(f.requests).toHaveLength(1));
+    expect(f.requests[0]!.model).toBe("openrouter/vendor/pinned-worker");
+    f.finishes[0]!();
+    await run;
   });
   it.each([
     { label: "revision", revision: 8, manifestHash: "a".repeat(64) },

@@ -2297,6 +2297,33 @@ D19.M1 (run trace), D07.P13 (scoped approval), D14 (privacy and injection).
   the learned skill/memory (publish in `docs/quality/memory-bench.md` as NMB-7). Metrics: memory precision on held-out labels,
   skill acceptance rate, regression rate after activation (target 0 on the replay set), credits per night, share of nights
   skipped.
+- **D05.M8.10 Nightly learning, first build (owner agreed 2027-01-01)** — *Agreed:* each night the bot studies what failed,
+  writes better skills, tests them, keeps only what scores higher, and the person can undo it. No model is trained or
+  fine-tuned. Where this differs from D05.M8.4 and R-M8-1 (owner approval before a skill is used), this wins for the short
+  habit notes below, because they hold no code and can grant nothing. Memory facts, dream notes and the full day log
+  (M8.1, M8.3, M8.5) are not part of it. Lines marked **(proposed)** are not confirmed by the owner.
+  - *What it learns from.* Each finished run of a person's own request leaves a case: the words they typed (500 characters,
+    pasted material dropped), and either the failed operation names with error codes or their next message, which may be a
+    correction. No tool result, web page, email, customer message or bot reply is ever collected **(proposed)**. Secrets are
+    removed. Cases are deleted after 14 days, and cases from chats the person can no longer open are dropped.
+  - *Whose it is (proposed, follows Part 28).* Cases and tips belong to one person and one bot. A tip from a private chat is
+    used only in that person's private chats. Shared Project runs, helpers, schedules and channel messages are left out.
+  - *What a tip is (proposed).* One or two sentences of advice, at most 400 characters, with no address, number, key or
+    permission wording, checked by Jev. It is added to the run's context as advice. It is not a skill file, holds no code and
+    changes no tool, account, approval or spend limit.
+  - *Test (proposed).* The request and three rewordings of it are planned twice each, with and without the tip; Jev judges
+    whether the plan avoids the problem. No tool is bound, so nothing can be sent, paid, changed or deleted. Kept only if the
+    tip wins at least 5 of the 8 pairs and a one-sided sign test on the differing pairs gives at most 0.05, and no request that
+    used to go well comes out worse. At most one tip per bot per night.
+  - *Limits of the test.* It measures what the bot plans to do, not what happens when it does it. The eight tries share one
+    request, so they rule out a lucky sample, not a habit that only suits that request. If the same failure happens twice
+    again with the tip on, the tip is turned off.
+  - *Limits of use (proposed).* Off until the person switches it on in Skills. Runs between 03:00 and 05:59 in their time
+    zone, once per date, only when there is a failure or a possible correction (a failure must have happened twice). At most
+    40 model calls a night on `openrouter/z-ai/glm-5.3-flash`, billed to the person. Each tip shows in plain words why it was
+    kept or not, with Undo; an undone tip is not learned again.
+  - *Code:* `script-engine/night-learning/`, `night-learning-routes.ts`, migration 0389, Skills tab. Flag
+    `NIGHT_LEARNING_ENABLED`, staging only. *Not yet shown:* a live night on staging, and that tips improve real runs (NMB-7).
 - *Ruling R-M8-1:* reflection proposes, the owner decides, and nothing learned is used to train models — because a bot that
   rewrites its own memory and skills from logs that contain untrusted text is an injection target, and the privacy page promises
   no training — cost if wrong: slower learning (one review tap a day); loosen via the auto-apply settings, not by default.
@@ -12992,7 +13019,46 @@ into Settings.
 3. When a partner leaves, customers keep the paid period, then choose a Naelao plan or Free. All data is
    kept. No extra month at Naelao's cost.
 
-## Part 35 — Courses: selling from Naelao with Naelao's own extensions (owner, 2027-01-01)
+## Part 34 — A Space's own OpenRouter key
+
+**Owner direction · 2027-01-01.** Space admins can use their own model provider. The owner then narrowed it:
+**the only own key Naelao accepts is an OpenRouter key.** Someone who wants their own OpenAI, Anthropic or Google
+account adds it inside their own OpenRouter account. Naelao does not take provider keys and does not use
+OpenRouter's key management API. This part adds no leaf to the wave counts and authorizes no deploy or spend.
+
+### 34.1 Rules
+
+- **P34.01** Only a Space owner or admin adds, picks or removes a key, or turns "Use my own OpenRouter key" on or
+  off. The key is encrypted in the vault, never shown again, and bots and scripts cannot use it by name or send
+  anything to the model APIs with it.
+- **P34.02** Answers on the Space's own key cost **no Naelao credits for the model** (owner, 2027-01-01). Cloud
+  computers, browsers and other non-model usage count as before.
+- **P34.03** With the setting on, bots' chat models run on that key only. A missing, refused or used-up key stops
+  the run with a plain message. It never moves to Naelao's key.
+- **P34.04** When the key is refused or used up, the Space's owners and admins get a notice, at most one a day.
+- **P34.05** Settings has one line and a link on adding providers inside OpenRouter.
+- **P34.06** Growth and Business only (owner, 2027-01-01). On Free no key can be added or switched on, and a saved
+  one is not used; with the setting still on, runs stop and say so. Removing a key and turning the setting off
+  always work.
+  Phone call audio runs only on an own key, so Free has none.
+- **P34.07** A run is recorded as the Space's own key only when that key pays. With no key and the setting off, a
+  run on Naelao's key is metered as Naelao's, and on Free it must use one of the plan's models (channel replies are
+  not yet held to that list).
+
+### 34.2 What uses the Space's key with the setting on
+
+Chat answers, helpers and sub-agents, schedules, Deep Solve, channel replies, plan reviews, conversation summaries,
+translation, fact learning, dictation, voice calls and phone call audio.
+
+**Still on Naelao's key** (gap, not yet decided): typed decisions and safety checks (Jev), search embeddings and
+reranking, picture and sound making, reading pages and files for knowledge, reply format repair, evaluations, and
+the models of managed phone and email services. These are counted against the plan as before.
+
+### 34.3 Not yet proven
+
+Mocked tests only. A live check needs a real OpenRouter key that the owner enters in the app.
+
+## Part 37 — Courses: selling from Naelao with Naelao's own extensions (owner, 2027-01-01)
 
 Naelao gives a seller the business tools people get on Whop, built with the same extension SDK and templates anyone
 can use. A course business is first. A seller does not sign up to Whop or any other payment company: Naelao makes
@@ -13000,12 +13066,12 @@ them a seller account under its own. Someone who already has a Whop business con
 (built last), and the two can be mixed. Products, orders, members and content are Naelao's own records. The payment
 company sits behind a small adapter, so Naelao does not depend on one.
 
-### 35.1 What a course seller gets on Whop, and where Naelao stands
+### 37.1 What a course seller gets on Whop, and where Naelao stands
 
 | On Whop | In Naelao | State |
 |---|---|---|
-| Store page with a name, description and products | Members' site drawn by Naelao from the add-on's tables | Built (35.3) |
-| Products: one-time or subscription, checkout page | Product rows, published by the owner, with a checkout preview | Built, with a test checkout (35.4) |
+| Store page with a name, description and products | Members' site drawn by Naelao from the add-on's tables | Built (37.3) |
+| Products: one-time or subscription, checkout page | Product rows, published by the owner, with a checkout preview | Built, with a test checkout (37.4) |
 | Courses: sections, lessons, order, progress | `lessons` table, progress per member | Built: text and a video link |
 | Quizzes, drip release, certificates, completing lessons in order, uploaded video and PDF | Lessons need files the site can serve, and more tables | Not built. Extension SDK gap: files on the members' site |
 | Members' chat | Per-course chat; the seller's bot reads and answers it as data | Built; new messages show on reload |
@@ -13015,9 +13081,9 @@ company sits behind a small adapter, so Naelao does not depend on one.
 | Affiliates, a public marketplace to be found in | Marketplace is for templates, not a seller's courses | Not built |
 | Sales and student analytics | The `members` table; the seller's bot can count it | Partly |
 | Automations and emails to students | Extension workflows cannot send (no approval step) | SDK gap |
-| Payouts, identity checks, disputes | The payment company's, through the adapter | 35.4 |
+| Payouts, identity checks, disputes | The payment company's, through the adapter | 37.4 |
 
-### 35.2 Three add-ons that share data
+### 37.2 Three add-ons that share data
 
 A course business is three ordinary extensions, each with its own table and one seller screen, installed in one
 Project. Other templates can take any of them or swap one for their own.
@@ -13031,7 +13097,7 @@ Project. Other templates can take any of them or swap one for their own.
 In a bot's add-ons an owner or admin sees "Course business", looks at what all three will be able to do and adds
 them. They are signed at that moment like any bot-written draft (`pub_self`) and installed by the ordinary route.
 
-### 35.3 The members' site (SDK pieces any extension can use)
+### 37.3 The members' site (SDK pieces any extension can use)
 
 - `site: { title, intro, tables: { products, members } }`, needing `extension.member.site`.
 - `memberPages: { lessons?: { lessons, progress }, chat?: { chat } }`, needing `extension.member.pages`. The site shows
@@ -13057,7 +13123,7 @@ sign-in emails a site a day and 5 an hour to one address.
 
 Screens may now read up to 200 rows, newest first when asked (was 25, oldest first).
 
-### 35.4 Payments
+### 37.4 Payments
 
 The adapter (`site-payments.ts`) makes a seller account, opens its identity checks, starts a checkout and turns
 signed events into "paid", "ended" and "refunded". Staging uses a **test checkout that takes no money**. It runs only where the
@@ -13080,7 +13146,7 @@ against real deliveries, and a real domain.
 
 Naelao takes **no fee** on a seller's sales (owner, 2027-01-01). The payment company's own fees are the seller's.
 
-### 35.5 Accept
+### 37.5 Accept
 
 - A seller adds the add-ons, adds a product and lessons, previews checkout and publishes.
 - With only the Store installed, the site sells and shows no lessons or chat.

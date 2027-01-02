@@ -2,7 +2,7 @@
   "_meta": {
     "source": "infra/migrations/*.sql CREATE TABLE / ALTER TABLE ADD COLUMN",
     "counts": {
-      "tables_with_state_columns": 211,
+      "tables_with_state_columns": 212,
       "outbox_tables": 10,
       "with_check_values": 172
     },
@@ -150,6 +150,7 @@
     {"table":"nemail_tenants","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","suspended"],"default":"active","defined_in":"0294_naelao_email_core.sql"}],"migrations":["0294_naelao_email_core.sql"]},
     {"table":"nemail_webhook_deliveries","outbox":false,"state_columns":[{"column":"status","allowed_values":["pending","delivered","dead_letter","cancelled"],"default":"pending","defined_in":"0297_naelao_email_webhooks.sql"}],"migrations":["0297_naelao_email_webhooks.sql"]},
     {"table":"nemail_webhooks","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":"active","defined_in":"0294_naelao_email_core.sql"}],"migrations":["0294_naelao_email_core.sql"]},
+    {"table":"night_learning_tips","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":null,"defined_in":"0391_night_learning.sql"}],"migrations":["0391_night_learning.sql"]},
     {"table":"notification_delivery_attempts","outbox":false,"state_columns":[{"column":"delivery_status","allowed_values":["sent","delivered","read","failed"],"default":null,"defined_in":"0367_delivery_status.sql"},{"column":"last_http_status","allowed_values":null,"default":null,"defined_in":"0234_notification_delivery_outcomes.sql"}],"migrations":["0234_notification_delivery_outcomes.sql","0367_delivery_status.sql"]},
     {"table":"notification_delivery_attempts_v2","outbox":false,"state_columns":[{"column":"last_http_status","allowed_values":null,"default":null,"defined_in":"0235_notification_delivery_channel_expansion.sql"}],"migrations":["0235_notification_delivery_channel_expansion.sql"]},
     {"table":"oauth_sessions","outbox":false,"state_columns":[{"column":"state","allowed_values":null,"default":null,"defined_in":"0019_oauth_providers.sql"}],"migrations":["0019_oauth_providers.sql"]},

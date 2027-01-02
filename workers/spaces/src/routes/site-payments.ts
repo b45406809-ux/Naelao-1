@@ -1,5 +1,5 @@
 /**
- * Who takes the money for a members' site (master spec Part 35). Products, orders and members are Naelao's own records;
+ * Who takes the money for a members' site (master spec Part 37). Products, orders and members are Naelao's own records;
  * a payment company only starts a checkout, opens a seller's identity checks and says what was paid or ended. Another
  * company, or a connected store a person already has, is another adapter here and changes nothing else.
  */

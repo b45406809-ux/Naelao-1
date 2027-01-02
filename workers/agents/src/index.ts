@@ -64,15 +64,17 @@ import { resolveEndUserSpaceRole } from "../../spaces/src/space-auth.js";
 import { canAssignChannelInboxTo } from "./channel-inbox-assignee.js";
 import { roleRankFor } from "./script-engine/project-memory-client.js";
 import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES } from "./voice/dictation-stt.js";
+import { OWN_KEY_FAILURES, ownKeyAllowed, spaceUsesOwnOpenRouterKey } from "./shared/own-key.js";
+export { spaceUsesOwnOpenRouterKey };
 import { planSttCatalog, DEFAULT_STT_MODEL } from "@naelao/billing-core";
 import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyQaSeedRequest, isQaLabTenant, deriveSubkey, verifyInternalRequest, signInternalRequest, resignForwardedRequest, upgradeInternalRequest, upgradeInternalInit, signingFetcher } from "@naelao/http";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
-import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, isSpeedLevel, applyPlanSpeedPolicy, type EffortLevel } from "@naelao/billing-core";
+import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, OPENROUTER_CHAT_MODELS_WITHOUT_PRIVATE_HOST, planOpensAnyModel, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, isSpeedLevel, applyPlanSpeedPolicy, type EffortLevel } from "@naelao/billing-core";
 import { isValidWorkerUsageSelector } from "./worker-usage-selector.js";
 import { getDOName, signHmac, verifyHmac } from "@naelao/crypto";
 import { detectPromptInjection, detectPolicyViolations } from "@naelao/moderation";
 import { expireToolOutputs } from "./script-engine/tool-output-expiry.js";
-import { fetchOpenRouterCatalog, fetchPublicOpenRouterCatalog, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, platformCandidateForModel, type OpenRouterModelCandidate } from "./shared/openrouter-model-catalog.js";
+import { fetchOpenRouterCatalog, fetchPublicOpenRouterCatalog, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, platformCandidateForModel, fetchPrivateHostModelIds, privateHostModel, type OpenRouterModelCandidate } from "./shared/openrouter-model-catalog.js";
 import { runOpenRouterEntitlementPreflight } from "./shared/openrouter-entitlement.js";
 import { recommendOpenRouterModels } from "./shared/openrouter-model-recommendations.js";
 import { parseMentions, detectImplicitSignals, classifyFailure, type MentionableAgent } from "@naelao/events";
@@ -165,6 +167,7 @@ import {
   extractPairingToken, PAIRING_TTL_SECONDS, type PairableChannel,
 } from "./launchpad/channel-pairing.js";
 import { disconnectChannelStatements } from "./launchpad/channel-disconnect.js";
+import { registerNightLearningRoutes, sweepNightLearning } from "./night-learning-routes.js";
 import { PREBUILT_SCRIPTS } from "./script-engine/prebuilt/index.js";
 import { projectJournal } from "./script-engine/prebuilt/project-journal.js";
 import type { PrebuiltOpContext } from "./script-engine/prebuilt/index.js";
@@ -2714,7 +2717,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   } catch { /* malformed configuration is handled conservatively by the ordinary allowlist */ }
 
   // 11.G9: a bot's own model beats the Space's; guests and one-run overrides are decided by explicitRunModel.
-  const botModel = await readBotModel(c.env.PLATFORM_DB, tenantId, spaceId, verifiedProjectId);
+  const botModel = await readBotModel(c.env.PLATFORM_DB, tenantId, spaceId, verifiedProjectId, c.env.CREDIT_LIMITS_ENABLED === "true");
   if (explicitRunModel({ requested: body.model, botModel, productUser: callerRole === "product_end_user", guest: Boolean(groupExecution) }) === undefined) delete body.model;
   const configuredModel = botModel ?? (() => {
     try { return (JSON.parse(spaceRow.config_json || "{}") as { productConfig?: { modelConfig?: { model?: string } } }).productConfig?.modelConfig?.model; }
@@ -2731,7 +2734,10 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     return c.json({ error_code: "model_override_forbidden", message: "This Space's model is selected by its owner" }, 403);
   }
   const implicitDefaultModel = implicitSpaceDefaultModel(c.env);
-  const policyModel = resolveRunModel(body.model, configuredModel ?? implicitDefaultModel);
+  // A choice with no host that keeps nothing runs on the default model; the app tells the person.
+  const wantedModel = resolveRunModel(body.model, configuredModel ?? implicitDefaultModel);
+  const policyModel = await privateHostModel(wantedModel, c.env.AGENT_CACHE);
+  if (policyModel !== wantedModel) body.model = policyModel;
   let dynamicModelCandidate: OpenRouterModelCandidate | null = null;
   let dynamicFallbackModelCandidate: OpenRouterModelCandidate | null = null;
   const policyResult = validateModelForSpacePolicy(policyModel, spacePolicy);
@@ -2784,7 +2790,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     const access = evaluatePlanModelAccess(planRow ? planRow.plan_tier : "free", policyModel, {
       inUsdPer1M: (dynamicModelCandidate.promptPriceUsdPerToken ?? Number.NaN) * 1e6,
       outUsdPer1M: (dynamicModelCandidate.completionPriceUsdPerToken ?? Number.NaN) * 1e6,
-    });
+    }, { creditLimitsOn: c.env.CREDIT_LIMITS_ENABLED === "true" });
     if (!access.allowed) return c.json({ error_code: "model_not_in_plan", message: access.message, upgrade_to: access.upgradeTo }, 403);
   }
 
@@ -2800,7 +2806,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         const access = candidate && evaluatePlanModelAccess(planRow ? planRow.plan_tier : "free", candidate.model, {
           inUsdPer1M: (candidate.promptPriceUsdPerToken ?? Number.NaN) * 1e6,
           outUsdPer1M: (candidate.completionPriceUsdPerToken ?? Number.NaN) * 1e6,
-        });
+        }, { creditLimitsOn: c.env.CREDIT_LIMITS_ENABLED === "true" });
         if (candidate && access?.allowed && isCheaperCompatiblePlannerFallback(dynamicModelCandidate, candidate)) {
           dynamicFallbackModelCandidate = candidate;
         }
@@ -3550,7 +3556,7 @@ app.post("/agents/:agentId/script/run", async (c) => {
   // entering here.
   const actingRole = c.req.header("x-naelao-role") ?? "";
   const wakePolicy = await resolveWakeContext(c.env, spaceId, tenantId, undefined, body.projectId);
-  const runModel = body.model ?? wakePolicy.model;
+  const runModel = await privateHostModel(body.model ?? wakePolicy.model, c.env.AGENT_CACHE);
   let runModelEvidence = runModel === wakePolicy.model ? wakePolicy.openRouterCapabilityEvidence : undefined;
   if (runModel.startsWith("openrouter/") && !runModelEvidence) {
     try { runModelEvidence = await validateDynamicOpenRouterPlannerModel(c.env, tenantId, spaceId, runModel) ?? undefined; }
@@ -3854,7 +3860,7 @@ async function resolveWakeContext(
       // otherwise reintroduce exactly the 404 this function exists to prevent.
       if (m && (isAllowedModel(m) || m.startsWith("local/") || m.startsWith("openrouter/"))) configured = m;
       const airGappedOnly = airGappedOnlyFromConfig(row.config_json);
-      let selectedModel = (await readBotModel(env.PLATFORM_DB, tenantId, spaceId, projectId)) ?? configured ?? implicitSpaceDefaultModel(env);
+      let selectedModel = (await readBotModel(env.PLATFORM_DB, tenantId, spaceId, projectId, env.CREDIT_LIMITS_ENABLED === "true")) ?? configured ?? implicitSpaceDefaultModel(env);
       if (channel) {
         const link = await env.PLATFORM_DB.prepare("SELECT model_override FROM channel_links WHERE space_id=? AND tenant_id=? AND channel=?").bind(spaceId, tenantId, channel).first<{ model_override: string | null }>();
         if (link?.model_override !== null && link?.model_override !== undefined) {
@@ -3864,6 +3870,7 @@ async function resolveWakeContext(
           selectedModel = link.model_override;
         }
       }
+      if (!airGappedOnly) selectedModel = await privateHostModel(selectedModel, env.AGENT_CACHE);
       let openRouterCapabilityEvidence: OpenRouterModelCandidate | undefined;
       // Preserve a configured dynamic model instead of silently substituting the platform
       // default. Missing/stale key-scoped capability evidence is carried as absent; the reasoner
@@ -6941,14 +6948,6 @@ async function validateByokOpenRouterModel(
   return isOpenRouterPlannerCandidate(candidate) ? { ...candidate!, payer: "byok" } : null;
 }
 
-/** Space setting "Use my own OpenRouter key (BYOK)", stored in `productConfig.modelConfig`. */
-export function spaceUsesOwnOpenRouterKey(configJson: string | null | undefined): boolean {
-  try {
-    return (JSON.parse(configJson || "{}") as { productConfig?: { modelConfig?: { useOwnOpenRouterKey?: unknown } } })
-      .productConfig?.modelConfig?.useOwnOpenRouterKey === true;
-  } catch { return false; }
-}
-
 /**
  * Admission for an OpenRouter model: decides the payer (platform key metered against the owning
  * organization's plan, or the Space's own key) and returns capability evidence tagged with it.
@@ -6977,10 +6976,12 @@ export async function validateDynamicOpenRouterPlannerModel(
   const useOwnKey = spaceUsesOwnOpenRouterKey(spaceRow?.config_json);
   const platformKeyConfigured = Boolean(env.OPENROUTER_API_KEY);
   const needsByokLookup = useOwnKey || !platformKeyConfigured || !isPlatformPaidModel(plan, model);
-  const byokKey = needsByokLookup ? await activeOpenRouterByokKey(env, tenantId, spaceId) : null;
+  const ownAllowed = normalizeCatalogPlan(plan) !== "free";
+  if (useOwnKey && !ownAllowed) throw new Error("own_key_plan_required");
+  const byokKey = needsByokLookup && ownAllowed ? await activeOpenRouterByokKey(env, tenantId, spaceId) : null;
   const decision = resolveOpenRouterPayer({ model, plan, useOwnKey, hasByokKey: Boolean(byokKey), platformKeyConfigured,
     extraModelAllowed: planAllowsPlatformExtraModels(plan) });
-  if (!decision.ok) throw new Error(decision.error_code);
+  if (!decision.ok) throw new Error(!ownAllowed && decision.error_code === "byok_key_required" ? "own_key_plan_required" : decision.error_code);
   if (decision.payer === "platform" && decision.reason === "plan_extra_model_platform") {
     // An extra model on the platform key: capability and price come from the live catalog read
     // with the platform key; the run route then applies the plan's price ceiling to that price.
@@ -6995,6 +6996,7 @@ export async function validateDynamicOpenRouterPlannerModel(
 /** Customer-facing text for an OpenRouter admission refusal code, or undefined for other codes. */
 function openRouterRefusalMessage(code: string): { status: 409 | 503; message: string } | undefined {
   switch (code) {
+    case "own_key_plan_required": return { status: 409, message: OWN_KEY_FAILURES.own_key_plan_required };
     case "byok_toggle_requires_key": return { status: 409, message: "\"Use my own OpenRouter key\" is on but this Space has no OpenRouter key. Add a key in Space settings or turn the setting off." };
     case "byok_key_required": return { status: 409, message: "This model is outside your plan's included models. Add your own OpenRouter key in Space settings to use it, or choose one of the included models." };
     case "platform_key_unavailable": return { status: 503, message: "Naelao's model connection for this plan is temporarily unavailable. Try again shortly or add your own OpenRouter key in Space settings." };
@@ -7071,18 +7073,25 @@ async function modelCatalogResponse(c: Context<{ Bindings: AgentsEnv }>, tenantI
   const plan = normalizeCatalogPlan(row?.plan_tier);
   let catalog: Awaited<ReturnType<typeof fetchPublicOpenRouterCatalog>> | null = null;
   try { catalog = await fetchPublicOpenRouterCatalog(c.env.AGENT_CACHE); } catch { catalog = null; }
+  const privateIds = await fetchPrivateHostModelIds(c.env.AGENT_CACHE);
+  const usable = (id: string) => !OPENROUTER_CHAT_MODELS_WITHOUT_PRIVATE_HOST.has(id) && (!privateIds || privateIds.has(id) || privateIds.has(id.split(":")[0]!));
+  const all = catalog?.models ?? [];
   c.header("cache-control", "private, max-age=300");
   return c.json({
     plan_tier: plan,
     default_model: defaultModelForPlan(plan),
     plan_models: planModelCatalog(plan),
     plan_snapshot_date: PLAN_CATALOG_SNAPSHOT,
-    extra_model_blend_cap_usd_per_1m: Number.isFinite(PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[plan]) ? PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[plan] : null,
+    extra_model_blend_cap_usd_per_1m: planOpensAnyModel(plan, c.env.CREDIT_LIMITS_ENABLED === "true") || !Number.isFinite(PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[plan])
+      ? null : PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[plan],
+    credit_limits_on: c.env.CREDIT_LIMITS_ENABLED === "true",
     catalog_source: "openrouter_public_catalog",
     catalog_available: catalog !== null,
     catalog_observed_at: catalog?.observedAt ?? null,
     catalog_stale: catalog?.stale ?? false,
-    models: catalog?.models ?? [],
+    models: all.filter((one) => usable(one.id)),
+    // Not offered, because no host keeps nothing. A saved choice among them moves to the default with a notice.
+    unavailable_models: [...new Set([...OPENROUTER_CHAT_MODELS_WITHOUT_PRIVATE_HOST, ...all.filter((one) => !usable(one.id)).map((one) => one.id)])].map((id) => `openrouter/${id}`),
   });
 }
 
@@ -7119,7 +7128,7 @@ app.post("/spaces/:spaceId/voice/transcribe", async (c) => {
     projectId: c.req.query("project_id") ?? null, chatId: c.req.query("chat_id") ?? null, originatorUserId: c.req.header("x-naelao-end-user-id") ?? null,
     language: c.req.query("language") ?? null,
     declaredSeconds: Number.isFinite(durationMs) && durationMs > 0 ? durationMs / 1000 : null,
-    loadByokKey: () => activeOpenRouterByokKey(c.env, tenantId, spaceId),
+    loadByokKey: async () => await ownKeyAllowed(c.env.PLATFORM_DB, tenantId) ? activeOpenRouterByokKey(c.env, tenantId, spaceId) : null,
   });
   return c.json(result.body, result.status as 200);
 });
@@ -7146,6 +7155,7 @@ app.get("/spaces/:spaceId/llm-byok", async (c) => {
   const spaceId = c.req.param("spaceId");
   const rows = await listByokCredentials(c.env, tenantId, spaceId);
   return c.json({
+    plan_allowed: await ownKeyAllowed(c.env.PLATFORM_DB, tenantId),
     providers: BYOK_PROVIDERS.map((provider) => providerMetadata(provider, rows)),
   });
 });
@@ -7205,6 +7215,7 @@ app.post("/spaces/:spaceId/llm-byok/models/activate", async (c) => {
   const policyResult = validateModelForSpacePolicy(body.model, policy);
   if (!policyResult.ok) return c.json({ error_code: policyResult.error_code, message: policyResult.message }, 400);
   if (airGappedOnlyFromConfig(JSON.stringify(config))) return c.json({ error_code: "compliance_violation", message: "Air-gapped spaces cannot activate cloud models" }, 400);
+  if (!await ownKeyAllowed(c.env.PLATFORM_DB, tenantId)) return c.json({ error_code: "own_key_plan_required", message: OWN_KEY_FAILURES.own_key_plan_required }, 403);
   if (body.preflight_confirmed !== true) return c.json({ error_code: "explicit_confirmation_required", message: "Confirm the provider may charge the selected Space key for a fixed one-token model access check" }, 400);
 
   let candidate: OpenRouterModelCandidate | null;
@@ -7438,6 +7449,7 @@ app.put("/spaces/:spaceId/llm-byok", async (c) => {
   if (!body.key || !body.key.trim()) {
     return c.json({ error_code: "bad_request", message: "key is required" }, 400);
   }
+  if (!await ownKeyAllowed(c.env.PLATFORM_DB, tenantId)) return c.json({ error_code: "own_key_plan_required", message: OWN_KEY_FAILURES.own_key_plan_required }, 403);
   const keyName = `${byokCredentialPrefix(body.provider)}::key_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
   const label = typeof body.label === "string" ? body.label.trim().slice(0, 80) : "";
   const stored = await storeConnectorCredential(c.env, {
@@ -13614,6 +13626,13 @@ async function requireSkillManager(c: Context<{ Bindings: AgentsEnv }>, spaceId:
   return new SkillLibrary(c.env.SCRIPTS_R2, spaceId);
 }
 
+registerNightLearningRoutes(app, async (c, spaceId) => {
+  const tenantId = await requireVerifiedTenant(c);
+  const { userId, role } = getCallerIdentity(c);
+  if (!userId || !await requireEndUserSpaceMembership(c, spaceId)) throw forbidden("Not a member of this Space");
+  return { tenantId, userId, role };
+});
+
 app.post("/spaces/:spaceId/assistant/skills/import", async (c) => {
   const library = await requireSkillManager(c, c.req.param("spaceId"));
   const body = await c.req.json<{ markdown?: unknown }>().catch(() => ({} as { markdown?: unknown }));
@@ -14929,6 +14948,7 @@ export default traceHandlers({
     _ctx.waitUntil((await import("./communications/managed-carrier-billing.js")).sweepManagedTelnyxCallReservations(env).catch(()=>{console.warn("Managed Telnyx call reservation release postponed");}));
     _ctx.waitUntil((await import("./communications/managed-carrier-billing.js")).sweepManagedTelnyxCallCharges(env).catch(()=>{console.warn("Managed Telnyx call usage settlement postponed");}));
     _ctx.waitUntil((await import("./communications/managed-carrier-billing.js")).sweepManagedTelnyxInboundSmsCosts(env).catch(()=>{console.warn("Managed Telnyx inbound usage collection postponed");}));
+    _ctx.waitUntil(sweepNightLearning(env, Date.now()).catch(()=>{console.warn("Nightly learning sweep postponed");}));
     await enqueueAgentTicks(env);
   },
   queue: handleWorkerQueue as unknown as ExportedHandlerQueueHandler<AgentsEnv>,

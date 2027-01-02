@@ -1,4 +1,4 @@
-/** A course business built only with what any extension can use (master spec Part 35): three add-ons in one Project.
+/** A course business built only with what any extension can use (master spec Part 37): three add-ons in one Project.
  * "Store" sells and keeps who bought. "Courses" and "Members chat" add pages behind its sign-in and read its products. */
 import type { ExtensionMemberPages, ExtensionSite } from "../extension-site.js";
 

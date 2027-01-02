@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chargeMicrosFromCredits, channelConnectorCallUsageEvent, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage";
+import { channelAnswerBilling, chargeMicrosFromCredits, channelConnectorCallUsageEvent, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage";
 
 describe("projectLlmUsageEvent", () => {
   it("uses canonical micros for known plan prices and leaves unknown prices uncharged", () => {
@@ -88,5 +88,12 @@ describe("charge_micros from credits (D10.M1.1)", () => {
   });
   it("keeps a safe charge exact", () => {
     expect(chargeMicrosFromCredits(8)).toBe(80_000);
+  });
+});
+
+describe("channelAnswerBilling", () => {
+  it("takes no credits for a reply the Space's own key paid for", () => {
+    expect(channelAnswerBilling(true, 7)).toEqual({ credits: 0, event_type: "llm_tokens_byok", charge_micros: 0, payer_kind: "unknown", decision: "not_billable" });
+    expect(channelAnswerBilling(false, 7)).toEqual({ credits: 7, event_type: "project_llm_tokens", charge_micros: 70_000, payer_kind: "platform", decision: "allowed" });
   });
 });

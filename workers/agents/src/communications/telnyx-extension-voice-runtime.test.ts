@@ -10,8 +10,10 @@ import { createTelnyxExtensionMediaRuntime, dispatchTelnyxExtensionStreamEvent,
   extensionAudioMaxCost, TelnyxExtensionVoiceUsageJournal } from "./telnyx-extension-voice-runtime.js";
 import { sweepTelnyxExtensionAudioUsage } from "./telnyx-extension-audio-reconciliation.js";
 
-async function activeSession(voiceProfileId = "economy-eve") {
+async function activeSession(voiceProfileId = "economy-eve", planTier = "growth") {
   const f = fixture();
+  // Phone audio runs on the Space's own key, which is for paid plans.
+  await f.db.prepare("UPDATE orgs SET plan_tier=?").bind(planTier).run();
   const identity = await ensureIdentity(f.env, scope);
   await f.db.prepare(`INSERT INTO assistant_phone_bindings(id,identity_id,purpose,payer,provider,provider_account_sid,
       provider_number_sid,phone_number,policy_json,status)
@@ -120,6 +122,27 @@ describe("Telnyx extension voice runtime", () => {
     expect(billingRequests.filter(path => path.endsWith("/settle"))).toHaveLength(3);
     expect(endCall).not.toHaveBeenCalled();
     expect(initialNow).toBeLessThan(session.expiresAt);
+  });
+
+  it("sends no phone audio to the model for a Free Space", async () => {
+    const { f, session } = await activeSession("economy-eve", "free");
+    f.env.TELNYX_EXTENSION_STREAMING_ENABLED = "true";
+    f.env.TELNYX_EXTENSION_STREAMING_ACCEPTED = "true";
+    f.env.TELNYX_EXTENSION_AUDIO_MAX_COST_USD = "0.25";
+    f.env.AGENTS_WORKER = { fetch: vi.fn(async () =>
+      Response.json({ response: { schema_version: 1, actions: [{ type: "speak", text: "Welcome." }] } })) } as unknown as Fetcher;
+    f.env.BILLING_WORKER = { fetch: vi.fn(async () => Response.json({ reserved: true })) } as unknown as Fetcher;
+    const credentials = vi.fn(async () => new Response(new Uint8Array(640)));
+    f.env.CREDENTIALS_WORKER = { fetch: credentials } as unknown as Fetcher;
+    const sent: Record<string, unknown>[] = [];
+    const endCall = vi.fn(async () => {});
+    const runtime = createTelnyxExtensionMediaRuntime({ env: f.env as unknown as AgentsEnv, session, streamId: "stream-voice",
+      bufferedAmount: () => 0, send: value => sent.push(value), endCall, stillAllowed: () => isCurrent(f, session) });
+    await runtime.start().catch(() => {});
+    await vi.waitFor(() => expect(endCall).toHaveBeenCalled(), { timeout: 3_000 });
+    await runtime.close();
+    expect(credentials).not.toHaveBeenCalled();
+    expect(sent.some(frame => frame.event === "media")).toBe(false);
   });
 
   it("does not emit a buffered speech tail after barge-in and keeps the call alive", async () => {

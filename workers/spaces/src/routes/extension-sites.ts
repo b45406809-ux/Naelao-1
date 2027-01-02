@@ -1,5 +1,5 @@
 /**
- * Members' sites for installed extensions (master spec Part 35). An owner or admin publishes the site an extension
+ * Members' sites for installed extensions (master spec Part 37). An owner or admin publishes the site an extension
  * declares; strangers see its products and checkout, and only a paying member gets the pages other add-ons in the same
  * Project plug in (lessons, a chat). Naelao draws every page from rows of those add-ons' tables on a separate address (apps/sites), so no extension HTML, style
  * or script runs there. What is on sale and its price are fixed at publish time. Who has paid is kept here, not in the
