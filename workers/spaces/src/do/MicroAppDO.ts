@@ -1088,7 +1088,12 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       return Response.json({ error: "extension_canvas_identity_immutable" }, { status: 409 });
     }
     const apply = () => {
-      for (const statement of validDdl(body.defaultSchemaSql ?? "")) this.ctx.storage.sql.exec(statement);
+      for (const statement of validDdl(body.defaultSchemaSql ?? "")) {
+        // Removing an add-on keeps its records, so installing it again meets its own tables: leave them as they are.
+        const created = existing && /^CREATE\s+(?:TABLE|INDEX)\s+(\w+)/i.exec(statement)?.[1];
+        if (created && [...this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE name=? COLLATE NOCASE", created)].length) continue;
+        this.ctx.storage.sql.exec(statement);
+      }
       for (const migration of migrations) {
         const applied = [...this.ctx.storage.sql.exec<{ version: number }>("SELECT version FROM gadget_schema_migrations WHERE version=?", migration.version)][0];
         if (applied) continue;

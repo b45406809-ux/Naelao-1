@@ -227,6 +227,18 @@ describe("Gadget MCP record operations", () => {
     ]);
   });
 
+  it("keeps an add-on's records when it is removed and installed again", async () => {
+    const storage = createDOStorage(), gadget = microAppWithStorage(storage, "reinstall-secret-long-enough");
+    const initialize = () => gadget.fetch(new Request("http://gadget/initialize", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ appId: "desk", scope: "PROJECT_BOUND", gadgetTier: 2,
+        defaultSchemaSql: "CREATE TABLE tickets(id TEXT PRIMARY KEY, title TEXT); CREATE INDEX tickets_title ON tickets(title)" }) }));
+    expect((await initialize()).status).toBeLessThan(300);
+    storage.sql.exec("INSERT INTO tickets(id,title) VALUES(?,?)", "t1", "kept");
+    const again = await initialize();
+    expect(again.status, await again.clone().text()).toBeLessThan(300);
+    expect(storage.sql.exec("SELECT title FROM tickets").toArray()).toEqual([{ title: "kept" }]);
+  });
+
   it("binds signed business actions to their installed manifest and current release pin", async () => {
     const storage = createDOStorage();
     const sql = { get databaseSize() { return storage.sql.databaseSize; }, exec<T = unknown>(query: string, ...args: unknown[]) {
