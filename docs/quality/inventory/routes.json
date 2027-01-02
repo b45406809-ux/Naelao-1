@@ -1421,7 +1421,7 @@
     {"worker":"spaces","method":"GET","path":"/products/by-slug/:slug","router_var":"app","file":"workers/spaces/src/index.ts","line":12889,"hints":[]},
     {"worker":"spaces","method":"GET","path":"/public-forms/:key","router_var":"app","file":"workers/spaces/src/routes/extension-forms.ts","line":246,"hints":["public"]},
     {"worker":"spaces","method":"POST","path":"/public-forms/:key","router_var":"app","file":"workers/spaces/src/routes/extension-forms.ts","line":258,"hints":["public"]},
-    {"worker":"spaces","method":"POST","path":"/public-sites-webhook/whop","router_var":"app","file":"workers/spaces/src/routes/extension-sites.ts","line":771,"hints":["webhook","public"]},
+    {"worker":"spaces","method":"POST","path":"/public-sites-webhook/whop","router_var":"app","file":"workers/spaces/src/routes/extension-sites.ts","line":793,"hints":["webhook","public"]},
     {"worker":"spaces","method":"GET","path":"/recipes","router_var":"app","file":"workers/spaces/src/routes/recipes.ts","line":29,"hints":[]},
     {"worker":"spaces","method":"GET","path":"/spaces","router_var":"app","file":"workers/spaces/src/index.ts","line":945,"hints":[]},
     {"worker":"spaces","method":"POST","path":"/spaces","router_var":"app","file":"workers/spaces/src/index.ts","line":960,"hints":[]},

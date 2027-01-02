@@ -9,7 +9,8 @@ vi.mock("../space-auth.js", () => ({ requireSpaceMembership: () => async (_c: un
 
 type Row = Record<string, unknown>;
 function world(options: { checkout?: string; plan?: string } = {}) {
-  const files = new Map<string, string>(), counts = new Map<string, number>(), mail: any[] = [];
+  const files = new Map<string, string>(), counts = new Map<string, number>(), mail: any[] = [], receipts = new Map<string, string>();
+  let writes = 0;
   const audit: unknown[][] = [];
   const tables: Record<string, Row[]> = {
     products: [{ id: "c1", name: "Bread <basics>", description: "Bake.", price_cents: 4900, billing: "once" }, { id: "c2", name: "Club", description: "", price_cents: 900, billing: "monthly" }],
@@ -25,11 +26,22 @@ function world(options: { checkout?: string; plan?: string } = {}) {
     SITE_CHECKOUT: options.checkout ?? "test", PRODUCT_SHELL_URL: "https://shell.example",
     SCRIPTS_R2: {
       get: async (key: string) => files.has(key) ? { text: async () => files.get(key)! } : null,
-      put: async (key: string, value: string) => { files.set(key, value); },
+      put: async (key: string, value: string) => { writes++; files.set(key, value); },
       delete: async (key: string) => { files.delete(key); },
       list: async ({ prefix }: { prefix: string }) => ({ objects: [...files.keys()].filter(key => key.startsWith(prefix)).sort().map(key => ({ key })), truncated: false }),
     },
-    PLATFORM_DB: { prepare: (sql: string) => ({ bind: (...args: unknown[]) => ({ run: async () => { audit.push(args); return { meta: { changes: 1 } }; }, all: async () => ({ results: [] }), first: async () => {
+    PLATFORM_DB: { prepare: (sql: string) => ({ bind: (...args: unknown[]) => ({ run: async () => {
+      if (sql.includes("processed_webhook_events")) {
+        const key = `${String(args[0])}:${String(args[1])}`;
+        if (sql.startsWith("INSERT")) {
+          if (receipts.has(key)) return { meta: { changes: 0 } };
+          receipts.set(key, String(args[2])); return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("DELETE")) return { meta: { changes: receipts.delete(key) ? 1 : 0 } };
+      }
+      audit.push(args); return { meta: { changes: 1 } };
+    }, all: async () => ({ results: [] }), first: async () => {
+      if (sql.includes("processed_webhook_events")) return { event_type: receipts.get(`${String(args[0])}:${String(args[1])}`) };
       if (sql.includes("website_widget_usage")) { const n = (counts.get(String(args[1])) ?? 0) + 1; counts.set(String(args[1]), n); return { count: n }; }
       return { name: "Acme", plan_tier: options.plan ?? "free" };
     } }) }) },
@@ -76,7 +88,7 @@ function world(options: { checkout?: string; plan?: string } = {}) {
     const entered = await send(key, "/enter", { t: token });
     return { cookie: entered.headers.get("set-cookie")!.split(";")[0]!, token, header: entered.headers.get("set-cookie")! };
   };
-  return { app, env, audit, state, files, tables, mail, owner, publish, visit, send, join };
+  return { app, env, audit, state, files, tables, mail, owner, publish, visit, send, join, get writeCount() { return writes; } };
 }
 afterEach(() => vi.unstubAllGlobals());
 
@@ -251,21 +263,34 @@ describe("members' sites", () => {
     const checkout = calls.at(-1)!.body;
     expect(checkout.plan).toMatchObject({ company_id: "biz_1", plan_type: "renewal", renewal_price: 9, billing_period: 30 });
 
-    const event = async (type: string, data: unknown, at: string, secret = "ws_test") => {
-      const raw = JSON.stringify({ type, timestamp: at, data }), id = "msg_1", time = String(Math.floor(Date.now() / 1000));
+    const event = async (type: string, data: unknown, at: string, secret = "ws_test", id = `evt_${type}_${at.replace(/[^A-Za-z0-9_-]/g, "_")}`) => {
+      const raw = JSON.stringify({ type, timestamp: at, data }), time = String(Math.floor(Date.now() / 1000));
       const macKey = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
       const mac = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign("HMAC", macKey, new TextEncoder().encode(`${id}.${time}.${raw}`)))));
       return w.app.request("/public-sites-webhook/whop", { method: "POST", body: raw,
         headers: { "webhook-id": id, "webhook-timestamp": time, "webhook-signature": `v1,${mac}` } }, w.env);
     };
     const paid = { id: "mem_1", metadata: checkout.metadata };
-    const status = async () => (await (await w.owner()).json() as any).members[0]?.status;
+    const status = async (productId = "c2") => ((await (await w.owner()).json() as any).members as any[]).find(member => member.product_id === productId)?.status;
+    const beforeForeignBuyer = { writes: w.writeCount, mails: w.mail.length, audit: w.audit.length };
+    const foreignBuyer = await event("membership.activated", { id: "foreign", metadata: { ...checkout.metadata, naelao_buyer: "b".repeat(64) } }, "2027-01-01T00:00:00Z");
+    await expect(foreignBuyer.json()).resolves.toEqual({ applied: false });
+    expect({ writes: w.writeCount, mails: w.mail.length, audit: w.audit.length }).toEqual(beforeForeignBuyer);
     expect((await event("membership.activated", paid, "2027-01-02T00:00:00Z", "ws_wrong")).status).toBe(401);
     expect((await event("refund.created", { payment: { membership_id: "mem_1" } }, "2027-01-02T00:00:00Z")).status).toBe(503);
     expect(await status()).toBeUndefined();
-    await event("membership.activated", paid, "2027-01-02T00:00:00Z");
+    const paymentEventId = "payment-event-1";
+    const firstPaid = await event("membership.activated", paid, "2027-01-02T00:00:00Z", "ws_test", paymentEventId);
     expect(await status()).toBe("active");
     expect(w.mail.at(-1).to).toBe("ann@example.com");
+    const afterPaid = { writes: w.writeCount, mails: w.mail.length, audit: w.audit.length };
+    await expect(firstPaid.json()).resolves.toEqual({ applied: true });
+    const duplicate = await event("membership.activated", paid, "2027-01-02T00:00:00Z", "ws_test", paymentEventId);
+    await expect(duplicate.json()).resolves.toEqual({ applied: false, duplicate: true });
+    expect({ writes: w.writeCount, mails: w.mail.length, audit: w.audit.length }).toEqual(afterPaid);
+    const collision = await event("refund.created", { payment: { membership_id: "mem_1" } }, "2027-01-03T00:00:00Z", "ws_test", paymentEventId);
+    expect(collision.status).toBe(409);
+    expect({ writes: w.writeCount, mails: w.mail.length, audit: w.audit.length }).toEqual(afterPaid);
     const token = decodeURIComponent(w.mail.at(-1).body.match(/enter\?t=(\S+)/)![1]);
     const cookie = (await w.send(key, "/enter", { t: token })).headers.get("set-cookie")!.split(";")[0]!;
     expect((await w.visit(key, "/lesson/3", cookie)).status).toBe(200);
@@ -279,6 +304,17 @@ describe("members' sites", () => {
     await event("refund.created", { payment: { membership_id: "mem_1" } }, "2027-02-04T00:00:00Z");
     await event("membership.activated", paid, "2027-03-01T00:00:00Z");
     expect(await status()).toBe("refunded");
+
+    // An unknown order releases its receipt for retry; the same signed provider event can reconcile once its order exists.
+    const secondPaid = { id: "mem_2", metadata: checkout.metadata };
+    const pendingRefundData = { payment: { membership_id: "mem_2" } };
+    const pendingRefund = await event("refund.created", pendingRefundData, "2027-04-02T00:00:00Z", "ws_test", "refund-retry");
+    expect(pendingRefund.status).toBe(503);
+    await event("membership.activated", secondPaid, "2027-04-01T00:00:00Z");
+    expect(await status("c2")).toBe("active");
+    const retriedRefund = await event("refund.created", pendingRefundData, "2027-04-02T00:00:00Z", "ws_test", "refund-retry");
+    expect(retriedRefund.status).toBe(200);
+    expect(await status("c2")).toBe("refunded");
   });
 
   it("closes with its extension and erases buyers with it or with its Space", async () => {

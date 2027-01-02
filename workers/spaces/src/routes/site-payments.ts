@@ -9,7 +9,7 @@ import type { ExtensionSiteProduct } from "@naelao/agent-sdk";
 export interface SitePaymentsEnv { SITE_CHECKOUT?: string; WHOP_SITES_API_KEY?: string; WHOP_SITES_WEBHOOK_SECRET?: string; WHOP_API_BASE?: string; ENVIRONMENT?: string }
 
 /** What a payment company tells us, in our words. `site`, `product` and `buyer` are what we set when checkout began. */
-export interface SitePaymentEvent { type: "paid" | "ended" | "refunded"; ref: string; at: number; site: string; product: string; buyer: string }
+export interface SitePaymentEvent { type: "paid" | "ended" | "refunded"; eventId: string; ref: string; at: number; site: string; product: string; buyer: string }
 
 export interface SitePayments {
   /** Makes this Space's seller account. */
@@ -71,6 +71,8 @@ export function whopPayments(env: SitePaymentsEnv): SitePayments | null {
 /** A signed Whop event in our words: null when the signature is wrong, undefined when it is about nothing we act on. */
 export async function whopEvent(env: SitePaymentsEnv, raw: string, headers: Headers): Promise<SitePaymentEvent | null | undefined> {
   if (!env.WHOP_SITES_WEBHOOK_SECRET || !await verifyWhopPlatformPlanWebhook(raw, headers, env.WHOP_SITES_WEBHOOK_SECRET)) return null;
+  const eventId = headers.get("webhook-id") ?? "";
+  if (!/^[A-Za-z0-9_.:-]{1,256}$/.test(eventId)) return undefined;
   const event = JSON.parse(raw) as { type?: string; timestamp?: string; data?: { id?: string; metadata?: Record<string, unknown> | null; membership_id?: string | null;
     membership?: { id?: string } | null; payment?: { membership_id?: string | null; membership?: { id?: string } | null } | null } };
   const data = event.data ?? {}, meta = data.metadata ?? {};
@@ -80,5 +82,5 @@ export async function whopEvent(env: SitePaymentsEnv, raw: string, headers: Head
   const ref = String(event.type?.startsWith("membership.") ? data.id ?? ""
     : data.payment?.membership?.id ?? data.payment?.membership_id ?? data.membership?.id ?? data.membership_id ?? "");
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(ref)) return undefined;
-  return { type, ref, at: Date.parse(event.timestamp ?? "") || Date.now(), site: String(meta.naelao_site ?? ""), product: String(meta.naelao_product ?? ""), buyer: String(meta.naelao_buyer ?? "") };
+  return { type, eventId, ref, at: Date.parse(event.timestamp ?? "") || Date.now(), site: String(meta.naelao_site ?? ""), product: String(meta.naelao_product ?? ""), buyer: String(meta.naelao_buyer ?? "") };
 }

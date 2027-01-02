@@ -1505,6 +1505,9 @@ importers:
       '@naelao/http':
         specifier: workspace:*
         version: link:../../packages/http
+      '@naelao/idempotency':
+        specifier: workspace:*
+        version: link:../../packages/idempotency
       '@naelao/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk

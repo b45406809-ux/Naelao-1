@@ -17,6 +17,7 @@
     "@naelao/webhooks": "workspace:*",
     "@naelao/events": "workspace:*",
     "@naelao/http": "workspace:*",
+    "@naelao/idempotency": "workspace:*",
     "@naelao/sdk": "workspace:*",
     "@naelao/security": "workspace:*",
     "@naelao/tracing": "workspace:*",

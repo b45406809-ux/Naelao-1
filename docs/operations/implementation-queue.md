@@ -4862,15 +4862,16 @@ Part 36 was research-only when written. The owner has now explicitly authorized 
 `codex/thread2-extension-sdk`, based on the fresh `origin/Mcbt5s-Backup-2` tip `cb6dd8444`. This is a narrow
 authorization for the listed Part 36 SDK gaps and local synthetic verification. It does not authorize live payment
 provider calls, real checkout, money, sign-ups, outward messages, staging/production mutation or deploy, rollout
-flags, default-branch pushes, merge, cherry-pick, or live model calls. The earlier manifest fix is already present
-on the default branch; do not duplicate it. Part 37's course-specific site checkout remains the compatibility
-baseline, not a second commerce authority.
+flags, default-branch pushes, merge, cherry-pick, or live model calls. The earlier manifest fix `d24b23410` is on
+isolated release candidate `5351d1a4`, not on the default branch; do not duplicate or merge it. Part 37's
+course-specific site checkout remains the compatibility baseline, not a second commerce authority.
 
-**Dependency sequence:** (1) C — host-owned payment/order/access records and provider-neutral extension offers;
-(2) A — shared records and host change events; (3) B — workflow event triggers and approved outward actions; (4) D —
-general customer pages; (5) E — reviewed cross-customer extension publication/install; (6) F — owner-approved
-business-system connections and signed inbound events. Keep each item in its own verified checkpoint and do not
-skip a dependency merely because a later piece is convenient to prototype.
+**Dependency sequence:** C1 is the explicitly requested offer-contract increment. The owner then directed the next
+step to host record/reconciliation, so C2 uses the existing canonical payment receipt and access authorities with
+synthetic event fixtures. After C2, resume Part 36.8 order: A — shared records and host change events; B — workflow
+event triggers and approved outward actions; finish C — provider-neutral payment/order/access plumbing; D — general
+customer pages; E — reviewed cross-customer extension publication/install; F — owner-approved business-system
+connections and signed inbound events. Keep each item in its own verified checkpoint.
 
 **C1 — first eligible increment:** extract the current offer semantics into an SDK-level, versioned, data-only
 contract that any Project-bound extension can declare, while preserving the existing Part 37 site contract and
@@ -4889,13 +4890,27 @@ free evidence. Use the existing USD cents and `once`/`monthly` terms; do not add
 increment. Benchmark contract validation against the current site offer validator on the same 20 synthetic offers;
 keep any optimization only if it improves measured runtime without changing acceptance.
 
-**C1 checkpoint:** SDK contract and tests implemented locally. Built the 14 workspace dependencies of Spaces through
+**C1 checkpoint:** SDK contract and tests are committed and pushed on `codex/thread2-extension-sdk` as
+`20399ec0a883b9c47878fd23c0982687d9018f38`. Built the 14 workspace dependencies of Spaces through
 their package-local TypeScript build commands after the Turbo wrapper tried nested installs with a non-writable
 store. Passed: agent-sdk suite 57 files/380 tests; focused course site suite 13/13; agent-sdk and Spaces typechecks;
 inventory check (9 files up to date); `git diff --check`. Synthetic validator benchmark (20 offers, 5 rounds ×
 10,000 validations, median): existing site validator 30.20 ms; strict commerce declaration 33.45 ms (+10.7% for
 version and unknown-field checks). No optimization was kept; this slice adds validation guarantees. No live provider,
-checkout, model or staging call. Next: review diff, commit and push C1 on `codex/thread2-extension-sdk`; then specify
-and implement the host record/reconciliation increment with tenant-denial and zero-side-effect tests before any
-provider wiring. No Part 36/37 leaf is marked complete. Live payment execution remains blocked on tax remittance
-owner decision and separate live-payment authorization.
+checkout, model or staging call. The remote had no outside commits after `cb6dd8444`; only the feature branch was
+updated.
+
+**C2 checkpoint:** existing member-site payment reconciliation now claims the verified provider event identity in
+the shared `processed_webhook_events` ledger, rejects same-ID/different-type conflicts, releases claims for
+retryable unknown orders, and avoids repeated grant/order/object-store/email/audit side effects for duplicate or
+unchanged facts. Successful changed facts emit a tenant-scoped audit record without buyer email. Focused synthetic
+tests: member-site route 13/13 and shared idempotency package 17/17; Spaces TypeScript check passed; generated
+inventory updated for the route source line shift and then passed `node infra/scripts/quality-inventory.mjs --check`;
+`git diff --check` passed. A source-map warning referenced a missing generated agent-sdk map, but the route suite
+passed. The repository's pnpm/Turbo wrapper still fails before tests because nested install opens the nonwritable
+default SQLite store, so these checks used already-installed package-local binaries after pinned frozen install.
+No provider requests, real checkout, model, money or staging were used. This is bounded reconciliation for the
+existing course member-site flow; it does not complete provider-neutral payments/access for arbitrary extensions.
+Next: A — shared records and host change events, then B, complete C, D, E and F in the dependency order above. No
+Part 36/37 leaf is marked complete. Live payment execution remains blocked on tax remittance owner decision and
+separate live-payment authorization.

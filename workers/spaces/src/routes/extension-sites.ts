@@ -13,11 +13,12 @@
  *   public-sites-data/<tenant>/<space>/account                 the Space's connected Whop account
  */
 import type { Context, Hono } from "hono";
+import { withReceipt } from "@naelao/idempotency";
 import { extensionFormRecord, extensionSiteProblem, extensionSiteProducts, type ExtensionMemberPages, type ExtensionSite, type ExtensionSiteProduct } from "@naelao/agent-sdk";
 import { getDOName, signHmac, verifyHmac } from "@naelao/crypto";
 import { deriveSubkey, readBoundedRequestBytes, requireInternalHmac, upgradeInternalRequest } from "@naelao/http";
 import { errorLabel } from "@naelao/http";
-import { writeAudit } from "@naelao/security";
+import { recordAudit, writeAudit } from "@naelao/security";
 import { traced } from "@naelao/tracing";
 import type { Env } from "../index.js";
 import { gadgetActorId } from "../do/MicroAppDO.js";
@@ -186,12 +187,13 @@ async function mirror(env: Env, site: Published, hash: string, productId: string
 }
 
 /** Applies one payment fact. An event older than what is known, or anything after a refund, changes nothing. */
-async function setGrant(env: Env, site: Published, hash: string, productId: string, grant: Grant): Promise<void> {
+async function setGrant(env: Env, site: Published, hash: string, productId: string, grant: Grant): Promise<boolean> {
   const path = `${memberPath(site, hash)}${productId}`;
   const before = await readJson<Grant>(env, path);
-  if (before && before.ref === grant.ref && (before.status === "refunded" || before.at > grant.at)) return;
+  if (before && before.ref === grant.ref && (before.status === "refunded" || before.at > grant.at
+    || before.status === grant.status && before.at === grant.at)) return false;
   // A different, older purchase ending must not close a newer one.
-  if (before && before.ref !== grant.ref && grant.status !== "active") return;
+  if (before && before.ref !== grant.ref && grant.status !== "active") return false;
   await writeJson(env, path, grant);
   const order = `${of(site)}orders/${grant.ref}`;
   const known = await readJson<Order>(env, order);
@@ -199,6 +201,7 @@ async function setGrant(env: Env, site: Published, hash: string, productId: stri
   await writeJson(env, order, { ...(known ?? { hash, productId, priceCents: grant.ref.startsWith("owner_") ? 0 : product?.priceCents ?? 0, billing: product?.billing ?? "once", paidAt: grant.at }),
     status: grant.status, changedAt: grant.at } satisfies Order);
   await mirror(env, site, hash, productId, grant.status);
+  return true;
 }
 
 async function rememberBuyer(env: Env, site: Published, email: string): Promise<string> {
@@ -288,6 +291,25 @@ function checkoutPage(site: Published, product: ExtensionSiteProduct, spaceName:
 const writeSiteAuditEvent = (c: Ctx, tenantId: string, installationId: string, action: string, detail: Record<string, unknown> = {}) =>
   writeAudit(c.env.PLATFORM_DB, { tenantId, eventType: "member_site_changed", actorId: c.req.header("x-naelao-user-id") || "unknown",
     resourceType: "extension_site", resourceId: installationId, action, metadata: detail });
+
+/** Claims the signed provider's stable event identity in Billing's shared receipt ledger. */
+function paymentWebhookReceipt(env: Env, event: { eventId: string; type: string }) {
+  const provider = "whop";
+  const eventType = `extension_site.${event.type}`;
+  return {
+    claim: async () => {
+      const inserted = await env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO processed_webhook_events (provider,event_id,event_type)
+        VALUES (?,?,?)`).bind(provider, event.eventId, eventType).run();
+      if ((inserted.meta?.changes ?? 0) > 0) return true;
+      const prior = await env.PLATFORM_DB.prepare(`SELECT event_type FROM processed_webhook_events WHERE provider=? AND event_id=?`)
+        .bind(provider, event.eventId).first<{ event_type: string }>();
+      if (prior?.event_type !== eventType) throw new Error("payment_event_id_conflict");
+      return false;
+    },
+    failed: () => env.PLATFORM_DB.prepare(`DELETE FROM processed_webhook_events WHERE provider=? AND event_id=? AND event_type=?`)
+      .bind(provider, event.eventId, eventType).run(),
+  };
+}
 
 const notHere = (c: Ctx) => c.json({ error_code: "extension_member_sites_unavailable" }, 404);
 
@@ -777,29 +799,45 @@ ${rows.map(row => `<div class="card"><span class="who">${text(row.author || "Mem
     if (event === null) return c.json({ error_code: "invalid_signature" }, 401);
     const ignored = () => c.json({ applied: false });
     if (!event) return ignored();
-    if (event.type === "paid") {
-      const { site: key, product, buyer } = event;
-      if (!KEY.test(key) || !HASH.test(buyer) || !/^[A-Za-z0-9_-]{1,64}$/.test(product)) return ignored();
-      const site = await readJson<Published>(c.env, recordPath(key));
-      const profile = site ? await readJson<Profile>(c.env, `${memberPath(site, buyer)}profile`) : null;
-      if (!site || !profile) return ignored();
-      await setGrant(c.env, site, buyer, product, { ref: event.ref, status: "active", at: event.at });
-      const space = await activeSpace(c.env.PLATFORM_DB, site.tenantId, site.spaceId);
-      if (space && !site.down && (await access(c.env, site, buyer)).has(product) && await mayEmail(c.env, site, buyer))
-        await sendLink(c.env, site, space.name, profile.email, buyer);
-      return c.json({ applied: true });
+    const paidTarget = event.type === "paid" && KEY.test(event.site) && HASH.test(event.buyer)
+      && /^[A-Za-z0-9_-]{1,64}$/.test(event.product) ? await readJson<Published>(c.env, recordPath(event.site)) : null;
+    const paidProfile = paidTarget ? await readJson<Profile>(c.env, `${memberPath(paidTarget, event.buyer)}profile`) : null;
+    if (event.type === "paid" && (!paidTarget || !paidProfile)) return ignored();
+    try {
+      const result = await withReceipt<{ applied: boolean } | { error_code: "purchase_unknown" }>(paymentWebhookReceipt(c.env, event), async () => {
+        if (event.type === "paid") {
+          const site = paidTarget!, profile = paidProfile!, buyer = event.buyer, product = event.product;
+          const changed = await setGrant(c.env, site, buyer, product, { ref: event.ref, status: "active", at: event.at });
+          if (changed) await recordAudit(c.env.PLATFORM_DB, { tenantId: site.tenantId, eventType: "extension_payment_reconciled",
+            actorId: "provider:whop", resourceType: "extension_order", resourceId: event.ref, action: "paid",
+            metadata: { spaceId: site.spaceId, projectId: site.projectId, installationId: site.installationId, productId: product } });
+          const space = await activeSpace(c.env.PLATFORM_DB, site.tenantId, site.spaceId);
+          if (changed && space && !site.down && (await access(c.env, site, buyer)).has(product) && await mayEmail(c.env, site, buyer))
+            await sendLink(c.env, site, space.name, profile.email, buyer);
+          return { value: { applied: changed } };
+        }
+        // A refund may not carry the checkout's metadata, so every published site is asked for the purchase.
+        const paths = KEY.test(event.site) ? [recordPath(event.site)] : await keysUnder(c.env, "public-sites/");
+        for (const path of paths) {
+          const site = await readJson<Published>(c.env, path);
+          const order = site ? await readJson<Order>(c.env, `${of(site)}orders/${event.ref}`) : null;
+          if (!site || !order) continue;
+          const changed = await setGrant(c.env, site, order.hash, order.productId, { ref: event.ref, status: event.type, at: event.at });
+          if (changed) await recordAudit(c.env.PLATFORM_DB, { tenantId: site.tenantId, eventType: "extension_payment_reconciled",
+            actorId: "provider:whop", resourceType: "extension_order", resourceId: event.ref, action: event.type,
+            metadata: { spaceId: site.spaceId, projectId: site.projectId, installationId: site.installationId, productId: order.productId } });
+          return { value: { applied: changed } };
+        }
+        // A missing order is transient: release the receipt so provider redelivery can reconcile it later.
+        return { value: { error_code: "purchase_unknown" as const }, retry: true };
+      });
+      if (result.duplicate) return c.json({ applied: false, duplicate: true });
+      return "error_code" in result.value ? c.json(result.value, 503) : c.json(result.value);
+    } catch (error) {
+      if (error instanceof Error && error.message === "payment_event_id_conflict") return c.json({ error_code: "payment_event_id_conflict" }, 409);
+      console.error("[sites] payment reconciliation failed", errorLabel(error));
+      return c.json({ error_code: "payment_reconciliation_unavailable" }, 503);
     }
-    // A refund may not carry the checkout's metadata, so every published site is asked for the purchase.
-    const paths = KEY.test(event.site) ? [recordPath(event.site)] : await keysUnder(c.env, "public-sites/");
-    for (const path of paths) {
-      const site = await readJson<Published>(c.env, path);
-      const order = site ? await readJson<Order>(c.env, `${of(site)}orders/${event.ref}`) : null;
-      if (!site || !order) continue;
-      await setGrant(c.env, site, order.hash, order.productId, { ref: event.ref, status: event.type, at: event.at });
-      return c.json({ applied: true });
-    }
-    // Not known yet: the payment may still be on its way, and Whop sends this one again.
-    return c.json({ error_code: "purchase_unknown" }, 503);
   });
 }
 
