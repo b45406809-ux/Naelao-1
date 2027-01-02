@@ -209,7 +209,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
           <SendNotices engine={engine} bot={lead.name} />
           {!engine.isLoading && <NearLimit spaceId={spaceId} session={session} turn={messages.length} />}
           {engine.backgroundNotice && <span className="n-status">{engine.backgroundNotice}</span>}
-          {engine.model?.replaced && <span className="n-status">{st("chat.modelReplaced", { old: modelLabel(engine.model.replaced), now: modelLabel(engine.model.selected) })}</span>}
+          {engine.model?.replaced && <span className="n-status">{st(engine.model.replacedByPlan ? "chat.modelNotInPlan" : "chat.modelReplaced", { old: modelLabel(engine.model.replaced), now: modelLabel(engine.model.selected) })}</span>}
           <Composer engine={call.on ? { ...engine, send: (...args: Parameters<typeof engine.send>) => { call.typed(args[0]); return engine.send(...args); } } : engine} spaceId={spaceId} session={session} projectId={projectId} placeholder={placeholder} mentions={mentions}
             menu={[!shared && messages.length === 0 && { label: engine.temporary ? st("chat.temp.remember") : st("chat.temp.forget"), icon: "memory", onSelect: () => engine.setTemporary(!engine.temporary) }, ...menu]} />
         </div>

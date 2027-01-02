@@ -44,7 +44,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { runGuest, cancelExecution, cancelAllExecutions, executionOutput } from "./process-supervisor.mjs";
+import { stopApp, runGuest, cancelExecution, cancelAllExecutions, executionOutput } from "./process-supervisor.mjs";
+import { handleApp } from "./app-routes.mjs";
 import { ArtifactFS } from "./artifact-fs.mjs";
 import { createRuntimeScratchDirectory } from "./runtime-scratch.mjs";
 import { assertWorkspaceAncestors, safeWorkspacePath } from "./workspace-path.mjs";
@@ -309,6 +310,7 @@ createServer((req, res) => {
     res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "container_shutting_down" }));
     return;
   }
+  if (path.startsWith("/app/")) return handleApp(req, res);
   const isWorkspaceRoute = [...WORKSPACE_ROUTES].some((r) => path.endsWith(r));
   const isDisplayRoute = [...DISPLAY_ROUTES].some((r) => path.endsWith(r));
   const isSessionRoute = [...SESSION_ROUTES].some((r) => path.endsWith(r));
@@ -316,6 +318,8 @@ createServer((req, res) => {
   const isPdfRoute = [...PDF_ROUTES].some((r) => path.endsWith(r));
   const isMediaRoute = [...MEDIA_ROUTES].some((r) => path.endsWith(r));
   const isPrivateStateRoute = [...PRIVATE_STATE_ROUTES].some((r) => path.endsWith(r));
+  // An app left running must not be there while one person's private files are handled.
+  if (isPrivateStateRoute || isArtifactRoute || isPdfRoute || isMediaRoute) stopApp();
   if (
     req.method !== "POST" ||
     (!path.endsWith("/build") &&

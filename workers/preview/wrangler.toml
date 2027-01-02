@@ -1,0 +1,37 @@
+name = "naelao-preview"
+main = "src/index.ts"
+compatibility_date = "2026-09-29"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+[observability.logs]
+enabled = true
+invocation_logs = false
+
+# Off in production: no address there, and agents has no PREVIEW_BASE_URL to hand out links with.
+[env.production]
+name = "naelao-preview-production"
+workers_dev = false
+
+[[env.production.services]]
+binding = "AGENTS_WORKER"
+service = "naelao-agents-production"
+
+[env.production.observability.logs]
+enabled = true
+invocation_logs = false
+
+# Staging only has an address. workers.dev on purpose: a public address apart from Naelao's own. It forwards nothing but
+# /p/<link>/ requests, with no identity headers, and the agents Worker checks the link.
+[env.staging]
+name = "naelao-preview-staging"
+workers_dev = true
+
+[[env.staging.services]]
+binding = "AGENTS_WORKER"
+service = "naelao-agents-staging"
+
+[env.staging.observability.logs]
+enabled = true
+# The per-request log records the whole address, and addresses here carry the link.
+invocation_logs = false

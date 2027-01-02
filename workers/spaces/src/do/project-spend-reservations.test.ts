@@ -97,7 +97,7 @@ describe("SpaceDO project model-cost reservations", () => {
   it("sets the R-D10-5 default cap for newly created free bots while leaving paid bots uncapped", async () => {
     const create = async (tier: "free" | "growth", spaceId: string) => {
       const storage = createDOStorage();
-      const platformDb = createFakeD1(["CREATE TABLE orgs(id TEXT PRIMARY KEY,plan_tier TEXT NOT NULL)"]);
+      const platformDb = createFakeD1(["CREATE TABLE orgs(id TEXT PRIMARY KEY,plan_tier TEXT NOT NULL)", "CREATE TABLE spaces(id TEXT PRIMARY KEY,tenant_id TEXT,created_by TEXT)", "CREATE TABLE products(id TEXT PRIMARY KEY,tenant_id TEXT); CREATE TABLE product_end_users(product_space_id TEXT,end_user_id TEXT,email TEXT,email_verified_at TEXT,suspended_at TEXT,deleted_at TEXT,PRIMARY KEY(product_space_id,end_user_id)); CREATE TABLE product_user_subscriptions(product_id TEXT,end_user_id TEXT,plan_tier TEXT,status TEXT,current_period_end TEXT);"]);
       platformDb.db.prepare("INSERT INTO orgs(id,plan_tier) VALUES(?,?)").run(`org-${tier}`, tier);
       const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "reservation-test-secret", PLATFORM_DB: platformDb } as never);
       await space.fetch(new Request("https://space/projects/p/spend"));
@@ -110,7 +110,7 @@ describe("SpaceDO project model-cost reservations", () => {
     expect(await create("growth", "space-growth")).toBe(0);
 
     const storage = createDOStorage();
-    const platformDb = createFakeD1(["CREATE TABLE orgs(id TEXT PRIMARY KEY,plan_tier TEXT NOT NULL)"]);
+    const platformDb = createFakeD1(["CREATE TABLE orgs(id TEXT PRIMARY KEY,plan_tier TEXT NOT NULL)", "CREATE TABLE spaces(id TEXT PRIMARY KEY,tenant_id TEXT,created_by TEXT)", "CREATE TABLE products(id TEXT PRIMARY KEY,tenant_id TEXT); CREATE TABLE product_end_users(product_space_id TEXT,end_user_id TEXT,email TEXT,email_verified_at TEXT,suspended_at TEXT,deleted_at TEXT,PRIMARY KEY(product_space_id,end_user_id)); CREATE TABLE product_user_subscriptions(product_id TEXT,end_user_id TEXT,plan_tier TEXT,status TEXT,current_period_end TEXT);"]);
     platformDb.db.prepare("INSERT INTO orgs(id,plan_tier) VALUES(?,?)").run("org-space-bot", "free");
     const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "reservation-test-secret", PLATFORM_DB: platformDb } as never);
     await space.fetch(new Request("https://space/projects/p/spend"));

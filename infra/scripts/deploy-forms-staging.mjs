@@ -45,7 +45,24 @@ function wrangler(args, options = {}) {
   if (run.status !== 0) throw new Error(`wrangler ${args.slice(0, 3).join(" ")} failed`);
 }
 
+/** The members' sites Pages project (apps/sites): created once, then deployed like the forms one. */
+export async function prepareSites(env, fetcher = fetch) {
+  const project = "naelao-sites-staging";
+  const url = `https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/pages/projects`;
+  const headers = { authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`, "content-type": "application/json" };
+  let response = await fetcher(`${url}/${project}`, { headers });
+  if (response.status === 404) response = await fetcher(url, { method: "POST", headers, body: JSON.stringify({ name: project, production_branch: "main" }) });
+  if (!response.ok) return { notes: [`sites Pages project: Cloudflare answered ${response.status}`], project: false };
+  const subdomain = (await response.json().catch(() => ({}))).result?.subdomain;
+  if (subdomain && subdomain !== `${project}.pages.dev`)
+    return { notes: [`the sites address is ${subdomain}: set PUBLIC_SITES_URL in workers/spaces/wrangler.toml`], project: false };
+  return { notes: [], project: true };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const sites = await prepareSites(process.env);
+  for (const note of sites.notes) console.log(`::warning::members' sites: ${note}`);
+  if (sites.project) wrangler(["pages", "deploy", "--branch=main"], { cwd: new URL("../../apps/sites", import.meta.url).pathname });
   const { notes, keys, project } = await prepareForms(process.env);
   for (const note of notes) console.log(`::warning::public forms: ${note}`);
   if (keys) {

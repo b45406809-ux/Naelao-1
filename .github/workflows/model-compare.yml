@@ -31,13 +31,19 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm turbo run build --filter='./packages/*'
           cd workers/agents && pnpm exec vitest run src/script-engine/picker-compare.live
+      - name: Show which hosts served some calls, and what is left on the key
+        if: startsWith(inputs.models, 'hosts:')
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          HOSTS_IDS: ${{ inputs.models }}
+        run: node scripts/qa/generation-hosts.mjs
       - name: Make one test picture (a few cents at most)
         if: inputs.models == 'image'
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: node scripts/qa/image-price.mjs
       - name: Run the tool tasks (stops itself at $0.10)
-        if: inputs.models != 'picker' && inputs.models != 'image'
+        if: inputs.models != 'picker' && inputs.models != 'image' && !startsWith(inputs.models, 'hosts:')
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           MODELS: ${{ inputs.models }}

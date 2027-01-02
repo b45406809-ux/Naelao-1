@@ -22,6 +22,7 @@ export function platformModelAllowedForCurrentPlan(
 export async function recheckPlatformModelPlan(input: {
   fetchBilling: (request: Request) => Promise<Response>;
   headers: HeadersInit;
+  spaceId: string;
   model: string;
   evidence: OpenRouterModelCandidate;
   creditLimitsOn?: boolean;
@@ -29,7 +30,7 @@ export async function recheckPlatformModelPlan(input: {
   // Asked twice: one failed billing request used to end a working run as "model_not_in_plan".
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const response = await input.fetchBilling(new Request("http://billing-worker/internal/usage/llm-tokens/check", { headers: input.headers }));
+      const response = await input.fetchBilling(new Request(`http://billing-worker/internal/usage/llm-tokens/check?space_id=${encodeURIComponent(input.spaceId)}`, { headers: input.headers }));
       if (!response.ok) continue;
       const body = await response.json() as { plan_tier?: unknown };
       return typeof body.plan_tier === "string" && platformModelAllowedForCurrentPlan(input.model, input.evidence, body.plan_tier, input.creditLimitsOn);

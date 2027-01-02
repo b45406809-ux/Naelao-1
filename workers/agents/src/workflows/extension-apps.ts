@@ -30,14 +30,14 @@ const listTools = async (env: ScriptEngineEnv, serverId: string): Promise<Listed
 export type AppCheck = { ok: true; connectedBy: string | null } | { ok: false; error_code: string; missing?: string[] };
 
 /** At install: is this an account of the named app that may be used, and does it offer every action as a read? */
-export async function checkExtensionApp(env: ScriptEngineEnv, db: D1Database, input: { serverId: string; app: string; actions: readonly string[] }): Promise<AppCheck> {
+export async function checkExtensionApp(env: ScriptEngineEnv, db: D1Database, input: { serverId: string; app: string; actions: readonly string[]; changes?: readonly string[] }): Promise<AppCheck> {
   const row = await account(db, env.tenantId, env.spaceId, input.serverId);
   if (!row || (row.app ?? row.name) !== input.app) return { ok: false, error_code: "extension_app_account_mismatch" };
   let tools: ListedTool[];
   try { tools = await listTools(env, row.id); }
   catch { return { ok: false, error_code: "extension_app_account_unavailable" }; }
   const byName = new Map(tools.map(tool => [String(tool.slug ?? tool.name), tool]));
-  const missing = input.actions.filter(action => !byName.has(action));
+  const missing = [...input.actions, ...input.changes ?? []].filter(action => !byName.has(action));
   if (missing.length) return { ok: false, error_code: "extension_app_actions_missing", missing };
   const writes = input.actions.filter(action => !reads(row, action, byName.get(action)));
   if (writes.length) return { ok: false, error_code: "extension_app_actions_not_read_only", missing: writes };
@@ -49,18 +49,14 @@ export const extensionAppBindingKey = (tenantId: string, spaceId: string, instal
 
 export interface AppBinding { serverId: string; app: string; connectedBy: string | null; boundBy: string }
 
-/** One call from an installed extension's workflow. `call` runs the ordinary `mcp.call`, with its per-bot app
- * permissions and audit. Throws a plain code when the account can no longer be used. */
-export async function callExtensionApp(input: {
-  env: ScriptEngineEnv; db: D1Database; bucket: R2Bucket; installationId: string;
-  manifest: unknown; entryId: unknown; action: unknown; params: unknown;
-  call: (params: { server: string; tool: string; params: Record<string, unknown> }) => Promise<unknown>;
-}): Promise<unknown> {
-  const { env, db } = input;
-  const apps = (input.manifest as { bundle?: { apps?: Array<{ id: string; app: string; actions: string[] }> } } | undefined)?.bundle?.apps ?? [];
-  const entry = apps.find(item => item.id === input.entryId);
-  const action = String(input.action ?? "");
-  if (!entry || !entry.actions.includes(action)) throw new Error("extension_app_action_not_declared");
+interface DeclaredEntry { id: string; app: string; actions: string[]; changes?: string[] }
+
+export const declaredApps = (manifest: unknown): DeclaredEntry[] =>
+  (manifest as { bundle?: { apps?: DeclaredEntry[] } } | undefined)?.bundle?.apps ?? [];
+
+/** The account picked for one entry, if it is still that account and may still be used. Throws a plain code. */
+export async function boundExtensionAccount(input: { env: ScriptEngineEnv; db: D1Database; bucket: R2Bucket; installationId: string; entry: DeclaredEntry }) {
+  const { env, db, entry } = input;
   const stored = await input.bucket.get(extensionAppBindingKey(env.tenantId, env.spaceId, input.installationId));
   const binding = stored ? (await stored.json<{ entries?: Record<string, AppBinding> }>()).entries?.[entry.id] : undefined;
   if (!binding) throw new Error("extension_app_not_connected");
@@ -69,6 +65,21 @@ export async function callExtensionApp(input: {
   if (!row || (row.app ?? row.name) !== entry.app || row.connected_by !== binding.connectedBy) throw new Error("extension_app_account_changed");
   if (await hasLeftSpace(db, env.tenantId, env.spaceId, binding.boundBy)) throw new Error("extension_app_binder_left");
   env.privateConnectionUser = "";
+  return row;
+}
+
+/** One call from an installed extension's workflow. `call` runs the ordinary `mcp.call`, with its per-bot app
+ * permissions and audit. Throws a plain code when the account can no longer be used. */
+export async function callExtensionApp(input: {
+  env: ScriptEngineEnv; db: D1Database; bucket: R2Bucket; installationId: string;
+  manifest: unknown; entryId: unknown; action: unknown; params: unknown;
+  call: (params: { server: string; tool: string; params: Record<string, unknown> }) => Promise<unknown>;
+}): Promise<unknown> {
+  const { env, db } = input;
+  const entry = declaredApps(input.manifest).find(item => item.id === input.entryId);
+  const action = String(input.action ?? "");
+  if (!entry || !entry.actions.includes(action)) throw new Error("extension_app_action_not_declared");
+  const row = await boundExtensionAccount({ env, db, bucket: input.bucket, installationId: input.installationId, entry });
   const params = input.params && typeof input.params === "object" && !Array.isArray(input.params) ? input.params as Record<string, unknown> : {};
   const listed = row.connector_provider === "composio" ? (await listTools(env, row.id)).find(tool => tool.slug === action) : undefined;
   if (!reads(row, action, listed)) throw new Error("extension_app_action_not_read_only");

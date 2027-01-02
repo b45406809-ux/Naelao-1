@@ -36,7 +36,7 @@ describe("what an app may read", () => {
     const grants = [{ gadgetId: "g", tables: ["jobs"] }];
     expect(readTableAsk({ id: "1", gadgetId: "g", table: "jobs", operation: "list", limit: 5 }, grants)?.query).toEqual({ operation: "list", table: "jobs", limit: 5 });
     expect(readTableAsk({ id: "1", gadgetId: "g", table: "wages", operation: "list" }, grants)).toBeNull();
-    expect(readTableAsk({ id: "1", gadgetId: "g", table: "jobs", operation: "list", limit: 26 }, grants)).toBeNull();
+    expect(readTableAsk({ id: "1", gadgetId: "g", table: "jobs", operation: "list", limit: 201 }, grants)).toBeNull();
     expect(readTableAsk({ id: "1", gadgetId: "g", table: "jobs", operation: "get" }, grants)).toBeNull();
   });
   it("an app of one bot reaches only its own settings", () => {

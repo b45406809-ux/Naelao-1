@@ -18,7 +18,7 @@ export function withPlatformAudioKey(own: RuntimeVault, env: PlatformAudioEnv, s
   return Object.freeze({
     async fetchWithAuth(url: string, init: Parameters<RuntimeVault["fetchWithAuth"]>[1]): Promise<Response> {
       // On Free a saved key is not used: the call runs like a Space without one.
-      if (!platform && !await ownKeyAllowed(env.PLATFORM_DB, scope.tenantId)) {
+      if (!platform && !await ownKeyAllowed(env.PLATFORM_DB, scope.tenantId, scope.spaceId)) {
         if (await spaceRequiresOwnKey(env.PLATFORM_DB, scope.tenantId, scope.spaceId)) throw new Error("own_key_plan_required");
         if (!env.OPENROUTER_API_KEY) throw new Error("voice_key_unavailable");
         platform = true;

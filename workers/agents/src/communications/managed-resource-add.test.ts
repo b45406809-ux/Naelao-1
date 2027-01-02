@@ -105,6 +105,15 @@ describe("MS-43 resource options", () => {
     const none = await (await only.get("action=resource-options&resource_type=email_inbox&region=us")).json() as { options: unknown[]; selectedOfferingId: null; reason: string };
     expect(none).toMatchObject({ options: [], selectedOfferingId: null, reason: "Recurring managed resources need a paid plan." });
   });
+
+  it.each(["free", "growth", "business"])("goes by a signed-up %s person's own plan, not the organisation's", async (plan) => {
+    const h = harness(plan === "free" ? "business" : "free"); seedStandard(h);
+    h.db.prepare("INSERT INTO products(id,tenant_id) VALUES('prod','tenant')").run();
+    h.db.prepare("INSERT INTO product_end_users(product_space_id,end_user_id) VALUES('prod','user')").run();
+    if (plan !== "free") h.db.prepare("INSERT INTO product_user_subscriptions(product_id,end_user_id,plan_tier,status) VALUES('prod','user',?,'active')").run(plan);
+    const body = await (await h.get("action=resource-options&resource_type=email_inbox&region=us")).json() as { excluded: Record<string, number> };
+    expect(body.excluded.plan).toBe(plan === "free" ? 2 : 0);
+  });
 });
 
 describe("MS-43 resource quote and provision", () => {

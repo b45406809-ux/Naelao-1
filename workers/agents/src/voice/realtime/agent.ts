@@ -205,7 +205,7 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
     const upgrade = { upgrade: "websocket" };
     let response: Response | null = null;
     let platformKey: string | undefined;
-    if (this.env.CREDENTIALS_WORKER && await ownKeyAllowed(this.env.PLATFORM_DB, ticket.tenantId)) {
+    if (this.env.CREDENTIALS_WORKER && await ownKeyAllowed(this.env.PLATFORM_DB, ticket.tenantId, ticket.spaceId)) {
       const token = await realtimeKeyToken(this.env.PLATFORM_SECRET, ticket);
       response = await traced(this.env.CREDENTIALS_WORKER).fetch(new Request(
         `http://credentials/v1/internal/spaces/${encodeURIComponent(ticket.spaceId)}/realtime`,

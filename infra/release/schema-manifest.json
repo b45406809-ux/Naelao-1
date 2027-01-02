@@ -1572,7 +1572,11 @@
       "filename": "0392_approval_emails.sql",
       "sha256": "13012e23a214be64046a5c62203b5a49fcac46237278c6f56a57c6501dd80006"
     },
-      {
+    {
+      "filename": "0393_extension_app_changes.sql",
+      "sha256": "2c785907a46a4b4da500fd463ebb2ada1d7dc122b56c09e52d657c93d440e6bd"
+    },
+    {
       "filename": "0395_scheduled_job_notes.sql",
       "sha256": "fd3c93cb1c03c0cd50f129290ca5b7aea9e04cb327700c3efd5aa20ac735a8f8"
     }

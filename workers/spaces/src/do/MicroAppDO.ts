@@ -433,7 +433,7 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
     const pinError = this.businessActionPinError(request);
     if (actions.length && pinError) return Response.json({ jsonrpc: "2.0", id, error: { code: -32009, message: pinError } }, { status: 409 });
     const tools: Array<{ name: string; description: string; inputSchema: unknown; outputSchema?: unknown }> = [
-      { name: `app_${appId}_list`, description: "List gadget records", inputSchema: { type: "object", properties: { table: { type: "string", enum: tables }, filter: { type: "object" }, limit: { type: "integer", minimum: 1, maximum: 500 } }, required: ["table"] } },
+      { name: `app_${appId}_list`, description: "List gadget records", inputSchema: { type: "object", properties: { table: { type: "string", enum: tables }, filter: { type: "object" }, limit: { type: "integer", minimum: 1, maximum: 500 }, newest_first: { type: "boolean" } }, required: ["table"] } },
       { name: `app_${appId}_insert`, description: "Insert a schema-validated gadget record", inputSchema: { type: "object", properties: { table: { type: "string", enum: tables }, record: { type: "object" } }, required: ["table", "record"] } },
       { name: `app_${appId}_get`, description: "Get one gadget record by primary key", inputSchema: { type: "object", properties: { table: { type: "string", enum: tables }, id: {} }, required: ["table", "id"] } },
       { name: `app_${appId}_update`, description: "Update schema-validated fields on one Gadget record", inputSchema: { type: "object", properties: { table: { type: "string", enum: tables }, id: {}, record: { type: "object" } }, required: ["table", "id", "record"] } },
@@ -465,7 +465,7 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       const allowed = new Set(columns.map(c => c.name)); const pairs = Object.entries(filter).filter(([key]) => allowed.has(key));
       const where = pairs.length ? ` WHERE ${pairs.map(([key]) => `"${key.replaceAll('"','""')}" = ?`).join(" AND ")}` : "";
       const limit = parseBoundedInteger(String(args.limit ?? 100), 100, 1, 500);
-      data = [...this.ctx.storage.sql.exec(`SELECT * FROM ${quoted}${where} LIMIT ?`, ...pairs.map(([,v]) => v as SqlStorageValue), limit)];
+      data = [...this.ctx.storage.sql.exec(`SELECT * FROM ${quoted}${where}${args.newest_first === true ? " ORDER BY rowid DESC" : ""} LIMIT ?`, ...pairs.map(([,v]) => v as SqlStorageValue), limit)];
     } else if (name === `app_${appId}_insert`) {
       if (!args.record || typeof args.record !== "object" || Array.isArray(args.record)) throw new Error("record_required");
       const record = args.record as Record<string, unknown>, allowed = new Set(columns.map(c => c.name)); const entries = Object.entries(record).filter(([key]) => allowed.has(key));

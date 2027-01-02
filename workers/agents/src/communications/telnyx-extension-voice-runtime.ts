@@ -137,7 +137,7 @@ export function createTelnyxExtensionMediaRuntime(options: TelnyxExtensionMediaR
     if (options.env.TELNYX_EXTENSION_STREAMING_ACCEPTED !== "true" || options.env.TELNYX_EXTENSION_STREAMING_ENABLED !== "true"
       || !await options.stillAllowed()) throw new Error("telnyx_extension_voice_authority_revoked");
     // Phone audio runs only on the Space's own key, which is for paid plans.
-    if (!await ownKeyAllowed(options.env.PLATFORM_DB, options.session.tenantId)) throw new Error("own_key_plan_required");
+    if (!await ownKeyAllowed(options.env.PLATFORM_DB, options.session.tenantId, options.session.spaceId)) throw new Error("own_key_plan_required");
     return admission.authorize(input);
   } });
   const admission = createVoiceAudioAdmission({ tenantId: options.session.tenantId, spaceId: options.session.spaceId,

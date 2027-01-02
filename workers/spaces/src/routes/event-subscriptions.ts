@@ -1,5 +1,5 @@
 // D20.M2.1: a Space owner or admin subscribes an HTTPS endpoint to the Space's (or one Project's) events.
-import { getPlanLimits, isPlanTier } from "@naelao/entitlements";
+import { getPlanLimits, payerTier } from "@naelao/entitlements";
 import { checkSsrf } from "@naelao/security";
 import { EVENT_TYPES, isEventType, newSubscriptionSecret, sealSubscriptionSecret } from "@naelao/webhooks";
 
@@ -40,8 +40,7 @@ export async function createSubscription(scope: SubscriptionScope, input: { url?
     ).bind(projectId, scope.spaceId, scope.tenantId).first();
     if (!project) return failure(404, "project_not_found", "Project not found");
   }
-  const org = await scope.db.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(scope.tenantId).first<{ plan_tier: string }>();
-  const limit = getPlanLimits(isPlanTier(org?.plan_tier) ? org.plan_tier : "free").webhook_subscriptions;
+  const limit = getPlanLimits(await payerTier(scope.db, scope.tenantId, { spaceId: scope.spaceId })).webhook_subscriptions;
   if (limit === 0) return failure(403, "plan_required", "Webhooks are not part of this plan");
   const secret = newSubscriptionSecret();
   const id = crypto.randomUUID();

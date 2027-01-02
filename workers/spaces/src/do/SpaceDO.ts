@@ -13,7 +13,7 @@ import { isBotAvatarKey, pickOrigamiDropKey } from "@naelao/types";
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
 import { buildBotTotals, buildDailyBotSeries, parseAnalyticsWindowDays, type BotTotalsRow, type DailyBotRow } from "./analytics-rollup.js";
 import { previewLegacyGroup, previewLegacySharedProject, type LegacyShareBotCandidate, type LegacyShareIssueCode } from "../bot-sharing-migration-preview.js";
-import { EntitlementsChecker, assertExecutionPlanResources, getExecutionLimits } from "@naelao/entitlements";
+import { assertExecutionPlanResources, getExecutionLimits, payerTier } from "@naelao/entitlements";
 import { parseScratchpadCiphertext } from "@naelao/agent-sdk";
 import type { BlueprintProjectPattern } from "@naelao/agent-sdk";
 import { parseArtifactLinters, lintArtifact } from "@naelao/agent-sdk";
@@ -9193,7 +9193,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   /** Install a validated blueprint locally; hashing and writes complete before returning. */
   async instantiateBlueprint(blueprint: SpaceBlueprint, targetSpaceId: string, tenantId = "", installedBy: string | null = null): Promise<{ projectIds: string[]; projectIdsByBlueprintId: Record<string, string>; taskCount: number; fileCount: number }> {
     this.ensureInit();
-    const dailySpendCapCredits = await this.defaultProjectDailySpendCap(tenantId);
+    const dailySpendCapCredits = await this.defaultProjectDailySpendCap(tenantId, targetSpaceId);
     const compiled = compileBlueprint(blueprint, targetSpaceId);
     const ids = new Map<string, string>();
     for (const project of compiled.projects) ids.set(project.id ?? project.name, crypto.randomUUID());
@@ -11167,7 +11167,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const body = await request.json<{ space_id?: string; tenant_id?: string }>().catch(() => ({} as { space_id?: string; tenant_id?: string }));
     const spaceId = body.space_id ?? "";
     if (!spaceId) return Response.json({ error_code: "bad_request", message: "space_id is required" }, { status: 400 });
-    const dailySpendCapCredits = await this.defaultProjectDailySpendCap(body.tenant_id);
+    const dailySpendCapCredits = await this.defaultProjectDailySpendCap(body.tenant_id, body.space_id);
     const sql = this.ctx.storage.sql as never;
     const description = "Your Space assistant. Chats are private to you.";
     const find = () => queryOne<{ id: string }>(sql, "SELECT id FROM projects WHERE space_id = ? AND role = 'space'", spaceId);
@@ -11218,10 +11218,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     return made;
   }
 
-  private async defaultProjectDailySpendCap(tenantId?: string): Promise<number> {
+  private async defaultProjectDailySpendCap(tenantId?: string, spaceId?: string): Promise<number> {
     try {
       const tier = tenantId && this.env.PLATFORM_DB
-        ? await new EntitlementsChecker(this.env.PLATFORM_DB).getTenantTier(tenantId)
+        ? await payerTier(this.env.PLATFORM_DB, tenantId, { spaceId })
         : "free";
       return tier === "free" ? 100 : 0;
     } catch {
@@ -11354,7 +11354,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const viewportConfig = { component: "WorkspaceViewport", copilotPlacement: "side_panel", canvasPrimary: true };
     const featureKind = getBusinessFeatureKind(kind);
     // R-D10-5 is applied to new user and template bots. Feature projects do not run agent work.
-    const dailySpendCapCredits = featureKind ? 0 : await this.defaultProjectDailySpendCap(body.tenant_id);
+    const dailySpendCapCredits = featureKind ? 0 : await this.defaultProjectDailySpendCap(body.tenant_id, body.space_id);
     let isSingletonKind = 0;
     if (featureKind) {
       // Role check BEFORE the singleton check, so a non-privileged member gets "not allowed"
@@ -23360,7 +23360,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (!body.tenantId || !this.env.PLATFORM_DB)
         return Response.json({ error: "runtime_subscription_service_unavailable" }, { status: 503 });
       try {
-        const tier = await new EntitlementsChecker(this.env.PLATFORM_DB).getTenantTier(body.tenantId);
+        const tier = await payerTier(this.env.PLATFORM_DB, body.tenantId, { spaceId: body.spaceId });
         runtimeSlotLimit = getExecutionLimits(tier).installedContainersPerWorkspace;
         for (const container of manifest.containers) assertExecutionPlanResources(tier, container.resources);
       } catch (error) {
