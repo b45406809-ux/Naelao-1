@@ -31,8 +31,6 @@ export const DEFAULT_MEDIA_STT_MODEL = `openrouter/${DEFAULT_STT_MODEL}`;
 
 export const STT_MODELS = [
   DEFAULT_MEDIA_STT_MODEL,
-  "openrouter/google/gemini-2.5-flash-lite",
-  "openrouter/qwen/qwen3.8-omni-flash",
   "openrouter/mistralai/voxtral-small-24b-2507",
   "openrouter/xiaomi/mimo-v2.6-flash",
 ] as const;
@@ -42,7 +40,7 @@ export const DEFAULT_TTS_MODEL = "openrouter/openai/gpt-audio-mini";
 
 export const VISION_MODELS = [
   GLM_5_3_FLASH_MODEL,
-  "openrouter/google/gemini-2.5-flash-lite",
+  "openrouter/anthropic/claude-haiku-5.5",
   "openrouter/google/gemma-3-12b-it",
 ] as const;
 export const DEFAULT_VISION_MODEL: string = GLM_5_3_FLASH_MODEL;

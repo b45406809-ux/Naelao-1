@@ -1,10 +1,11 @@
 "use client";
 
 import { t } from "@/lib/i18n/screens/panels-b";
+import { t as st } from "@/lib/i18n/screens/chat";
 import * as React from "react";
 import {
   DEFAULT_EMBEDDING_MODEL, DEFAULT_MEDIA_STT_MODEL, DEFAULT_TTS_MODEL, DEFAULT_VISION_MODEL, EMBEDDING_MODELS, STT_MODELS, TTS_MODELS, VISION_MODELS,
-  effortOptionsForModel, labelForCatalogModel, speedOptions, type SpeedLevel,
+  effortOptionsForModel, labelForCatalogModel, planOpensAnyModel, speedOptions, type SpeedLevel,
 } from "@naelao/billing-core";
 import { compactSession, getContextUsage, setMediaModel, updateModelConfig } from "@/lib/api";
 import { priceLine } from "@/lib/bot-model";
@@ -41,6 +42,7 @@ export default function Model({ spaceId, session, bot, small }: PanelProps) {
   return (
     <div className="n-stack">
       <PanelHead title={t("panelsB.model.title")} lead={[bot && (fixed ? t("panelsB.model.ownerOnly", { name: bot.name }) : t("panelsB.model.everywhere", { name: bot.name })), cost].filter(Boolean).join(" ") || undefined} />
+      {model.replaced && <Note tone="warn">{st("chat.modelReplaced", { old: nameOf(model.replaced), now: nameOf(model.selected) })}</Note>}
       {choices.length === 0 ? <Rows><Row title={nameOf(model.selected)}><Icon name="check" size={18} /></Row></Rows>
         : <Rows>{[...choices].sort((a, b) => Number(b.model === model.selected) - Number(a.model === model.selected) || Number(b.isDefault) - Number(a.isDefault)).slice(0, 4).map((one) => <Row key={one.model} title={one.label} sub={`${bestFor(one.bestFor)} · ${priceLine(one)}`} pressed={one.model === model.selected} onOpen={fixed ? undefined : () => model.set(one.model)}>{one.isDefault && <span className="n-chip soft">{t("panelsB.model.default")}</span>}{one.model === model.selected && <Icon name="check" size={18} />}</Row>)}
           {!choices.some((one) => one.model === model.selected) && <Row title={nameOf(model.selected)}><Icon name="check" size={18} /></Row>}</Rows>}
@@ -50,7 +52,7 @@ export default function Model({ spaceId, session, bot, small }: PanelProps) {
         {helpers.length > 1 && <Row title={t("panelsB.model.who")}><Select aria-label={t("panelsB.model.who")} value={agents.selected ?? helpers[0]!.id} style={{ width: "auto", maxWidth: 190, minHeight: 38 }} onChange={(event) => agents.set(event.target.value)}>{helpers.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</Select></Row>}
       </Rows>
       <Full spaceId={spaceId} session={session} />
-      {model.catalog && !fixed && <More title={t("panelsB.model.all")}><Catalog choices={choices.slice(0, 40)} models={model.catalog.models.filter((one) => offered(one.model))} forBot={Boolean(bot)} tier={model.catalog.plan_tier} stale={model.catalog.catalog_stale} missing={!model.catalog.catalog_available} selected={model.selected} onPick={model.set} onPlans={() => go("plan")} /></More>}
+      {model.catalog && !fixed && <More title={t("panelsB.model.all")}><Catalog choices={choices.slice(0, 40)} models={model.catalog.models.filter((one) => offered(one.model))} forBot={Boolean(bot)} creditLimitsOn={model.catalog.credit_limits_on} tier={model.catalog.plan_tier} stale={model.catalog.catalog_stale} missing={!model.catalog.catalog_available} selected={model.selected} onPick={model.set} onPlans={() => go("plan")} /></More>}
       {admin && manifest && <More title={t("panelsB.model.wholeSpace")}>
         <Rows><Row title={t("panelsB.model.everyoneStarts")} sub={spaceDefault ? nameOf(spaceDefault) : t("panelsB.model.usual")}>{spaceDefault !== model.selected && <Button tone="line" busy={busy === "space"} onClick={() => void act("space", async () => { await updateModelConfig(spaceId, session, model.selected, model.effort); setSaved(model.selected); }, t("panelsB.model.savedSpace"))}>{t("panelsB.model.useThis")}</Button>}</Row></Rows>
         <Media spaceId={spaceId} session={session} current={{ sttModel: manifest.stt_model, ttsModel: manifest.tts_model, visionModel: manifest.vision_model, embeddingModel: manifest.embedding_model }} />
@@ -81,7 +83,7 @@ function Full({ spaceId, session, small }: Scope & { small?: boolean }) {
 
 interface PlanChoice { model: string; label: string; bestFor: string; listInUsdPer1M: number; listOutUsdPer1M: number; isDefault: boolean }
 const planName = (plan: "free" | "growth" | "business" | "enterprise") => ({ free: "Free", growth: "Growth", business: "Business", enterprise: "Enterprise" })[plan];
-export function Catalog({ choices, models, tier, forBot, stale, missing, selected, onPick, onPlans }: { choices: PlanChoice[]; models: PublicCatalogModel[]; tier: string; forBot: boolean; stale: boolean; missing: boolean; selected: string; onPick: (model: string) => void; onPlans: () => void }) {
+export function Catalog({ choices, models, tier, creditLimitsOn, forBot, stale, missing, selected, onPick, onPlans }: { choices: PlanChoice[]; models: PublicCatalogModel[]; tier: string; forBot: boolean; creditLimitsOn?: boolean | undefined; stale: boolean; missing: boolean; selected: string; onPick: (model: string) => void; onPlans: () => void }) {
   const [search, setSearch] = React.useState("");
   const [wanted, setWanted] = React.useState<{ name: string; message: string; upgrade: boolean } | null>(null);
   const known = new Set(choices.map((one) => one.model)), needle = search.trim().toLowerCase();
@@ -94,9 +96,9 @@ export function Catalog({ choices, models, tier, forBot, stale, missing, selecte
       {wanted && <Note tone="warn"><strong>{wanted.name}: </strong>{wanted.message} {wanted.upgrade && <Button size="small" tone="line" onClick={onPlans}>{t("panelsB.model.seePlans")}</Button>}</Note>}
       {mine.length > 0 && <Rows label={t("panelsB.model.inPlan")}>{mine.map((one) => <Row key={one.model} title={one.label} sub={`${bestFor(one.bestFor)} · ${priceLine(one)}`} pressed={one.model === selected} onOpen={() => { setWanted(null); onPick(one.model); }}>{one.isDefault && <span className="n-chip soft">{t("panelsB.model.default")}</span>}{mark(one.model)}</Row>)}</Rows>}
       {others.length > 0 && <Rows label={t("panelsB.model.more")}>{others.map((one) => {
-        const access = accessForCatalogModel(tier, one), lowest = access.allowed ? null : lowestPlanFor(one);
+        const access = accessForCatalogModel(tier, one, creditLimitsOn), lowest = access.allowed ? null : lowestPlanFor(one, creditLimitsOn);
         // A bot keeps to its plan's list, even where the plan itself would allow the model.
-        const message = !one.tools ? t("panelsB.model.noTools") : access.allowed ? (forBot ? t("panelsB.model.botList") : null) : lowest ? t("panelsB.model.onPlan", { plan: planName(lowest) }) : access.message;
+        const message = !one.tools ? t("panelsB.model.noTools") : access.allowed ? (forBot && !planOpensAnyModel(tier, creditLimitsOn) ? t("panelsB.model.botList") : null) : lowest ? t("panelsB.model.onPlan", { plan: planName(lowest) }) : access.message;
         return <Row key={one.model} title={one.name} sub={price(one.inUsdPer1M, one.outUsdPer1M)} onOpen={() => { if (message) setWanted({ name: one.name, message, upgrade: Boolean(lowest) }); else { setWanted(null); onPick(one.model); } }}>
           {message ? <span className="n-small n-grey">{lowest ? message : t("panelsB.model.notInPlan")}</span> : mark(one.model)}
         </Row>; })}</Rows>}

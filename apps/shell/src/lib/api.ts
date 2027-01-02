@@ -10,6 +10,7 @@ export * from "./api/spaces";
 export * from "./api/businesses";
 export * from "./api/knowledge";
 export * from "./api/runs";
+export * from "./api/night-learning";
 export * from "./api/billing";
 export * from "./api/shared-projects";
 export * from "./api/api-keys";

@@ -187,6 +187,9 @@ export function isFeatureAllowed(tier: PlanTier, feature: keyof PlanLimits): boo
   return (val as number) > 0;
 }
 
+/** A stored plan name as a tier, older names included. */
+const asPlanTier = (name: string | null | undefined): PlanTier => isPlanTier(name ?? "") ? name as PlanTier : name === "starter" ? "growth" : name === "pro" ? "business" : "free";
+
 type Subscription = { plan_tier: string | null; status: string | null; current_period_end: string | null } | null;
 
 /** No subscription, or a cancelled one whose paid time has run out, is Free. */
@@ -214,8 +217,7 @@ export async function payerTier(db: D1Database, tenantId: string, who: { userId?
         ORDER BY e.end_user_id=?2 DESC, s.plan_tier IS NULL LIMIT 1`)
       .bind(tenantId, who.userId ?? null, who.spaceId ?? null).first<NonNullable<Subscription> & { person?: string }>();
     if (typeof person?.person === "string") {
-      const tier = paidTier(person);
-      return isPlanTier(tier) ? tier : tier === "starter" ? "growth" : tier === "pro" ? "business" : "free";
+      return asPlanTier(paidTier(person));
     }
   }
   return new EntitlementsChecker(db).getTenantTier(tenantId);
@@ -231,7 +233,7 @@ export class EntitlementsChecker {
     const row = await this.db.prepare(
       "SELECT plan_tier FROM orgs WHERE id = ?"
     ).bind(tenantId).first<{ plan_tier: string }>();
-    return isPlanTier(row?.plan_tier) ? row.plan_tier : "free";
+    return asPlanTier(row?.plan_tier);
   }
 
   async checkSpaceLimit(tenantId: string): Promise<void> {

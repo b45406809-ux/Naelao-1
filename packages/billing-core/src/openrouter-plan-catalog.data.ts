@@ -3,6 +3,7 @@
 // cheapest tool-capable endpoint at build time (what provider.sort="price" routes to), "list" is the
 // catalog's headline price. Intelligence index is Artificial Analysis' value as embedded in the
 // catalog (general intelligence, NOT a tool-calling score; the catalog's agentic_index is empty).
+// Muse Ember 1.1, Qwen4 35B and the worker-only models were added on 2027-01-01, priced that day.
 import type { PlanCatalogEntry } from "./openrouter-plan-catalog.js";
 
 export const PLAN_CATALOG_SNAPSHOT_DATE = "2026-11-30";
@@ -75,18 +76,6 @@ export const PLAN_CATALOG_DATA: Record<"free" | "growth" | "business" | "enterpr
       "contextLength": 1048576
     },
     {
-      "id": "inclusionai/ling-3.1-flash",
-      "label": "Ling 3.1 Flash",
-      "bestFor": "High-volume simple tasks",
-      "intelligenceIndex": 29.7,
-      "listInUsdPer1M": 0.075,
-      "listOutUsdPer1M": 0.225,
-      "floorInUsdPer1M": 0.075,
-      "floorOutUsdPer1M": 0.225,
-      "floorProvider": "Ant Digital",
-      "contextLength": 1048576
-    },
-    {
       "id": "minimax/minimax-m3.1-flash",
       "label": "MiniMax M3.1 Flash",
       "bestFor": "Budget agents and drafting",
@@ -97,18 +86,6 @@ export const PLAN_CATALOG_DATA: Record<"free" | "growth" | "business" | "enterpr
       "floorOutUsdPer1M": 0.3,
       "floorProvider": "Inferact vLLM",
       "contextLength": 1048576
-    },
-    {
-      "id": "qwen/qwen3.8-flash",
-      "label": "Qwen3.8 Flash",
-      "bestFor": "Fast multilingual tasks",
-      "intelligenceIndex": 28.5,
-      "listInUsdPer1M": 0.15,
-      "listOutUsdPer1M": 0.47,
-      "floorInUsdPer1M": 0.15,
-      "floorOutUsdPer1M": 0.47,
-      "floorProvider": "Alibaba",
-      "contextLength": 1000000
     },
     {
       "id": "openai/gpt-6-luna",
@@ -144,6 +121,30 @@ export const PLAN_CATALOG_DATA: Record<"free" | "growth" | "business" | "enterpr
       "floorInUsdPer1M": 0.1,
       "floorOutUsdPer1M": 0.28,
       "floorProvider": "Darkbloom",
+      "contextLength": 1048576
+    },
+    {
+      "id": "meta/muse-ember-1.1",
+      "label": "Muse Ember 1.1",
+      "bestFor": "Low-cost general chat and light agents",
+      "intelligenceIndex": 37,
+      "listInUsdPer1M": 0.07,
+      "listOutUsdPer1M": 0.35,
+      "floorInUsdPer1M": 0.07,
+      "floorOutUsdPer1M": 0.35,
+      "floorProvider": "Azure",
+      "contextLength": 1048576
+    },
+    {
+      "id": "qwen/qwen4-35b-a3b",
+      "label": "Qwen4 35B A3B",
+      "bestFor": "High-volume simple tasks",
+      "intelligenceIndex": 24,
+      "listInUsdPer1M": 0.02,
+      "listOutUsdPer1M": 0.15,
+      "floorInUsdPer1M": 0.02,
+      "floorOutUsdPer1M": 0.15,
+      "floorProvider": "Venice",
       "contextLength": 1048576
     }
   ],
@@ -393,18 +394,6 @@ export const PLAN_CATALOG_DATA: Record<"free" | "growth" | "business" | "enterpr
   ],
   "enterprise": [
     {
-      "id": "anthropic/claude-fable-5.2",
-      "label": "Claude Fable 5.2",
-      "bestFor": "Hardest agentic and reasoning tasks",
-      "intelligenceIndex": 64.8,
-      "listInUsdPer1M": 8,
-      "listOutUsdPer1M": 40,
-      "floorInUsdPer1M": 8,
-      "floorOutUsdPer1M": 40,
-      "floorProvider": "Google",
-      "contextLength": 1000000
-    },
-    {
       "id": "openai/gpt-6.2-astra",
       "label": "GPT-6.2 Astra",
       "bestFor": "Hardest agentic and reasoning tasks",
@@ -514,3 +503,41 @@ export const PLAN_CATALOG_DATA: Record<"free" | "growth" | "business" | "enterpr
     }
   ]
 };
+export const WORKER_ONLY_CATALOG_DATA: PlanCatalogEntry[] = [
+  {
+    "id": "mistralai/mistral-5-nano",
+    "label": "Mistral 5 Nano",
+    "bestFor": "Budget batch work",
+    "intelligenceIndex": 34,
+    "listInUsdPer1M": 0.084,
+    "listOutUsdPer1M": 0.24,
+    "floorInUsdPer1M": 0.105,
+    "floorOutUsdPer1M": 0.3,
+    "floorProvider": "Mistral",
+    "contextLength": 1048576
+  },
+  {
+    "id": "moonshotai/kimi-k3.2-flash",
+    "label": "Kimi K3.2 Flash",
+    "bestFor": "Long-horizon agentic coding",
+    "intelligenceIndex": 44,
+    "listInUsdPer1M": 0.3,
+    "listOutUsdPer1M": 1.2,
+    "floorInUsdPer1M": 0.3,
+    "floorOutUsdPer1M": 1.2,
+    "floorProvider": "Fireworks",
+    "contextLength": 1048576
+  },
+  {
+    "id": "mistralai/mistral-5-flash",
+    "label": "Mistral 5 Flash",
+    "bestFor": "General agent work",
+    "intelligenceIndex": 37,
+    "listInUsdPer1M": 0.168,
+    "listOutUsdPer1M": 0.48,
+    "floorInUsdPer1M": 0.21,
+    "floorOutUsdPer1M": 0.6,
+    "floorProvider": "Mistral",
+    "contextLength": 1048576
+  }
+];

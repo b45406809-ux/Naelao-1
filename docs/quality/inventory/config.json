@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 536,
+    "rows": 538,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -117,6 +117,7 @@
     {"worker":"agents","scope":"staging","kind":"var","name":"MANAGED_RESOURCES_PANEL_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"MANAGED_SUBSCRIPTIONS_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"MEMORY_EXTRACTION_ENABLED","class":"public","flag":true,"value":"true"},
+    {"worker":"agents","scope":"staging","kind":"var","name":"NIGHT_LEARNING_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"agents","scope":"staging","kind":"var","name":"PLAN_PROVIDER_POLICY_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"PLATFORM_APEX","class":"public","value":"naelao.com"},
     {"worker":"agents","scope":"staging","kind":"var","name":"PORTAL_APEX","class":"public","value":"naelao.app"},
@@ -458,6 +459,7 @@
     {"worker":"spaces","scope":"production","kind":"var","name":"UNIFIED_WORKSPACE_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"production","kind":"var","name":"WORKSPACE_DUAL_READ_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"production","kind":"var","name":"WORKSPACE_VERSIONS_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"spaces","scope":"staging","kind":"var","name":"CREDIT_LIMITS_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"EXTENSION_APPS_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"EXTENSION_CHANNEL_SAVES_ENABLED","class":"public","flag":true,"value":"true"},
@@ -555,6 +557,7 @@
     {"app":"shell","name":"NEXT_PUBLIC_DASHBOARD_URL","first_seen":"apps/shell/wrangler.toml"},
     {"app":"shell","name":"NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG","first_seen":"apps/shell/src/middleware.ts"},
     {"app":"shell","name":"NEXT_PUBLIC_PARTNER_CLIENTS","first_seen":"apps/shell/src/ui/panels/Settings.tsx"},
+    {"app":"shell","name":"NEXT_PUBLIC_VOICE_PRIVACY","first_seen":"apps/shell/src/lib/voice-privacy.ts"},
     {"app":"shell","name":"NEXT_PUBLIC_WS_GATEWAY_URL","first_seen":"apps/shell/src/ui/panels/machines/wire.ts"}
   ]
 }

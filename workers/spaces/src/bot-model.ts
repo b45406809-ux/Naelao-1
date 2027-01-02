@@ -2,7 +2,7 @@
 // agents worker reads it on every run of the bot. Reading needs access to the bot; only its owner or
 // a Space owner/admin may change it, and only to a model in the plan's catalog.
 import { payerTier } from "@naelao/entitlements";
-import { planModelCatalog } from "@naelao/billing-core";
+import { planModelCatalog, planOpensAnyModel } from "@naelao/billing-core";
 import { isBotOwner } from "./bot-owner-authority.js";
 
 export interface BotModelRequest {
@@ -15,6 +15,8 @@ export interface BotModelRequest {
   /** False for the tenant's own builder, who needs no bot-level authority. */
   isProductUser: boolean;
   body: unknown;
+  /** AI use is limited by the plan's money here, so paid plans may pick any model. */
+  creditLimitsOn?: boolean;
   loadBot: () => Promise<{ ok: true; ownerUserId: string | null | undefined } | { ok: false; status: number }>;
   /** The caller's current Space role, or null when they are not a member. */
   spaceRole: () => Promise<string | null>;
@@ -43,7 +45,9 @@ export async function handleBotModel(input: BotModelRequest): Promise<BotModelRe
     return { status: 200, body: { model: null } };
   }
   if (typeof model !== "string" || !model) return { status: 400, body: { error_code: "bad_request", message: "model must be a model id or null" } };
-  if (!planModelCatalog(await payerTier(db, tenantId, { spaceId })).some((one) => one.model === model)) {
+  const plan = await payerTier(db, tenantId, { spaceId });
+  if (!planModelCatalog(plan).some((one) => one.model === model)
+    && !(/^openrouter\/[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/.test(model) && planOpensAnyModel(plan, input.creditLimitsOn))) {
     return { status: 403, body: { error_code: "model_not_in_plan", message: "That model is not in your plan's list." } };
   }
   await db.prepare(`INSERT INTO bot_models (tenant_id, space_id, project_id, model, set_by) VALUES (?, ?, ?, ?, ?)

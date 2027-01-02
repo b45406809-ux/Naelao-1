@@ -1,5 +1,6 @@
 import type { RuntimeVault } from "@naelao/agent-sdk";
 import { isSpaceNetworkEgressDenied, scanAndScrubEgress } from "@naelao/security";
+import { ownKeyAllowed, spaceRequiresOwnKey } from "../shared/own-key.js";
 import { auditModeEnabled, auditPayloadHash, withAuditGate } from "../shared/audit-gate.js";
 
 /** What the platform key needs from the Worker environment. */
@@ -12,14 +13,21 @@ const OPENROUTER = "https://openrouter.ai/api/v1/";
  * (owner, 2026-12-29), as dictation does: every request is already reserved against the plan's limits
  * before it is sent, and only OpenRouter can receive the key.
  */
-export function withPlatformAudioKey(own: RuntimeVault, env: PlatformAudioEnv, scope: { spaceId: string; runId: string }): RuntimeVault {
+export function withPlatformAudioKey(own: RuntimeVault, env: PlatformAudioEnv, scope: { tenantId: string; spaceId: string; runId: string }): RuntimeVault {
   let platform = false;
   return Object.freeze({
     async fetchWithAuth(url: string, init: Parameters<RuntimeVault["fetchWithAuth"]>[1]): Promise<Response> {
+      // On Free a saved key is not used: the call runs like a Space without one.
+      if (!platform && !await ownKeyAllowed(env.PLATFORM_DB, scope.tenantId, scope.spaceId)) {
+        if (await spaceRequiresOwnKey(env.PLATFORM_DB, scope.tenantId, scope.spaceId)) throw new Error("own_key_plan_required");
+        if (!env.OPENROUTER_API_KEY) throw new Error("voice_key_unavailable");
+        platform = true;
+      }
       if (!platform) {
         try { return await own.fetchWithAuth(url, init); }
         catch (error) {
           if (!env.OPENROUTER_API_KEY || !/\(404\).*Credential not found/.test(String((error as Error).message))) throw error;
+          if (await spaceRequiresOwnKey(env.PLATFORM_DB, scope.tenantId, scope.spaceId)) throw new Error("own_openrouter_key_missing");
           platform = true; // The Space has no key: nothing was sent.
         }
       }

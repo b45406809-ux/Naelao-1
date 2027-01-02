@@ -9,6 +9,7 @@ import { ACCOUNTS_PER_APP } from "@naelao/types";
 import { PLAN_STORAGE_BYTES } from "../../workers/billing/src/storage-limit.js";
 import billingWorker from "../../workers/billing/src/index.js";
 import agentsWorker from "../../workers/agents/src/index.js";
+import { modelOutsidePlan, ownKeyAllowed } from "../../workers/agents/src/shared/own-key.js";
 import { readBotModel } from "../../workers/agents/src/bot-model.js";
 import { handleBotModel } from "../../workers/spaces/src/bot-model.js";
 import { activeSpace } from "../../workers/spaces/src/routes/extension-forms.js";
@@ -101,6 +102,11 @@ describe.each(PLANS)("a signed-up person on %s, in a Free product organisation",
       isProductUser: false, body: { model: own }, loadBot: async () => ({ ok: true, ownerUserId: person }), spaceRole: async () => "owner" });
     expect(set.status).toBe(200);
     await expect(readBotModel(h.db, "org", space, "bot")).resolves.toBe(own);
+  });
+
+  it("may use their own OpenRouter key and unlisted models only on a paid plan", async () => {
+    await expect(ownKeyAllowed(h.db, "org", space)).resolves.toBe(plan !== "free");
+    await expect(modelOutsidePlan(h.db, "org", space, "openrouter/vendor/unlisted")).resolves.toBe(plan === "free");
   });
 
   it("may stream a run live only on a paid plan", async () => {

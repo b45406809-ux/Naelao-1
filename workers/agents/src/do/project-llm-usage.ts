@@ -95,3 +95,11 @@ export function channelConnectorCallUsageEvent(input: {
     payer_kind: "unknown", decision: input.succeeded ? "allowed" : "failed",
   };
 }
+
+/** What a generated channel reply costs and how it is recorded. The Space's own key pays its provider,
+ *  so that reply takes no credits. */
+export function channelAnswerBilling(ownKeyPaid: boolean, credits: number) {
+  return ownKeyPaid
+    ? { credits: 0, event_type: "llm_tokens_byok" as const, charge_micros: 0, payer_kind: "unknown" as const, decision: "not_billable" as const }
+    : { credits, event_type: "project_llm_tokens" as const, charge_micros: credits * 10_000, payer_kind: "platform" as const, decision: "allowed" as const };
+}

@@ -12,7 +12,9 @@ const block = (text: string) => `\n\`\`\`\n${text.slice(-4000)}\n\`\`\``;
 export function typedCommandReasoner(command: string): Reasoner {
   return {
     async decide({ priorSteps }): Promise<ReasonDecision> {
-      const step = [...(priorSteps ?? [])].reverse().find((item) => item.name === "Bash" && item.params["commands"] === command);
+      const step = [...(priorSteps ?? [])].reverse().find((item) =>
+        // The surface may record it under another name (a refusal); asking again would only loop.
+        (item.params["commands"] ?? item.params["command"]) === command);
       if (!step) return { action: "run", name: "Bash", params: { commands: command } };
       if (!step.ok) return { action: "answer", text: `The command did not finish.${block(step.error ?? "")}` };
       const output = (step.output ?? {}) as { stdout?: unknown; stderr?: unknown; exit_code?: unknown; actual_tier?: unknown };
