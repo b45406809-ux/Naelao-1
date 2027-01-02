@@ -61,6 +61,7 @@ import { beginConsultation, restoreDeliberationState } from "./deliberation-stat
 import { botAppDecision, hasAsksFirstGrant } from "../connectors/bot-app-grants.js";
 import { resolveServer } from "./prebuilt/mcp-connector.js";
 import { APP_LISTINGS, APP_READ_ACTION, isReadOnlyAppCall, namesAnEffect } from "./app-reads.js";
+import { desktopUnasked, isDesktopInput } from "./desktop-approval.js";
 import { traced } from "@naelao/tracing";
 
 /** Approval subject for a shell script that reaches Naelao platform or registered commands other
@@ -1089,6 +1090,9 @@ export async function runScriptLoop(
   const shellOperationNames: ReadonlySet<string> = new Set(tools.shellOperationNames?.() ?? []);
   let currentPolicyFingerprint = approvalPolicyFingerprint(approvalMode, opts.requiresApprovalFor ?? [], undefined, opts.alwaysGatedActions ?? []);
   const ledgerKey = opts.ledgerKey ?? runId;
+  /** Whether a person already let this task use its cloud desktop. */
+  let desktopActed = (opts.resumeSteps ?? []).some((step) => step.ok && isDesktopInput(step.name, step.params))
+    || [...preApproved.values()].some((one) => one.actionName === "environment.screen_input" && one.actionInputJson.includes('"machine_id":"cloud-desktop"'));
   if(env.artifactValidationState) { env.artifactValidationState.workKey=ledgerKey;env.artifactValidationState.sessionId=sessionId; }
 
   /**
@@ -1119,7 +1123,11 @@ export async function runScriptLoop(
     const previous = env.onToolOutput;
     env.onToolOutput = output => { void reportProgress(opts, { phase: "run", name, params,
       output: [output.stdout, output.stderr].filter(Boolean).join("\n").slice(-6500) }); };
-    try { return await tools.run(name, params); }
+    try {
+      const result = await tools.run(name, params);
+      if (result.ok && isDesktopInput(name, params)) desktopActed = true;
+      return result;
+    }
     finally { if (previous) env.onToolOutput = previous; else delete env.onToolOutput; }
   };
   /** `approvalSubjectForAction`, plus D14-05: a shell address carrying private text always asks. */
@@ -1149,6 +1157,7 @@ export async function runScriptLoop(
     delete env.consumeGroupGuestOwnerApproval;
     delete env.consumeAppGrantApproval;
     delete env.approvedEgressHosts;
+    delete env.cloudDesktopGuard;
     if (opts.refreshApprovalPolicy) {
       try {
         const latest = await opts.refreshApprovalPolicy();
@@ -1228,8 +1237,11 @@ export async function runScriptLoop(
     // A made-up address, or anything with nobody to ask, is refused where it runs (runOnce) instead.
     const held = await heldByRule(name, params);
     const askAddress = asksPerson(held) && !env.webAddresses!.unattended;
+    const desktop = !askAddress && !appGrantApproval && !overreach && await desktopUnasked(env, name, params,
+      { mode: approvalMode, gated: gatedActions, alwaysGated: alwaysGatedActions }, desktopActed);
+    if (desktop && isDesktopInput(name, params)) env.cloudDesktopGuard = true;
     const outcome: GateOutcome = held.length && !askAddress ? { verdict:"proceed" }
-      : !askAddress && (standingAllowed || appRead || shellRead || pageRead) ? { verdict:"proceed" }
+      : !askAddress && (standingAllowed || appRead || shellRead || pageRead || desktop) ? { verdict:"proceed" }
       : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason ?? (askAddress ? heldReason(held) : undefined));
     if (askAddress && outcome.verdict === "proceed") approveHeld(env.webAddresses!, held);
     if (overreach && outcome.verdict === "proceed") env.groupGuestApprovedPath = overreach.path;

@@ -3788,8 +3788,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
 
     if (this.env.CLOUD_DESKTOP && this.env.CLOUD_DESKTOP_ENABLED === "true" && userId && projectId && !airGappedOnly) {
-      env.cloudDesktop = async (input) => (await callCloudDesktop(this.env, "/screen",
-        { tenantId, spaceId, projectId, userId, by: "bot", ...(input ? { input } : {}) })).json();
+      const desktop = { tenantId, spaceId, projectId, userId, by: "bot" as const };
+      env.cloudDesktop = async (input, ifSafe) => (await callCloudDesktop(this.env, "/screen",
+        { ...desktop, ...(input ? { input } : {}), ...(ifSafe ? { ifSafe } : {}) })).json();
+      env.cloudDesktopOpen = async () => (await (await callCloudDesktop(this.env, "/status", desktop)).json<{ on?: boolean }>()).on === true;
+      env.cloudDesktopSafe = async (input) => (await (await callCloudDesktop(this.env, "/inspect", { ...desktop, input })).json<{ safe?: boolean }>()).safe === true;
     }
 
     if (this.env.AGENT_CACHE) env.scheduleToolOutputExpiry = (storageKey, expiresAt) => scheduleToolOutputExpiry(this.env.AGENT_CACHE!, storageKey, expiresAt);

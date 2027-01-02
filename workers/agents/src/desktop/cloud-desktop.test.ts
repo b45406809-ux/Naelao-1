@@ -86,6 +86,14 @@ describe("cloud desktop", () => {
     expect(await ended.call("/start")).toMatchObject({ error: "desktop_plan_required" });
   });
 
+  it("calls nothing harmless while it is off or a person has control", async () => {
+    const h = harness();
+    expect(await h.call("/inspect", { by: "bot", input: { type: "scroll", direction: "down" } })).toMatchObject({ safe: false });
+    await h.call("/start");
+    await h.call("/control", { control: "take" });
+    expect(await h.call("/inspect", { by: "bot", input: { type: "scroll", direction: "down" } })).toMatchObject({ safe: false });
+  });
+
   it("renews its place in the shared capacity list while it runs", async () => {
     vi.useFakeTimers();
     const h = harness();

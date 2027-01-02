@@ -22,6 +22,8 @@ export interface DesktopCall extends DesktopScope {
   by: "person" | "bot";
   userId: string;
   input?: Record<string, unknown>;
+  /** An input nobody was asked about: the desktop looks again and refuses it if it is not harmless. */
+  ifSafe?: boolean;
   control?: "take" | "give";
 }
 interface Session { scope: DesktopScope; userId?: string; reservationId: string; startedAt: number; lastUsedAt: number; holder?: string | undefined; fencingToken?: number | undefined;
@@ -89,6 +91,7 @@ export class CloudDesktopDO extends DurableObject<Env> {
         if (path === "/start") { await this.start(call); return reply({ ok: true, ...await this.status() }); }
         if (path === "/control") return await this.control(call);
         if (path === "/screen") return await this.screen(call);
+        if (path === "/inspect") return await this.inspect(call);
         return reply({ ok: false, error: "not_found" }, 404);
       } catch (error) {
         const code = error instanceof Error && /^desktop_[a-z_]+$/.test(error.message) ? error.message : "desktop_unavailable";
@@ -127,7 +130,16 @@ export class CloudDesktopDO extends DurableObject<Env> {
     session.lastUsedAt = Date.now();
     await this.ctx.storage.put("session", session);
     const response = await this.desktop!.getTcpPort(PORT).fetch("http://desktop/screen", { method: "POST",
-      headers: { "content-type": "application/json", host: "desktop" }, body: JSON.stringify(call.input ? { input: call.input } : {}), signal: AbortSignal.timeout(25_000) });
+      headers: { "content-type": "application/json", host: "desktop" }, body: JSON.stringify(call.input ? { input: call.input, ...(call.ifSafe ? { if_safe: true } : {}) } : {}), signal: AbortSignal.timeout(25_000) });
+    return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  }
+
+  /** Would this input only look around? Asked before deciding whether a person has to approve it. */
+  private async inspect(call: DesktopCall): Promise<Response> {
+    const session = await this.ctx.storage.get<Session>("session");
+    if (call.by !== "bot" || !session || session.holder || !this.desktop?.running) return reply({ ok: true, safe: false });
+    const response = await this.desktop.getTcpPort(PORT).fetch("http://desktop/inspect", { method: "POST",
+      headers: { "content-type": "application/json", host: "desktop" }, body: JSON.stringify({ input: call.input }), signal: AbortSignal.timeout(10_000) });
     return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
   }
 
@@ -244,7 +256,7 @@ export class CloudDesktopDO extends DurableObject<Env> {
 }
 traceClass(CloudDesktopDO);
 
-export async function callCloudDesktop(env: Pick<Env, "CLOUD_DESKTOP" | "PLATFORM_SECRET">, path: "/status" | "/start" | "/stop" | "/control" | "/screen", call: DesktopCall): Promise<Response> {
+export async function callCloudDesktop(env: Pick<Env, "CLOUD_DESKTOP" | "PLATFORM_SECRET">, path: "/status" | "/start" | "/stop" | "/control" | "/screen" | "/inspect", call: DesktopCall): Promise<Response> {
   if (!env.CLOUD_DESKTOP) return reply({ ok: false, error: "desktop_not_available" }, 409);
   const stub = env.CLOUD_DESKTOP.get(env.CLOUD_DESKTOP.idFromName(JSON.stringify([call.tenantId, call.spaceId, call.projectId])));
   return traced(stub).fetch(await signInternalRequest(new Request("http://desktop-do" + path, { method: "POST",
