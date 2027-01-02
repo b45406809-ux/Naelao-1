@@ -4982,7 +4982,7 @@ include invalid selection, exact provider choice among two installs, consumer/pr
 and event poll with zero source calls, and revocation during an event response. Vitest continued to print the existing
 missing generated `template-stt.js.map` source-map warning; suites passed. No live systems, provider calls, checkout,
 model, staging or external effects. A remains open for owner-approved ask-to-change actions and provider removal behavior;
-outside-system ownership remains in its later listed order. The A2 base commit `7bce97c2f3e4008fc9e454c107f5c08edf0f3948` was pushed and verified; the exact-provider selector and disconnected-source follow-up is recorded in the next checkpoint line after its push.
+outside-system ownership remains in its later listed order. The A2 base commit `7bce97c2f3e4008fc9e454c107f5c08edf0f3948` was pushed and verified; the exact-provider selector and disconnected-source follow-up `9963a7828e78eb43e43478ead20718d807bf5aaa` is also pushed and verified.
 
 **A2 provider-selection/removal follow-up:** after checking the current installed providers, the read route now dispatches
 only to the provider installation named in the owner's current grant, even when two same-extension provider installs are
@@ -4991,4 +4991,4 @@ active. The post-read fence also checks that exact provider generation. Missing 
 leaves the provider Gadget's MicroAppDO data alone; the product-level keep/export choice remains unimplemented and is
 still pending because the master spec does not specify how to present that choice. Synthetic route suite: 14/14; host
 installation/grant suite: 37/37; targeted shell TS and Spaces TS passed; inventory and diff checks passed. No live service
-or data was used. Follow-up commit/push SHA is written after verification.
+or data was used. Follow-up `9963a7828e78eb43e43478ead20718d807bf5aaa` was pushed and verified as the remote tip.
