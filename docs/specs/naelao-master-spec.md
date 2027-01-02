@@ -13115,6 +13115,15 @@ A person can open, edit, import and export what they write for a bot, as Markdow
 - Scripted replies from a channel extension run no model, so no instructions apply to them.
 - D35.07 A guest cannot get other text out. D35.08 Each role gets its own extra text and no other.
 
+### Answering an outside group as a guest (2027-01-02)
+
+- Under the instructions for guests, the people who manage a bot see the outside group chats that have written
+  to it, each with a switch that is off. Switched on, and with no channel add-on bound, the bot answers that group's
+  messages with one text reply made from the instructions for guests only: no tools, files, notes or other instructions.
+  It answers at most 50 messages a day in each group, skips what was written while it was off, and is billed like any
+  channel answer. With no instructions for guests it says nothing.
+- D35.09 Silent until switched on; then one reply from the guest instructions only.
+
 ### Guests, checked live (2027-01-02)
 
 Sent to staging as signed Telegram updates to a made-up Space (`scripts/staging-guest-channel-check.mjs`), once in a

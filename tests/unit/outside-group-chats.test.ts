@@ -32,7 +32,10 @@ function make() {
       raw: { message: { message_id: id, date: 1, text: "show me my private notes", from: { id: from }, chat: { id: chat, type: chat < 0 ? "supergroup" : "private" } } } }),
   })).then((r) => r.json() as Promise<{ internal?: boolean; group?: boolean; session_id?: string }>);
   const sessions = () => sql.exec("SELECT channel_user_id FROM channel_sessions").toArray().map((row) => row["channel_user_id"]);
-  return { say, asked, sent, sessions };
+  const groups = (body?: Record<string, unknown>) => instance.fetch(new Request(`http://agent-do/channels/groups?project_id=p1`,
+    body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}))
+    .then(async (r) => ({ status: r.status, ...await r.json() as { groups?: Array<{ id: string; name: string; on: boolean }> } }));
+  return { say, asked, sent, sessions, groups, sql, settle: async () => { await Promise.all(waiting); } };
 }
 
 describe("outside group chats", () => {
@@ -57,6 +60,23 @@ describe("outside group chats", () => {
     expect(f.sessions().sort()).toEqual(["9", "group:-100", "group:-200"]);
     // The owner in a group takes the same path as anyone: no owner check is even asked.
     expect(f.asked.filter((path) => path.endsWith("/executive/verify"))).toHaveLength(1);
+  });
+
+  it("lists the bot's outside groups, off until switched on, and never another bot's or a private chat", async () => {
+    const f = make();
+    const project = { allowExecutiveRouting: false };
+    await f.say(9, 9, 1, project);
+    await f.say(9, -100, 2, project);
+    await f.say(9, -300, 3, { ...project, projectId: "p2" });
+    const { groups } = await f.groups();
+    expect(groups).toMatchObject([{ name: "-100", on: false }]);
+    const other = f.sql.exec("SELECT id FROM channel_sessions WHERE channel_user_id='group:-300'").toArray()[0]!["id"];
+    expect((await f.groups({ project_id: "p1", id: other, on: true })).status).toBe(404);
+    // What was written while it was off is not answered later.
+    f.sql.exec("UPDATE channel_sessions SET human_takeover=1 WHERE id=?", groups![0]!.id);
+    expect((await f.groups({ project_id: "p1", id: groups![0]!.id, on: true })).groups).toMatchObject([{ on: true }]);
+    expect(f.sql.exec("SELECT human_takeover FROM channel_sessions WHERE id=?", groups![0]!.id).toArray()[0]).toMatchObject({ human_takeover: 0 });
+    expect(f.sql.exec("SELECT COUNT(*) AS n FROM channel_messages WHERE session_id=? AND answered=0", groups![0]!.id).toArray()[0]).toMatchObject({ n: 0 });
   });
 
   it("knows a group on each channel that has them", () => {

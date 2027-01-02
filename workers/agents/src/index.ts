@@ -13572,8 +13572,29 @@ async function requireBotFiles(c: Context<{ Bindings: AgentsEnv }>, spaceId: str
     { headers: { "x-naelao-platform-secret": c.env.PLATFORM_SECRET, "x-naelao-tenant-id": tenantId } }));
   const access = response.ok ? await response.json() as { manage?: boolean; log?: boolean; agent_id?: string | null } : null;
   if (!access?.manage) throw forbidden("Only the people who manage this bot can open its files");
-  return { userId, log: access.log === true, agentId: access.agent_id ?? null, bucket: c.env.SCRIPTS_R2 };
+  return { tenantId, userId, log: access.log === true, agentId: access.agent_id ?? null, bucket: c.env.SCRIPTS_R2 };
 }
+
+// The agent keeps the channel chats, so the list of outside groups and their switches live there.
+async function outsideGroups(c: Context<{ Bindings: AgentsEnv }>, tenantId: string, spaceId: string, projectId: string, change?: { id: string; on: boolean }): Promise<Response> {
+  const stub = await getAgentDOForSpace(c.env, tenantId, spaceId, "naelao-agent", c.get("requestId"));
+  return traced(stub).fetch(new Request(`http://agent-do/channels/groups?project_id=${encodeURIComponent(projectId)}`,
+    change ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...change, project_id: projectId }) } : {}));
+}
+
+app.post("/spaces/:spaceId/projects/:projectId/assistant/bot-files/groups", async (c) => {
+  const { spaceId, projectId } = c.req.param();
+  const { tenantId } = await requireBotFiles(c, spaceId, projectId);
+  const body = await c.req.json<{ id?: unknown; on?: unknown }>().catch(() => null);
+  if (!body || typeof body.id !== "string" || typeof body.on !== "boolean") throw badRequest("id and on are required");
+  return outsideGroups(c, tenantId, spaceId, projectId, { id: body.id, on: body.on });
+});
+
+app.get("/spaces/:spaceId/projects/:projectId/assistant/bot-files/groups", async (c) => {
+  const { spaceId, projectId } = c.req.param();
+  const { tenantId } = await requireBotFiles(c, spaceId, projectId);
+  return outsideGroups(c, tenantId, spaceId, projectId);
+});
 
 app.get("/spaces/:spaceId/projects/:projectId/assistant/bot-files", async (c) => {
   const { spaceId, projectId } = c.req.param();

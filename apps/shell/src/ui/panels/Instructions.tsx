@@ -3,12 +3,12 @@
 // Part 35: what a bot is told (INSTRUCTIONS.md) and its notes (PROJECT.md), to read, change, bring in and take away.
 
 import * as React from "react";
-import { getBotFileHistory, getBotFiles, INSTRUCTION_ROLES, saveBotFile, type BotFile, type BotFileState, type BotFiles, type InstructionRole } from "@/lib/api";
+import { getBotFileHistory, getBotFiles, getOutsideGroups, INSTRUCTION_ROLES, saveBotFile, setOutsideGroup, type BotFile, type BotFileState, type BotFiles, type InstructionRole } from "@/lib/api";
 import { t } from "@/lib/i18n/screens/panels-b";
 import { ApiError } from "@/lib/request";
 import { Markdown } from "../chat/Markdown";
 import { saveText } from "../chat/cards";
-import { Button, Dialog, Empty, Failed, Loading, More, Note, PanelHead, Segment, Select, TextArea, useLoad } from "../kit";
+import { Button, Dialog, Empty, Failed, Loading, More, Note, PanelHead, Segment, Select, Switch, TextArea, useLoad } from "../kit";
 import { ImportCheck, Versions } from "./bots/BotFile";
 import { analyzeImport, joinBelow } from "./bots/botFileLogic";
 import { useAct, type Scope } from "./bots/parts";
@@ -35,6 +35,26 @@ export default function Instructions({ spaceId, session, bot, small }: PanelProp
       {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading rows={4} /> :
         <File key={`${bot.id}:${id}`} spaceId={spaceId} session={session} botId={bot.id} botName={bot.name} id={id} files={data}
           onSaved={(saved) => setData((before) => { if (!before) return before; const old = stateOf(before, id); return withState(before, id, { ...old, ...saved, versions: Math.min(20, old.versions + (saved.hash === old.hash ? 0 : 1)) }); })} reload={reload} />}
+      {id === "instructions-guest" && data && <Groups spaceId={spaceId} session={session} botId={bot.id} ready={Boolean(data.roles.guest.text.trim())} />}
+    </div>
+  );
+}
+
+/** The outside groups that have written to this bot. It answers in one only when switched on here. */
+function Groups({ spaceId, session, botId, ready }: Scope & { botId: string; ready: boolean }) {
+  const { data, error, reload, setData } = useLoad(() => getOutsideGroups(spaceId, botId, session), [spaceId, botId]);
+  const { busy, error: failed, act } = useAct();
+  if (error) return <Failed onRetry={() => void reload()}>{error}</Failed>;
+  if (!data) return <Loading />;
+  return (
+    <div className="n-stack">
+      <strong>{t("panelsB.doc.groups")}</strong>
+      <p className="n-small n-grey" style={{ margin: 0 }}>{t(!data.groups.length ? "panelsB.doc.groups.none" : ready ? "panelsB.doc.groups.b" : "panelsB.doc.groups.write")}</p>
+      {failed && <Note tone="bad">{failed}</Note>}
+      {data.groups.map((group) => <span key={group.id} className="n-line" style={{ flexWrap: "nowrap", justifyContent: "space-between" }}>
+        <span style={{ overflowWrap: "anywhere" }}>{group.name} <span className="n-small n-grey">{group.channel}</span></span>
+        <Switch on={group.on} label={group.name} disabled={Boolean(busy) || (!ready && !group.on)} onChange={(on) => void act(group.id, async () => setData(await setOutsideGroup(spaceId, botId, group.id, on, session)))} />
+      </span>)}
     </div>
   );
 }

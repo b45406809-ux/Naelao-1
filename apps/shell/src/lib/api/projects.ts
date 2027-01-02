@@ -573,6 +573,14 @@ export async function saveBotFile(spaceId: string, projectId: string, file: BotF
   return apiFetch(`${botFilesPath(spaceId, projectId)}/${file}`, { method: "POST", body: JSON.stringify({ text, base_hash: baseHash }), session });
 }
 
+export interface OutsideGroup { id: string; channel: string; name: string; on: boolean }
+export async function getOutsideGroups(spaceId: string, projectId: string, session: SessionCredentials): Promise<{ groups: OutsideGroup[] }> {
+  return apiFetch(`${botFilesPath(spaceId, projectId)}/groups`, { session });
+}
+export async function setOutsideGroup(spaceId: string, projectId: string, id: string, on: boolean, session: SessionCredentials): Promise<{ groups: OutsideGroup[] }> {
+  return apiFetch(`${botFilesPath(spaceId, projectId)}/groups`, { method: "POST", body: JSON.stringify({ id, on }), session });
+}
+
 export async function getBotFileHistory(spaceId: string, projectId: string, file: BotFile, session: SessionCredentials): Promise<{ history: BotFileVersion[] }> {
   return apiFetch(`${botFilesPath(spaceId, projectId)}/${file}`, { session });
 }

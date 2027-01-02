@@ -908,6 +908,9 @@ function holdMicros(input: number, output: number, model: string, pricing: { inp
 }
 
 
+/** Part 35: the most answers one switched-on outside group gets in a day. */
+export const GROUP_GUEST_ANSWERS_PER_DAY = 50;
+
 export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   constructor(ctx: DurableObjectState, env: AgentDOEnv) {
     super(ctx, env);
@@ -1696,6 +1699,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     try { this.ctx.storage.sql.exec(`ALTER TABLE channel_sessions ADD COLUMN channel_extension_instance_id TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE channel_sessions ADD COLUMN provider_connection_id TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE channel_sessions ADD COLUMN customer_test_session_id TEXT`); } catch { /* exists */ }
+    // Part 35: an outside group's name, and whether the bot answers in it as a guest (off until someone switches it on).
+    try { this.ctx.storage.sql.exec(`ALTER TABLE channel_sessions ADD COLUMN group_title TEXT`); } catch { /* exists */ }
+    try { this.ctx.storage.sql.exec(`ALTER TABLE channel_sessions ADD COLUMN guest_answers INTEGER NOT NULL DEFAULT 0`); } catch { /* exists */ }
     this.ctx.storage.sql.exec(`DROP INDEX IF EXISTS idx_channel_session_user`);
     this.ctx.storage.sql.exec(`DROP INDEX IF EXISTS idx_channel_session_user_install`);
     this.ctx.storage.sql.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_channel_session_user_install ON channel_sessions(channel,channel_user_id,COALESCE(channel_extension_instance_id,''),COALESCE(provider_connection_id,''),COALESCE(customer_test_session_id,''))`);
@@ -2182,6 +2188,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (method === "GET" && url.pathname === "/channels/website/messages") {
         return this.handleWebsiteMessages(url.searchParams);
       }
+      if (url.pathname === "/channels/groups" && (method === "GET" || method === "POST")) return this.handleOutsideGroups(request, url);
       if (method === "GET" && url.pathname === "/channels/sessions") {
         return this.handleListChannelSessions();
       }
@@ -11717,6 +11724,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       );
     }
 
+    const groupTitle = group ? (body.raw as { message?: { chat?: { title?: unknown } } } | undefined)?.message?.chat?.title : undefined;
+    if (typeof groupTitle === "string") this.ctx.storage.sql.exec("UPDATE channel_sessions SET group_title=? WHERE id=?", groupTitle.slice(0, 120), sessionId);
+
     // Mirror as a subthread (spec: a channel conversation is just a thread, not a new
     // addressing concept) — only on first sight of this (channel, channel_user_id) pair;
     // createThread is idempotent on channel_session_id anyway, but this avoids a SpaceDO
@@ -12162,6 +12172,30 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ...(event.extension_reply ? [{ text: event.extension_reply, by: "extension", status: event.extension_status, created_at: event.extension_reply_at }] : []),
         ...(event.human_reply ? [{ text: event.human_reply, by: "team", status: event.human_status, created_at: event.human_reply_at }] : []),
       ].sort((a, b) => Number(a.created_at ?? 0) - Number(b.created_at ?? 0)) })) });
+  }
+
+  /** Part 35: the outside groups that have written to one bot, and the switch for answering in each. The Worker
+   * has already checked that the caller manages that bot. */
+  private async handleOutsideGroups(request: Request, url: URL): Promise<Response> {
+    const body = request.method === "POST" ? await request.json<{ project_id?: string; id?: string; on?: boolean }>().catch(() => null) : null;
+    const projectId = body ? body.project_id ?? "" : url.searchParams.get("project_id") ?? "";
+    if (!projectId) return Response.json({ error_code: "project_required" }, { status: 400 });
+    const where = "project_id=? AND channel_user_id LIKE '%group:%' AND channel_extension_instance_id IS NULL";
+    if (body) {
+      if (typeof body.id !== "string" || typeof body.on !== "boolean"
+        || !this.ctx.storage.sql.exec(`SELECT 1 AS yes FROM channel_sessions WHERE id=? AND ${where}`, body.id, projectId).toArray().length)
+        return Response.json({ error_code: "group_not_found" }, { status: 404 });
+      this.ctx.storage.sql.exec("UPDATE channel_sessions SET guest_answers=? WHERE id=?", body.on ? 1 : 0, body.id);
+      if (body.on) {
+        // Only what is written from now on is answered, not what piled up while it was off.
+        this.ctx.storage.sql.exec("UPDATE channel_messages SET answered=1 WHERE session_id=? AND direction='inbound' AND answered=0", body.id);
+        this.ctx.storage.sql.exec("UPDATE channel_sessions SET human_takeover=0 WHERE id=?", body.id);
+      }
+    }
+    const rows = this.ctx.storage.sql.exec(`SELECT id,channel,channel_user_id,group_title,guest_answers FROM channel_sessions WHERE ${where} ORDER BY last_seen DESC LIMIT 50`,
+      projectId).toArray() as Array<{ id: string; channel: string; channel_user_id: string; group_title: string | null; guest_answers: number }>;
+    return Response.json({ groups: rows.map((row) => ({ id: row.id, channel: row.channel,
+      name: row.group_title || row.channel_user_id.split("group:")[1] || row.channel, on: row.guest_answers === 1 })) });
   }
 
   private handleChannelUnanswered(): Response {
@@ -16118,6 +16152,52 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         (await this.checkAndDebitProjectSpend(spaceId, tenantId, msg.project_id!, 0)).capped
       ) {
         spendCapped++;
+        continue;
+      }
+
+      // Part 35: a switched-on outside group is answered as a guest without any add-on: one text reply from the
+      // instructions for guests and nothing else of the Space's. No tools, no files, no notes.
+      const guestText = !msg.channel_extension_instance_id && !msg.channel_extension_sha256 && msg.project_id && this.env.SCRIPTS_R2
+        && msg.channel_user_id.includes("group:")
+        && this.ctx.storage.sql.exec("SELECT 1 AS yes FROM channel_sessions WHERE id=? AND guest_answers=1", msg.session_id).toArray().length
+        ? await instructionsFor(this.env.SCRIPTS_R2, spaceId, msg.project_id, { guest: true }).catch(() => undefined) : undefined;
+      if (guestText) {
+        const done = () => this.ctx.storage.sql.exec("UPDATE channel_messages SET answered=1 WHERE id=?", msg.id);
+        // A busy group cannot run up the bill: past the day's limit its messages are left unanswered.
+        const today = this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM channel_messages WHERE session_id=? AND direction='outbound' AND created_at>?",
+          msg.session_id, Date.now() - 86_400_000).toArray()[0] as { n: number };
+        if (today.n >= GROUP_GUEST_ANSWERS_PER_DAY) { done(); continue; }
+        let answer: Awaited<ReturnType<GatewayReasoner["answerExternal"]>>;
+        try {
+          answer = await reasoner.answerExternal({ question: msg.text.trim().slice(0, 2_000), guestInstructions: guestText, maxOutputTokens: 320,
+            sources: [0, 1, 2].map((part) => ({ title: "What the owner tells guests", content: guestText.slice(part * 1_500, (part + 1) * 1_500) })).filter((source) => source.content) });
+        } catch (error) {
+          console.warn(`[channels] group guest answer failed channel=${msg.channel}:`, errorLabel(error));
+          if (channelReservation.enabled) await releaseExternalAnswerSpend({ reserved: channelReservation.reserved,
+            settle: settledCredits => this.settleProjectSpendReservation(spaceId, tenantId, msg.project_id!, channelReservation.runId, settledCredits),
+            markSettled: () => { channelReservation.reserved = false; } });
+          done(); escalated++; continue;
+        }
+        const { credits, ...billedAs } = channelAnswerBilling(Boolean(byokOverride.openRouterApiKey) && model.startsWith("openrouter/"),
+          externalAnswerCredits({ ...(answer.usage ? { usage: answer.usage } : {}), model,
+            ...(channelModelPricing ? { pricing: channelModelPricing } : {}), estimatedCredits: channelReservation.estimatedCredits }));
+        this.addProjectSpend(msg.project_id!, credits);
+        if (channelReservation.enabled) await settleExternalAnswerSpend({ reserved: channelReservation.reserved, credits,
+          settle: settledCredits => this.settleProjectSpendReservation(spaceId, tenantId, msg.project_id!, channelReservation.runId, settledCredits),
+          markSettled: () => { channelReservation.reserved = false; } });
+        await this.recordCanonicalUsageEvent(tenantId, { ...billedAs, unit: "tokens", schema_version: 2,
+          quantity: answer.usage ? answer.usage.input_tokens + answer.usage.output_tokens : channelReservation.estimatedTokens,
+          idempotency_key: `group-answer:${msg.id}`, space_id: spaceId, project_id: msg.project_id!, run_id: channelReservation.runId,
+          provider: model.includes("/") ? model.split("/")[0]! : "unknown", model_id: model, connector_provider: msg.channel,
+          subject_hash: await opaqueExternalSubject(this.env.PLATFORM_SECRET, [tenantId, spaceId, msg.project_id!, msg.channel, msg.channel_user_id]),
+          rate_card_version: channelModelPricing?.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION });
+        const sent = moderateOutboundText(answer.text).allowed ? await this.deliverToChannel(deliveryTools, msg.channel, this.notifyParamsFor(msg.channel, msg.channel_user_id, answer.text,
+          { installationId: "", providerConnectionId: null, recipientId: msg.recipient_id, threadId: msg.thread_id })) as { ok: boolean; output?: { delivered?: boolean } } : { ok: false };
+        // A send the channel turned down still comes back as a call that worked.
+        if (sent.ok && sent.output?.delivered !== false) {
+          this.markOutbound(msg.session_id, msg.id, answer.text);
+          answered++;
+        } else { done(); escalated++; }
         continue;
       }
 
