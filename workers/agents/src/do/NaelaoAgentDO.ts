@@ -1,5 +1,6 @@
 import { errorLabel } from "@naelao/http";
 import { callExtensionApp } from "../workflows/extension-apps.js";
+import { requestExtensionChange, runExtensionChange, type ChangeRow } from "../workflows/extension-app-changes.js";
 import { connect } from "cloudflare:sockets";
 import { vouchedAddresses } from "../script-engine/web-addresses.js";
 import { handleSessionMemory } from "../session-memory.js";
@@ -933,6 +934,49 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     return auditedWorkflowWrite(actionAuditWriter(this.env.PLATFORM_DB), from, body.operation, body.params ?? {}, () => this.handleWorkflowEffect(request));
   }
 
+  /** A yes in Approvals: run the one call it was for. Everything is read again here; the caller is only believed
+   * about which request it was. */
+  private async runApprovedExtensionChange(input: { requestId: string; tenantId: string; spaceId: string }): Promise<Response> {
+    const db = this.env.PLATFORM_DB, bucket = this.env.SCRIPTS_R2;
+    if (!db || !bucket || !this.env.HITL_APPROVAL_DO || !this.env.SPACES_WORKER || this.env.EXTENSION_APPS_ENABLED !== "true")
+      return Response.json({ error_code: "extension_apps_unavailable" }, { status: 503 });
+    const row = await db.prepare("SELECT * FROM extension_app_changes WHERE request_id=? AND tenant_id=? AND space_id=?")
+      .bind(input.requestId, input.tenantId, input.spaceId).first<ChangeRow>();
+    if (!row || row.agent_do_id !== this.ctx.id.toString() || row.status !== "waiting" || !row.approval_id)
+      return Response.json({ error_code: "extension_app_change_not_waiting" }, { status: 409 });
+    const hitl = this.env.HITL_APPROVAL_DO.get(this.env.HITL_APPROVAL_DO.idFromName(`hitl:${row.space_id}`));
+    const consumed = await (await traced(hitl).fetch(`http://do/requests/${encodeURIComponent(row.approval_id)}/consume`, { method: "POST",
+      headers: { "content-type": "application/json" }, body: JSON.stringify({ run_id: `extension-change:${row.request_id}`, tool_name: "mcp.call" }) }))
+      .json<{ consumed?: boolean }>();
+    if (consumed.consumed !== true) return Response.json({ error_code: "extension_app_change_not_approved" }, { status: 409 });
+    const fail = async (code: string) => {
+      await db.prepare("UPDATE extension_app_changes SET status='failed',decided_at=? WHERE request_id=? AND status='waiting'")
+        .bind(new Date().toISOString(), row.request_id).run();
+      return Response.json({ status: "failed", error_code: code });
+    };
+    // Still installed and switched on, and the person it acts for is still here.
+    const response = await traced(this.env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(
+      `http://spaces-worker/spaces/${encodeURIComponent(row.space_id)}/workflow-installations/${encodeURIComponent(row.installation_id)}`,
+      { headers: await this.internalHeaders(row.tenant_id) }), this.env.PLATFORM_SECRET));
+    const installation = response.ok ? await readBoundedResponseJson<{ instance?: { status?: string; project_id?: string | null }; manifest?: unknown;
+      release?: { signatureValid?: boolean } | null }>(response, 2 * 1024 * 1024).catch(() => null) : null;
+    if (installation?.instance?.status !== "active" || installation.instance.project_id !== row.project_id || installation.release?.signatureValid !== true)
+      return fail("extension_not_active");
+    const role = await resolveEndUserSpaceRole(db, row.space_id, row.actor_id, row.tenant_id);
+    const config = await loadAgentConfig(bucket, row.space_id, row.agent_id);
+    const env = role && config ? await this.buildScriptEngineEnv(row.space_id, row.agent_id, row.tenant_id, row.actor_id, row.project_id,
+      { goal: "Approved extension change", taskId: row.request_id, threadId: row.request_id }, false, undefined, undefined, role) : null;
+    if (!env || !config) return fail("extension_app_change_no_longer_allowed");
+    env.runId = row.request_id;
+    env.taskId = row.request_id;
+    env.humanInvokerId = row.actor_id;
+    env.effectiveRole = role === "viewer" ? "viewer" : role === "owner" || role === "admin" ? "owner" : "editor";
+    env.consumeAppGrantApproval = () => true;
+    const tools = new ScriptToolSurface(env, config.scripts.prebuilt, { role: config.manifest?.role ?? "DEV_OPERATOR" });
+    const status = await runExtensionChange({ env, db, bucket, call: params => tools.run("mcp.call", params) }, row, installation.manifest);
+    return Response.json({ status });
+  }
+
   private async handleWorkflowEffect(request: Request): Promise<Response> {
     const body = await request.json<{ identity: DurableWorkflowIdentity; key: string; operation: string; params: Record<string, unknown>; idempotencyKey: string; airGappedOnly?: boolean }>();
     const identity = body.identity;
@@ -1195,6 +1239,36 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return Response.json(JSON.parse(JSON.stringify(result)), { status: result.ok ? 200 : 409 });
       } catch (error) {
         return Response.json({ error_code: (error instanceof Error ? error.message : "extension_app_failed").slice(0, 100) }, { status: 409 });
+      }
+    }
+    if (body.operation === "extension.app.request") {
+      if (this.env.EXTENSION_APPS_ENABLED !== "true" || identity.workflowClass !== "vertical_extension" || !identity.installationId || !identity.projectId
+        || !grant.installation || !this.env.PLATFORM_DB || !this.env.SCRIPTS_R2 || !this.env.HITL_APPROVAL_DO || body.airGappedOnly)
+        return Response.json({ error_code: "extension_apps_unavailable" }, { status: 403 });
+      const name = grant.installation.manifest.id;
+      const hitl = this.env.HITL_APPROVAL_DO.get(this.env.HITL_APPROVAL_DO.idFromName(`hitl:${identity.spaceId}`));
+      try {
+        const result = await requestExtensionChange({ env, db: this.env.PLATFORM_DB, bucket: this.env.SCRIPTS_R2,
+          call: params => { env.consumeAppGrantApproval = () => true; return tools.run("mcp.call", params); } }, {
+          installationId: identity.installationId, projectId: identity.projectId, manifest: grant.installation.manifest,
+          agentId: identity.agentId, agentDoId: this.ctx.id.toString(), actorId: identity.actorId, params: body.params,
+          approvalStatus: async id => (await (await traced(hitl).fetch(`http://do/requests/${encodeURIComponent(id)}`)).json<{ status?: string }>()).status,
+          ask: async request => {
+            const description = `${name}: ${request.summary}`;
+            const filed = await traced(hitl).fetch("http://do/requests", { method: "POST", headers: { "content-type": "application/json" },
+              body: JSON.stringify({ run_id: `extension-change:${request.requestId}`, session_id: "extension-changes", tool_name: "mcp.call",
+                tool_input: { server: request.server, tool: request.tool, params: request.params, extension_change: request.requestId },
+                action_description: description, ttl_ms: 7 * 86_400_000,
+                ...(request.connectedBy ? { account_owner_user_id: request.connectedBy } : {}) }) });
+            const approvalId = filed.ok ? (await filed.json<{ approval_id?: string }>()).approval_id : undefined;
+            if (!approvalId) throw new Error("extension_app_change_not_filed");
+            await this.notifyApprovalRequested(identity.spaceId, identity.tenantId, identity.agentId, approvalId, "mcp.call", description, undefined, identity.projectId);
+            return approvalId;
+          },
+        });
+        return Response.json(result);
+      } catch (error) {
+        return Response.json({ error_code: (error instanceof Error ? error.message : "extension_app_change_failed").slice(0, 100) }, { status: 409 });
       }
     }
     if (!tools.availableOperations().includes(body.operation)) return Response.json({ error: "workflow_operation_not_installed" }, { status: 403 });
@@ -2015,6 +2089,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // POST /script/resume — continue a run that suspended at a HITL gate, now that a human
       // has answered. See handleResumeRun for why re-entering the loop is the correct (and only
       // hibernation-safe) shape here.
+      if (method === "POST" && url.pathname === "/extension-change/approved") {
+        return this.runApprovedExtensionChange(await request.json<{ requestId: string; tenantId: string; spaceId: string }>());
+      }
       if (method === "POST" && url.pathname === "/script/resume") {
         return this.handleResumeRun(request);
       }

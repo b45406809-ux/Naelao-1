@@ -6319,6 +6319,16 @@ async function resumeSuspendedRun(env: AgentsEnv, tenantId: string, spaceId: str
     // reach the wrong instance for any project-scoped run and silently find no checkpoint.
     const hitl = getHitlDo(env, spaceId);
     const row = await (await traced(hitl).fetch(`http://do/requests/${approvalId}`)).json<{ resume_do_id?: string | null; status?: string; tool_input?: string }>();
+    // An extension's ask has no paused run: the yes runs that one call, on the bot's object that filed it.
+    const change = row.status === "approved" && row.tool_input ? (JSON.parse(row.tool_input) as { extension_change?: unknown }).extension_change : undefined;
+    if (typeof change === "string" && env.PLATFORM_DB && env.NAELAO_AGENT_DO) {
+      const filed = await env.PLATFORM_DB.prepare("SELECT agent_do_id FROM extension_app_changes WHERE request_id=? AND tenant_id=? AND space_id=? AND approval_id=?")
+        .bind(change, tenantId, spaceId, approvalId).first<{ agent_do_id: string }>();
+      if (filed) await traced(env.NAELAO_AGENT_DO.get(env.NAELAO_AGENT_DO.idFromString(filed.agent_do_id))).fetch(
+        await upgradeInternalRequest(new Request("http://agent-do/extension-change/approved", { method: "POST",
+          headers: { "content-type": "application/json" }, body: JSON.stringify({ requestId: change, tenantId, spaceId }) }), env.PLATFORM_SECRET));
+      return;
+    }
     if(row.status==="approved" && row.tool_input && env.SPACES_WORKER) {
       const input=JSON.parse(row.tool_input) as {artifact_diagnostic_id?:string};
       if(input.artifact_diagnostic_id) {
