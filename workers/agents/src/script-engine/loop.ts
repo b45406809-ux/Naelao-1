@@ -1123,11 +1123,7 @@ export async function runScriptLoop(
     const previous = env.onToolOutput;
     env.onToolOutput = output => { void reportProgress(opts, { phase: "run", name, params,
       output: [output.stdout, output.stderr].filter(Boolean).join("\n").slice(-6500) }); };
-    try {
-      const result = await tools.run(name, params);
-      if (result.ok && isDesktopInput(name, params)) desktopActed = true;
-      return result;
-    }
+    try { return await tools.run(name, params); }
     finally { if (previous) env.onToolOutput = previous; else delete env.onToolOutput; }
   };
   /** `approvalSubjectForAction`, plus D14-05: a shell address carrying private text always asks. */
@@ -1261,6 +1257,8 @@ export async function runScriptLoop(
     // An address the data rule holds back "proceeds" only to be refused at the run, so nobody judged the write.
     if (write && outcome.verdict === "proceed" && !(held.length && !askAddress)) env.writeCleared = write.intent;
     if (askAddress && outcome.verdict === "proceed") approveHeld(env.webAddresses!, held);
+    // Marked here, where every way of running it passes: by name, through the shell, or replayed after approval.
+    if (outcome.verdict === "proceed" && isDesktopInput(name, params)) desktopActed = true;
     if (overreach && outcome.verdict === "proceed") env.groupGuestApprovedPath = overreach.path;
     // D14-04: the answer to a `Bash.network` request covers the hosts written in that command, this once.
     if (name === BASH_NETWORK_SUBJECT && outcome.verdict === "proceed") {
