@@ -37,7 +37,7 @@ function harness(tier = "growth", person: Record<string, unknown> | null = null)
     deleteAlarm: async () => undefined,
   } };
   const env = { PLATFORM_SECRET: SECRET, CLOUD_DESKTOP_ENABLED: "true",
-    PLATFORM_DB: { prepare: (sql: string) => ({ bind: () => ({ first: async () => sql.includes("product_end_users") ? person : { id: "s" }, all: async () => ({ results: [] }) }) }) },
+    PLATFORM_DB: { prepare: (sql: string) => ({ bind: () => ({ first: async () => sql.includes("product_end_users") ? (person ? { person: "u", ...person } : null) : { id: "s" }, all: async () => ({ results: [] }) }) }) },
     CONCURRENCY_DO: { idFromName: (n: string) => n, get: () => ({ fetch: async (request: Request) => {
       if (!request.url.endsWith("request")) return Response.json({ released: true });
       const { ttl_ms } = await request.json<{ ttl_ms: number }>();

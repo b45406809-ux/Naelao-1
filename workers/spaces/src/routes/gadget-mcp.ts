@@ -7,7 +7,7 @@ import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, rea
 import { traced } from "@naelao/tracing";
 import { sharingIsOff } from "./extension-sharing.js";
 import { projectExtensions } from "../project-extensions.js";
-import { getPlanLimits, isPlanTier } from "@naelao/entitlements";
+import { getPlanLimits, payerTier } from "@naelao/entitlements";
 
 const MAX_GADGET_REQUEST_BYTES = 1024 * 1024;
 const MAX_CANVAS_GADGET_RESPONSE_BYTES = 512 * 1024;
@@ -762,10 +762,8 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
       return c.json({ error_code: "canvas_gadget_write_invalid" }, 400);
     const store = await canvasStore(c, operation, table);
     if (store instanceof Response) return store;
-    const plan = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id=?")
-      .bind(c.req.header("x-naelao-tenant-id") ?? "").first<{ plan_tier: string | null }>();
-    const planName = plan?.plan_tier;
-    const limitBytes = getPlanLimits(isPlanTier(planName) ? planName : "free").extension_storage_mb * 1024 * 1024;
+    const planName = await payerTier(c.env.PLATFORM_DB, c.req.header("x-naelao-tenant-id") ?? "", { spaceId: c.req.param("spaceId") });
+    const limitBytes = getPlanLimits(planName).extension_storage_mb * 1024 * 1024;
     return callCanvasStore(c, store, operation, { table, ...(hasId ? { id } : {}), ...(hasRecord ? { record } : {}) }, "gadget",
       { "x-naelao-storage-limit-bytes": String(limitBytes) });
   });

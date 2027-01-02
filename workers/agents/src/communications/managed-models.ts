@@ -1,3 +1,4 @@
+import { payerTier } from "@naelao/entitlements";
 import { openRouterComplete } from "../shared/ai-client.js";
 import { decryptAuthenticated, deriveKek, encryptAuthenticated } from "@naelao/crypto";
 import type { AgentsEnv } from "../index.js";
@@ -108,8 +109,9 @@ async function resolveModelEntitlement(
   modelId: string,
   now: Date,
 ): Promise<ResolvedModelEntitlement> {
-  const org = await env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id=? AND status='active'")
-    .bind(scope.tenantId).first<{ plan_tier: string }>();
+  const active = await env.PLATFORM_DB.prepare("SELECT 1 AS ok FROM orgs WHERE id=? AND status='active'")
+    .bind(scope.tenantId).first<{ ok: number }>();
+  const org = active ? { plan_tier: await payerTier(env.PLATFORM_DB, scope.tenantId, { spaceId: scope.spaceId }) as string } : null;
   if (!org) throw new Error("managed_model_tenant_unavailable");
   const entitlement = await env.PLATFORM_DB.prepare(`SELECT e.capability_version,e.price_version,e.credits_per_operation,
       e.max_credits_per_operation,e.max_output_tokens,e.max_operations_per_period

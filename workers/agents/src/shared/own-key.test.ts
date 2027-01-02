@@ -13,7 +13,7 @@ describe("a Space's own OpenRouter key", () => {
   });
   it("is for paid plans only", async () => {
     const plan = (plan_tier: string | null) => ({ prepare: () => ({ bind: () => ({ first: async () => ({ plan_tier }) }) }) }) as unknown as D1Database;
-    await expect(Promise.all([null, "free", "starter", "growth", "pro"].map((tier) => ownKeyAllowed(plan(tier), "t")))).resolves.toEqual([false, false, true, true, true]);
+    await expect(Promise.all([null, "free", "starter", "growth", "pro"].map((tier) => ownKeyAllowed(plan(tier), "t", "s")))).resolves.toEqual([false, false, true, true, true]);
   });
   it("reads the setting and refuses to guess when the read fails", async () => {
     await expect(spaceRequiresOwnKey(db({ productConfig: { modelConfig: { useOwnOpenRouterKey: true } } }), "t", "s")).resolves.toBe(true);
@@ -31,8 +31,8 @@ describe("a Space's own OpenRouter key", () => {
   });
   it("refuses a model Free does not include when Naelao's key would pay", async () => {
     const plan = (plan_tier: string) => ({ prepare: () => ({ bind: () => ({ first: async () => ({ plan_tier }) }) }) }) as unknown as D1Database;
-    await expect(modelOutsidePlan(plan("free"), "t", "openrouter/moonshotai/kimi-k3.2-flash")).resolves.toBe(true);
-    await expect(modelOutsidePlan(plan("free"), "t", "openrouter/z-ai/glm-5.3-flash")).resolves.toBe(false);
-    await expect(modelOutsidePlan(plan("growth"), "t", "openrouter/vendor/unlisted")).resolves.toBe(false);
+    await expect(modelOutsidePlan(plan("free"), "t", "s", "openrouter/moonshotai/kimi-k3.2-flash")).resolves.toBe(true);
+    await expect(modelOutsidePlan(plan("free"), "t", "s", "openrouter/z-ai/glm-5.3-flash")).resolves.toBe(false);
+    await expect(modelOutsidePlan(plan("growth"), "t", "s", "openrouter/vendor/unlisted")).resolves.toBe(false);
   });
 });

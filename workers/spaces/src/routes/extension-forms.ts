@@ -9,7 +9,7 @@
 import type { Context, Hono } from "hono";
 import { extensionFormRecord, type ExtensionForm, type ExtensionFormField } from "@naelao/agent-sdk";
 import { deriveSubkey, readBoundedRequestBytes, requireInternalHmac, upgradeInternalRequest } from "@naelao/http";
-import { getPlanLimits, isPlanTier } from "@naelao/entitlements";
+import { getPlanLimits, isPlanTier, payerTier } from "@naelao/entitlements";
 import { traced } from "@naelao/tracing";
 import type { Env } from "../index.js";
 import { gadgetActorId } from "../do/MicroAppDO.js";
@@ -71,8 +71,9 @@ async function installedForms(env: Env, tenantId: string, spaceId: string, insta
 }
 
 export async function activeSpace(db: D1Database, tenantId: string, spaceId: string) {
-  return db.prepare(`SELECT s.name, o.plan_tier FROM spaces s JOIN orgs o ON o.id=s.tenant_id
-    WHERE s.id=? AND s.tenant_id=? AND s.status='active' AND o.status='active'`).bind(spaceId, tenantId).first<{ name: string; plan_tier: string | null }>();
+  const space = await db.prepare(`SELECT s.name FROM spaces s JOIN orgs o ON o.id=s.tenant_id
+    WHERE s.id=? AND s.tenant_id=? AND s.status='active' AND o.status='active'`).bind(spaceId, tenantId).first<{ name: string }>();
+  return space ? { name: space.name, plan_tier: await payerTier(db, tenantId, { spaceId }) as string } : null;
 }
 export const limitsOf = (tier: string | null) => getPlanLimits(isPlanTier(tier ?? "") ? tier as Parameters<typeof getPlanLimits>[0] : "free");
 

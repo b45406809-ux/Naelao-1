@@ -4,6 +4,7 @@
 //   resource-provision approval: an unexpired matching quote, a paid plan for recurring offerings, then the provider adapter
 // Authorization (owner/admin, not-found shape) is the route's job. Nothing here names a provider except the adapter table, and no
 // provisioning strategy name, provider ref or credential ref is returned.
+import { payerTier } from "@naelao/entitlements";
 import { resolveOfferingAdmission, type AdmittedOffering, type OfferingAdmissionDb, type ProvisioningStrategy } from "@naelao/billing-core";
 import { createNaelaoEmailAdapter, NAELAO_EMAIL_PROVIDER, NAELAO_EMAIL_SERVICE_ID } from "./providers/naelao-email.js";
 import { ProviderAdapterError, type ProviderAdapterV1 } from "./providers/contract.js";
@@ -60,10 +61,10 @@ export interface ResourceOptions {
 
 type OfferingRow = { id: string; provider: string; service_id: string; regions_json: string; preference_rank: number };
 
-async function planTier(env: Pick<AgentsEnv, "PLATFORM_DB">, tenantId: string): Promise<string> {
-  const org = await env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id=? AND status='active'").bind(tenantId).first<{ plan_tier: string }>();
+async function planTier(env: Pick<AgentsEnv, "PLATFORM_DB">, tenantId: string, spaceId: string | undefined): Promise<string> {
+  const org = await env.PLATFORM_DB.prepare("SELECT 1 AS ok FROM orgs WHERE id=? AND status='active'").bind(tenantId).first<{ ok: number }>();
   if (!org) throw fail("offering_unavailable");
-  return org.plan_tier;
+  return payerTier(env.PLATFORM_DB, tenantId, { spaceId });
 }
 
 const isRecurring = (components: QuoteComponent[]) => components.some((c) => c.kind === "rental");
@@ -76,13 +77,13 @@ const creditsLabel = (credits: number) => `${credits} credit${credits === 1 ? ""
  */
 export async function listResourceOptions(
   env: Pick<AgentsEnv, "PLATFORM_DB">,
-  scope: Pick<CommunicationScope, "tenantId">,
+  scope: Pick<CommunicationScope, "tenantId"> & Partial<Pick<CommunicationScope, "spaceId">>,
   input: { resourceType: string; accessMode: ResourceAccessMode; region?: string | null; now?: Date },
 ): Promise<ResourceOptions> {
   if (!RESOURCE_TYPE.test(input.resourceType) || (input.accessMode !== "managed" && input.accessMode !== "byok")
     || (input.region != null && !REGION.test(input.region))) throw fail("bad_request");
   const now = input.now ?? new Date();
-  const tier = await planTier(env, scope.tenantId);
+  const tier = await planTier(env, scope.tenantId, scope.spaceId);
   const rows = (await env.PLATFORM_DB.prepare(`SELECT id,provider,service_id,regions_json,preference_rank FROM managed_service_offerings
     WHERE resource_type=? ORDER BY preference_rank ASC,id ASC LIMIT 200`).bind(input.resourceType).all<OfferingRow>()).results ?? [];
   const strategies: readonly ProvisioningStrategy[] = input.accessMode === "byok" ? ["customer_connection"] : QUOTE_STRATEGY_CANDIDATES;
@@ -261,7 +262,7 @@ export async function provisionManagedResource(
   let components: QuoteComponent[];
   try { components = parseChargeComponents(JSON.parse(row.charge_components_json) as unknown); } catch { throw fail("quote_components_invalid"); }
   // MR-SEC-6 / OD-6: re-read the plan now, not the plan at quote time.
-  if (isRecurring(components) && await planTier(env, scope.tenantId) === "free") throw fail("plan_not_eligible");
+  if (isRecurring(components) && await planTier(env, scope.tenantId, scope.spaceId) === "free") throw fail("plan_not_eligible");
   const adapter = adapters[adapterKey(row.provider, row.service_id)];
   if (!adapter?.provision) throw fail("capability_unsupported");
 

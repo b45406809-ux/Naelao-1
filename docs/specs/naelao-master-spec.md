@@ -4680,6 +4680,9 @@ Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 
   of what is open to them, before anything stops.
 - **D10.M11.7 What the code has today** — usage: the monthly credit limit (staging) and the older token windows.
   Knowledge documents and webhooks are limited by plan and stay as they are. Enterprise is not changed here.
+  Whose plan (built 2027-01-02): a signed-up person's limits follow their own plan, never the product
+  organisation's. Every read goes through `payerTier` (`@naelao/entitlements`): the person asking, else the Space
+  owner, else the organisation (`tests/unit/plan-of-the-person.test.ts`).
 - **D10.M11.8 Build work** (gaps found in the code, 2026-12-31):
   1. Usage windows as in M11.2, the screen showing share used and refill time, and M11.6.
   2. Credits off by default with a monthly spending limit, drawn only after a window is used up (`credit-topups.ts`).

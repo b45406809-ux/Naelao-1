@@ -2,6 +2,7 @@
  * Part 34: a Space with "Use my own OpenRouter key" on runs its bots' chat models on that key only.
  * When the key is missing, refused or used up, the run says so and never moves to Naelao's key.
  */
+import { payerTier } from "@naelao/entitlements";
 import { isPlatformPaidModel, normalizeCatalogPlan, planAllowsPlatformExtraModels } from "@naelao/billing-core";
 
 /** Space setting "Use my own OpenRouter key (BYOK)", stored in `productConfig.modelConfig`. */
@@ -20,10 +21,9 @@ export async function spaceRequiresOwnKey(db: D1Database | undefined, tenantId: 
 }
 
 /** Own keys are for Growth and Business (owner, 2027-01-01). Removing a key is always possible. */
-export async function ownKeyAllowed(db: D1Database | undefined, tenantId: string): Promise<boolean> {
+export async function ownKeyAllowed(db: D1Database | undefined, tenantId: string, spaceId: string): Promise<boolean> {
   if (!db?.prepare) return true;
-  const row = await db.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>();
-  return normalizeCatalogPlan(row?.plan_tier) !== "free";
+  return normalizeCatalogPlan(await payerTier(db, tenantId, { spaceId })) !== "free";
 }
 
 /** Who a run is metered as. A run with no payer evidence and no Space key runs on Naelao's key, so it
@@ -37,10 +37,10 @@ export function meteredRoute<T extends { payer: "platform" | "byok" }>(admitted:
 /** For a run on Naelao's key that carries no admission evidence: true when the plan cannot run this
  *  model there at all. Paid plans may also run unlisted models within their price ceiling, which only
  *  admission can price, so they are not refused here. */
-export async function modelOutsidePlan(db: D1Database | undefined, tenantId: string, model: string): Promise<boolean> {
+export async function modelOutsidePlan(db: D1Database | undefined, tenantId: string, spaceId: string, model: string): Promise<boolean> {
   if (!db?.prepare) return false;
-  const row = await db.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>();
-  return !isPlatformPaidModel(row?.plan_tier, model) && !planAllowsPlatformExtraModels(row?.plan_tier);
+  const plan = await payerTier(db, tenantId, { spaceId });
+  return !isPlatformPaidModel(plan, model) && !planAllowsPlatformExtraModels(plan);
 }
 
 export const OWN_KEY_FAILURES = {

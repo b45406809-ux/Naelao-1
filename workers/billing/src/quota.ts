@@ -1,7 +1,7 @@
 // G-D04: Quota checking and enforcement using CF KV as cache with D1 fallback
 import { MICROS_PER_CREDIT, planCreditAllowanceMicros } from "@naelao/billing-core";
 import { topupAllowanceMicros } from "./credit-topups.js";
-import { getPlanLimits } from "@naelao/entitlements";
+import { getPlanLimits, personPlanTier } from "@naelao/entitlements";
 import { creditRoomMicros, extraUsage, takeFromTopups } from "./extra-usage.js";
 import { CHAT_SHARE_WITH_SCHEDULES, usageWindows, type UsageWindow as PlanWindow } from "./usage-windows.js";
 import type { PlanTier } from "@naelao/types";
@@ -83,14 +83,7 @@ export function planQuotaLimits(planTier: string, creditLimits: boolean, allUsag
   return creditLimits ? { ...limits, monthlyCreditMicros: planCreditAllowanceMicros(planTier), ...(allUsage ? { countsAllUsage: true } : {}) } : limits;
 }
 
-/** The plan a signed-up person has paid for (the same rule as their Space limit), else Free. */
-export async function personPlanTier(db: D1Database, orgId: string, endUserId: string): Promise<string> {
-  const row = await db.prepare(`SELECT s.plan_tier,s.status,s.current_period_end FROM product_user_subscriptions s JOIN products p ON p.id=s.product_id
-      WHERE p.tenant_id=? AND s.end_user_id=? AND s.status IN ('active','trialing','cancelled','past_due') LIMIT 1`)
-    .bind(orgId, endUserId).first<{ plan_tier: string; status: string; current_period_end: string | null }>();
-  if (!row || (row.status === "cancelled" && !(Date.parse(row.current_period_end ?? "") > Date.now()))) return "free";
-  return row.plan_tier;
-}
+export { personPlanTier };
 
 /** Plan limits with the credits an org bought added. A product's signed-up person spends only the plan's. */
 export async function creditLimitsFor(db: D1Database, orgId: string, planTier: string, creditLimits: boolean, scope?: QuotaScope, newPricing?: NewPricingUse): Promise<QuotaLimits> {
