@@ -2,9 +2,9 @@
   "_meta": {
     "source": "infra/migrations/*.sql CREATE TABLE / ALTER TABLE ADD COLUMN",
     "counts": {
-      "tables_with_state_columns": 210,
+      "tables_with_state_columns": 211,
       "outbox_tables": 10,
-      "with_check_values": 171
+      "with_check_values": 172
     },
     "limitations": ["allowed_values is null when no inline CHECK(col IN (...)) exists (enforced in code only)","later table rebuilds may change CHECK lists; the first definition seen in migration order is overwritten by later ones","transitions, triggers and reconcilers are not derived (NQA09)"]
   },
@@ -95,6 +95,7 @@
     {"table":"dunning_notification_attempts","outbox":false,"state_columns":[{"column":"last_http_status","allowed_values":null,"default":null,"defined_in":"0233_dunning_notification_attempt_receipts.sql"}],"migrations":["0233_dunning_notification_attempt_receipts.sql"]},
     {"table":"email_reply_routes","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","revoked"],"default":"active","defined_in":"0093_email_reply_routes.sql"}],"migrations":["0093_email_reply_routes.sql"]},
     {"table":"eval_runs","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":"pending","defined_in":"0014_eval.sql"}],"migrations":["0014_eval.sql"]},
+    {"table":"extension_app_changes","outbox":false,"state_columns":[{"column":"status","allowed_values":["waiting","done","failed","declined","expired","unknown"],"default":"waiting","defined_in":"0391_extension_app_changes.sql"}],"migrations":["0391_extension_app_changes.sql"]},
     {"table":"extension_provider_cleanup_operations","outbox":false,"state_columns":[{"column":"status","allowed_values":["pending","complete","not_supported"],"default":null,"defined_in":"0241_extension_provider_cleanup_generations.sql"}],"migrations":["0241_extension_provider_cleanup_generations.sql"]},
     {"table":"extension_provider_connections","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","expired","revoked","error"],"default":"active","defined_in":"0112_extension_provider_connections.sql"}],"migrations":["0112_extension_provider_connections.sql"]},
     {"table":"extension_provider_revocation_outcomes","outbox":false,"state_columns":[{"column":"status","allowed_values":["pending","complete","not_supported"],"default":null,"defined_in":"0240_extension_provider_revocation_outcomes.sql"}],"migrations":["0240_extension_provider_revocation_outcomes.sql"]},

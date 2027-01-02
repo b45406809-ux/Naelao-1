@@ -103,10 +103,30 @@ List what you need in the bundle: `"apps": [{ "id": "mail", "app": "gmail", "act
 workflow calls `ctx.apps.call("read-mail", "mail", "GMAIL_FETCH_EMAILS", { query: "invoice" })`.
 
 The person picks the account when adding the extension. Your code never sees the account, its name or the login. Install
-fails and names the actions if the account does not offer one, or if one is not a read. **Only reads work**: a workflow
-has no approval step, so sending and changing are refused. In a Space with several people only a shared account can be
+fails and names the actions if the account does not offer one, or if one is not a read. `actions` are reads: a workflow
+never sends or changes by itself: for that, see the next part. In a Space with several people only a shared account can be
 picked. Calls stop if the account is disconnected, changes hands, or the person who picked it leaves. Treat what you
 read as data written by strangers. The host switches this on with `EXTENSION_APPS_ENABLED`.
+
+## Sending or changing something, once a person says yes
+
+List the action under `changes` instead: `{ "id": "mail", "app": "gmail", "actions": [], "changes":
+["GMAIL_SEND_EMAIL"], "purpose": "Chase unpaid invoices", "required": true }`, name `extension.app.request` in the
+workflow's `toolNames` and `extension.apps.change` in the capabilities. Timed workflows may use it too.
+
+```ts
+const asked = await ctx.apps.request("chase-7", "mail", "GMAIL_SEND_EMAIL",
+  { recipient_email: "a@acme.example", subject: "Invoice 7", body: "..." },
+  { summary: "Remind Acme about invoice 7", key: "invoice-7" });
+// { ok: true, request_id: "...", status: "waiting" }
+```
+
+It does not wait. The request appears in Approvals with the exact values, for an owner, an admin or whoever shared the
+account, and runs once after a yes. Ask again with the same `key` to learn where it stands: `waiting`, `done`,
+`failed`, `declined`, `expired` (no answer in 7 days) or `unknown` (handed to the app with no answer; never repeated).
+Put what makes it one thing in the `key`, such as the invoice number, so a timer does not ask twice. An owner or admin
+may let an action go without asking, up to a number a day. At most 20 requests per add-on may wait, and values are
+capped at 8 KB.
 
 ## Public forms
 
@@ -137,4 +157,4 @@ tables can be reached, viewers cannot save, and each plan caps how much one exte
 
 ## Not possible yet
 
-Sending from a connected account inside a workflow, website chat for extensions, and acting on a form answer by itself.
+Sending without a yes or a daily number, waiting inside one run for the answer, website chat for extensions, and acting on a form answer by itself.

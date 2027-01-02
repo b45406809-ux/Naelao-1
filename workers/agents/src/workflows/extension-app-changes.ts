@@ -59,12 +59,15 @@ export async function requestExtensionChange(host: ChangeHost, input: {
   if ((waiting?.count ?? 0) >= MAX_WAITING_PER_INSTALLATION) throw new Error("extension_app_change_too_many_waiting");
 
   const requestId = crypto.randomUUID(), now = new Date().toISOString();
-  await db.prepare(`INSERT OR IGNORE INTO extension_app_changes (tenant_id,space_id,installation_id,request_key,request_id,project_id,
+  const inserted = await db.prepare(`INSERT OR IGNORE INTO extension_app_changes (tenant_id,space_id,installation_id,request_key,request_id,project_id,
     agent_id,agent_do_id,actor_id,entry_id,app,action,params_json,summary,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(env.tenantId, env.spaceId, input.installationId, key, requestId, input.projectId, input.agentId, input.agentDoId,
       input.actorId, entry.id, entry.app, action, paramsJson, summary.trim(), now).run();
-  const saved = (await find())!;
-  if (saved.request_id !== requestId) return { ok: true, request_id: saved.request_id, status: saved.status };
+  // Another run with the same key got there first.
+  if ((inserted.meta?.changes ?? 0) < 1) { const other = (await find())!; return { ok: true, request_id: other.request_id, status: other.status }; }
+  const saved: ChangeRow = { tenant_id: env.tenantId, space_id: env.spaceId, installation_id: input.installationId, request_key: key, request_id: requestId,
+    project_id: input.projectId, agent_id: input.agentId, agent_do_id: input.agentDoId, actor_id: input.actorId, entry_id: entry.id, app: entry.app,
+    action, params_json: paramsJson, summary: summary.trim(), status: "waiting", approval_id: null, created_at: now };
 
   // The day's allowance is taken in one statement, so two runs cannot both have the last one.
   const day = now.slice(0, 10);
@@ -73,7 +76,7 @@ export async function requestExtensionChange(host: ChangeHost, input: {
     < COALESCE((SELECT per_day FROM extension_app_allowances WHERE tenant_id=?3 AND space_id=?4 AND installation_id=?5 AND entry_id=?6 AND action=?7), 0)`)
     .bind(day, requestId, env.tenantId, env.spaceId, input.installationId, entry.id, action).run();
   if ((allowed.meta?.changes ?? 0) > 0)
-    return { ok: true, request_id: requestId, status: await runExtensionChange(host, { ...saved, status: "waiting" }, input.manifest) };
+    return { ok: true, request_id: requestId, status: await runExtensionChange(host, saved, input.manifest) };
 
   try {
     const approvalId = await input.ask({ requestId, server: row.name, tool: action, params, summary: saved.summary, connectedBy: row.connected_by });
