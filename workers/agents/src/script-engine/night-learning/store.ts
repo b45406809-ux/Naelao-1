@@ -53,9 +53,10 @@ export async function claimNight(db: D1Database, person: Person, date: string): 
   return (result.meta?.changes ?? 0) > 0;
 }
 
+// Only private chats are collected (run.ts), so the column the first migration made is always 1.
 export async function addCases(db: D1Database, person: Person, chatId: string, cases: Array<Pick<NightCase, "kind" | "request" | "detail">>, now: number): Promise<void> {
   for (const item of cases) {
-    await db.prepare("INSERT INTO night_learning_cases (id, tenant_id, space_id, bot_id, user_id, chat_id, kind, request, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    await db.prepare("INSERT INTO night_learning_cases (id, tenant_id, space_id, bot_id, user_id, chat_id, private, kind, request, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)")
       .bind(crypto.randomUUID(), ...keys(person), chatId, item.kind, item.request, item.detail, now).run();
     // A failure that keeps happening with a tip on means the tip did not work.
     if (item.kind === "failed") {
@@ -91,7 +92,7 @@ export async function tipsForRun(db: D1Database, person: Person): Promise<string
 export async function saveNight(db: D1Database, person: Person, result: NightResult, now: number): Promise<void> {
   await dropCases(db, person, result.used);
   if (result.tip) {
-    await db.prepare("INSERT INTO night_learning_tips (id, tenant_id, space_id, bot_id, user_id, tip, signature, status, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    await db.prepare("INSERT INTO night_learning_tips (id, tenant_id, space_id, bot_id, user_id, tip, signature, private, status, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)")
       .bind(crypto.randomUUID(), ...keys(person), result.tip.text, result.tip.signature, result.tip.kept ? "on" : "not_kept", result.tip.note, now).run();
   }
   await db.prepare(`UPDATE night_learning_settings SET last_note = ? WHERE tenant_id = ? AND space_id = ? AND bot_id = ? AND user_id = ?`).bind(result.note, ...keys(person)).run();
